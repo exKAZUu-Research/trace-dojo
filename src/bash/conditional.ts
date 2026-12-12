@@ -1,8 +1,9 @@
 import { ArithmeticError, ArithmeticStoreError, evaluateArithmetic } from './arithmetic';
 import type { TestExpression } from './ast';
-import { FILE_TEST_OPERATORS, rejectUnsupportedTestOperator } from './capabilities';
+import { FILE_TEST_OPERATORS } from './capabilities';
 import { charactersOf, legalNumber } from './characters';
 import { compareCollated } from './collation';
+import { fileComparison, fileTest } from './fileTests';
 import { compileRegex, RegexSyntaxError, searchRegex } from './regex';
 import type { Shell } from './shell';
 import { isResolvedTargetSet, resolveScalarTarget, resolveSubscriptTarget } from './targets';
@@ -55,13 +56,14 @@ function evaluateBinaryConditional(shell: Shell, expression: Extract<TestExpress
   const { operator } = expression;
   const left = expander.expandString(expression.left);
   if (operator === '==' || operator === '=' || operator === '!=') {
-    const matched = expander.matches(left, expander.expandPattern(expression.right), true);
+    const pattern = expander.expandPattern(expression.right);
+    const matched = expander.matches(left, pattern, { extmatch: true, fold: shell.options.nocasematch });
     return operator === '!=' ? !matched : matched;
   }
   const right = expander.expandString(expression.right);
   if (operator === '<') return compareCollated(left, right) < 0;
   if (operator === '>') return compareCollated(left, right) > 0;
-  if (FILE_TEST_OPERATORS.has(operator)) rejectUnsupportedTestOperator(operator);
+  if (FILE_TEST_OPERATORS.has(operator)) return fileComparison(shell, operator, left, right);
   const compare = ARITHMETIC_OPERATORS[operator];
   const leftNum = conditionalNumber(shell, left);
   if (leftNum === undefined) return false;
@@ -101,7 +103,7 @@ export function unaryTest(shell: Shell, operator: string, operand: string): bool
       return view?.attributes.has('n') === true && view.kind !== 'unset';
     }
     default: {
-      return rejectUnsupportedTestOperator(operator);
+      return fileTest(shell, operator, operand);
     }
   }
 }
@@ -129,7 +131,7 @@ function isSet(shell: Shell, operand: string): boolean {
 function regexStatus(shell: Shell, text: string, source: string): number {
   let compiled;
   try {
-    compiled = compileRegex(source, shell.runtime.step);
+    compiled = compileRegex(source, shell.runtime.step, shell.options.nocasematch);
   } catch (error) {
     if (!(error instanceof RegexSyntaxError)) throw error;
     shell.reportError(`[[: invalid regular expression \`${source}': ${error.message}`);

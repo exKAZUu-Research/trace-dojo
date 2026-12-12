@@ -33,6 +33,12 @@ const locationSchema = z.object({ courseId: z.string(), lectureId: z.string() })
  * generated traces, which expects a traced problem, to reload: see `assertSentByCurrentPage`.
  */
 const tracesInBrowserSchema = z.literal(true).optional();
+/**
+ * Set by a page that generates a blank or bug repair exercise from the offer the server returns. Optional only to tell
+ * a page opened before the browser generated these exercises, which takes an offer for exhaustion, to reload: see
+ * `assertSentByCurrentPage`.
+ */
+const generatesInBrowserSchema = z.literal(true).optional();
 const startSchema = z.union([
   locationSchema
     .extend({
@@ -44,6 +50,7 @@ const startSchema = z.union([
   locationSchema.extend({
     problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
     learningMode: challengeModeSchema,
+    generatesInBrowser: generatesInBrowserSchema,
     confirmation: confirmationSchema.optional(),
   }),
 ]);
@@ -60,6 +67,7 @@ const nextSchema = z.union([
     sessionId: z.number().int().positive(),
     problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
     learningMode: challengeModeSchema,
+    generatesInBrowser: generatesInBrowserSchema,
     confirmation: confirmationSchema.optional(),
   }),
 ]);
@@ -119,7 +127,7 @@ export const exerciseProcedures = {
     .mutation(async ({ ctx, input }) => {
       checkedLecture(input.courseId, input.lectureId);
       const format = input.problemFormat ?? 'fillInBlank';
-      if (input.problemFormat === 'regular') assertSentByCurrentPage(input.tracesInBrowser);
+      assertSentByCurrentPage(input.problemFormat === 'regular' ? input.tracesInBrowser : input.generatesInBrowser);
       const userId = ctx.session.superTokensUserId;
       return await lockedStart(`${userId}:${input.courseId}:${input.lectureId}:${input.learningMode}:${format}`, () =>
         startOrResume(
@@ -164,7 +172,7 @@ export const exerciseProcedures = {
       return await lockedStart(`${userId}:${input.courseId}:${input.lectureId}:${mode}:${format}`, () => {
         const start = periodStart();
         const previous = ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, mode);
-        if (input.problemFormat === 'regular') assertSentByCurrentPage(input.tracesInBrowser);
+        assertSentByCurrentPage(input.problemFormat === 'regular' ? input.tracesInBrowser : input.generatesInBrowser);
         assertNotEnded(previous);
         if (!previous.completedAt) throw new TRPCError({ code: 'CONFLICT' });
         const newer = db

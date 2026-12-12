@@ -7,13 +7,7 @@ export interface JavaProblemPresentation {
   finalTurtles: TurtleTrace[];
 }
 
-/** A Java editing problem as the server describes it. */
-export type JavaProblemSource =
-  | JavaProblemPresentation
-  /** A problem with blanks and random numbers, which the browser instantiates with `seed` and traces. */
-  | { programTemplate: string; seed: string };
-
-export type ExerciseDisplay = JavaProblemSource & {
+export type ExerciseDisplay = JavaProblemPresentation & {
   problemFormat: 'fillInBlank' | 'bugFix';
   sessionId: number;
   problemId: string;

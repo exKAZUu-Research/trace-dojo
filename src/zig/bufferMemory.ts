@@ -15,6 +15,7 @@ import {
   usesFieldLayout,
 } from './layout';
 import { memorySpace, reserveMemory, spendMemory } from './memoryAccounting';
+import { MemoryFault } from './memoryFault';
 import { rememberPointerType, viewPointer } from './pointerViews';
 import { copyForStorage, undefinedValue } from './semaBase';
 import { singleValueOf } from './singleValue';
@@ -27,9 +28,11 @@ import {
   sparseEntriesInRange,
 } from './sparseBytes';
 import { type Type, typeId } from './types';
+import { UnavailableOperation } from './unavailable';
 import {
   ErrorValue,
   FnValue,
+  isConstantStorage,
   NativeHandle,
   type NativeReference,
   NULL,
@@ -160,6 +163,7 @@ export function physicalUnion(type: Extract<Type, { kind: 'union' }>, value: ZUn
   const bytes = sparseBytes(sizeOf(type));
   const memory = new BufferMemory(bytes, spendMemory, memorySpace());
   memory.write(type, 0, value);
+  memory.readOnly = isConstantStorage(value);
   const backing = memory.read(type, 0) as ZUnion;
   value.retainedPayloads = undefined;
   Object.defineProperty(value, 'tag', {
@@ -226,6 +230,8 @@ export function bindBufferMemory(
 }
 
 export class BufferMemory {
+  /** Whether the memory is constant storage, which Zig keeps read-only, so every write through a view of it faults. */
+  readOnly = false;
   private accessDepth = 0;
   private readonly views = new Map<string, Value>();
   private readonly referenceHolds = new Map<string, object>();
@@ -633,6 +639,7 @@ export class BufferMemory {
   // code-gauge-allow functionNcss -- Encodes each scalar representation and transparent wrapper into shared bytes.
   // code-gauge-allow functionCognitiveComplexity -- Encodes each scalar representation and transparent wrapper into shared bytes.
   write(type: Type, offset: number, value: Value, packed?: number): void {
+    if (this.readOnly) throw new MemoryFault();
     if (type.kind === 'array' || type.kind === 'struct' || type.kind === 'union') {
       this.writeAggregate(type, offset, value);
       return;
@@ -887,7 +894,11 @@ export class BufferMemory {
   }
 
   private pointerValue(type: Extract<Type, { kind: 'pointer' }>, offset: number, value: object | undefined): Value {
-    if (!(value instanceof Pointer)) return type.size === 'slice' ? undefined : (value as Value);
+    if (!(value instanceof Pointer)) {
+      if (type.size !== 'slice') return value as Value;
+      if (value === NULL) throw new UnavailableOperation('pointer:nullSlice');
+      return undefined;
+    }
     const pointer = viewPointer(value, type.child, this.space);
     if (type.size !== 'slice') return pointer;
     return new Slice(pointer.target, pointer.index, this.readBits(offset + SLICE_LENGTH_BIT_OFFSET, 64));

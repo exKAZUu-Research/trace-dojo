@@ -15,20 +15,23 @@ type ReplacementPart = string | number | { name: string };
  * `x`, `$n` names a group, taking more digits while the number stays a group, and `${name}` a named group. An invalid
  * reference throws {@link ReplacementError} when a match first needs the replacement, as in Java.
  */
-export function javaReplacer(replacement: string): (...args: unknown[]) => string {
+export function javaReplacer(
+  replacement: string,
+  checkLength?: (length: number) => void
+): (...args: unknown[]) => string {
   let parts: ReplacementPart[] | undefined;
   return (...args) => {
     const hasGroups = typeof args.at(-1) === 'object' && args.at(-1) !== undefined;
     const groups = (hasGroups ? args.at(-1) : undefined) as Record<string, string | undefined> | undefined;
     const captures = args.slice(0, hasGroups ? -3 : -2) as (string | undefined)[];
     parts ??= parseReplacement(replacement, captures.length - 1, groups ? Object.keys(groups) : []);
-    return parts
-      .map((part) => {
-        if (typeof part === 'string') return part;
-        if (typeof part === 'number') return captures[part] ?? '';
-        return groups?.[part.name] ?? '';
-      })
-      .join('');
+    const segments = parts.map((part) => {
+      if (typeof part === 'string') return part;
+      if (typeof part === 'number') return captures[part] ?? '';
+      return groups?.[part.name] ?? '';
+    });
+    if (checkLength) checkLength(segments.reduce((length, segment) => length + segment.length, 0));
+    return segments.join('');
   };
 }
 

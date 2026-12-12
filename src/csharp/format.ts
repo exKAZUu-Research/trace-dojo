@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- The format module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
+import { exactDecimal } from '../interpreter/floatFormat';
 import { LIMITS } from '../interpreter/limits';
 import { CsDecimal } from './decimal';
 import { PendingException } from './numeric';
@@ -30,34 +31,12 @@ const invalidFormat = (): PendingException =>
 
 // ---- Digits ----
 
-// code-gauge-allow duplicateLines -- Each interpreter keeps its own copy of the digit extraction so its languages stay independent.
 /** The exact decimal digits of a double. */
 function exactDigits(value: number): Digits {
   const isNegative = value < 0 || Object.is(value, -0);
-  const magnitude = Math.abs(value);
-  if (magnitude === 0) return { digits: '', exponent: 0, isNegative };
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, magnitude);
-  const bits = view.getBigUint64(0);
-  const biasedExponent = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & 0xf_ff_ff_ff_ff_ff_ffn;
-  let exponent2: number;
-  if (biasedExponent === 0) {
-    exponent2 = -1074;
-  } else {
-    mantissa |= 1n << 52n;
-    exponent2 = biasedExponent - 1075;
-  }
-  let text: string;
-  let pointShift: number;
-  if (exponent2 >= 0) {
-    text = (mantissa << BigInt(exponent2)).toString();
-    pointShift = 0;
-  } else {
-    text = (mantissa * 5n ** BigInt(-exponent2)).toString();
-    pointShift = -exponent2;
-  }
-  return normalize(text, text.length - pointShift, isNegative);
+  if (value === 0) return { digits: '', exponent: 0, isNegative };
+  const { digits, point } = exactDecimal(value);
+  return { digits, exponent: point, isNegative };
 }
 
 function normalize(text: string, exponent: number, isNegative: boolean): Digits {

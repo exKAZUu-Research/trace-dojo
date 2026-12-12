@@ -1,30 +1,23 @@
 // code-gauge-allow-file fileNcss -- One native per method of the standard library.
-import {
-  exactCapacity,
-  keepVecCapacity,
-  reserveVec,
-  setIntoIterBuffer,
-  setVecCapacity,
-  vecCapacity,
-} from '../capacity';
+import { exactCapacity, keepVecCapacity, reserveVec, setVecCapacity, vecCapacity } from '../capacity';
 import { sliceRange } from '../compiler';
 import { normalize } from '../infer';
 import {
   cloneValue,
   compareValues,
-  copyValue,
+  copyRepresentation,
   needsCopy,
   testPartialOrder,
   valuesEqual,
-  withCloneResults,
+  withPartialClone,
 } from '../ops';
-import { MOVED, RustPanic } from '../runtime';
+import { dropEach, isProgramPanic, MOVED, RustPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import {
-  DONE,
   ElementPlace,
   type IterValue,
   RangeValue,
+  RawPtr,
   sliceBase,
   sliceGet,
   sliceItems,
@@ -35,23 +28,30 @@ import {
   UNIT_VALUE,
   type Value,
 } from '../values';
+import { heapIntoSortedVec, heapPop, heapPush, rebuildHeapTail } from './binaryHeap';
 import { allocVecElements, checkVecCapacity, extendRoom, repeatedLength, withCapacity } from './capacityNatives';
 import { cloneInto } from './cloning';
-import { dequeDrain, dequeIterator, dequeRange, dequeSlices, withDequeHead } from './dequeHead';
+import {
+  dequeDrain,
+  dequeIterator,
+  dequeRange,
+  dequeSliceCapacity,
+  dequeSlices,
+  resetDequeHead,
+  withDequeHead,
+} from './dequeHead';
+import { extendItems } from './extendItems';
 import {
   collectVec,
   extendedValue,
-  heapIntoSortedVec,
-  heapPop,
-  heapPush,
   isTrustedLen,
   nextForFold,
   nextOf,
   ownedIter,
-  rebuildHeapTail,
+  ownedVecIter,
   sliceIter,
 } from './iterators';
-import { layoutOf, sizeOf } from './layout';
+import { sizeOf } from './layout';
 import { checkedRangeBounds } from './ranges';
 import { chunksNative, groupedSlice, mutableSlice, splitSlice, windows } from './sliceIterators';
 import { compareByKey, dedupBy, lessByKey, lessByPartialOrd, sortByCachedKey, sortSlice } from './sorting';
@@ -65,6 +65,7 @@ import {
   type NativeContext,
   none,
   ok,
+  onPanic,
   option,
   ordering,
   panic,
@@ -80,14 +81,19 @@ function elemType(ctx: NativeContext): Type {
   return ctx.typeArgs[0];
 }
 
-function retainElements(items: Value[], keep: (item: ElementPlace) => boolean): Value {
+/** Keeps the elements `keep` takes, dropping each it rejects at once (`drop`), as std's `retain` does. */
+function retainElements(items: Value[], keep: (item: ElementPlace) => boolean, drop: (item: Value) => void): Value {
   keepVecCapacity(items, items.length);
   let write = 0;
   let read = 0;
   try {
-    for (; read < items.length; read++) {
-      if (keep(new ElementPlace(items, read))) swapOwnedElements(items, write++, read);
-      else items[read] = MOVED;
+    while (read < items.length) {
+      if (keep(new ElementPlace(items, read))) swapOwnedElements(items, write++, read++);
+      else {
+        const removed = items[read];
+        items[read++] = MOVED;
+        drop(removed);
+      }
     }
   } finally {
     if (write < read) {
@@ -137,7 +143,15 @@ function binarySearch(slice: Value, compare: (item: Value) => number): { found: 
   return { found: false, index: base + (order < 0 ? 1 : 0) };
 }
 
+/** A pointer to a slice's first element, which pointer arithmetic moves along the elements. */
+function elementPointer(slice: Value): RawPtr {
+  const { base, start } = sliceBase(slice);
+  return new RawPtr(new ElementPlace(base, start));
+}
+
 const sliceNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
+  as_ptr: ([self]) => elementPointer(deref(self)),
+  as_mut_ptr: ([self]) => elementPointer(deref(self)),
   len: ([self]) => BigInt(sliceLength(deref(self))),
   is_empty: ([self]) => sliceLength(deref(self)) === 0,
   first: ([self], ctx) => {
@@ -280,8 +294,8 @@ const sliceNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   rchunks_exact_mut: chunksNative(true, true, true),
   chunk_by: ([self, predicate], ctx) => groupedSlice(ctx, deref(self), predicate),
   fill: ([self, value], ctx) => fillSlice(ctx, deref(self), value, elemType(ctx)),
-  to_vec: ([self], ctx) => clonedItems(ctx, sliceItems(deref(self))),
-  to_owned: ([self], ctx) => clonedItems(ctx, sliceItems(deref(self))),
+  to_vec: ([self], ctx) => cloneValue({ kind: 'slice', elem: elemType(ctx) }, deref(self), ctx.span),
+  to_owned: ([self], ctx) => cloneValue({ kind: 'slice', elem: elemType(ctx) }, deref(self), ctx.span),
   into_vec: ([self]) => exactCapacity(sliceItems(deref(self))),
   rotate_left: ([self, mid], ctx) => {
     const slice = deref(self);
@@ -302,8 +316,9 @@ const sliceNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   repeat: ([self, n], ctx) => {
     const items = sliceItems(deref(self));
     const count = repeatedLength(ctx, items.length, n as bigint);
-    const length = allocVecElements(ctx, 0, count, sizeOf(elemType(ctx)));
-    return Array.from({ length }, (_, index) => copyValue(items[index % items.length]));
+    const type = elemType(ctx);
+    const length = allocVecElements(ctx, 0, count, sizeOf(type, ctx));
+    return Array.from({ length }, (_, index) => copyRepresentation(items[index % items.length], type));
   },
 };
 
@@ -350,8 +365,9 @@ function copyWithin(ctx: NativeContext, slice: Value, range: Value, dest: bigint
   const { base, start } = sliceBase(slice);
   const target = start + Number(dest);
   ctx.runtime.spend(count);
-  if (needsCopy(elemType(ctx))) {
-    const copied = base.slice(start + from, start + to).map(copyValue);
+  const type = elemType(ctx);
+  if (needsCopy(type)) {
+    const copied = base.slice(start + from, start + to).map((item) => copyRepresentation(item, type));
     for (const [offset, value] of copied.entries()) base[target + offset] = value;
   } else base.copyWithin(target, start + from, start + to);
   return UNIT_VALUE;
@@ -393,6 +409,7 @@ function reverseElements(items: Value[], start: number, end: number): void {
 function copyFrom(ctx: NativeContext, target: Value, source: Value, cloneType?: Type): Value {
   const items = sliceItems(source);
   const length = sliceLength(target);
+  const type = cloneType ?? elemType(ctx);
   const trivial = !cloneType || isTrivialClone(cloneType);
   if (items.length !== length) {
     panic(
@@ -404,7 +421,7 @@ function copyFrom(ctx: NativeContext, target: Value, source: Value, cloneType?: 
   }
   const { base, start } = sliceBase(target);
   for (const [index, item] of items.entries()) {
-    if (trivial) base[start + index] = copyValue(item);
+    if (trivial) base[start + index] = copyRepresentation(item, type);
     else cloneInto(ctx, cloneType, new ElementPlace(base, start + index), item);
   }
   return UNIT_VALUE;
@@ -440,12 +457,6 @@ function isTrivialClone(type: Type): boolean {
   }
 }
 
-/** Clones of a slice's elements, as a new `Vec` holds them. */
-function clonedItems(ctx: NativeContext, items: Value[]): Value[] {
-  ctx.runtime.allocate(items.length);
-  return withCloneResults(() => items.map((item) => cloneValue(elemType(ctx), item)));
-}
-
 function joinSlices(ctx: NativeContext, slices: Value, separator: Value): Value[] {
   const count = sliceLength(slices);
   const separatorSize = BigInt(sliceLength(separator));
@@ -455,18 +466,21 @@ function joinSlices(ctx: NativeContext, slices: Value, separator: Value): Value[
     length += BigInt(sliceLength(deref(sliceGet(slices, i))));
   }
   const elem = elemType(ctx);
-  const size = sizeOf(elem);
+  const size = sizeOf(elem, ctx);
   checkVecCapacity(ctx, 0, length, size);
   ctx.runtime.allocate(Number(length), length * BigInt(size));
-  const joined: Value[] = [];
-  return ctx.runtime.withRoots(joined, () => {
-    for (let i = 0; i < count; i++) {
-      ctx.runtime.spend();
-      if (i > 0) appendClones(ctx, joined, elem, separator);
-      appendClones(ctx, joined, elem, deref(sliceGet(slices, i)));
+  return withPartialClone(
+    () => elem,
+    false,
+    (joined) => {
+      for (let i = 0; i < count; i++) {
+        ctx.runtime.spend();
+        if (i > 0) appendClones(ctx, joined, elem, separator);
+        appendClones(ctx, joined, elem, deref(sliceGet(slices, i)));
+      }
+      return joined;
     }
-    return joined;
-  });
+  );
 }
 
 function appendClones(ctx: NativeContext, dest: Value[], elem: Type, source: Value): void {
@@ -485,6 +499,18 @@ function joinStrings(ctx: NativeContext, self: Value, sep: Value): string {
   return parts.join(separator);
 }
 
+function dropOne(ctx: NativeContext): (item: Value) => void {
+  return (item) => dropRemoved(ctx, [item]);
+}
+
+function dropRemoved(ctx: NativeContext, removed: Value[]): void {
+  ctx.interp.dropper.dropElements(removed, elemType(ctx));
+}
+
+function truncateElements(ctx: NativeContext, items: Value[], length: number): void {
+  ctx.interp.dropper.truncateElements(items, length, elemType(ctx));
+}
+
 const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   new: () => [],
   from_iter: ([iter], ctx) => collectVec(ctx, deref(iter) as IterValue, ctx.typeArgs[1], elemType(ctx)),
@@ -501,6 +527,7 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     const items = vec(self);
     const position = Number(index as bigint);
     if (position > items.length) {
+      ctx.discardedArgs = [2];
       panic(ctx, `insertion index (is ${index as bigint}) should be <= len (is ${items.length})`);
     }
     ctx.runtime.allocate(1);
@@ -526,14 +553,12 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     swapOwnedElements(items, position, items.length - 1);
     return items.pop();
   },
-  truncate: ([self, len]) => {
-    const items = vec(self);
-    const length = Number(len as bigint);
-    if (length < items.length) items.length = length;
+  truncate: ([self, len], ctx) => {
+    truncateElements(ctx, vec(self), Number(len as bigint));
     return UNIT_VALUE;
   },
-  clear: ([self]) => {
-    vec(self).length = 0;
+  clear: ([self], ctx) => {
+    truncateElements(ctx, vec(self), 0);
     return UNIT_VALUE;
   },
   extend: ([self, iter], ctx) => {
@@ -541,20 +566,31 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     const iterator = deref(iter) as IterValue;
     const next = isTrustedLen(ctx.typeArgs[2]) ? nextForFold : nextOf;
     const convert = extendedValue(elemType(ctx), ctx.typeArgs[1]);
-    const room = extendRoom(ctx, items, iterator, ctx.typeArgs[2]);
-    for (;;) {
-      ctx.runtime.spend();
-      const item = next(iterator);
-      if (item === DONE) break;
-      room();
-      ctx.runtime.allocate(1);
-      items.push(convert(item));
-    }
-    return UNIT_VALUE;
+    return extendItems(
+      ctx,
+      iterator,
+      () => {
+        const room = extendRoom(ctx, items, iterator, ctx.typeArgs[2]);
+        return (item) => {
+          const value = onPanic(
+            ctx,
+            () => {
+              room();
+              ctx.runtime.allocate(1);
+              return convert(item);
+            },
+            () => ctx.interp.dropper.drop(item, ctx.typeArgs[1])
+          );
+          items.push(value);
+        };
+      },
+      next
+    );
   },
   extend_from_slice: ([self, other], ctx) => {
-    const items = vec(self);
-    for (const item of clonedItems(ctx, sliceItems(deref(other)))) items.push(item);
+    const source = deref(other);
+    ctx.runtime.allocate(sliceLength(source));
+    appendClones(ctx, vec(self), elemType(ctx), source);
     return UNIT_VALUE;
   },
   append: ([self, other]) => {
@@ -570,13 +606,34 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
     const [start, end] = checkedRangeBounds(ctx, range, items.length);
     return ownedIter(items.splice(start, end - start), elemType(ctx));
   },
-  retain: ([self, f], ctx) => retainElements(vec(self), (item) => deref(call(ctx, f, [item.get()])) as boolean),
-  retain_mut: ([self, f], ctx) => retainElements(vec(self), (item) => deref(call(ctx, f, [item])) as boolean),
-  dedup: ([self], ctx) => dedupBy(vec(self), (current, kept) => valuesEqual(elemType(ctx), current.get(), kept.get())),
-  dedup_by: ([self, f], ctx) => dedupBy(vec(self), (current, kept) => call(ctx, f, [current, kept]) as boolean),
-  dedup_by_key: ([self, f], ctx) => dedupBy(vec(self), compareByKey(ctx, f, valuesEqual)),
-  resize: ([self, newLen, value], ctx) =>
-    resizeVec(ctx, vec(self), newLen as bigint, (last) => (last ? value : cloneValue(elemType(ctx), value))),
+  retain: ([self, f], ctx) =>
+    retainElements(vec(self), (item) => deref(call(ctx, f, [item.get()])) as boolean, dropOne(ctx)),
+  retain_mut: ([self, f], ctx) =>
+    retainElements(vec(self), (item) => deref(call(ctx, f, [item])) as boolean, dropOne(ctx)),
+  dedup: ([self], ctx) =>
+    dedupBy(vec(self), (current, kept) => valuesEqual(elemType(ctx), current.get(), kept.get()), dropOne(ctx)),
+  dedup_by: ([self, f], ctx) =>
+    dedupBy(vec(self), (current, kept) => call(ctx, f, [current, kept]) as boolean, dropOne(ctx)),
+  dedup_by_key: ([self, f], ctx) => dedupBy(vec(self), compareByKey(ctx, f, valuesEqual), dropOne(ctx)),
+  resize: ([self, newLen, value], ctx) => {
+    const items = vec(self);
+    let transferred = false;
+    try {
+      resizeVec(ctx, items, newLen as bigint, (last) => {
+        if (!last) return cloneValue(elemType(ctx), value);
+        transferred = true;
+        return value;
+      });
+    } catch (error) {
+      if (!transferred && isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        dropRemoved(ctx, [value]);
+      }
+      throw error;
+    }
+    if (!transferred) dropRemoved(ctx, [value]);
+    return UNIT_VALUE;
+  },
   resize_with: ([self, newLen, f], ctx) => resizeVec(ctx, vec(self), newLen as bigint, () => call(ctx, f, [])),
   split_off: ([self, at], ctx) => {
     const items = vec(self);
@@ -590,20 +647,14 @@ const vecNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> =
   into_boxed_slice: ([self]) => exactCapacity(vec(self)),
   is_empty: ([self]) => vec(self).length === 0,
   len: ([self]) => BigInt(vec(self).length),
-  into_iter: ([self], ctx) => {
-    const items = vec(self);
-    const iter = ownedIter(items, elemType(ctx));
-    const elem = layoutOf(elemType(ctx));
-    setIntoIterBuffer(iter, vecCapacity(items, items.length, elem.size), elem);
-    return iter;
-  },
+  into_iter: ([self], ctx) => ownedVecIter(vec(self), elemType(ctx)),
 };
 
 function resizeVec(ctx: NativeContext, items: Value[], newLen: bigint, create: (last: boolean) => Value): Value {
   const additional = newLen - BigInt(items.length);
-  if (additional < 0n) items.length = Number(newLen);
+  if (additional < 0n) truncateElements(ctx, items, Number(newLen));
   else if (additional > 0n) {
-    const length = items.length + allocVecElements(ctx, items.length, additional, sizeOf(elemType(ctx)));
+    const length = items.length + allocVecElements(ctx, items.length, additional, sizeOf(elemType(ctx), ctx));
     while (items.length < length) {
       ctx.runtime.spend();
       items.push(create(items.length === length - 1));
@@ -640,7 +691,7 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
       libraryPanic(ctx, '`at` out of bounds', 'alloc/src/collections/vec_deque/mod.rs:2672:9');
     }
     const count = items.length - Number(index);
-    ctx.runtime.allocate(count, BigInt(count) * BigInt(sizeOf(elemType(ctx))));
+    ctx.runtime.allocate(count, BigInt(count) * BigInt(sizeOf(elemType(ctx), ctx)));
     const tail = items.splice(Number(index));
     setVecCapacity(tail, count);
     return tail;
@@ -653,23 +704,28 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   get_mut: ([self, index], ctx) => sliceNatives.get_mut([self, index], ctx),
   len: ([self]) => BigInt(vec(self).length),
   is_empty: ([self]) => vec(self).length === 0,
-  clear: ([self]) => {
-    vec(self).length = 0;
+  clear: ([self], ctx) => {
+    vecNatives.clear([self], ctx);
+    resetDequeHead(vec(self));
     return UNIT_VALUE;
   },
   contains: ([self, x], ctx) => sliceNatives.contains([self, x], ctx),
-  iter: ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'ref'),
+  iter: ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'ref'),
   range: ([self, range], ctx) => {
     const items = vec(self);
     const [start, end] = checkedRangeBounds(ctx, range, items.length);
-    return dequeRange(items, dequeCapacity(items, ctx), start, end);
+    return dequeRange(items, dequeSliceCapacity(ctx, items, elemType(ctx)), start, end);
   },
-  iter_mut: ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'mut'),
-  as_slices: ([self], ctx) => dequeSlices(vec(self), dequeCapacity(vec(self), ctx)),
+  iter_mut: ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'mut'),
+  as_slices: ([self], ctx) => {
+    const items = vec(self);
+    return dequeSlices(items, dequeSliceCapacity(ctx, items, elemType(ctx)));
+  },
   insert: ([self, index, value], ctx) => {
     const items = vec(self);
     const position = Number(index as bigint);
     if (position > items.length) {
+      ctx.discardedArgs = [2];
       libraryPanic(ctx, 'index out of bounds', 'alloc/src/collections/vec_deque/mod.rs:2564:9');
     }
     ctx.runtime.allocate(1);
@@ -683,8 +739,8 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
     return some(ctx, items.splice(position, 1)[0]);
   },
   extend: ([self, iter], ctx) => vecNatives.extend([self, iter], ctx),
-  retain: ([self, f], ctx) => retainDeque(vec(self), (item) => deref(call(ctx, f, [item.get()])) as boolean),
-  retain_mut: ([self, f], ctx) => retainDeque(vec(self), (item) => deref(call(ctx, f, [item])) as boolean),
+  retain: ([self, f], ctx) => retainDeque(ctx, vec(self), (item) => deref(call(ctx, f, [item.get()])) as boolean),
+  retain_mut: ([self, f], ctx) => retainDeque(ctx, vec(self), (item) => deref(call(ctx, f, [item])) as boolean),
   truncate: ([self, len], ctx) => vecNatives.truncate([self, len], ctx),
   swap: ([self, a, b], ctx) => {
     const items = vec(self);
@@ -702,17 +758,22 @@ const dequeNatives: Record<string, (args: Value[], ctx: NativeContext) => Value>
   drain: ([self, range], ctx) => {
     const items = vec(self);
     const [start, end] = checkedRangeBounds(ctx, range, items.length);
-    return dequeDrain(items, start, end, dequeCapacity(items, ctx), elemType(ctx));
+    const capacity = start !== end && start < items.length - end ? dequeCapacity(items, ctx) : 0;
+    return dequeDrain(items, start, end, capacity, elemType(ctx));
   },
-  into_iter: ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'value'),
+  into_iter: ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'value'),
 };
 
-function retainDeque(items: Value[], keep: (item: ElementPlace) => boolean): Value {
+/**
+ * `VecDeque::retain`: the kept elements move to the front by swaps, and those it rejects, left behind, go at the end
+ * in their places, as std truncates them; a panic in the predicate leaves every element in the deque.
+ */
+function retainDeque(ctx: NativeContext, items: Value[], keep: (item: ElementPlace) => boolean): Value {
   let retained = 0;
   for (let read = 0; read < items.length; read++) {
     if (keep(new ElementPlace(items, read))) swapOwnedElements(items, retained++, read);
   }
-  items.length = retained;
+  truncateElements(ctx, items, retained);
   return UNIT_VALUE;
 }
 
@@ -729,7 +790,7 @@ function rotateDeque(ctx: NativeContext, items: Value[], amount: bigint, right: 
 }
 
 function dequeCapacity(items: Value[], ctx: NativeContext): number {
-  return vecCapacity(items, items.length, sizeOf(elemType(ctx)));
+  return vecCapacity(items, items.length, sizeOf(elemType(ctx), ctx));
 }
 
 const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
@@ -738,7 +799,7 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
   with_capacity: () => [],
   push: ([self, item], ctx) => {
     ctx.runtime.allocate(1);
-    heapPush(vec(self), item, elemType(ctx));
+    heapPush(ctx, vec(self), item, elemType(ctx));
     return UNIT_VALUE;
   },
   pop: ([self], ctx) => {
@@ -749,15 +810,14 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
   peek: ([self], ctx) => option(ctx, vec(self)[0], vec(self).length > 0),
   len: ([self]) => BigInt(vec(self).length),
   is_empty: ([self]) => vec(self).length === 0,
-  clear: ([self]) => {
-    vec(self).length = 0;
-    return UNIT_VALUE;
-  },
+  clear: ([self], ctx) => vecNatives.clear([self], ctx),
   iter: ([self]) => sliceIter(vec(self), false),
   into_vec: ([self]) => vec(self),
   into_sorted_vec: ([self], ctx) => {
-    const items = vec(self);
-    return heapIntoSortedVec(items, elemType(ctx));
+    ctx.discardedArgs = [0];
+    const items = heapIntoSortedVec(ctx, vec(self), elemType(ctx));
+    ctx.discardedArgs = undefined;
+    return items;
   },
   extend: ([self, iter], ctx) => {
     const items = vec(self);
@@ -766,10 +826,10 @@ const heapNatives: Record<string, (args: Value[], ctx: NativeContext) => Value> 
     try {
       vecNatives.extend([self, iter], ctx);
     } catch (error) {
-      if (error instanceof RustPanic) rebuildHeapTail(items, start, type);
+      if (isProgramPanic(error)) rebuildHeapTail(ctx, items, start, type);
       throw error;
     }
-    rebuildHeapTail(items, start, type);
+    rebuildHeapTail(ctx, items, start, type);
     return UNIT_VALUE;
   },
   into_iter: ([self], ctx) => ownedIter(vec(self), elemType(ctx)),
@@ -786,14 +846,14 @@ function appendHeap(ctx: NativeContext, destination: Value, source: Value): Valu
   if (from.length === 0) return UNIT_VALUE;
   const start = into.length;
   const elem = elemType(ctx);
-  const size = sizeOf(elem);
+  const size = sizeOf(elem, ctx);
   checkVecCapacity(ctx, start, BigInt(from.length), size);
   reserveVec(into, start, from.length, size);
   ctx.runtime.allocate(from.length);
   keepVecCapacity(from, from.length);
   for (const item of from) into.push(item);
   from.length = 0;
-  rebuildHeapTail(into, start, elem);
+  rebuildHeapTail(ctx, into, start, elem);
   return UNIT_VALUE;
 }
 
@@ -805,21 +865,35 @@ for (const [name, native] of Object.entries(dequeTracked)) natives[`VecDeque<_>:
 for (const [name, native] of Object.entries(withCapacity(heapNatives))) natives[`BinaryHeap<_>::${name}`] = native;
 natives['BinaryHeap<_>::append'] = ([self, other], ctx) => appendHeap(ctx, self, other);
 natives['[_]::into_iter'] = ([self], ctx) => ownedIter(sliceItems(deref(self)), elemType(ctx));
+// Since edition 2024, `Box<[T]>` iterates its elements by value, as an array does.
+natives['Box<[_]>::into_iter'] = natives['[_]::into_iter'];
 natives['[_]::map'] = ([self, f], ctx) => {
   const items = sliceItems(deref(self));
   // The callback owns each element it is given, so the consumed array no longer holds it.
   const moves = !ctx.interp.checker.solver.isCopy(elemType(ctx));
-  return callForEach(ctx, items, (item, index) => {
-    if (moves) items[index] = MOVED;
-    return call(ctx, f, [item]);
-  });
+  return callForEach(
+    ctx,
+    items,
+    (item, index) => {
+      if (moves) items[index] = MOVED;
+      return call(ctx, f, [item]);
+    },
+    (outputs) => {
+      dropEach(outputs, (value) => ctx.interp.dropper.drop(value, ctx.typeArgs[1]), ctx.frame);
+      if (moves) dropEach(items, (value) => ctx.interp.dropper.drop(value, elemType(ctx)), ctx.frame);
+    }
+  );
 };
 natives['&[_]::into_iter'] = ([self]) => sliceIter(deref(self), false);
 natives['&mut [_]::into_iter'] = ([self]) => sliceIter(deref(self), true);
 natives['&Vec<_>::into_iter'] = ([self]) => sliceIter(deref(self), false);
 natives['&mut Vec<_>::into_iter'] = ([self]) => sliceIter(deref(self), true);
-natives['&VecDeque<_>::into_iter'] = ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'ref');
-natives['&mut VecDeque<_>::into_iter'] = ([self], ctx) => dequeIterator(vec(self), elemType(ctx), 'mut');
+natives['&Box<[_; N]>::into_iter'] = natives['&[_]::into_iter'];
+natives['&mut Box<[_; N]>::into_iter'] = natives['&mut [_]::into_iter'];
+natives['&Box<[_]>::into_iter'] = natives['&[_]::into_iter'];
+natives['&mut Box<[_]>::into_iter'] = natives['&mut [_]::into_iter'];
+natives['&VecDeque<_>::into_iter'] = ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'ref');
+natives['&mut VecDeque<_>::into_iter'] = ([self], ctx) => dequeIterator(ctx, vec(self), elemType(ctx), 'mut');
 natives['&BinaryHeap<_>::into_iter'] = ([self]) => sliceIter(deref(self), false);
 natives['[String]::join'] = ([self, sep], ctx) => joinStrings(ctx, self, sep);
 natives['[String]::concat'] = ([self], ctx) => joinStrings(ctx, self, '');

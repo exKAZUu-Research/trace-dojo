@@ -1,10 +1,12 @@
-import type { VISIBILITY_KEYWORDS } from './ast';
-import type { FunctionContext, ReceiverSymbol } from './compilerBase';
-import type { Frame, FunctionInfo, Invoker } from './runtime';
+import type { Annotation, VISIBILITY_KEYWORDS } from './ast';
+import type { FunctionContext, ReceiverSymbol, Scope } from './compilerBase';
+import type { FileContext } from './compilerCore';
+import type { Frame, FunctionInfo, Invoker, SuspendInvoker } from './runtime';
 import type { ClassType, KType } from './types';
-import type { Value } from './values';
+import type { KObject, Value } from './values';
 
 export type Visibility = (typeof VISIBILITY_KEYWORDS)[number];
+export type DeprecationLevel = 'WARNING' | 'ERROR' | 'HIDDEN';
 
 export class TypeParameterSymbol {
   bounds: KType[] = [];
@@ -18,20 +20,50 @@ export class TypeParameterSymbol {
   ) {}
 }
 
+/** A `typealias`, which stands for its expansion with its type parameters replaced by the arguments of a use. */
+export class TypeAliasSymbol {
+  typeParameters: TypeParameterSymbol[] = [];
+  /** The type the alias stands for, resolved when first used. */
+  expansion: KType | undefined;
+  isResolving = false;
+  isLibrary = false;
+  visibility: Visibility = 'public';
+  deprecation: DeprecationLevel | undefined;
+  optInMarkers: ClassSymbol[] = [];
+
+  constructor(
+    readonly name: string,
+    readonly row: number,
+    /** Resolves the expansion in the scope of the declaration, after declaring the alias's type parameters. */
+    readonly resolve: () => { typeParameters: TypeParameterSymbol[]; expansion: KType }
+  ) {}
+}
+
 export type ClassSymbolKind = 'class' | 'interface' | 'object' | 'companion' | 'enum' | 'enumEntry';
+
+export interface DeclarationAnnotationEffects {
+  deprecation: DeprecationLevel | undefined;
+  optInMarkers: ClassSymbol[];
+}
 
 export interface EnumEntrySymbol {
   name: string;
   ordinal: number;
+  annotations?: DeclarationAnnotationEffects;
 }
 
 export class ClassSymbol {
+  /** For a class declared in a function body, the variable holding what its declaration made, which creating it reads. */
+  localEnv: VariableSymbol | undefined;
   typeParameters: TypeParameterSymbol[] = [];
   superclass: ClassType | undefined;
+  pendingSuperclass: ClassSymbol | undefined;
   interfaces: ClassType[] = [];
   readonly members = new Map<string, MemberSymbol[]>();
   readonly constructors: FunctionSymbol[] = [];
   readonly nested = new Map<string, ClassSymbol>();
+  /** For an enum class, the classes of its entries that have bodies, as `PLUS { ... }`, by the entries' names. */
+  readonly enumEntryClasses = new Map<string, ClassSymbol>();
   companion: ClassSymbol | undefined;
   enumEntries: EnumEntrySymbol[] = [];
   /** The subclasses of a sealed class, which `when` must cover to be exhaustive. */
@@ -45,7 +77,26 @@ export class ClassSymbol {
   isNative = false;
   /** Whether the class is a `fun interface`, which a lambda converts to. */
   isFunInterface = false;
+  samMethod: FunctionSymbol | undefined;
+  /** Whether the class is declared in a function body, which `KClass.qualifiedName` does not name. */
+  isLocal = false;
+  /** Whether the class is an object expression's, which has no name. */
+  isAnonymous = false;
+  /** Whether the class is an `annotation class`. */
+  isAnnotation = false;
+  /** The opt-in markers on the class, as `@Exp` of `@RequiresOptIn annotation class Exp`, which its uses need. */
+  optInMarkers: ClassSymbol[] = [];
+  /** The markers the class's code is opted in to: those its `@OptIn` names and those it carries. */
+  optIns: ClassSymbol[] = [];
+  /** Whether the class is `inner`, whose instances hold an instance of the class around it. */
+  isInner = false;
+  /** For an inner class, the slot of the field that holds the instance of the class around it. */
+  outerSlot: number | undefined;
+  /** The context in which an annotation class's metadata is resolved, including its imports. */
+  annotationOrigin: { annotations: Annotation[]; file: FileContext; scope: Scope } | undefined;
   visibility: Visibility = 'public';
+  deprecation: DeprecationLevel | undefined;
+  isPublishedApi = false;
   /** The number of fields each instance holds, its superclasses' first. */
   fieldCount = 0;
   /** The value of each field before its initializer runs: the JVM's default of its type (0, false, or null). */
@@ -56,9 +107,11 @@ export class ClassSymbol {
   readonly ownFields: PropertySymbol[] = [];
   /** Sets up a new instance: runs property initializers and `init` blocks after the superclass's constructor. */
   initialize: ((frame: Frame, instance: Value) => void) | undefined;
+  readEnumEntries?: (frame: Frame) => { values: KObject[]; entries?: KObject } | undefined;
   initializeEnumEntries: ((frame: Frame) => void) | undefined;
   row = 0;
   isLibrary = false;
+  isCommonSource = false;
   /** The name Kotlin's runtime messages use, such as `kotlin.String`; set with the package. */
   kotlinName: string;
   readonly type: ClassType;
@@ -81,7 +134,12 @@ export class ClassSymbol {
       cls: this,
       args: this.typeParameters.map((param) => ({ variance: 'inv', type: { kind: 'param', param, nullable: false } })),
       nullable: false,
+      outer: this.isInner ? this.outer?.selfType : undefined,
     };
+  }
+
+  get superclassSymbol(): ClassSymbol | undefined {
+    return this.superclass?.cls ?? this.pendingSuperclass;
   }
 
   get supertypes(): ClassType[] {
@@ -110,7 +168,17 @@ export class ClassSymbol {
   /** Whether the class is `other` or inherits from it. */
   isSubclassOf(other: ClassSymbol): boolean {
     if (this === other) return true;
-    return this.supertypes.some((type) => type.cls.isSubclassOf(other));
+    const visited = new Set<ClassSymbol>();
+    const pending: ClassSymbol[] = [this];
+    while (pending.length > 0) {
+      const cls = pending.pop()!;
+      if (cls === other) return true;
+      if (visited.has(cls)) continue;
+      visited.add(cls);
+      if (cls.superclassSymbol) pending.push(cls.superclassSymbol);
+      for (const type of cls.interfaces) pending.push(type.cls);
+    }
+    return false;
   }
 
   /** The member that runs for `member` on instances of this class. */
@@ -119,12 +187,15 @@ export class ClassSymbol {
   }
 }
 
+export type InlineParameterMode = 'inline' | 'crossinline';
+
 export interface ParameterSymbol {
   name: string;
   type: KType;
   hasDefault: boolean;
   defaultOwner?: FunctionSymbol;
   isVararg: boolean;
+  inlineMode?: InlineParameterMode;
   blocksNonlocalControl?: boolean;
   invokesExactlyOnce?: boolean;
   /** Computes the default value in the callee's frame, where the earlier parameters are set. */
@@ -155,6 +226,8 @@ interface MemberBase {
 export class FunctionSymbol implements MemberBase {
   readonly kind = 'function';
   owner: ClassSymbol | undefined;
+  /** For a function declared in a function body, the variable holding what its declaration made, which calls read. */
+  localEnv: VariableSymbol | undefined;
   extensionReceiver: KType | undefined;
   typeParameters: TypeParameterSymbol[] = [];
   params: ParameterSymbol[] = [];
@@ -165,11 +238,39 @@ export class FunctionSymbol implements MemberBase {
   isOpen = false;
   isOverride = false;
   isInline = false;
+  /**
+   * For a member extension, the index among the values a call passes of the instance of the class that declares it,
+   * which calls pass after the value arguments.
+   */
+  dispatchReceiverIndex: number | undefined;
+  /** Whether calls pass the type arguments of the function's reified type parameters after its arguments. */
+  passesTypeArguments = false;
+  /** The opt-in markers on the function, which its calls need. */
+  optInMarkers: ClassSymbol[] = [];
+  /** The markers the function's code is opted in to. */
+  optIns: ClassSymbol[] = [];
+  /** Whether the function is `suspend`, which only coroutines and other suspend functions call. */
+  isSuspend = false;
+  /** Runs a suspend function as a coroutine's step, which suspends where the generator yields. */
+  invokeSuspend: SuspendInvoker | undefined;
+  /**
+   * For an inline function, the version that a coroutine calls with lambdas that suspend: a suspend function with
+   * the same body, whose calls of its function parameters suspend where the lambdas do.
+   */
+  suspendVersion: FunctionSymbol | undefined;
+  /** Whether the function is the suspend version of an inline function. */
+  isSuspendVersion = false;
+  /** Whether the function is `tailrec`, whose calls of itself in tail position reuse its frame. */
+  isTailrec = false;
+  isJavaDefaultMethod = false;
+  positionalArgumentsOnly = false;
   resolvesByLambdaResult = false;
-  isDeprecatedError = false;
+  deprecation: DeprecationLevel | undefined;
+  isPublishedApi = false;
   isInfix = false;
   isOperator = false;
   isConstructor = false;
+  isImplicitPrimaryConstructor = false;
   /** Whether `// atomic` marks the function, so that its steps are part of its caller's. */
   isAtomic = false;
   overridden: MemberSymbol[] = [];
@@ -196,6 +297,8 @@ export class PropertySymbol implements MemberBase {
   type: KType | undefined;
   isVar = false;
   visibility: Visibility = 'public';
+  deprecation: DeprecationLevel | undefined;
+  isPublishedApi = false;
   isAbstract = false;
   isOpen = false;
   isOverride = false;
@@ -213,10 +316,24 @@ export class PropertySymbol implements MemberBase {
   set: ((frame: Frame, receiver: Value, value: Value) => void) | undefined;
   /** The value of a constant initializer, such as `0` in `var count = 0`, which a trace shows before it runs. */
   constantInitializer: Value | undefined;
+  constantSlot: number | undefined;
   /** The visibility of a `var`'s setter, such as `private set`. */
   setterVisibility: Visibility = 'public';
+  setterOptInMarkers: ClassSymbol[] = [];
+  /** The opt-in markers on the property, which its uses need. */
+  optInMarkers: ClassSymbol[] = [];
+  /** The markers the property's code is opted in to. */
+  optIns: ClassSymbol[] = [];
+  /** Whether the property is `lateinit`, whose read before its first assignment throws. */
+  isLateinit = false;
+  /** Whether the property is a `const val`, a compile-time constant. */
+  isConst = false;
 
   constructor(readonly name: string) {}
+}
+
+export function isTraceConstant(property: PropertySymbol): boolean {
+  return property.isConst || (!property.isVar && property.constantInitializer !== undefined);
 }
 
 export type MemberSymbol = FunctionSymbol | PropertySymbol;
@@ -240,7 +357,16 @@ export class VariableSymbol {
     | undefined;
   /** Whether the variable is a `val` declared without a value, which one assignment may give it later. */
   awaitsValue = false;
+  /** Whether the variable is a `lateinit var`, whose read before its first assignment throws. */
+  isLateinit = false;
+  inlineMode?: InlineParameterMode;
+  /**
+   * Whether the variable is a function parameter of an inline function's suspend version, whose calls suspend when
+   * the lambda passed suspends.
+   */
+  suspendInvocable = false;
   isParameter = false;
+  thisOf: ReceiverSymbol | undefined;
 
   constructor(
     readonly name: string,

@@ -12,7 +12,7 @@ import {
 } from './layout';
 import { memorySpace, spendMemory } from './memoryAccounting';
 import { sparseBytes } from './sparseBytes';
-import { arrayOf, type StructType, type Type, typeId, U8, U16, USIZE } from './types';
+import { arrayOf, projectedPointerType, type StructType, type Type, typeId, U8, U16, USIZE } from './types';
 import {
   Cell,
   ErrorValue,
@@ -43,11 +43,11 @@ export function rememberPointerType(pointer: Pointer, type: Type): void {
   if (!pointees.has(pointer)) pointees.set(pointer, { source: pointer, sourceType: type, type });
 }
 
-export function sliceLengthPointer(pointer: Pointer): Pointer {
+export function sliceHeaderPointer(pointer: Pointer, field: 'length' | 'pointer', type: Type): Pointer {
   const backing = memorySpace().typedViews.get(pointer.target.slots);
-  if (!backing) return pointer.project('length');
-  const offset = backing.offset(pointer.index) + SLICE_LENGTH_BIT_OFFSET;
-  return new Pointer(backing.memory.arrayView(USIZE, 1n, offset), 0);
+  if (!backing) return pointer.project(field);
+  const offset = backing.offset(pointer.index) + (field === 'length' ? SLICE_LENGTH_BIT_OFFSET : 0);
+  return new Pointer(backing.memory.arrayView(type, 1n, offset), 0);
 }
 
 export function viewPointer(pointer: Pointer, type: Type, space: BufferMemorySpace): Pointer {
@@ -412,8 +412,16 @@ function sourceLocation(pointer: Pointer, type: Type, offset: number): { storage
 }
 
 function scalarSourceLocation(pointer: Pointer, type: Type, offset: number): ReturnType<Pointer['storageLocation']> {
-  if (type.kind === 'pointer' && type.size === 'slice' && offset >= SLICE_LENGTH_BIT_OFFSET)
-    return scalarSourceLocation(sliceLengthPointer(pointer), USIZE, offset - SLICE_LENGTH_BIT_OFFSET);
+  if (type.kind === 'pointer' && type.size === 'slice') {
+    if (offset >= SLICE_LENGTH_BIT_OFFSET)
+      return scalarSourceLocation(
+        sliceHeaderPointer(pointer, 'length', USIZE),
+        USIZE,
+        offset - SLICE_LENGTH_BIT_OFFSET
+      );
+    const many = projectedPointerType(type, 'many', type.child, 0n);
+    return scalarSourceLocation(sliceHeaderPointer(pointer, 'pointer', many), many, offset);
+  }
   const location = pointer.storageLocation();
   const stride = memorySpace().memories.has(location.storage as Value[]) ? 1 : Math.max(1, sizeOf(type));
   return { storage: location.storage, index: location.index + offset / (8 * stride) };

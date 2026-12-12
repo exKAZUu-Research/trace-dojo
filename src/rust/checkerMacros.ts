@@ -1,13 +1,27 @@
 import type { FormatArgs, MacroCall, Span } from './ast';
 import type { Checker } from './checker';
 import { checkElements } from './checkerExpr';
-import { checkComparisonOperands } from './checkerOperators';
+import { checkComparisonOperands, rejectStaticMutBorrow } from './checkerOperators';
 import { traitInScope } from './checkerPaths';
-import { checkPattern } from './checkerPatterns';
+import { checkPattern, requireRefMutSource } from './checkerPatterns';
 import { requireMutablePlace } from './checkerPlaces';
 import { normalize } from './infer';
 import { compileError, resolveTypePath } from './items';
-import { BOOL, freshVar, NEVER, outputStream, resolve, shallow, type Type, typeToString, UNIT, USIZE } from './types';
+import { writeTarget, writtenType } from './natives/io';
+import {
+  BOOL,
+  type DerefKind,
+  freshVar,
+  intType,
+  NEVER,
+  outputStream,
+  resolve,
+  shallow,
+  type Type,
+  typeToString,
+  UNIT,
+  USIZE,
+} from './types';
 
 // code-gauge-allow functionNcss -- One case per kind of macro.
 export function checkMacro(c: Checker, macro: MacroCall, expected: Type | undefined): Type {
@@ -46,6 +60,7 @@ export function checkMacro(c: Checker, macro: MacroCall, expected: Type | undefi
     case 'matches': {
       const type = c.expr(macro.value, undefined);
       c.withScope(() => checkPattern(c, macro.pattern, type, 'move'));
+      requireRefMutSource(c, macro.pattern, macro.value);
       return BOOL;
     }
     case 'dbg': {
@@ -56,21 +71,52 @@ export function checkMacro(c: Checker, macro: MacroCall, expected: Type | undefi
 
 function writeMacro(c: Checker, macro: Extract<MacroCall, { kind: 'write' }>): Type {
   const target = normalize(shallow(c.expr(macro.target, undefined)));
-  const inner = target.kind === 'ref' ? normalize(shallow(target.target)) : target;
-  const isFormatter = inner.kind === 'adt' && inner.def.builtin === 'Formatter';
-  const isString = inner.kind === 'adt' && inner.def.builtin === 'String';
-  const stream = outputStream(inner);
-  if (!isFormatter && !isString && !stream) {
-    compileError(
-      macro.target.span,
-      `write! の書き込み先は、fmt::Formatter、String、標準出力、標準エラー出力のいずれかにしてください（${typeToString(resolve(target))} です）。`
-    );
-  }
-  if (isString || stream) checkWriterTrait(c, macro.target, stream ? 'io' : 'fmt');
-  const derefs = target.kind === 'ref' ? ([target.mutable ? 'mutRef' : 'ref'] as const) : [];
+  const derefs: DerefKind[] = [];
+  const written = writtenType(target, derefs);
+  const isFormatter = written.kind === 'adt' && written.def.builtin === 'Formatter';
+  const writer = writerTrait(c, written, macro.target.span);
+  if (!isFormatter && !writer) rejectWriteTarget(macro.target.span, target, written);
+  // A type parameter or a trait object reaches the trait's method without a `use`.
+  if (writer && written.kind !== 'param' && written.kind !== 'dyn') checkWriterTrait(c, macro.target, writer);
   requireMutablePlace(c, macro.target, 'write! で書き込む', derefs);
+  c.annotations.writers.set(macro.target, { type: written, derefs });
   if (macro.format) formatArgs(c, macro.format);
-  return c.program.builtinType('Result', [UNIT, c.program.builtinType(stream ? 'IoError' : 'FmtError')]);
+  return c.program.builtinType('Result', [UNIT, c.program.builtinType(writer === 'io' ? 'IoError' : 'FmtError')]);
+}
+
+/** The `Write` trait a `write!` writes by into a target other than a `Formatter`: `fmt` for a `String`, `io` for I/O. */
+function writerTrait(c: Checker, written: Type, span: Span): 'io' | 'fmt' | undefined {
+  if (written.kind === 'adt' && written.def.builtin === 'String') return 'fmt';
+  // `Vec<T>: io::Write` holds only for `u8`, which an element type not known yet becomes, as rustc infers it.
+  if (written.kind === 'adt' && written.def.builtin === 'Vec') {
+    const elem = normalize(shallow(written.args[0]));
+    if (elem.kind === 'var' && elem.v.literal !== 'float') c.unifier.tryUnify(elem, intType('u8'));
+  }
+  if (outputStream(written) ?? writeTarget(written)) return 'io';
+  return abstractWriter(c, written, span);
+}
+
+function rejectWriteTarget(span: Span, target: Type, written: Type): never {
+  // A writer known only by a trait other than `io::Write` or `fmt::Write`, or a `BufWriter` over a writer other than a
+  // file or a standard stream, is beyond what `write!` reaches here.
+  const bufWriter = written.kind === 'adt' && written.def.builtin === 'BufWriter';
+  if (written.kind === 'dyn' || written.kind === 'param' || written.kind === 'opaque' || bufWriter) {
+    compileError(span, `${typeToString(resolve(target))} への write! は、この採点環境では使えません。`);
+  }
+  return compileError(
+    span,
+    `write! の書き込み先は、fmt::Formatter、String、標準出力、標準エラー出力、File、BufWriter のいずれかにしてください（${typeToString(resolve(target))} です）。`
+  );
+}
+
+function abstractWriter(c: Checker, written: Type, span: Span): 'io' | 'fmt' | undefined {
+  if (written.kind !== 'dyn' && written.kind !== 'param') return undefined;
+  return (['io', 'fmt'] as const).find((module) => {
+    const write = resolveTypePath([module, 'Write'], c.program.std, span);
+    if (write.kind !== 'trait') return false;
+    if (written.kind === 'dyn') return written.trait.trait === write.def;
+    return c.solver.implements(written, { trait: write.def, args: [] }) === 'yes';
+  });
 }
 
 function checkWriterTrait(
@@ -94,6 +140,8 @@ function assertEqMacro(c: Checker, macro: Extract<MacroCall, { kind: 'assertEq' 
   );
   c.requireTrait(left, 'Debug', macro.left.span);
   c.requireTrait(right, 'Debug', macro.right.span);
+  // `assert_eq!` compares its operands by reference, as a format argument is read.
+  for (const operand of [macro.left, macro.right]) rejectStaticMutBorrow(c, operand, operand.span);
   if (macro.format) formatArgs(c, macro.format);
   return UNIT;
 }
@@ -130,6 +178,8 @@ function formatArgs(c: Checker, format: FormatArgs): void {
     if (typeof piece === 'string') continue;
     const arg = format.args[piece.arg];
     const type = arg.ty ?? c.expr(arg, undefined);
+    // A formatting macro borrows its arguments.
+    rejectStaticMutBorrow(c, arg, arg.span);
     c.requireTrait(type, 'Sized', arg.span);
     const trait = {
       display: 'Display',

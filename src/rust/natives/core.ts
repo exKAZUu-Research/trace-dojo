@@ -2,6 +2,7 @@ import { TURTLE_METHOD_NAMES, type TurtleState } from '../../interpreter/turtleW
 import { exactCapacity, madeString, sizeTable, StringGrowth } from '../capacity';
 import { DEFAULT_SPEC } from '../fmt';
 import { normalize } from '../infer';
+import { fieldTypes } from '../interpreter';
 import {
   castValue,
   cloneValue,
@@ -11,16 +12,19 @@ import {
   valuesEqual,
   valuesUnequal,
 } from '../ops';
-import { FmtFailure, ProcessExit, RustPanic } from '../runtime';
-import { intMax, type IntName, resolve, sameType, shallow, substitute as substituteType, type Type } from '../types';
+import { dropEach, FmtFailure, ProcessExit, RustPanic } from '../runtime';
+import { intMax, type IntName, resolve, sameType, shallow, type Type } from '../types';
 import { utf8Bytes, utf8Reader } from '../utf8';
 import {
+  CellBox,
+  DurationValue,
   DynValue,
   EnumValue,
   type FormatterValue,
   MapValue,
   type RangeValue,
   SetValue,
+  SharedBox,
   sliceItems,
   StringValue,
   StructValue,
@@ -28,29 +32,31 @@ import {
   type TurtleValue,
   UNIT_VALUE,
   type Value,
+  valueBeforeWrite,
+  WeakRef,
 } from '../values';
 import { intoStringBytes } from './capacityNatives';
 import { cloneFromDefault } from './cloning';
 import { collectInto } from './iterators';
-import { sizeOf } from './layout';
+import { checkedSizeOf, emptyTableEntrySize } from './layout';
 import {
   call,
   callForEach,
+  callOwnedCallback,
   define,
   deref,
   libraryPanic,
   type NativeContext,
   none,
   ok,
+  onPanic,
   option,
   ordering,
   panic,
   placeOf,
   some,
+  takeNativeArg,
 } from './support';
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Turtle
 
 function turtleOf(self: Value): TurtleState {
   return (deref(self) as TurtleValue).state;
@@ -121,9 +127,6 @@ export function turtleImplSource(): string {
   return `impl Turtle {\n    pub fn new() -> Turtle;\n    ${methods.join('\n    ')}\n}`;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Traits implemented by the standard library for every type that has them
-
 /**
  * The capacity `to_string` gives an integer's text: room for the most digits of a signed type (and its sign), and
  * exactly the text for an unsigned one, but 3 for `u8` and 4 for `i8`.
@@ -140,13 +143,16 @@ function selfType(ctx: NativeContext): Type {
   return ctx.typeArgs[0];
 }
 
-/** The default value of a type, as `Default::default` gives it. */
+// The orphan rules leave std's Default implementation as the only one for these receivers.
+const BUILTIN_DEFAULT_RECEIVERS = new Set<Type['kind']>(['array', 'tuple', 'int', 'float', 'bool', 'char']);
+
 export function defaultValue(ctx: NativeContext, type: Type): Value {
+  const t = normalize(shallow(type));
+  if (BUILTIN_DEFAULT_RECEIVERS.has(t.kind)) return builtinDefaultValue(ctx, t);
   const method = ctx.interp.program.traitDef('Default').methods.get('default')!;
   return ctx.interp.callFn(method, [type], [], undefined, ctx.span, ctx.frame);
 }
 
-// code-gauge-allow functionNcss -- One branch per type with a built-in default value.
 function builtinDefaultValue(ctx: NativeContext, type: Type): Value {
   ctx.runtime.spend();
   const t = normalize(shallow(type));
@@ -165,60 +171,106 @@ function builtinDefaultValue(ctx: NativeContext, type: Type): Value {
     }
     case 'tuple': {
       ctx.runtime.allocate(t.elems.length);
-      return callForEach(ctx, t.elems, (elem) => defaultValue(ctx, elem));
+      return defaultFields(ctx, t.elems);
     }
     case 'array': {
       ctx.runtime.allocate(t.len);
-      return callForEach(ctx, Array.from({ length: t.len }), () => defaultValue(ctx, t.elem));
+      return defaultFields(
+        ctx,
+        Array.from({ length: t.len }, () => t.elem)
+      );
     }
     case 'ref': {
       return normalize(shallow(t.target)).kind === 'slice' ? [] : '';
     }
     case 'adt': {
-      switch (t.def.builtin) {
-        case 'String': {
-          return '';
-        }
-        case 'Vec':
-        case 'VecDeque':
-        case 'BinaryHeap': {
-          return [];
-        }
-        case 'HashMap':
-        case 'BTreeMap': {
-          const map = new MapValue(t.def.builtin === 'BTreeMap');
-          sizeTable(map.entries.table, sizeOf({ kind: 'tuple', elems: t.args }));
-          return map;
-        }
-        case 'HashSet':
-        case 'BTreeSet': {
-          const set = new SetValue(t.def.builtin === 'BTreeSet');
-          sizeTable(set.entries.table, sizeOf(t.args[0]));
-          return set;
-        }
-        case 'Option': {
-          return none(ctx);
-        }
-        case 'Box': {
-          return defaultBoxValue(ctx, t.args[0]);
-        }
-        default: {
-          break;
-        }
-      }
-      const subst = new Map(t.def.params.map((param, index) => [param, t.args[index]]));
-      const defFields = t.def.variants[0].fields;
-      ctx.runtime.allocate(defFields.length);
-      const fields = callForEach(ctx, defFields, (field) => {
-        const fieldType = subst.size > 0 ? substituteType(field.type, subst) : field.type;
-        return defaultValue(ctx, fieldType);
-      });
-      return new StructValue(t.def, fields);
+      return adtDefaultValue(ctx, t);
     }
     default: {
       return undefined;
     }
   }
+}
+
+/** The default value of a struct or enum: std's own types', or one `#[derive(Default)]` gives. */
+// code-gauge-allow functionNcss -- One branch per type with a built-in default value.
+function adtDefaultValue(ctx: NativeContext, t: Type & { kind: 'adt' }): Value {
+  switch (t.def.builtin) {
+    case 'String':
+    case 'PathBuf': {
+      return '';
+    }
+    case 'Vec':
+    case 'VecDeque':
+    case 'BinaryHeap': {
+      return [];
+    }
+    case 'BTreeMap': {
+      return new MapValue(true);
+    }
+    case 'HashMap': {
+      const map = new MapValue(false);
+      sizeTable(map.entries.table, emptyTableEntrySize({ kind: 'tuple', elems: t.args }, ctx));
+      return map;
+    }
+    case 'BTreeSet': {
+      return new SetValue(true);
+    }
+    case 'HashSet': {
+      const set = new SetValue(false);
+      sizeTable(set.entries.table, emptyTableEntrySize(t.args[0], ctx));
+      return set;
+    }
+    case 'Option': {
+      return none(ctx);
+    }
+    case 'Box': {
+      return defaultBoxValue(ctx, t.args[0]);
+    }
+    case 'Duration': {
+      return new DurationValue(0n);
+    }
+    // As `new` of the inner type's default makes them.
+    case 'Rc':
+    case 'Arc': {
+      const inner = defaultBoxValue(ctx, t.args[0]);
+      ctx.interp.dropper.activate();
+      return new SharedBox(inner);
+    }
+    case 'Weak': {
+      return new WeakRef(undefined);
+    }
+    case 'Cell':
+    case 'RefCell':
+    case 'Mutex':
+    case 'RwLock': {
+      const inner = defaultValue(ctx, t.args[0]);
+      ctx.interp.dropper.activate();
+      return new CellBox(inner);
+    }
+    default: {
+      break;
+    }
+  }
+  if (t.def.kind === 'enum') return new EnumValue(t.def, t.def.defaultVariant ?? 0, []);
+  ctx.runtime.allocate(t.def.variants[0].fields.length);
+  return new StructValue(t.def, defaultFields(ctx, fieldTypes(t.def, t.args, 0)));
+}
+
+function defaultFields(ctx: NativeContext, types: Type[]): Value[] {
+  return callForEach(
+    ctx,
+    types,
+    (type) => defaultValue(ctx, type),
+    (values) => {
+      values.reverse();
+      dropEach(
+        values.entries(),
+        ([index, value]) => ctx.interp.dropper.drop(value, types[values.length - index - 1]),
+        ctx.frame
+      );
+    }
+  );
 }
 
 function defaultBoxValue(ctx: NativeContext, type: Type): Value {
@@ -236,12 +288,12 @@ function callOrd(ctx: NativeContext, name: 'max' | 'min', args: Value[]): Value 
 
 define({
   'Turtle::new': (args, ctx) => ctx.interp.turtleNew(args, ctx.span, ctx.frame),
-  'Clone::clone': ([self], ctx) => cloneValue(selfType(ctx), deref(self)),
+  'Clone::clone': ([self], ctx) => cloneValue(selfType(ctx), deref(self), ctx.span),
   'Clone::clone_from': ([self, source], ctx) => {
     cloneFromDefault(ctx, selfType(ctx), placeOf(self), source);
     return UNIT_VALUE;
   },
-  'ToOwned::to_owned': ([self], ctx) => cloneValue(selfType(ctx), deref(self)),
+  'ToOwned::to_owned': ([self], ctx) => cloneValue(selfType(ctx), deref(self), ctx.span),
   'ToString::to_string': ([self], ctx) => {
     try {
       return toStringValue(ctx, self);
@@ -286,28 +338,18 @@ define({
   'PartialOrd::gt': ([self, other], ctx) => testPartialOrder('gt', selfType(ctx), self, other, ctx.typeArgs[1]),
   'PartialOrd::ge': ([self, other], ctx) => testPartialOrder('ge', selfType(ctx), self, other, ctx.typeArgs[1]),
   'Ord::cmp': ([self, other], ctx) => ordering(ctx, compareValues(selfType(ctx), self, other) ?? 0),
-  'Ord::max': ([self, other], ctx) => (testPartialOrder('lt', selfType(ctx), other, self) ? self : other),
-  'Ord::min': ([self, other], ctx) => (testPartialOrder('lt', selfType(ctx), other, self) ? other : self),
-  'Ord::clamp': ([self, min, max], ctx) => {
-    const type = selfType(ctx);
-    if (!testPartialOrder('le', type, min, max)) {
-      // Integers report their bounds; other types assert.
-      const isInt = normalize(shallow(type)).kind === 'int';
-      panic(ctx, isInt ? `min > max. min = ${min as bigint}, max = ${max as bigint}` : 'assertion failed: min <= max');
-    }
-    if (testPartialOrder('lt', type, self, min)) return min;
-    if (testPartialOrder('gt', type, self, max)) return max;
-    return self;
-  },
+  'Ord::max': (args, ctx) => ordExtremum(ctx, args, true),
+  'Ord::min': (args, ctx) => ordExtremum(ctx, args, false),
+  'Ord::clamp': (args, ctx) => clampOwned(ctx, args),
   'Default::default': (_args, ctx) => builtinDefaultValue(ctx, selfType(ctx)),
   'From::from': ([value], ctx) => convert(ctx, value, ctx.typeArgs[1], selfType(ctx)),
   'Into::into': ([value], ctx) => ctx.interp.convertFrom(value, selfType(ctx), ctx.typeArgs[1], ctx.frame),
   'std::cmp::max': (args, ctx) => callOrd(ctx, 'max', args),
   'std::cmp::min': (args, ctx) => callOrd(ctx, 'min', args),
-  'std::cmp::max_by': ([a, b, f], ctx) => ((call(ctx, f, [a, b]) as EnumValue).variant === 2 ? a : b),
-  'std::cmp::min_by': ([a, b, f], ctx) => ((call(ctx, f, [a, b]) as EnumValue).variant === 2 ? b : a),
-  'std::cmp::max_by_key': ([a, b, f], ctx) => (secondKeyIsLess(ctx, a, b, f) ? a : b),
-  'std::cmp::min_by_key': ([a, b, f], ctx) => (secondKeyIsLess(ctx, a, b, f) ? b : a),
+  'std::cmp::max_by': (args, ctx) => cmpExtremum(ctx, args, true, false),
+  'std::cmp::min_by': (args, ctx) => cmpExtremum(ctx, args, false, false),
+  'std::cmp::max_by_key': (args, ctx) => cmpExtremum(ctx, args, true, true),
+  'std::cmp::min_by_key': (args, ctx) => cmpExtremum(ctx, args, false, true),
   'Box<[_]>::into_vec': ([self]) => exactCapacity(sliceItems(deref(self))),
   'Box<str>::into_string': ([self]) => textOf(self),
   'AsRef::as_ref': ([self], ctx) => {
@@ -318,30 +360,34 @@ define({
     const isBytes = target.kind === 'slice' && (typeof value === 'string' || value instanceof StringValue);
     return isBytes ? utf8Reader.bytesView(textOf(value), ctx.runtime) : value;
   },
-  'std::mem::size_of': (_args, ctx) => BigInt(sizeOf(ctx.typeArgs[0])),
+  'std::mem::size_of': (_args, ctx) => BigInt(checkedSizeOf(ctx.typeArgs[0], ctx)),
   'std::mem::swap': ([x, y]) => {
     const a = placeOf(x);
     const b = placeOf(y);
-    const value = a.get();
-    a.set(b.get());
+    const value = valueBeforeWrite(a);
+    a.set(valueBeforeWrite(b));
     b.set(value);
     return UNIT_VALUE;
   },
   'std::mem::replace': ([dest, src]) => {
     const place = placeOf(dest);
-    const old = place.get();
+    const old = valueBeforeWrite(place);
     place.set(src);
     return old;
   },
   'std::mem::take': ([dest], ctx) => {
     const place = placeOf(dest);
-    const old = place.get();
+    const old = valueBeforeWrite(place);
     place.set(defaultValue(ctx, ctx.typeArgs[0]));
     return old;
   },
-  'std::mem::drop': () => UNIT_VALUE,
+  'std::mem::drop': ([value], ctx) => {
+    ctx.interp.dropper.drop(value, ctx.typeArgs[0]);
+    return UNIT_VALUE;
+  },
   'std::convert::identity': ([x]) => x,
-  'std::process::exit': ([code]) => {
+  'std::process::exit': ([code], ctx) => {
+    ctx.runtime.exiting = true;
     throw new ProcessExit(Number(code as bigint));
   },
   'Box<_>::new': ([x]) => x,
@@ -382,7 +428,12 @@ define({
   'Formatter::fill': ([self]) => (deref(self) as FormatterValue).spec.fill,
   'Formatter::sign_plus': ([self]) => (deref(self) as FormatterValue).spec.sign === '+',
   'bool::then': ([self, f], ctx) => ((self as boolean) ? some(ctx, call(ctx, f, [])) : none(ctx)),
-  'bool::then_some': ([self, value], ctx) => ((self as boolean) ? some(ctx, value) : none(ctx)),
+  'bool::then_some': ([self, value], ctx) => {
+    if (self as boolean) return some(ctx, value);
+    // `false` drops the value it was given.
+    ctx.discardedArgs = [1];
+    return none(ctx);
+  },
   'RangeInclusive<_>::start': ([self]) => (deref(self) as RangeValue).start,
   'RangeInclusive<_>::end': ([self]) => (deref(self) as RangeValue).end,
   'Range<_>::contains': ([self, item], ctx) => rangeContains(ctx, deref(self) as RangeValue, item),
@@ -397,11 +448,83 @@ define({
   },
 });
 
+function ordExtremum(ctx: NativeContext, args: Value[], max: boolean): Value {
+  const type = selfType(ctx);
+  const [first, second] = args;
+  return selectOwned(ctx, args, [type, type], () => (testPartialOrder('lt', type, second, first) === max ? 0 : 1));
+}
+
+function clampOwned(ctx: NativeContext, args: Value[]): Value {
+  const type = selfType(ctx);
+  const [self, min, max] = args;
+  return selectOwned(ctx, args, [type, type, type], () => {
+    if (!testPartialOrder('le', type, min, max)) {
+      // Integers report their bounds; other types assert.
+      const isInt = normalize(shallow(type)).kind === 'int';
+      panic(ctx, isInt ? `min > max. min = ${min as bigint}, max = ${max as bigint}` : 'assertion failed: min <= max');
+    }
+    if (testPartialOrder('lt', type, self, min)) return 1;
+    if (testPartialOrder('gt', type, self, max)) return 2;
+    return 0;
+  });
+}
+
+function cmpExtremum(ctx: NativeContext, args: Value[], max: boolean, byKey: boolean): Value {
+  const [type, callbackType] = ctx.typeArgs;
+  const [first, second, callback] = args;
+  if (byKey) {
+    return selectOwned(ctx, args, [type, type, callbackType], () =>
+      secondKeyIsLess(ctx, first, second, callback) === max ? 0 : 1
+    );
+  }
+  return selectOwned(ctx, args, [type, type], () => {
+    const orderingType = ctx.interp.program.builtinType('Ordering');
+    const order = callOwnedCallback(ctx, takeNativeArg(args, 2), callbackType, [first, second], orderingType);
+    return ((order as EnumValue).variant === 2) === max ? 0 : 1;
+  });
+}
+
+function selectOwned(ctx: NativeContext, args: Value[], types: Type[], select: () => number): Value {
+  const { dropper } = ctx.interp;
+  const dropRemaining = (): void => {
+    if (!dropper.active) return;
+    const indices = types.length === 2 ? [1, 0] : [2, 1, 0];
+    dropEach(
+      indices,
+      (index) => {
+        const value = takeNativeArg(args, index);
+        ctx.runtime.withOutgoingRoot(value, () => dropper.drop(value, types[index]));
+      },
+      ctx.frame
+    );
+  };
+  const index = onPanic(ctx, select, dropRemaining);
+  const result = takeNativeArg(args, index);
+  return ctx.runtime.withOutgoingRoot(result, () =>
+    onPanic(
+      ctx,
+      () => {
+        dropRemaining();
+        return result;
+      },
+      () => dropper.drop(result, types[index])
+    )
+  );
+}
+
 function secondKeyIsLess(ctx: NativeContext, a: Value, b: Value, f: Value): boolean {
-  const second = call(ctx, f, [b]);
-  return ctx.runtime.withRoots([second], () => {
-    const first = call(ctx, f, [a]);
-    return ctx.runtime.withRoots([first], () => testPartialOrder('lt', ctx.typeArgs[2], second, first));
+  const keyType = ctx.typeArgs[2];
+  const dropKeys = (keys: Value[]): void =>
+    dropEach(keys.toReversed(), (key) => ctx.interp.dropper.drop(key, keyType), ctx.frame);
+  const keys = callForEach(ctx, [b, a], (item) => call(ctx, f, [item]), dropKeys);
+  return ctx.runtime.withRoots([keys], () => {
+    const less = onPanic(
+      ctx,
+      () => testPartialOrder('lt', keyType, keys[0], keys[1]),
+      () => dropKeys(keys)
+    );
+    dropKeys(keys);
+    return less;
   });
 }
 
@@ -434,8 +557,6 @@ function rangeContains(ctx: NativeContext, range: RangeValue, item: Value): bool
   return range.end === undefined || testPartialOrder(range.inclusive ? 'le' : 'lt', type, value, range.end);
 }
 
-/** `T::from(value)` for the conversions of the standard library. */
-// code-gauge-allow functionCognitiveComplexity -- Rust conversions select different rules for each destination type.
 export function convert(ctx: NativeContext, value: Value, from: Type, to: Type): Value {
   const source = normalize(shallow(from));
   const target = normalize(shallow(to));
@@ -444,37 +565,41 @@ export function convert(ctx: NativeContext, value: Value, from: Type, to: Type):
   if (target.kind === 'float' && source.kind === 'bool') return deref(value) ? 1 : 0;
   if (target.kind === 'int' || target.kind === 'float' || target.kind === 'char')
     return castValue(deref(value), target);
-  if (target.kind === 'adt') {
-    switch (target.def.builtin) {
-      case 'String': {
-        return source.kind === 'adt' && source.def.builtin === 'String' ? value : textOf(value);
-      }
-      case 'Vec': {
-        return convertToVec(ctx, value, source, target.args[0]);
-      }
-      case 'Option': {
-        return some(ctx, value);
-      }
-      case 'Box': {
-        return boxValue(ctx, value, source, normalize(shallow(target.args[0])));
-      }
-      case 'HashMap':
-      case 'BTreeMap':
-      case 'HashSet':
-      case 'BTreeSet':
-      case 'VecDeque':
-      case 'BinaryHeap': {
-        const elem = target.def.builtin.endsWith('Map')
-          ? ({ kind: 'tuple', elems: target.args } as Type)
-          : target.args[0];
-        return collectInto(ctx, [...(deref(value) as Value[])], target, elem);
-      }
-      default: {
-        break;
-      }
+  if (target.kind === 'adt') return convertToAdt(ctx, value, source, target);
+  return value;
+}
+
+/** A value converted into a std type by `From` (`String::from("a")`, `Vec::from([1])`, `Box::new` of a slice). */
+function convertToAdt(ctx: NativeContext, value: Value, source: Type, target: Type & { kind: 'adt' }): Value {
+  switch (target.def.builtin) {
+    case 'String':
+    case 'PathBuf': {
+      return source.kind === 'adt' && source.def.builtin === target.def.builtin ? value : textOf(value);
+    }
+    case 'Vec': {
+      return convertToVec(ctx, value, source, target.args[0]);
+    }
+    case 'Option': {
+      return some(ctx, value);
+    }
+    case 'Box': {
+      return boxValue(ctx, value, source, normalize(shallow(target.args[0])));
+    }
+    case 'HashMap':
+    case 'BTreeMap':
+    case 'HashSet':
+    case 'BTreeSet':
+    case 'VecDeque':
+    case 'BinaryHeap': {
+      const elem = target.def.builtin.endsWith('Map')
+        ? ({ kind: 'tuple', elems: target.args } as Type)
+        : target.args[0];
+      return collectInto(ctx, [...(deref(value) as Value[])], target, elem);
+    }
+    default: {
+      break;
     }
   }
-  return value;
 }
 
 function convertToVec(ctx: NativeContext, value: Value, source: Type, elem: Type): Value {

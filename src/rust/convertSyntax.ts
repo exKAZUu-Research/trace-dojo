@@ -1,29 +1,41 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 import { eastAsianWidth } from 'get-east-asian-width';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex } from '../interpreter/diagnostics';
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { Attributes, Block, Expr, Item, PathAst, Pattern, Span, TypeAst } from './ast';
+import { AttributeReader } from './convertAttributes';
+import { ExpansionRows } from './macroExpansions';
+import { MacroNames } from './macroNames';
 
 /** Reparses the tokens of a macro's arguments as Rust code, keeping their rows and columns. */
-export type Reparse = (text: string, convert: (root: Node) => unknown) => unknown;
+export type Reparse = (text: string, convert: (root: Node) => unknown, mode?: 'probe') => unknown;
 
 export function unavailable(span: Span, what: string): never {
-  throw new CompileError([{ row: span.row, message: `${what}は、この採点環境では使えません。` }]);
+  syntaxError(span, `${what}は、この採点環境では使えません。`);
 }
 
 export function syntaxError(span: Span, message: string): never {
-  throw new CompileError([{ row: span.row, message }]);
+  throw new CompileError([{ row: span.errorRow ?? span.row, message }]);
 }
 
-/** The state and the node helpers that every part of the conversion from the syntax tree to the AST shares. */
 export abstract class SyntaxConverter {
+  protected readonly expansionRows = new ExpansionRows();
   private readonly columns = new Map<number, SourceColumns>();
+  /** The names of the modules around the code being converted, which `module_path!` gives. */
+  protected readonly modulePath: string[] = [];
+  protected readonly attributes = new AttributeReader(
+    (node) => this.span(node),
+    (text, first) => this.reparseAttribute(text, first)
+  );
 
   constructor(
     source: string,
     protected readonly reparse: Reparse,
     /** Whether the source is the standard library's declarations, which may leave out bodies and values. */
-    protected readonly isStd = false
+    protected readonly isStd = false,
+    protected readonly budget?: ExecutionBudget,
+    protected readonly macroNames = new MacroNames(source)
   ) {
     for (const [row, line] of source.split('\n').entries()) {
       if (/[\t\u0080-\uFFFF]/.test(line)) this.columns.set(row, measureColumns(line));
@@ -33,6 +45,8 @@ export abstract class SyntaxConverter {
   abstract expr(node: Node): Expr;
   abstract pattern(node: Node): Pattern;
   abstract block(node: Node): Block;
+  /** A block whose `macro_rules!` definitions stay in scope after it. */
+  protected abstract blockIn(node: Node): Block;
   abstract type(node: Node): TypeAst;
   abstract typePath(node: Node): PathAst;
   abstract exprPath(node: Node): PathAst;
@@ -46,10 +60,43 @@ export abstract class SyntaxConverter {
     return { row, col: columns.scalars[column] + 1, displayCol: columns.display[column] + 1 };
   }
 
+  private reparseAttribute(text: string, first: Node): Node[] {
+    const at = this.span(first);
+    const row = at.errorRow ?? at.row;
+    const column = Math.max(0, first.startPosition.column - 2);
+    try {
+      const emitted = (root: Node): Node[] =>
+        root.tree
+          .rootNodeWithOffset(0, { row, column })
+          .namedChildren.flatMap((child) =>
+            child.type === 'attributed_declaration'
+              ? child.namedChildren.filter((part) => part.type === 'attribute_item')
+              : []
+          );
+      return this.reparse(`${text}\nstruct CfgAttr;`, this.expansionRows.convertingFrom(first, emitted, 2)) as Node[];
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      throw new CompileError(
+        error.diagnostics.map((diagnostic) => {
+          const index = diagnosticIndex(diagnostic);
+          const original =
+            index !== undefined && index >= 2 && index < text.length - 1
+              ? this.expansionRows.row(first, first.startIndex + index - 2)
+              : undefined;
+          return { ...diagnostic, row: original ?? row + diagnostic.row };
+        })
+      );
+    }
+  }
+
   protected onlyChild(node: Node): Node {
     const child = node.namedChildren.find((c) => !isComment(c));
     if (!child) syntaxError(this.span(node), '書き方に誤りがあります。');
     return child;
+  }
+
+  protected writtenIdentifier(node: Node): string {
+    return this.macroNames.written(this.identifier(node));
   }
 
   protected identifier(node: Node): string {
@@ -63,6 +110,26 @@ export abstract class SyntaxConverter {
       syntaxError(this.span(node), `${text} は名前に使えません。`);
     }
     return name;
+  }
+
+  /**
+   * The children of a list whose elements outer attributes may precede (fields, variants, parameters), each with its
+   * attributes, leaving out the elements that `#[cfg]` removes.
+   */
+  protected withAttributes(children: Node[], on: 'variant' | 'other' = 'other'): { node: Node; attrs: Attributes }[] {
+    const result: { node: Node; attrs: Attributes }[] = [];
+    let pending: Node[] = [];
+    for (const child of children) {
+      if (isComment(child)) continue;
+      if (child.type === 'attribute_item') {
+        pending.push(child);
+        continue;
+      }
+      const attrs = this.attributes.read(pending, on);
+      pending = [];
+      if (attrs) result.push({ node: child, attrs });
+    }
+    return result;
   }
 
   protected label(node: Node): string | undefined {
@@ -141,12 +208,23 @@ export function isComment(node: Node): boolean {
   const type = node.type;
   if (type === 'line_comment' || type === 'block_comment') return true;
   if (type !== 'attribute_item' && type !== 'inner_attribute_item') return false;
+  // An attribute with a comment before its path (`#[/// d allow(x)]`) is an attribute, not a comment.
+  if (node.namedChildren.some((child) => child.type === 'attribute')) return false;
   const comment = node.firstNamedChild;
   return comment !== null && (comment.type === 'line_comment' || comment.type === 'block_comment');
 }
 
-export function withoutDocAttributes(node: Node): Node {
-  if (node.type !== 'attributed_declaration' && node.type !== 'attributed_expression') return node;
-  const [child, other] = node.namedChildren.filter((part) => !isComment(part));
-  return child && !other ? withoutDocAttributes(child) : node;
+/**
+ * Splits an `attributed_declaration` or `attributed_expression` into the attributes and what they are on, which is the
+ * node itself when it has none.
+ */
+export function splitAttributes(node: Node): { attributes: Node[]; target: Node | undefined } {
+  if (node.type !== 'attributed_declaration' && node.type !== 'attributed_expression') {
+    return { attributes: [], target: node };
+  }
+  const parts = node.namedChildren.filter((part) => !isComment(part));
+  const attributes = parts.filter((part) => part.type === 'attribute_item');
+  const target = parts.find((part) => part.type !== 'attribute_item');
+  const inner = target ? splitAttributes(target) : { attributes: [], target: undefined };
+  return { attributes: [...attributes, ...inner.attributes], target: inner.target };
 }

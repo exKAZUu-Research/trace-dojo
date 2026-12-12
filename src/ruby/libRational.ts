@@ -1,9 +1,9 @@
+import { exactDecimalFraction } from '../interpreter/floatFormat';
 import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { formatFloat, rEquals, toFloat, toInt, tryImplicitConversion } from './conversions';
 import { coreMethod, def } from './define';
 import { floatDomainError, rubyError, typeError, zeroDivisionError } from './errors';
 import { exceptionOption } from './exceptionOption';
-import { exactDecimal } from './floatFormat';
 import { bigintRatio } from './floatMath';
 import { formatString } from './format';
 import { digest } from './hashes';
@@ -64,7 +64,7 @@ export function fractionOf(value: RObject): Fraction {
 /** A Float's exact value as a Rational, as `Float#to_r` gives it. */
 export function floatToRational(value: number): RObject {
   if (!Number.isFinite(value)) throw floatDomainError(formatFloat(value));
-  const { digits, scale } = exactDecimal(value);
+  const { digits, scale } = exactDecimalFraction(value);
   return makeRational(value < 0 ? -digits : digits, 10n ** BigInt(scale));
 }
 

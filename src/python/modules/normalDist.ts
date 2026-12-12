@@ -1,4 +1,5 @@
-import { fma, vectorNorm } from '../floatArithmetic';
+import { fma } from '../../interpreter/binaryFloat';
+import { vectorNorm } from '../floatArithmetic';
 import { pyHash } from '../hashing';
 import { importModule } from '../modules';
 import { floatRepr } from '../numbers';

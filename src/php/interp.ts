@@ -11,8 +11,9 @@ import {
   nativeIteratorSlot,
   placeOf,
 } from './assignment';
-import type { Arg, ClassDecl, ClassRef, Expr } from './ast';
+import type { Arg, ArrayItem, ClassDecl, ClassRef, Expr } from './ast';
 import { hasNullsafeReceiver } from './astAnalysis';
+import { reportGlobalConstantDeprecation } from './attributeEffects';
 import builtinNames from './builtinNames.json';
 import { lower } from './bytes';
 import {
@@ -354,7 +355,7 @@ export function evChain(e: Expr, discardResult = false): Chain {
       return cast(e.type, evOpcodeOperand(e.e));
     }
     case 'silence': {
-      return withSilence(runtime, () => ev(e.e));
+      return withSilence(runtime, () => ev(e.e, discardResult));
     }
     case 'clone': {
       return cloneExpression(e);
@@ -403,6 +404,14 @@ export function evChain(e: Expr, discardResult = false): Chain {
     case 'unsupported': {
       throwError('Error', e.what);
     }
+    case 'held': {
+      return e.v;
+    }
+    case 'yield':
+    case 'yieldFrom': {
+      // A generator runs `yield` only in the statement parts it suspends; elsewhere, as in a foreach target, it stops.
+      throw new UnsupportedFeatureError('この位置の yield');
+    }
   }
 }
 
@@ -422,11 +431,11 @@ function keepResult(mark: number, result: Chain, allowsReference?: boolean): Cha
 }
 
 export function withSilence<T>(runtime: Runtime, evaluate: () => T): T {
-  runtime.silence++;
+  const end = runtime.beginSilence();
   try {
     return evaluate();
   } finally {
-    runtime.silence--;
+    end();
   }
 }
 
@@ -579,6 +588,8 @@ function readPropertyOperand(object: Value, name: Value, row: number, mode: Read
       return null;
     });
   }
+  if (runtime.frame.constantExpression && object.cls.kind !== 'enum')
+    throwError('Error', 'Fetching properties on non-enums in constant expressions is not allowed');
   const key = toStr(name);
   runtime.row = row;
   if (mode === 'isset') return issetProp(object, key, runtime.frame.scope);
@@ -711,18 +722,25 @@ const compileTimeValues = { constant: new WeakMap<Expr, boolean>(), expression: 
 const scopedCompileTimeValues = { constant: new WeakMap<Expr, boolean>(), expression: new WeakMap<Expr, boolean>() };
 
 function arrayLiteral(e: Extract<Expr, { k: 'array' }>): PhpArray {
+  const state = startArrayLiteral(e);
+  for (const item of e.items) appendArrayLiteralItem(state, item);
+  return state.array;
+}
+
+export function startArrayLiteral(e: Extract<Expr, { k: 'array' }>): { array: PhpArray; initializerRow?: number } {
+  const frame = rt().frame;
+  const array = new PhpArray(undefined, e.items.length, e.mixedStorage);
+  frame.temporaries.push(array);
+  return { array, initializerRow: frame.scope ? e.initializerRow : (frame.initializerOpcodeRow ?? e.initializerRow) };
+}
+
+export function appendArrayLiteralItem(state: { array: PhpArray; initializerRow?: number }, item: ArrayItem): void {
   const runtime = rt();
   const frame = runtime.frame;
-  const array = new PhpArray(undefined, e.items.length, e.mixedStorage);
-  const initializerRow = frame.scope ? e.initializerRow : (frame.initializerOpcodeRow ?? e.initializerRow);
-  frame.temporaries.push(array);
-  for (const item of e.items) {
-    const mark = frame.temporaries.length;
-    if (item.spread) spreadInto(array, ev(item.value));
-    else insertArrayItem(array, item, initializerRow);
-    runtime.dropTemporaries(frame, mark);
-  }
-  return array;
+  const mark = frame.temporaries.length;
+  if (item.spread) spreadInto(state.array, ev(item.value));
+  else insertArrayItem(state.array, item, state.initializerRow);
+  runtime.dropTemporaries(frame, mark);
 }
 
 function insertArrayItem(
@@ -915,8 +933,6 @@ function* iterateObject(
 
 /** The constants that describe the machine running PHP, which differ between this grader and a learner's PHP. */
 const ENVIRONMENT_CONSTANTS = new Set([
-  'PHP_OS',
-  'PHP_OS_FAMILY',
   'PHP_BINARY',
   'PHP_BINDIR',
   'PHP_LIBDIR',
@@ -956,6 +972,7 @@ export function rejectUnsupportedConstant(name: string): void {
 export function deprecatedConstant(name: string, value: Value): Value {
   const message = constantDeprecation(name);
   if (message) deprecated(message);
+  reportGlobalConstantDeprecation(constantKey(name), name);
   return value;
 }
 
@@ -1094,7 +1111,7 @@ function resolveClassName(ref: ClassRef, initializer: boolean): string {
 }
 
 /** Evaluates the arguments of `new`, which PHP does after it has created the object. */
-function constructorArgs(cls: PhpClass, args: Arg[], row: number): ArgValue[] {
+export function constructorArgs(cls: PhpClass, args: Arg[], row: number): ArgValue[] {
   const constructor = cls.findMethod('__construct');
   const values = evalArgs(
     args,
@@ -1108,7 +1125,7 @@ function constructorArgs(cls: PhpClass, args: Arg[], row: number): ArgValue[] {
 
 const anonymousClasses = new WeakMap<object, PhpClass>();
 
-function anonymousClass(decl: ClassDecl, row: number): PhpClass {
+export function anonymousClass(decl: ClassDecl, row: number): PhpClass {
   let cls = anonymousClasses.get(decl);
   if (!cls) {
     cls = declareClass(decl, row);
@@ -1128,7 +1145,11 @@ function cloneExpression(e: Extract<Expr, { k: 'clone' }>): Value {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Keeps the ordered PHP cases together because each branch shares the same dispatch state.
-export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
+export function cloneObject(
+  original: PhpObject,
+  withValue?: Value,
+  prepareInternal?: (copy: PhpObject) => void
+): PhpObject {
   if (original.isResource)
     throwError('TypeError', 'clone(): Argument #1 ($object) must be of type object, resource given');
   if (!original.cls.isCloneable)
@@ -1136,7 +1157,7 @@ export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
   const runtime = rt();
   const scope = runtime.frame.scope;
   const cloneMethod = original.cls.findMethod('__clone');
-  if (cloneMethod && !canCall(cloneMethod, scope)) {
+  if (cloneMethod && !prepareInternal && !canCall(cloneMethod, scope)) {
     throwError(
       'Error',
       `Call to ${cloneMethod.visibility} method ${original.cls.name}::__clone() from ${scope ? `scope ${scope.name}` : 'global scope'}`
@@ -1144,7 +1165,7 @@ export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
   }
   const copy = runtime.newObject(original.cls);
   runtime.frame.temporaries.push(copy);
-  cloneObjectContents(original, copy);
+  cloneObjectContents(original, copy, prepareInternal);
   if (original.turtle) runtime.attachTurtle(copy, runtime.world.clone(original.turtle));
   copy.cloning = true;
   try {
@@ -1176,7 +1197,12 @@ export function cloneObject(original: PhpObject, withValue?: Value): PhpObject {
   return copy;
 }
 
-function cloneObjectContents(original: PhpObject, copy: PhpObject): void {
+function cloneObjectContents(original: PhpObject, copy: PhpObject, prepareInternal?: (copy: PhpObject) => void): void {
+  if (prepareInternal) {
+    copyCloneProperties(original, copy);
+    prepareInternal(copy);
+    return;
+  }
   const internal = original.internal as { cloneWithDefaults?: (copy: PhpObject) => unknown } | undefined;
   if (typeof internal?.cloneWithDefaults === 'function') {
     classesModule.initializeObjectProperties(copy);
@@ -1339,6 +1365,9 @@ function operate(op: string, left: Value, right: Value, pending?: PhpThrow): Val
 // code-gauge-allow functionNcss -- Keeps conversion, warning and allocation order visible for each PHP cast.
 export function cast(type: string, value: Value): Value {
   switch (type) {
+    case 'void': {
+      return null;
+    }
     case 'int': {
       return toInt(value);
     }

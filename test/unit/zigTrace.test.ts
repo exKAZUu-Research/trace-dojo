@@ -17,6 +17,26 @@ ${members}
 const withoutLines = (items: TraceItem[]): unknown[] =>
   items.map(({ line, callLines, ...item }) => ({ ...item, callDepth: callLines.length }));
 
+test('a trace can show an out-of-bounds slice until the program repairs its length', () => {
+  const program = `const std = @import("std");
+pub fn main() void {
+    var bytes = [_]u8{ 'A', 'B', 'C' };
+    var view: []u8 = &bytes;
+    view.ptr += 1;
+    view.len -= 1;
+    std.debug.print("{s}", .{view});
+}`;
+  const trace = traceProgram('zig', program, program);
+  expect(trace.traceItems.find(({ line }) => line === 5)?.vars.view).toBe('undefined');
+  expect(trace.traceItems.find(({ line }) => line === 6)?.vars.view).toBe('BC');
+  expect(trace).toMatchObject({ stderr: 'BC', uncaughtException: undefined });
+  const invalid = program.replace('view.len -= 1;', '');
+  expect(executeProgram('zig', invalid)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'Segmentation fault',
+  });
+});
+
 /** Programs that behave alike in both languages, so Zig must reproduce the Java interpreter's trace. */
 test.each([
   {
@@ -340,6 +360,33 @@ test('cyclic slice graphs render without changing execution or losing later step
   expect(recorded.traceItems.length).toBeGreaterThan(1);
 });
 
+test.each([
+  ['[*]Turtle', 'a.ptr + 1', 'view'],
+  ['[*c]Turtle', 'a.ptr + 1', 'view'],
+  ['[]Turtle', 'a[1..]', 'view.ptr'],
+  ['*[0]Turtle', 'a[1..1]', 'view'],
+])('turtles reachable from an interior %s stay on the board', (viewType, view, pointer) => {
+  const source = `const std = @import("std");
+fn make(allocator: std.mem.Allocator) !${viewType} {
+    const a = try allocator.alloc(Turtle, 2);
+    a[0] = Turtle.init(4, 5);
+    a[1] = Turtle.init(4, 4);
+    return ${view};
+}
+pub fn main(init: std.process.Init) !void {
+    const view = try make(init.gpa);
+    const p: ${viewType === '[*c]Turtle' ? '[*c]Turtle' : '[*]Turtle'} = ${pointer};
+    std.debug.print("{}", .{p[0].canMoveForward()});
+    (p - 1)[0].turnRight();
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result.stderr).toBe('false');
+  expect(result.finalTurtles).toEqual([
+    { x: 4, y: 5, color: '#', dir: 'E' },
+    { x: 4, y: 4, color: '#', dir: 'N' },
+  ]);
+});
+
 test('optional and error union wrappers preserve aggregate and pointer trace children', () => {
   const source = `const Node=struct{v:u8,next:?*Node=null};pub fn main()void{var a=Node{.v=1};var b=Node{.v=2,.next=&a};const o:?*Node=&a;const s:?Node=.{.v=3,.next=&b};const e:error{Oops}!Node=.{.v=4,.next=&a};_=.{&b,o,s,e};}`;
   const result = traceProgram('zig', source, source);
@@ -540,6 +587,226 @@ test('inline for quoted underscore captures retain actual answer binding steps',
   const result = traceProgram('zig', source, source);
   expect(result.traceItems.map((item) => item.line)).toEqual([0, 2, 3, 2, 3]);
   expect(result.traceItems.filter((item) => item.line === 2).map((item) => item.vars._)).toEqual([7, 7]);
+});
+
+test('comptime stores keep local values and inline captures in sync at each step', () => {
+  const source = `pub fn main() void {
+    comptime var n: ?u8 = 0;
+    n = 1;
+    inline while (n) |*p| {
+      p.* += 1;
+      const after = p.*;
+      if (after == 3) n = null;
+    }
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.filter((item) => item.line === 2 || item.line === 3).map((item) => item.vars.n)).toEqual([
+    0, 1,
+  ]);
+  expect(result.traceItems.filter((item) => item.line === 6)).toMatchObject([
+    { vars: { n: 2, after: 2 }, referenceVars: { p: { kind: 'value', value: 2 } } },
+    { vars: { n: 3, after: 3 }, referenceVars: { p: { kind: 'value', value: 3 } } },
+  ]);
+});
+
+test('comptime destructuring records newly declared and overwritten values together', () => {
+  const source = `pub fn main() void {
+    comptime var a, var b = [2]u8{1, 2};
+    comptime a, b = .{3, 4};
+    comptime {
+      a += 1;
+      a, b = .{5, 6};
+      b += 1;
+    }
+    _ = .{a, b};
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.slice(1, 6)).toMatchObject([
+    { line: 2, vars: { a: 1, b: 2 } },
+    { line: 3, vars: { a: 3, b: 4 } },
+    { line: 5, vars: { a: 4, b: 4 } },
+    { line: 6, vars: { a: 5, b: 6 } },
+    { line: 7, vars: { a: 5, b: 7 } },
+  ]);
+});
+
+test('compile-time block traces refresh aggregate-held aliases through calls and jumps', () => {
+  const source = `fn change(bytes: *[2]u8) void { bytes[0] = 'z'; }
+  pub fn main() void {
+    comptime var bytes = [2]u8{'a', 'b'};
+    comptime var holder = struct { view: ?[]const u8 }{ .view = &bytes };
+    const pointer = &holder;
+    comptime {
+      change(&bytes);
+    }
+    const result: u8 = comptime outer: {
+      @memset(bytes[1..], 'x');
+      break :outer 7;
+    };
+    holder.view = &bytes;
+    _ = .{bytes, holder, pointer, result};
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  const steps = result.traceItems.filter((item) => [5, 7, 10].includes(item.line));
+  expect(steps.map((item) => item.vars.bytes)).toEqual([
+    [97, 98],
+    [122, 98],
+    [122, 120],
+  ]);
+  const holders = ['ab', 'zb', 'zx'].map((value) => ({ kind: 'object', entries: { view: { kind: 'value', value } } }));
+  expect(steps.map((item) => item.referenceVars.holder)).toMatchObject(holders);
+  expect(steps.map((item) => item.referenceVars.pointer)).toMatchObject(holders);
+  expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });
+});
+
+test('a constant slice alias keeps effects in its statically known bounds', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var a: [2]u8 = .{4, 5};
+    var n: u8 = 0;
+    const s = a[(blk: { n += 1; break :blk 0; })..2];
+    a[0] = 6;
+    std.debug.print("{d} {d}", .{s[0], n});
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '6 1', finalVars: { n: 1 } });
+});
+
+test('inline while traces each compile-time condition before its body or else', () => {
+  const source = `const std = @import("std");
+  fn run(stop: bool) void {
+    comptime var n: u8 = 0;
+    const final = loop: inline while (comptime condition: {
+      n += 1;
+      break :condition n < 3;
+    }) {
+      if (stop) break :loop n;
+      std.debug.print("{d}", .{n});
+    } else n;
+    std.debug.print(":{d}/{d}|", .{final, n});
+  }
+  pub fn main() void { run(true); run(false); }`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: ':1/3|12:3/3|' });
+  expect(result.traceItems.filter((item) => item.line === 5 || item.line === 9)).toMatchObject([
+    { line: 5, vars: { n: 1, stop: true } },
+    { line: 5, vars: { n: 1 } },
+    { line: 9, vars: { n: 1 } },
+    { line: 5, vars: { n: 2 } },
+    { line: 9, vars: { n: 2 } },
+    { line: 5, vars: { n: 3 } },
+  ]);
+  expect(result.traceItems.filter((item) => item.line === 11)).toMatchObject([
+    { vars: { final: 1, n: 3, stop: true } },
+    { vars: { final: 3, n: 3, stop: false } },
+  ]);
+});
+
+test('an inline condition can jump to an enclosing block with its compile-time values intact', () => {
+  const source = `const std = @import("std");
+  fn run(stop: bool) void {
+    comptime var n: u8 = 0;
+    const selected = outer: {
+      inline while (check: {
+        if (stop) break :outer @as(u8, 9);
+        break :check comptime count: { n += 1; break :count n < 3; };
+      }) {}
+      break :outer @as(u8, 7);
+    };
+    std.debug.print("{d}/{d}|", .{selected, n});
+  }
+  pub fn main() void { run(true); run(false); }`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '9/3|7/3|' });
+  expect(result.traceItems.filter((item) => item.line === 11)).toMatchObject([
+    { vars: { n: 3, selected: 9, stop: true } },
+    { vars: { n: 3, selected: 7, stop: false } },
+  ]);
+});
+
+test('native memory calls trace grouped writes to their compile-time destinations', () => {
+  const source = `const std = @import("std");
+  pub fn main() void {
+    comptime var bytes = [_]u8{1, 2};
+    comptime var other: u8 = 9;
+    comptime {
+      std.mem.copyForwards(u8, &bytes, &[_]u8{3, 4});
+      std.mem.swap(u8, &bytes[0], &other);
+    }
+    _ = .{bytes, other};
+  }`;
+  const result = traceProgram('zig', source, source);
+  expect(result.uncaughtException).toBeUndefined();
+  expect(result.traceItems.filter((item) => item.line === 6 || item.line === 7)).toMatchObject([
+    { line: 6, vars: { bytes: [3, 4], other: 9 } },
+    { line: 7, vars: { bytes: [9, 4], other: 3 } },
+  ]);
+});
+
+test('inline calls trace each compile-time write in the calling frame', () => {
+  const source = `const std = @import("std");
+inline fn bump(p: *u8, delta: u8) void {
+    p.* += delta;
+}
+pub fn main() void {
+    comptime var n: u8 = 0;
+    bump(&n, 1);
+    @call(.always_inline, bump, .{&n, 2});
+    std.debug.print("{d}", .{n});
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result.stderr).toBe('3');
+  expect(result.traceItems.filter((item) => item.line === 7 || item.line === 8)).toMatchObject([
+    { line: 7, vars: { n: 1 } },
+    { line: 8, vars: { n: 3 } },
+  ]);
+});
+
+test('bulk writes update comptime storage and trace after their runtime operand effects', () => {
+  const source = `const std = @import("std");
+pub fn main() void {
+    comptime var bytes = [_]u8{1, 2, 3};
+    var order: u8 = 0;
+    @memset(dst: { order = order * 10 + 1; break :dst bytes[0..1]; },
+        fill: { order = order * 10 + 2; break :fill 4; });
+    @memcpy(bytes[1..2], &[_]u8{5});
+    @memmove(bytes[1..3], bytes[0..2]);
+    std.debug.print("{d}:{d}{d}{d}", .{order, bytes[0], bytes[1], bytes[2]});
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result).toMatchObject({ stderr: '12:445' });
+  expect(result.traceItems.filter((item) => [5, 7, 8].includes(item.line)).slice(-3)).toMatchObject([
+    { line: 5, vars: { bytes: [4, 2, 3], order: 12 } },
+    { line: 7, vars: { bytes: [4, 5, 3], order: 12 } },
+    { line: 8, vars: { bytes: [4, 4, 5], order: 12 } },
+  ]);
+});
+
+test.each(['[*]', '[*c]'])('inline loops preserve live turtles in earlier %s operands', (pointer) => {
+  const source = `const std = @import("std");
+fn place() ![1]${pointer}Turtle {
+    const a = try std.heap.page_allocator.alloc(Turtle, 2);
+    a[0] = Turtle.init(4, 5);
+    a[1] = Turtle.init(0, 0);
+    return .{a.ptr + 1};
+}
+fn check(t: Turtle) [1]bool { return .{t.canMoveForward()}; }
+pub fn main() !void {
+    const observer = Turtle.init(4, 4);
+    inline for (try place(), check(observer)) |p, clear| {
+        std.debug.print("{}|", .{clear});
+        (p - 1)[0].turnRight();
+    } else {
+        std.debug.print("{}", .{observer.canMoveForward()});
+    }
+}`;
+  const result = traceProgram('zig', source, source);
+  expect(result.stderr).toBe('false|true');
+  expect(result.traceItems.flatMap((step) => step.turtles)).toContainEqual({ x: 4, y: 5, color: '#', dir: 'E' });
+  expect(result.finalTurtles).toEqual([{ x: 4, y: 4, color: '#', dir: 'N' }]);
 });
 
 test('wide enum snapshots retain late names in scalars, arrays and optionals', () => {

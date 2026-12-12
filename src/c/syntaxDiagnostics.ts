@@ -1,7 +1,8 @@
-import type { Node, Parser } from '@willbooster/web-tree-sitter';
+import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
+import type { LanguageParser } from '../interpreter/treeSitter';
 import { C17_KEYWORDS } from './lexer';
 import {
   sizeofTypeFollowers,
@@ -12,7 +13,7 @@ import {
 } from './syntaxTokens';
 
 export function cSyntaxDiagnostics(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   root: Node,
   errors: SourceDiagnostic[],
@@ -87,14 +88,13 @@ interface RecoveryPosition {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- One callback tracks the parser versions and first recovery cycle while its logger is installed.
-function firstRecovery(parser: Parser, source: string, budget: ExecutionBudget): RecoveryPosition | undefined {
-  const previous = parser.getLogger();
+function firstRecovery(parser: LanguageParser, source: string, budget: ExecutionBudget): RecoveryPosition | undefined {
   const positions = new Map<string, { row: number; column: number }>();
   let failure: RecoveryPosition | undefined;
   let settled = false;
   // Branch-local failures are speculative; capture the parser's first resumed recovery cycle.
   // Tree-sitter's logger reports byte columns; this runtime supplies UTF-16 input.
-  parser.setLogger((message, isLex) => {
+  const tree = parser.parse(source, undefined, (message, isLex) => {
     if (settled || isLex) return;
     budget.spend();
     const process = /^process version:(\d+), .*row:(\d+), col:(\d+)/.exec(message);
@@ -109,13 +109,8 @@ function firstRecovery(parser: Parser, source: string, budget: ExecutionBudget):
       if (position) failure = position;
     }
   });
-  try {
-    const tree = parser.parse(source);
-    if (tree && !tree.rootNode.hasError) failure = undefined;
-    tree?.delete();
-  } finally {
-    parser.setLogger(previous ?? false);
-  }
+  if (tree && !tree.rootNode.hasError) failure = undefined;
+  tree?.delete();
   return failure;
 }
 
@@ -131,7 +126,7 @@ function nextToken(source: string, position: RecoveryPosition): { offset: number
 }
 
 function missingSemicolonRow(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   tokens: SourceToken[],
   failureOffset: number,

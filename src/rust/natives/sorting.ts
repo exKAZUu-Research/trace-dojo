@@ -1,14 +1,13 @@
 import { comparePartialValues, testPartialOrder } from '../ops';
-import { MOVED } from '../runtime';
+import { dropEach, isProgramPanic, MOVED } from '../runtime';
 import { type IntName, intType, type Type } from '../types';
 import { ElementPlace, sliceItems, sliceSet, UNIT_VALUE, type Value } from '../values';
 import { sizeOf } from './layout';
 import type { SortElement } from './sort/shared';
 import { stableSort } from './sort/stable';
 import { unstableSort } from './sort/unstable';
-import { call, callForEach, libraryPanic, type NativeContext } from './support';
+import { call, libraryPanic, type NativeContext } from './support';
 
-/** Sorts a slice in place as std's stable sort (`sort`) or unstable sort (`sort_unstable`) does. */
 export function sortSlice(
   ctx: NativeContext,
   slice: Value,
@@ -17,6 +16,7 @@ export function sortSlice(
   elementType = ctx.typeArgs[0]
 ): void {
   const items = sliceItems(slice);
+  if (items.length < 2) return;
   const sort = stable ? stableSort : unstableSort;
   const layout = sortElement(ctx, elementType);
   // The sort keeps elements in buffers of its own while it overwrites the array, so a copy holds them all throughout.
@@ -35,7 +35,7 @@ function charged(ctx: NativeContext, isLess: (a: Value, b: Value) => boolean): (
 }
 
 function sortElement(ctx: NativeContext, type: Type): SortElement {
-  return { size: sizeOf(type), isCopy: ctx.interp.checker.solver.isCopy(type) };
+  return { size: sizeOf(type, ctx), isCopy: ctx.interp.checker.solver.isCopy(type) };
 }
 
 function ordViolation(ctx: NativeContext): never {
@@ -46,7 +46,6 @@ function ordViolation(ctx: NativeContext): never {
   );
 }
 
-/** `a < b` by `PartialOrd`, as `sort` compares its elements. */
 export function lessByPartialOrd(type: Type): (a: Value, b: Value) => boolean {
   return (a, b) => testPartialOrder('lt', type, a, b);
 }
@@ -62,28 +61,61 @@ export function compareByKey(
   compare: (type: Type, a: Value, b: Value) => boolean
 ): (a: Value, b: Value) => boolean {
   const keyType = ctx.typeArgs[1];
-  return (a, b) => {
-    const first = call(ctx, f, [a]);
-    return ctx.runtime.withRoots([first], () => compare(keyType, first, call(ctx, f, [b])));
+  return (a, b) =>
+    withOwnedKeys(ctx, keyType, true, (keys) => {
+      keys.push(call(ctx, f, [a]));
+      keys.push(call(ctx, f, [b]));
+      return compare(keyType, keys[0], keys[1]);
+    });
+}
+
+function withOwnedKeys<T>(ctx: NativeContext, type: Type, reverse: boolean, use: (keys: Value[]) => T): T {
+  const keys: Value[] = [];
+  const release = (): void => {
+    if (reverse) keys.reverse();
+    dropEach(keys, (key) => ctx.interp.dropper.drop(key, type), ctx.frame);
   };
+  return ctx.runtime.withRoots([keys], () => {
+    let result: T;
+    try {
+      result = use(keys);
+    } catch (error) {
+      if (isProgramPanic(error)) {
+        ctx.runtime.noteLeaving(error);
+        release();
+      }
+      throw error;
+    }
+    release();
+    return result;
+  });
 }
 
 /**
  * Keeps an element unless `sameBucket(it, the last element kept)` says it repeats that one, as `Vec::dedup_by` does;
  * both reach the elements by `&mut`.
  */
-export function dedupBy(items: Value[], sameBucket: (current: ElementPlace, kept: ElementPlace) => boolean): Value {
+export function dedupBy(
+  items: Value[],
+  sameBucket: (current: ElementPlace, kept: ElementPlace) => boolean,
+  drop: (item: Value) => void
+): Value {
   if (items.length < 2) return UNIT_VALUE;
   let read = 1;
   let write = 1;
   try {
-    for (; read < items.length; read++) {
-      if (sameBucket(new ElementPlace(items, read), new ElementPlace(items, write - 1))) {
-        items[read] = MOVED;
+    while (read < items.length) {
+      const current = read;
+      const duplicate = sameBucket(new ElementPlace(items, current), new ElementPlace(items, write - 1));
+      read++;
+      if (duplicate) {
+        const removed = items[current];
+        items[current] = MOVED;
+        drop(removed);
       } else {
-        if (write < read) {
-          items[write] = items[read];
-          items[read] = MOVED;
+        if (write < current) {
+          items[write] = items[current];
+          items[current] = MOVED;
         }
         write++;
       }
@@ -103,29 +135,32 @@ export function sortByCachedKey(ctx: NativeContext, slice: Value, f: Value): voi
   const keyType = ctx.typeArgs[1];
   const items = [...sliceItems(slice)];
   if (items.length < 2) return;
-  const pairs = callForEach(ctx, items, (item, index) => [call(ctx, f, [item]), index]);
-  const pairType = (name: IntName): Type => ({ kind: 'tuple', elems: [keyType, intType(name)] });
-  const names: IntName[] = ['u8', 'u16', 'u32', 'usize'];
-  let index = 0;
-  while (
-    index < 3 &&
-    !(sizeOf(pairType(names[index])) < sizeOf(pairType(names[index + 1])) && items.length < 2 ** (8 << index))
-  ) {
-    index++;
-  }
+  withOwnedKeys(ctx, keyType, false, (keys) => {
+    const pairs: [Value, number][] = [];
+    for (const [index, item] of items.entries()) {
+      const key = call(ctx, f, [item]);
+      keys.push(key);
+      pairs.push([key, index]);
+    }
+    sortCachedPairs(ctx, pairs, keyType);
+    for (const [position, [key, index]] of pairs.entries()) {
+      keys[position] = key;
+      sliceSet(slice, position, items[index]);
+    }
+  });
+}
+
+function sortCachedPairs(ctx: NativeContext, pairs: [Value, number][], keyType: Type): void {
+  const concreteKey = ctx.interp.revealType(keyType);
+  const pairType = (name: IntName): Type => ({ kind: 'tuple', elems: [concreteKey, intType(name)] });
+  const shortPair = pairType('u32');
+  const wordPair = pairType('usize');
+  const useShort = pairs.length <= 0xff_ff_ff_ff && sizeOf(shortPair, ctx) < sizeOf(wordPair, ctx);
   const isLess = (a: Value, b: Value): boolean => {
     const [keyA, indexA] = a as [Value, number];
     const [keyB, indexB] = b as [Value, number];
-    const order = comparePartialValues(keyType, keyA, keyB);
+    const order = comparePartialValues(concreteKey, keyA, keyB);
     return order === 0 ? indexA < indexB : (order ?? 0) < 0;
   };
-  // The sort keeps pairs in buffers of its own while it overwrites the array, so a copy holds every key throughout.
-  ctx.runtime.nativeRoots.push([...pairs]);
-  try {
-    unstableSort(pairs, charged(ctx, isLess), sortElement(ctx, pairType(names[index])), () => ordViolation(ctx));
-  } finally {
-    ctx.runtime.nativeRoots.pop();
-  }
-  const order = pairs.map((pair) => (pair as [Value, number])[1]);
-  for (const [position, index] of order.entries()) sliceSet(slice, position, items[index]);
+  unstableSort(pairs, charged(ctx, isLess), sortElement(ctx, useShort ? shortPair : wordPair), () => ordViolation(ctx));
 }

@@ -49,6 +49,61 @@ describe.each(browserEngines)('%s', (engine) => {
     60_000
   );
 
+  test('PHP resolves named time-zone transitions in a browser', async () => {
+    const source = `<?php
+$zone = new DateTimeZone('Europe/London');
+$date = new DateTime('2024-10-27 00:30', $zone);
+$date->modify('+1 hour');
+echo $date->format('H:i T U'), "\\n";`;
+    const execution = await page.evaluate(async (source) => {
+      const runner = globalThis.createRunner();
+      try {
+        return await runner.executeProgram('php', source);
+      } finally {
+        runner.terminate();
+      }
+    }, source);
+    expect(execution).toMatchObject({ kind: 'executed', stdout: '01:30 BST 1729989000\n' });
+  }, 60_000);
+
+  test('PHP matches POSIX glob classes in a browser', async () => {
+    const source = `<?php
+file_put_contents('a.txt', 'x');
+echo json_encode(glob('[[:alpha:]].txt'));`;
+    const execution = await page.evaluate(async (source) => {
+      const runner = globalThis.createRunner();
+      try {
+        return await runner.executeProgram('php', source);
+      } finally {
+        runner.terminate();
+      }
+    }, source);
+    expect(execution).toMatchObject({ kind: 'executed', stdout: '["a.txt"]' });
+  }, 60_000);
+
+  test('Dart standard output decodes a large UTF-8 chunk after a split character', async () => {
+    const program = `import 'dart:convert';
+import 'dart:io';
+void main() {
+  final bytes = utf8.encode('あ' * 50001);
+  stdout.add(bytes.sublist(0, 1));
+  stdout.add(bytes.sublist(1));
+}`;
+    const execution = await page.evaluate(async (source) => {
+      const runner = globalThis.createRunner();
+      try {
+        return await runner.executeProgram('dart', source);
+      } finally {
+        runner.terminate();
+      }
+    }, program);
+    expect(execution).toMatchObject({
+      kind: 'executed',
+      uncaughtException: undefined,
+    });
+    expect(execution.kind === 'executed' && execution.stdout === 'あ'.repeat(50_001)).toBe(true);
+  });
+
   test('the runner stops a program that outlasts the wall-clock limit and runs the next one', async () => {
     const endless = `public class Main {
   public static void main(String[] args) {

@@ -1,9 +1,10 @@
 import type { Eval } from './compilerBase';
-import { type Frame, KotlinThrow, ReturnSignal, UNASSIGNED } from './runtime';
+import { type Frame, KotlinThrow, ProgramExit, ReturnSignal, UNASSIGNED } from './runtime';
 import { type KObject, UNIT, type Value } from './values';
 
 interface CatchClause {
-  test: (value: KObject) => boolean;
+  /** Whether the clause catches a thrown value, which for a reified type parameter reads the type the run passed it. */
+  test: (frame: Frame, value: KObject) => boolean;
   write: (frame: Frame, value: KObject) => void;
   slot: number;
   value: Eval;
@@ -22,14 +23,16 @@ export function tryEval(body: Eval, catches: CatchClause[], finallyEval: Eval | 
   if (!finallyEval) return execute;
   return (frame) => {
     let pending: Value;
+    let exits = false;
     try {
       pending = execute(frame);
       return pending;
     } catch (error) {
+      exits = error instanceof ProgramExit;
       if (error instanceof ReturnSignal || error instanceof KotlinThrow) pending = error.value;
       throw error;
     } finally {
-      frame.runtime.withNativeRoots([pending], () => finallyEval(frame));
+      if (!exits) frame.runtime.withNativeRoots([pending], () => finallyEval(frame));
     }
   };
 }
@@ -40,7 +43,7 @@ function evaluateTryBody(frame: Frame, body: Eval, catches: CatchClause[]): Valu
   } catch (error) {
     const thrown = throwableOf(frame, error);
     if (!thrown) throw error;
-    const clause = catches.find((candidate) => candidate.test(thrown));
+    const clause = catches.find((candidate) => candidate.test(frame, thrown));
     if (!clause) throw error instanceof KotlinThrow ? error : new KotlinThrow(thrown);
     clause.write(frame, thrown);
     try {
@@ -64,17 +67,18 @@ function throwableOf(frame: Frame, error: unknown): KObject | undefined {
 export function whenEval(
   subjectEval: Eval | undefined,
   subjectSlot: number,
+  firstSubjectSlot: number,
   entries: { tests: ((frame: Frame) => boolean)[]; body: Eval }[]
 ): Eval {
   return (frame) => {
-    if (subjectEval) frame.locals[subjectSlot] = subjectEval(frame);
     try {
+      if (subjectEval) frame.locals[subjectSlot] = subjectEval(frame);
       for (const entry of entries) {
         if (entry.tests.length === 0 || entry.tests.some((test) => test(frame))) return entry.body(frame);
       }
       return UNIT;
     } finally {
-      if (subjectEval) frame.locals[subjectSlot] = UNASSIGNED;
+      if (subjectEval) frame.locals.fill(UNASSIGNED, firstSubjectSlot, subjectSlot + 1);
     }
   };
 }

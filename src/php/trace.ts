@@ -1,33 +1,28 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItemVariable } from '../problems/trace';
 import { dec } from './bytes';
 import { canAccessProp, declForKey, type LazyRef, lookupProp, propNameOf } from './classes';
 import { cachedObjectFree } from './gcRoots';
 import { parsePhp } from './parse';
 import { runProgram } from './run';
-import { type Frame, rt, Runtime } from './runtime';
+import { type Frame, rt, Runtime, SCRIPT_PATH } from './runtime';
 import { isClosure, type Key, PhpArray, PhpObject, Ref, UNDEFINED_RESULT, UNINIT, type Value } from './values';
 
 export function tracePhpProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const parsed = parsePhp(program, trace);
   const runtime = new Runtime(input);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.isAtomic,
     variablesOf: (frame) => variablesOf(runtime, frame, true),
     stateVariables,
     ignoreStateVariable: (value, otherValue) =>
       value === DISPLAY_ONLY_ARRAY || (otherValue === DISPLAY_ONLY_ARRAY && Array.isArray(value)),
+    run: (keepFinalVars) =>
+      runProgram(runtime, parsed, (frame) => keepFinalVars(variablesOf(runtime, frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runProgram(runtime, parsed, (frame) => {
-    finalVars = variablesOf(runtime, frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 const arraySnapshots = new WeakMap<DisplayNode, unknown>();
@@ -50,13 +45,23 @@ function variablesOf(runtime: Runtime, frame: Frame, withContext: boolean): Trac
   runtime.budget.checkClock();
   const variables: TraceVariables = { vars: {}, referenceVars: {} };
   for (const [name, ref] of frame.vars) {
-    if (name === 'GLOBALS') continue;
+    if (name === 'GLOBALS' || isUntouchedArgumentVariable(runtime, frame, name, ref.v)) continue;
     addVariable(variables, `$${dec(name)}`, ref.v, withContext);
   }
   if (!withContext) return variables;
   contextProperties(variables, frame);
   staticVariables(variables, runtime);
   return variables;
+}
+
+/**
+ * Whether a variable is `$argv` or `$argc`, which PHP defines, still holding the value PHP gave it in a main program
+ * that never names it; a program can still change it through `$GLOBALS` or a variable variable.
+ */
+function isUntouchedArgumentVariable(runtime: Runtime, frame: Frame, name: string, value: Value): boolean {
+  if (frame !== runtime.globalFrame || runtime.compiledNames(frame).has(name)) return false;
+  if (name === 'argc') return value === 1n;
+  return name === 'argv' && value instanceof PhpArray && value.size === 1 && value.get(0n) === SCRIPT_PATH;
 }
 
 function contextProperties(variables: TraceVariables, frame: Frame): void {

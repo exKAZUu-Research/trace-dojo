@@ -1,7 +1,7 @@
 import type { MethodRes, ReceiverAdjust } from './annotations';
 import { normalize } from './infer';
+import { ITERATOR_BUILTINS } from './iterTypes';
 import { type Layout, type RVar, typeAfter } from './regions';
-import { ITERATOR_BUILTINS } from './traitBuiltins';
 import { shallow, type Type } from './types';
 
 /**

@@ -18,7 +18,7 @@ export function keyOf(item: object): string {
  * The case of an enum or sealed type that a value always is, an enum entry or an object, named as a `when` covers it,
  * with the other entries of its enum.
  */
-export function caseOf(value: Compiled): { id: string; others: string[] } | undefined {
+export function caseOf(value: Pick<Compiled, 'type' | 'stableKey'>): { id: string; others: string[] } | undefined {
   const type = resolved(value.type);
   if (type.kind !== 'class' || !value.stableKey) return undefined;
   const { cls } = type;

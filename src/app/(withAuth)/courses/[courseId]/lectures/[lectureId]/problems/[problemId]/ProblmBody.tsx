@@ -30,7 +30,6 @@ export const ProblemBody: React.FC<Props> = (props) => {
   const isAdmin = useAuthContextSelector((c) => c.isAdmin);
 
   const problemType = props.problemSession.problemType as ProblemType;
-  if (problemType === 'fillInBlank') throw new Error('Regular problem body cannot render a fill-in-blank session.');
   const view = useMemo(
     () => deriveRegularProblemView(props.problem, problemType, props.problemSession.traceItemIndex, isAdmin),
     [props.problem, problemType, props.problemSession.traceItemIndex, isAdmin]

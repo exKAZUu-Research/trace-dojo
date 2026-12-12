@@ -1,12 +1,22 @@
 // code-gauge-allow-file fileNcss -- One native per method of the standard library.
+import { fma } from '../../interpreter/binaryFloat';
 import { floatBits, floatFromBits, floatNumber as float, signedFloat } from '../floatBits';
 import { debugFloat, decimalToF32 } from '../floatFormat';
 import { F64_CONSTS, FLOAT_LIMITS, floatConstant } from '../floatLimits';
 import { normalize } from '../infer';
-import { bitsOf, copyValue, intArith, needsCopy, overflow, wrap } from '../ops';
+import { bitsOf, copyRepresentation, intArith, needsCopy, overflow, wrap } from '../ops';
 import { arrayTryFrom, intoConversion } from '../traitConversions';
 import { INT_NAMES, intMax, intMin, type IntName, shallow, type Type } from '../types';
-import { EnumValue, sliceItems, sliceLength, StructValue, textOf, type Value } from '../values';
+import {
+  DurationValue,
+  EnumValue,
+  MAX_DURATION,
+  sliceItems,
+  sliceLength,
+  StructValue,
+  textOf,
+  type Value,
+} from '../values';
 import {
   define,
   deref,
@@ -66,7 +76,6 @@ function power(name: IntName, base: bigint, exp: bigint): bigint | undefined {
   return inRange(name, result) ? result : undefined;
 }
 
-/** `base ** exp` wrapped to the type, by squaring modulo its bit width. */
 function wrappingPower(name: IntName, base: bigint, exp: bigint): bigint {
   const modulus = 1n << BigInt(bitsOf(name));
   let result = 1n;
@@ -78,7 +87,6 @@ function wrappingPower(name: IntName, base: bigint, exp: bigint): bigint {
   return wrap(name, result);
 }
 
-/** Truncated division and remainder, as Rust's integer `/` and `%` are. */
 function divEuclid(a: bigint, b: bigint): bigint {
   const q = a / b;
   if (a % b < 0n) return b > 0n ? q - 1n : q + 1n;
@@ -167,7 +175,6 @@ function nextMultiple(a: bigint, b: bigint): bigint {
   return remainder === 0n ? a : a + (b - remainder);
 }
 
-/** Integer methods beyond the basic arithmetic: euclidean, shifting, logarithmic, and sign-crossing variants. */
 const integerExtras: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
   overflowing_div: ([a, b], ctx) => {
     if ((b as bigint) === 0n) panic(ctx, 'attempt to divide by zero');
@@ -558,6 +565,16 @@ const floating: Record<string, (args: Value[], ctx: NativeContext) => Value> = {
     const width = floatWidth(ctx);
     return signedFloat(a, width, signBit(sign, width));
   },
+  midpoint: ([a, b], ctx) => {
+    const [x, y] = [float(a), float(b)];
+    // f32 halves the sum in f64; f64 halves before adding near its limits, as the standard library does.
+    if (isF32(ctx)) return Math.fround((x + y) / 2);
+    const [low, high] = [2 ** -1021, Number.MAX_VALUE / 2];
+    if (Math.abs(x) <= high && Math.abs(y) <= high) return (x + y) / 2;
+    if (Math.abs(x) < low) return x + y / 2;
+    if (Math.abs(y) < low) return x / 2 + y;
+    return x / 2 + y / 2;
+  },
 };
 
 function totalOrderKey(value: Value, width: 32 | 64): bigint {
@@ -582,58 +599,6 @@ function powi(base: number, exponent: number, round: (value: number) => number):
     if (n > 0) factor = round(factor * factor);
   }
   return exponent < 0 ? round(1 / result) : result;
-}
-
-function fma(a: number, b: number, c: number, f32: boolean): number {
-  if (Number.isFinite(a) && Number.isFinite(b) && !Number.isFinite(c)) return c;
-  if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c) || a === 0 || b === 0) {
-    const result = a * b + c;
-    return f32 ? Math.fround(result) : result;
-  }
-  const [ma, ea] = decompose(a);
-  const [mb, eb] = decompose(b);
-  let mantissa = ma * mb;
-  let exponent = ea + eb;
-  if (c !== 0) {
-    const [mc, ec] = decompose(c);
-    if (ec >= exponent) {
-      mantissa += mc << BigInt(ec - exponent);
-    } else {
-      mantissa = (mantissa << BigInt(exponent - ec)) + mc;
-      exponent = ec;
-    }
-  }
-  if (mantissa === 0n) return 0;
-  return roundBinary(mantissa, exponent, f32);
-}
-
-/** A finite double as an integer mantissa and a power of two. */
-function decompose(value: number): [bigint, number] {
-  const bits = floatBits(value, 64);
-  const sign = bits >> 63n ? -1n : 1n;
-  const exponentBits = Number((bits >> 52n) & 0x7_ffn);
-  let mantissa = bits & ((1n << 52n) - 1n);
-  if (exponentBits === 0) return [sign * mantissa, -1074];
-  mantissa |= 1n << 52n;
-  return [sign * mantissa, exponentBits - 1075];
-}
-
-function roundBinary(mantissa: bigint, exponent: number, f32: boolean): number {
-  const negative = mantissa < 0n;
-  let m = negative ? -mantissa : mantissa;
-  let e = exponent;
-  const length = m.toString(2).length;
-  const shift = Math.max(length - (f32 ? 24 : 53), (f32 ? -149 : -1074) - e);
-  if (shift > 0) {
-    const half = 1n << BigInt(shift - 1);
-    const remainder = m & ((1n << BigInt(shift)) - 1n);
-    m >>= BigInt(shift);
-    if (remainder > half || (remainder === half && (m & 1n) === 1n)) m++;
-    e += shift;
-  }
-  const magnitude = Number(m) * 2 ** e;
-  const result = f32 ? Math.fround(magnitude) : magnitude;
-  return negative ? -result : result;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each checked target has its own representation and error type.
@@ -682,10 +647,9 @@ function tryArray(
   if (mode === 'borrow') return ok(ctx, value);
   ctx.runtime.allocate(array.len);
   const copy = sliceItems(items);
-  return ok(ctx, needsCopy(array.elem) ? copy.map(copyValue) : [...copy]);
+  return ok(ctx, needsCopy(array.elem) ? copy.map((item) => copyRepresentation(item, array.elem)) : [...copy]);
 }
 
-/** An integer's bytes, most significant first, in two's complement. */
 function bigEndianBytes(name: IntName, value: bigint): bigint[] {
   const bits = bitsOf(name);
   let rest = BigInt.asUintN(bits, value);
@@ -742,6 +706,7 @@ for (const [name, value] of Object.entries(FLOAT_LIMITS)) {
   consts[`const:${name}`] = (_args, ctx) => {
     const type = normalize(shallow(ctx.typeArgs[0]));
     if (type.kind === 'int') return name === 'MAX' ? intMax(type.name) : intMin(type.name);
+    if (type.kind === 'adt' && type.def.builtin === 'Duration') return new DurationValue(MAX_DURATION);
     return isF32Type(type) ? value.f32 : value.f64;
   };
   consts[`const:f64::${name}`] = () => value.f64;

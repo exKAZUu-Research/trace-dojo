@@ -3,25 +3,47 @@ import { CompileError } from '../interpreter/diagnostics';
 import type { ExecutionBudget } from '../interpreter/limits';
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import { AdtStorage } from './adtStorage';
-import { Annotations, type Coercion, type FnContext, type LocalVar, type PathRes } from './annotations';
+import {
+  Annotations,
+  type Coercion,
+  type FnContext,
+  type LocalScope,
+  localScope,
+  type LocalVar,
+  type PathRes,
+  recordAwaitLocals,
+} from './annotations';
+import { checkAssocTypeBounds } from './assocTypes';
 import type { Block, Expr, FnItem, Pattern, Span, Stmt, TypeAst } from './ast';
 import { forEachResult } from './astWalk';
 import { BorrowChecker } from './borrowck';
+import { wrapSelf } from './checkerCalls';
 import { settleClosures } from './checkerClosures';
 import { exprInner } from './checkerExpr';
+import type { LoopContext } from './checkerLoopScope';
 import { settleBinaries } from './checkerOperators';
-import { checkParamPatterns, checkPattern } from './checkerPatterns';
+import { hasOpaque, OpaqueObligations, opaqueResultsFirst } from './checkerOrder';
+import { checkLetInitializer, checkParamPatterns, checkPattern } from './checkerPatterns';
 import { checkConstOperations, ConstLint } from './constLint';
+import { checkCopyImpls, checkDropReceiver } from './copyImpls';
+import { derivedFields } from './derives';
 import { neverCompletes } from './divergence';
+import { checkDynAssocTypes } from './dynAssocTypes';
 import { requireSizedSource } from './dynSource';
 import { isIrrefutable, lowerPattern } from './exhaustiveness';
-import { deepNormalize, isPseudo, normalize, Unifier } from './infer';
+import { placeType } from './exhaustivePlaces';
+import { checkMethodQualifiers } from './implChecks';
+import { deepNormalize, isPseudo, normalize, normalizeSignature, Unifier } from './infer';
 import { checkInherentItems } from './inherentItems';
 import { compileError, ItemCollector, lowerType, Module, type Program, resolveImports, type TypeScope } from './items';
-import { dynIteratorTarget, intoIterItem, intoIterShape } from './iterTypes';
-import { checkElidedReturnLifetime, checkFieldLifetimes } from './lifetimeElision';
-import { autoderefSteps, derefOnce } from './methods';
+import { intoIterItem, intoIterShape, unavailableIteration } from './iterTypes';
+import { checkElidedReturnLifetime, checkFieldLifetimes, checkFnSugarElision } from './lifetimeElision';
+import type { MacroNames } from './macroNames';
+import { checkMethodTypeOutlives } from './methodOutlives';
+import { derefOnce } from './methods';
 import { orderHint } from './orderingDiagnostics';
+import { pinnedReferenceUnsizes, pointerCoercion, referenceDerefSteps, unsizedTargets } from './pointerCoercions';
+import { unsupportedStdHint } from './traitBuiltins';
 import { TraitSolver } from './traits';
 import {
   type AdtDef,
@@ -41,11 +63,11 @@ import {
   type IntName,
   isSigned,
   isUnit,
+  isUnsafeFn,
   mapChildren,
   NEVER,
   newTypeParam,
   type OpaqueType,
-  ref,
   resolve,
   resolveTraitRef,
   sameType,
@@ -70,19 +92,12 @@ export interface Obligation {
   span: Span;
 }
 
-export interface LoopContext {
-  label: string | undefined;
-  /** The type `break` values give a `loop`, or undefined for `while` and `for`, whose breaks carry no value. */
-  breakType: Type | undefined;
-  context: FnContext;
-}
-
 export interface BodyContext {
   fn: FnContext;
+  constInitializer?: FnContext;
   retType: Type;
   loops: LoopContext[];
-  scopes: Map<string, LocalVar>[];
-  /** Whether the body is a closure's, whose `return` returns from the closure. */
+  scopes: LocalScope[];
   isClosure: boolean;
   module: Module;
   typeParams: Map<string, TypeParam>;
@@ -90,6 +105,16 @@ export interface BodyContext {
   coverage: CoverageCheck[];
   /** The trait the body's impl implements or its trait declares, which is in scope in it as rustc puts it. */
   currentTrait?: TraitDef;
+  /** The trait an impl's body implements, with its arguments, whose associated types `Self::Name` names there. */
+  implTrait?: TraitRef;
+  /** How many `unsafe` blocks (or an `unsafe fn`'s body) the code being checked is in. */
+  unsafeDepth: number;
+  /** While checking the left side of an assignment, whose union field the assignment writes without reading it. */
+  writingUnionField?: boolean;
+  /** The place of `&raw const` or `&raw mut` being checked, a path or fields of one, whose last step it reads nothing of. */
+  rawBorrowing?: Expr;
+  /** The `*p` that is the whole place of `&raw const *p`, a deref of a raw pointer that reads nothing. */
+  rawDeref?: Expr;
 }
 
 interface CoverageCheck {
@@ -97,7 +122,6 @@ interface CoverageCheck {
   constantPattern?: Pattern;
 }
 
-/** Checks the types of every function body, recording what the compiler needs in {@link Annotations}. */
 export class Checker {
   private readonly adtStorage: AdtStorage;
   readonly annotations = new Annotations();
@@ -115,14 +139,12 @@ export class Checker {
   }[] = [];
   /** Bodies of functions declared in blocks, checked after the function around them. */
   private readonly nestedFns: FnDef[] = [];
-  /** The context of each checked function, which the compiler reads. */
   readonly fnContexts = new Map<FnDef | ConstDef, FnContext>();
-  /** For each instantiated type parameter of a call, the bounds that closures passed for it take their signature from. */
+  /** For each instantiated type parameter of a call, the bounds that closures passed for it take a signature from. */
   readonly varBounds = new Map<unknown, TraitRef[]>();
   body!: BodyContext;
   deferredChecks: (() => void)[] = [];
-  /** The `where` bounds of the function whose body is being checked, which its parameters carry meanwhile. */
-  private readonly bodyBounds = new Set<TraitRef>();
+  private readonly opaqueChecks = new OpaqueObligations();
   /** The argument being checked for an iterator parameter of a std function, which takes any `IntoIterator`. */
   iterableArgument: Expr | undefined;
   /** Closures whose capture analysis waits for a type, each with the analysis, which returns whether it is final. */
@@ -137,13 +159,14 @@ export class Checker {
   /** Moves out of a reference by `&` patterns, which rustc's borrow checker reports in order with its other errors. */
   patternMoves: { span: Span; message: string }[] = [];
 
-  /** The rows of the `// atomic` annotations that mark a function, which each of them must. */
+  /** The rows of `// atomic` annotations that a function claimed; an unclaimed one is misplaced. */
   private readonly claimedAtomicRows = new Set<number>();
 
   constructor(
     readonly program: Program,
     readonly atomicRows: ReadonlySet<number>,
-    readonly budget: ExecutionBudget
+    readonly budget: ExecutionBudget,
+    readonly macroNames: MacroNames
   ) {
     this.solver = new TraitSolver(program, this.unifier);
     this.adtStorage = new AdtStorage(budget);
@@ -155,9 +178,10 @@ export class Checker {
     this.checkImplCoherence();
     for (const impl of this.program.impls) this.checkImplSignatures(impl);
     const checkedConsts = this.checkConsts(0);
-    for (const fn of this.program.pendingFns.splice(0)) this.checkFn(fn);
+    for (const fn of opaqueResultsFirst(this.program.pendingFns.splice(0))) this.checkFn(fn);
     while (this.nestedFns.length > 0) this.checkFn(this.nestedFns.shift()!);
     this.checkConsts(checkedConsts);
+    this.opaqueChecks.finish();
     this.checkMain();
     for (const row of this.atomicRows) {
       if (!this.claimedAtomicRows.has(row)) compileError({ row, col: 0 }, misplacedAtomicMessage);
@@ -234,10 +258,12 @@ export class Checker {
 
   /**
    * Rejects a second impl of a trait for the same type (E0119), and an impl of a standard library's trait for a type
-   * the program does not declare (E0117, the orphan rule).
+   * the program does not declare (E0117, the orphan rule), a type both Copy and Drop (E0184), and a union deriving
+   * Clone without Copy (E0277).
    */
   private checkImplCoherence(): void {
     checkInherentItems(this.program, (a, b) => this.implsOverlap(a, b));
+    checkCopyImpls(this.program);
     const impls = new Map<TraitDef, ImplDef[]>();
     for (const impl of this.program.impls) {
       const traitRef = impl.trait;
@@ -319,8 +345,6 @@ export class Checker {
     return true;
   }
 
-  /** Requires the methods of a trait impl to take `self`, their parameters, and return as the trait declares them. */
-  // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
   private checkImplSignatures(impl: ImplDef): void {
     const traitRef = impl.trait;
     if (!traitRef || (impl.module as Module).isStd) return;
@@ -330,9 +354,7 @@ export class Checker {
       const decl = trait.methods.get(fn.name);
       if (!decl || !fn.ast) continue;
       const span = fn.ast.span;
-      if (decl.selfMode !== fn.selfMode) {
-        compileError(span, `メソッド ${fn.name} の self の受け取り方が、トレイト ${trait.name} の宣言と違います。`);
-      }
+      checkMethodQualifiers(fn, decl, trait, this.budget);
       if (decl.paramTypes.length !== fn.paramTypes.length) {
         compileError(
           span,
@@ -340,14 +362,16 @@ export class Checker {
         );
       }
       const subst = implSubst(impl, traitRef, decl, fn);
-      this.checkImplMethodGenerics(fn, decl, subst, span);
-      const expected = decl.paramTypes.map((type) => substitute(type, subst));
+      const provenStatic = checkMethodTypeOutlives(fn, decl, subst, this.budget);
+      this.checkImplMethodGenerics(fn, decl, subst, span, provenStatic);
+      const expected = decl.paramTypes.map((type) => normalizeSignature(substitute(type, subst), this.budget));
       for (const [index, param] of expected.entries()) {
-        const written = fn.paramTypes[index];
+        const written = normalizeSignature(fn.paramTypes[index], this.budget);
         if (!sameType(param, written)) this.implSignatureMismatch(fn, trait, param, written, span);
       }
-      const result = substitute(decl.ret, subst);
-      if (!this.compatibleImplResult(result, fn.ret)) this.implSignatureMismatch(fn, trait, result, fn.ret, span);
+      const result = normalizeSignature(substitute(decl.ret, subst), this.budget);
+      const written = normalizeSignature(fn.ret, this.budget);
+      if (!this.compatibleImplResult(result, written)) this.implSignatureMismatch(fn, trait, result, written, span);
     }
   }
 
@@ -387,6 +411,8 @@ export class Checker {
         );
       }
     }
+    checkAssocTypeBounds(this.solver, impl, trait, self, (type) => this.checkWrittenType(type, impl.span));
+    if (trait.trait.builtin === 'Drop' && self.kind === 'adt') checkDropReceiver(this.solver, impl, self, this.budget);
     if (trait.trait.builtin !== 'Copy' || self.kind !== 'adt') return;
     const subst = new Map(self.def.params.map((param, index) => [param, self.args[index]]));
     for (const field of self.def.variants.flatMap((variant) => variant.fields)) {
@@ -397,7 +423,13 @@ export class Checker {
     }
   }
 
-  private checkImplMethodGenerics(fn: FnDef, decl: FnDef, subst: Subst, span: Span): void {
+  private checkImplMethodGenerics(
+    fn: FnDef,
+    decl: FnDef,
+    subst: Subst,
+    span: Span,
+    provenStatic: ReadonlySet<string>
+  ): void {
     const actual = fn.params.slice(fn.parentParamCount);
     const expected = decl.params.slice(decl.parentParamCount);
     if (actual.length !== expected.length || fn.ast?.generics.params.length !== decl.ast?.generics.params.length) {
@@ -405,7 +437,7 @@ export class Checker {
     }
     for (const [index, param] of actual.entries()) {
       const bounds = expected[index].bounds.map((bound) => substituteTraitRef(bound, subst));
-      this.checkImplMethodBounds(fn, param, bounds, param.bounds, span);
+      this.checkImplMethodBounds(fn, param, bounds, param.bounds, span, provenStatic);
     }
     for (const { param, bound } of fn.extraBounds ?? []) {
       const bounds = [
@@ -414,7 +446,7 @@ export class Checker {
           .filter((item) => sameType(substitute({ kind: 'param', param: item.param }, subst), { kind: 'param', param }))
           .map((item) => substituteTraitRef(item.bound, subst)),
       ];
-      this.checkImplMethodBounds(fn, param, bounds, [bound], span);
+      this.checkImplMethodBounds(fn, param, bounds, [bound], span, provenStatic);
     }
   }
 
@@ -423,10 +455,12 @@ export class Checker {
     param: TypeParam,
     allowed: TraitRef[],
     written: TraitRef[],
-    span: Span
+    span: Span,
+    provenStatic: ReadonlySet<string>
   ): void {
     const type: Type = { kind: 'param', param };
     for (const bound of written) {
+      if (bound.trait.builtin === 'Static' && provenStatic.has(param.name)) continue;
       if (bound.trait.builtin === 'Sized' || this.solver.boundsImply(allowed, bound, type)) continue;
       compileError(
         span,
@@ -440,11 +474,12 @@ export class Checker {
     if (!trait) return;
     const subst = this.derivedBounds(def, trait);
     if (trait.supertraits.length > 0) this.checkDerivedSupertraits(def, trait, subst);
-    for (const field of def.variants.flatMap((variant) => variant.fields)) {
+    for (const field of derivedFields(def, name)) {
       if (this.solver.implements(substitute(field.type, subst), { trait, args: [] }) !== 'no') continue;
       compileError(
         name === 'Copy' ? def.span : field.span,
-        `${typeToString(field.type)} が ${name} を実装していないので、フィールド ${field.name} を持つ ${def.name} に #[derive(${name})] を付けられません。`
+        unsupportedStdHint(field.type, name) ??
+          `${typeToString(field.type)} が ${name} を実装していないので、フィールド ${field.name} を持つ ${def.name} に #[derive(${name})] を付けられません。`
       );
     }
   }
@@ -487,18 +522,20 @@ export class Checker {
         module,
         retType: def.type,
         isAtomic: true,
-        typeParams: new Map(impl?.params.map((param) => [param.name, param])),
-        selfType: impl?.selfType,
-        currentTrait: impl?.trait?.trait,
+        typeParams: new Map((impl?.params ?? def.trait?.params ?? []).map((param) => [param.name, param])),
+        selfType: def.trait ? { kind: 'param', param: def.trait.self } : impl?.selfType,
+        currentTrait: def.trait ?? impl?.trait?.trait,
+        implTrait: impl?.trait,
       });
+      this.body.constInitializer = this.body.fn;
       this.fnContexts.set(def, this.body.fn);
       this.coverageChecks.set(def, this.body.coverage);
       this.coerceExpr(ast.value, def.type);
+      // Every thread may read a static, unless it is `mut` and each access is `unsafe` (E0277).
+      if (ast.isStatic && !ast.isMutable) this.requireTrait(def.type, 'Sync', ast.span);
       this.finishBody(ast.span);
       checkConstOperations(ast.value, this.annotations);
       new BorrowChecker(this.annotations, this.solver, this.budget, true).checkConst(ast.value, this.body.fn);
-      // rustc evaluates constants before running, so one whose value overflows or divides by zero is an error.
-      new ConstLint(this.annotations).checkExpr(ast.value);
     }
     return this.program.consts.length;
   }
@@ -533,6 +570,7 @@ export class Checker {
     typeParams?: Map<string, TypeParam>;
     selfType?: Type;
     currentTrait?: TraitDef;
+    implTrait?: TraitRef;
   }): BodyContext {
     const fn: FnContext = {
       name: options.name,
@@ -549,13 +587,15 @@ export class Checker {
       fn,
       retType: options.retType,
       loops: [],
-      scopes: [new Map()],
+      scopes: [localScope()],
       isClosure: false,
       module: options.module,
       typeParams: options.typeParams ?? new Map(),
       selfType: options.selfType,
       coverage: [],
       currentTrait: options.currentTrait,
+      implTrait: options.implTrait,
+      unsafeDepth: 0,
     };
   }
 
@@ -570,27 +610,19 @@ export class Checker {
   checkFn(def: FnDef): void {
     const item = def.ast;
     if (!item?.body) return;
-    const bounds = def.extraBounds ?? [];
-    for (const { param, bound } of bounds) {
-      param.bounds.push(bound);
-      this.bodyBounds.add(bound);
-    }
-    try {
-      this.checkFnBody(def, item, item.body);
-    } finally {
-      for (const { param, bound } of bounds) {
-        param.bounds.pop();
-        this.bodyBounds.delete(bound);
-      }
-    }
+    const body = item.body;
+    this.opaqueChecks.inFunction(this.solver, def, () => this.checkFnBody(def, item, body));
   }
 
+  // code-gauge-allow functionNcss -- Sets up each part of a function body check in the order rustc does.
   private checkFnBody(def: FnDef, item: FnItem, body: Block): void {
     const module = def.module as Module;
     const typeParams = new Map(def.params.map((param) => [param.name, param]));
     const selfType: Type | undefined = def.trait ? { kind: 'param', param: def.trait.self } : def.impl?.selfType;
     const resultTypes: [OpaqueType, Type][] = [];
     const returnType = hasOpaque(def.ret) ? openOpaqueResults(def.ret, resultTypes) : def.ret;
+    // The body sees what an `impl Trait` result is bound by, as a closure returned for `impl Fn(..)` needs.
+    for (const [opaque, hidden] of resultTypes) this.recordTypeBounds(hidden, opaque.bounds);
     this.body = this.newBody({
       name: def.name,
       module,
@@ -599,12 +631,19 @@ export class Checker {
       typeParams,
       selfType,
       currentTrait: def.trait ?? def.impl?.trait?.trait,
+      implTrait: def.impl?.trait,
     });
     this.fnContexts.set(def, this.body.fn);
     this.coverageChecks.set(def, this.body.coverage);
+    // In edition 2024 an `unsafe fn`'s body may still do unsafe operations, with a warning.
+    if (item.isUnsafe) this.body.unsafeDepth = 1;
     if (item.selfParam && selfType) {
-      const mode = item.selfParam.mode;
-      const type = mode === 'value' ? selfType : ref(selfType, mode === 'mutRef');
+      const mode = def.selfMode;
+      const value = wrapSelf(this.program, def.selfWrapper, selfType, item.selfParam.lifetime);
+      const type: Type =
+        mode === 'value'
+          ? value
+          : { kind: 'ref', mutable: mode === 'mutRef', target: selfType, lifetime: item.selfParam.lifetime };
       const local = this.declareLocal('self', type, item.selfParam.mutable, item.selfParam.span);
       local.isSelf = true;
     }
@@ -627,10 +666,24 @@ export class Checker {
     }
     this.finishBody(item.span);
     this.requireKnownTypes();
+    // A `const fn` may run while the program compiles, so its body may do only what constants may.
+    if (item.isConst) checkConstOperations(body, this.annotations);
     this.checkBorrows(() =>
-      new BorrowChecker(this.annotations, this.solver, this.budget).checkFn(item, this.body.fn, this.body.retType)
+      new BorrowChecker(this.annotations, this.solver, this.budget, item.isConst).checkFn(
+        item,
+        this.body.fn,
+        this.body.retType,
+        (def.impl ?? def.trait)?.lifetimeBounds,
+        def.ret
+      )
     );
-    new ConstLint(this.annotations).check(body);
+  }
+
+  checkPanicLints(): void {
+    for (const { ast } of this.fnContexts.keys()) {
+      if (ast?.kind === 'fn' && ast.body) new ConstLint(this.annotations, this.budget).check(ast.body);
+      if (ast?.kind === 'const' && ast.value) new ConstLint(this.annotations, this.budget).checkExpr(ast.value);
+    }
   }
 
   /** Runs the borrow checker, reporting its first error or a move by a `&` pattern, whichever comes first. */
@@ -645,7 +698,6 @@ export class Checker {
     if (moves.length > 0) compileError(moves[0].span, moves[0].message);
   }
 
-  /** Coerces the value a function's body ends with to its result type. */
   private coerceReturned(tail: Expr, type: Type, retType: Type): void {
     if (shallow(type).kind === 'never') return;
     if (tail.kind === 'block' || tail.kind === 'if' || tail.kind === 'match') {
@@ -655,7 +707,6 @@ export class Checker {
     this.coerce(tail, type, retType);
   }
 
-  /** Checks a block's value against the function's result, reporting the mismatch at the result type. */
   private coerceTail(block: Block, actual: Type, expected: Type, item: FnItem): void {
     if (block.tail) return;
     const t = shallow(actual);
@@ -675,8 +726,8 @@ export class Checker {
   }
 
   /**
-   * Rejects an expression whose type is not known yet at the variable it is read from, whose type rustc asks for
-   * (E0282), when its type is not known either.
+   * Reports E0282 at the variable an expression is read from (through fields and indexes) while that variable's type
+   * is unknown, as rustc asks for the variable's type rather than the expression's.
    */
   unknownLocal(expr: Expr): void {
     let root = expr;
@@ -692,7 +743,6 @@ export class Checker {
     }
   }
 
-  /** Requires every variable's type to be known once inference is done, as rustc does (E0282). */
   requireKnownTypes(): void {
     const contexts = [this.body.fn, ...[...this.annotations.closures.values()].map((info) => info.context)];
     for (const context of contexts) {
@@ -709,7 +759,6 @@ export class Checker {
     }
   }
 
-  /** Solves the remaining obligations, applies the default types of literals, and requires every type to be known. */
   private finishBody(span: Span): void {
     this.solveObligations(false);
     for (const check of this.deferredChecks.splice(0)) check();
@@ -719,7 +768,7 @@ export class Checker {
     void span;
   }
 
-  /** Rejects number literals out of their types' ranges, as rustc's deny-by-default `overflowing_literals` lint does. */
+  /** Rejects number literals out of their types' ranges, as rustc's deny-by-default `overflowing_literals` does. */
   private checkLiteralRanges(): void {
     for (const literal of this.literals.splice(0)) {
       const type = normalize(shallow(resolve(literal.ty!, true)));
@@ -759,7 +808,7 @@ export class Checker {
     const remaining = this.obligations;
     this.obligations = [];
     for (const obligation of remaining) {
-      const answer = this.solver.implements(obligation.type, obligation.ref);
+      const answer = this.opaqueChecks.check(this.solver, obligation, () => this.unsatisfied(obligation));
       if (answer === 'no') this.unsatisfied(obligation);
       if (answer === 'unknown') {
         // rustc reports the variable whose type is not known, where one is.
@@ -769,7 +818,6 @@ export class Checker {
     }
   }
 
-  /** Settles what waited for a type that inference has supplied since, and returns whether anything was settled. */
   private settleInferred(): boolean {
     const settledClosures = settleClosures(this, false);
     return settleBinaries(this, false) || settledClosures;
@@ -785,7 +833,6 @@ export class Checker {
     }
   }
 
-  /** Requires `?` to convert an error to the function's, by `From` unless it is the same type. */
   convertTryError(from: Type, to: Type, span: Span): void {
     if (!this.unifier.tryUnify(from, to))
       this.require(to, { trait: this.program.traitDef('From'), args: [from] }, span);
@@ -823,7 +870,10 @@ export class Checker {
       PartialOrd: `${type} どうしは大小を比べられません（#[derive(PartialOrd)] を付けてください）。`,
       Ord: `${type} は Ord ではありません。${orderHint(obligation.type, this.solver)}`,
     };
-    compileError(obligation.span, hints[name] ?? `${type} にトレイト ${trait} が実装されていません。`);
+    compileError(
+      obligation.span,
+      unsupportedStdHint(obligation.type, name) ?? hints[name] ?? `${type} にトレイト ${trait} が実装されていません。`
+    );
   }
 
   /**
@@ -832,6 +882,25 @@ export class Checker {
    */
   settled(type: Type): Type {
     if (this.obligations.length > 0 && hasVars(resolve(type))) this.solveObligations(false);
+    return type;
+  }
+
+  /**
+   * A variable that stands for an associated type a bound sets (`T::O` in `T: Tr<O = _>`), settled by that bound once
+   * its type is known, as rustc normalizes an argument's expected type before it coerces the argument.
+   */
+  settledAssoc(type: Type): Type {
+    const variable = shallow(type);
+    if (variable.kind !== 'var') return type;
+    const index = this.obligations.findIndex(
+      ({ type: owner, ref }) =>
+        [...(ref.assoc?.values() ?? [])].some((set) => shallow(set) === variable) && !hasVars(resolve(owner))
+    );
+    if (index === -1) return type;
+    const [obligation] = this.obligations.splice(index, 1);
+    const answer = this.solver.implements(obligation.type, obligation.ref);
+    if (answer === 'no') this.unsatisfied(obligation);
+    if (answer === 'unknown') this.obligations.push(obligation);
     return type;
   }
 
@@ -845,9 +914,6 @@ export class Checker {
     this.require(type, { trait: this.program.traitDef(name), args: [] }, span);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Variables and scopes
-
   declareLocal(name: string, type: Type, mutable: boolean, span: Span, mode: LocalVar['mode'] = 'move'): LocalVar {
     const fn = this.body.fn;
     const local: LocalVar = {
@@ -860,14 +926,16 @@ export class Checker {
       mode,
     };
     fn.locals.push(local);
-    (this.body.scopes.at(-1) as Map<string, LocalVar>).set(name, local);
+    const scope = this.body.scopes.at(-1)!;
+    scope.bindings.set(name, local);
+    scope.locals.push(local);
     return local;
   }
 
   withScope<T>(run: () => T): T {
     const body = this.body;
     const module = body.module;
-    body.scopes.push(new Map());
+    body.scopes.push(localScope());
     try {
       return run();
     } finally {
@@ -878,7 +946,7 @@ export class Checker {
 
   findLocal(name: string): LocalVar | undefined {
     for (let index = this.body.scopes.length - 1; index >= 0; index--) {
-      const found = this.body.scopes[index].get(name);
+      const found = this.body.scopes[index].bindings.get(name);
       if (found) return found;
     }
     return undefined;
@@ -901,14 +969,12 @@ export class Checker {
     return { kind: 'capture', local, index };
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Types
-
-  private typeScope(): TypeScope {
+  typeScope(): TypeScope {
     return {
       module: this.body.module,
       params: this.body.typeParams,
       selfType: this.body.selfType,
+      implTrait: this.body.implTrait,
       allowInfer: true,
     };
   }
@@ -968,12 +1034,10 @@ export class Checker {
   /** The coercions recorded during a {@link tryCoerce}, with what each expression had before, to undo them. */
   private coercionLog: [Expr, Coercion | undefined][] | undefined;
 
-  /** Coerces like {@link coerce}, telling whether it could, and undoing what it did when it could not. */
   tryCoerce(expr: Expr, actual: Type, target: Type): boolean {
     return this.attempt(() => this.coerce(expr, actual, target));
   }
 
-  /** Runs a check, undoing its bindings and coercions when it fails. */
   private attempt(check: () => void): boolean {
     const snapshot = this.unifier.snapshot();
     const outer = this.coercionLog;
@@ -1011,6 +1075,11 @@ export class Checker {
     for (const [expr, candidate] of values) {
       const type = typeof candidate === 'function' ? candidate(merged) : candidate;
       if (shallow(type).kind === 'never') continue;
+      const previousType = merged && shallow(merged);
+      const currentType = shallow(type);
+      if (previousType?.kind === 'fn' && currentType.kind === 'fn' && previousType.item !== currentType.item) {
+        merged = { ...previousType, isUnsafe: isUnsafeFn(previousType) || isUnsafeFn(currentType), item: undefined };
+      }
       if (merged !== undefined && !this.tryCoerce(expr, type, merged)) {
         const target = type;
         const lub = this.attempt(() => {
@@ -1020,36 +1089,20 @@ export class Checker {
         merged = type;
       }
       merged ??= type;
-      const previousType = shallow(merged);
-      const currentType = shallow(type);
-      if (previousType.kind === 'fn' && currentType.kind === 'fn' && previousType.item !== currentType.item) {
-        merged = { ...previousType, item: undefined };
-      }
       previous.push([expr, type]);
     }
     return merged;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Follows the type checking rules of rustc case by case.
   coerce(expr: Expr, actual: Type, target: Type): void {
     const a = normalize(shallow(actual));
     const t = normalize(shallow(target));
     if (a.kind === 'never') return;
     if (this.unifier.tryUnify(a, t)) return;
     if (a.kind === 'ref' && t.kind === 'ref' && (!t.mutable || a.mutable) && this.coerceRef(expr, a, t)) return;
-    if (a.kind === 'adt' && a.def.builtin === 'Box' && t.kind === 'adt' && t.def.builtin === 'Box') {
-      const target = shallow(t.args[0]);
-      // `Box<[T; N]>` unsizes to `Box<[T]>`, which holds the same elements.
-      const array = normalize(shallow(a.args[0]));
-      if (target.kind === 'slice' && array.kind === 'array' && this.unifier.tryUnify(array.elem, target.elem)) return;
-      if (target.kind === 'dyn') {
-        this.requireDyn(a.args[0], target, expr.span);
-        if (array.kind !== 'dyn')
-          this.setCoercion(expr, { kind: 'dyn', type: a.args[0], mutable: false, trait: target.trait });
-        return;
-      }
-    }
+    if (this.coerceBox(expr, a, t)) return;
     if (expr === this.iterableArgument && t.kind === 'adt' && t.def.builtin === 'Iter') {
+      unavailableIteration(a, expr.span);
       const item = intoIterItem(a);
       const shape = intoIterShape(this.program, a);
       if (
@@ -1061,26 +1114,65 @@ export class Checker {
         return;
       }
     }
-    // Only a closure that captures nothing is a function.
-    if (
+    if (this.coercePointer(expr, a, t)) return;
+    if (t.kind === 'fn' && this.coerceToFnPointer(a, t)) return;
+    this.mismatch(expr.span, target, actual);
+  }
+
+  /** A safe function pointer to an `unsafe` one, and a closure that captures nothing to a function pointer. */
+  private coerceToFnPointer(a: Type, t: Type & { kind: 'fn' }): boolean {
+    if (a.kind === 'fn') return t.isUnsafe === true && this.unifier.tryUnify({ ...a, isUnsafe: true }, t);
+    return (
       a.kind === 'closure' &&
-      t.kind === 'fn' &&
       (a.closure.captures ?? []).length === 0 &&
       this.unifier.tryUnify({ kind: 'tuple', elems: a.closure.params }, { kind: 'tuple', elems: t.params }) &&
       this.unifier.tryUnify(a.closure.ret, t.ret)
-    ) {
-      return;
+    );
+  }
+
+  /** `Box<[T; N]>` → `Box<[T]>` and `Box<T>` → `Box<dyn Trait>`, also for `Rc` and `Arc` and inside a `Pin`. */
+  private coerceBox(expr: Expr, a: Type, t: Type): boolean {
+    if (a.kind !== 'adt' || t.kind !== 'adt' || a.def.builtin !== t.def.builtin) return false;
+    if (a.def.builtin === 'Pin') {
+      const from = normalize(shallow(a.args[0]));
+      const to = normalize(shallow(t.args[0]));
+      if (from.kind === 'ref' && to.kind === 'ref') {
+        return pinnedReferenceUnsizes(this.unifier, from, to) && this.coerceRef(expr, from, to);
+      }
+      return this.coerceBox(expr, from, to);
     }
-    this.mismatch(expr.span, target, actual);
+    const shared = a.def.builtin === 'Rc' || a.def.builtin === 'Arc';
+    if (a.def.builtin !== 'Box' && !shared) return false;
+    const { source: array, target, cell } = unsizedTargets(a.args[0], t.args[0]);
+    if (target.kind === 'slice' && array.kind === 'array' && this.unifier.tryUnify(array.elem, target.elem))
+      return true;
+    if (target.kind !== 'dyn') return false;
+    this.requireDyn(array, target, expr.span);
+    if (array.kind !== 'dyn') {
+      this.setCoercion(expr, {
+        kind: 'dyn',
+        type: array,
+        mutable: false,
+        trait: target.trait,
+        shared,
+        throughCell: cell,
+      });
+    }
+    return true;
+  }
+
+  /** `&T` → `*const T`, `&mut T` → `*mut T`, `*mut T` → `*const T`, and to slices; false when none applies. */
+  private coercePointer(expr: Expr, a: Type, t: Type): boolean {
+    const coercion = pointerCoercion(this.unifier, a, t);
+    if (coercion === 'fromRef') this.setCoercion(expr, { kind: 'rawPtr' });
+    return coercion !== undefined;
   }
 
   /** `&T` → `&U` through derefs, `&mut T` → `&T`, and `&T` → `&dyn Trait`; false when none applies. */
   private coerceRef(expr: Expr, a: Type & { kind: 'ref' }, t: Type & { kind: 'ref' }): boolean {
-    // rustc coerces to a trait object by unsizing alone, without deref (`&Box<dyn S>` is no `&dyn S`).
     const target = shallow(t.target);
-    const steps = autoderefSteps(this.program, a.target).slice(0, target.kind === 'dyn' ? 1 : undefined);
-    for (const step of steps) {
-      if (!this.unifier.tryUnify(step.type, t.target)) continue;
+    const step = referenceDerefSteps(this, a, t, expr.span);
+    if (step) {
       if (step.derefs.length > 0 || (a.mutable && !t.mutable)) {
         this.setCoercion(expr, {
           kind: 'deref',
@@ -1114,7 +1206,7 @@ export class Checker {
     for (const [index, param] of trait.params.entries()) {
       const arg = args[index];
       this.checkWrittenType(arg, span);
-      if (implicitSized) this.requireTrait(arg, 'Sized', span);
+      if (implicitSized && !param.maybeUnsized) this.requireTrait(arg, 'Sized', span);
       for (const bound of param.bounds) this.require(arg, substituteTraitRef(bound, parameters), span);
     }
   }
@@ -1124,17 +1216,22 @@ export class Checker {
    * type parameters make not dyn compatible (E0038), and an unsized type (`dyn T`, `str`) as a type argument (E0277).
    */
   private checkWrittenType(type: Type, span: Span): void {
+    checkFnSugarElision(type, span);
+    this.checkExpandedType(type, span);
+  }
+
+  private checkExpandedType(type: Type, span: Span): void {
     const t = shallow(type);
     if (t.kind === 'dyn') {
       checkDynCompatible(t.trait.trait, span);
-      if (dynIteratorTarget(t) && !intoIterItem(t)) compileError(span, 'dyn Iterator には Item の型を書いてください。');
+      checkDynAssocTypes(t, span);
     }
     if (t.kind === 'opaque') {
       for (const bound of t.opaque.bounds) this.checkTraitApplication(t, bound, span);
     }
     if (t.kind === 'array' || t.kind === 'slice') this.requireTrait(t.elem, 'Sized', span);
     if (t.kind === 'adt') this.checkAdtWrittenType(t, span);
-    for (const child of childTypes(t)) if (child.kind !== 'closure') this.checkWrittenType(child, span);
+    for (const child of childTypes(t)) if (child.kind !== 'closure') this.checkExpandedType(child, span);
   }
 
   private checkAdtWrittenType(t: Extract<Type, { kind: 'adt' }>, span: Span): void {
@@ -1143,8 +1240,23 @@ export class Checker {
         compileError(span, `${typeToString(arg)} にトレイト ${bound.trait.name} が実装されていません。`);
       }
     }
-    if (t.def.builtin !== 'Box') {
-      for (const arg of t.args) {
+    const unsizedArgs = [
+      'Box',
+      'Rc',
+      'Arc',
+      'Weak',
+      'Mutex',
+      'RwLock',
+      'RefCell',
+      'Ref',
+      'RefMut',
+      'Cell',
+      'ConstPtr',
+      'MutPtr',
+    ];
+    if (!unsizedArgs.includes(t.def.builtin ?? '')) {
+      for (const [index, arg] of t.args.entries()) {
+        if (t.def.params[index]?.maybeUnsized) continue;
         const a = shallow(arg);
         if (a.kind === 'dyn' || a.kind === 'str' || a.kind === 'slice') {
           compileError(
@@ -1162,9 +1274,6 @@ export class Checker {
     this.require(type, target.trait, span);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Statements
-
   checkBlock(block: Block, expected: Type | undefined): Type {
     return this.withScope(() => {
       if (block.items.length > 0) this.declareBlockItems(block);
@@ -1172,6 +1281,7 @@ export class Checker {
       for (const stmt of block.stmts) {
         if (this.checkStmt(stmt)) diverges = true;
       }
+      if (block.isAwait) recordAwaitLocals(this.body.fn, this.body.scopes, block, this.budget);
       if (block.tail) return this.expr(block.tail, expected);
       return diverges ? NEVER : UNIT;
     });
@@ -1245,20 +1355,30 @@ export class Checker {
       }
     }
     checkPattern(this, stmt.pattern, type, 'move');
-    if (stmt.init && this.annotations.paths.get(stmt.init)?.kind === 'fn') {
-      this.annotations.functionInitializers.set(stmt.init, this.annotations.bindings.get(stmt.pattern));
-    }
-    if (!stmt.else) this.requireIrrefutable(stmt.pattern, type, 'let');
+    if (stmt.init) checkLetInitializer(this, stmt.pattern, stmt.init);
+    // A hidden `let` binds a destructuring assignment's values.
+    if (!stmt.else)
+      this.requireIrrefutable(
+        stmt.pattern,
+        placeType(type, stmt.init, this.annotations),
+        stmt.hidden ? 'assignment' : 'let'
+      );
     return diverges;
   }
 
-  requireIrrefutable(pattern: Pattern, type: Type, where: 'let' | 'fn' | 'for'): void {
-    if (pattern.kind === 'binding' && !this.annotations.paths.has(pattern)) return;
+  requireUnsafe(span: Span, what: string): void {
+    if (this.body.unsafeDepth === 0) {
+      compileError(span, `${what}は、unsafe ブロックの中でだけできます（E0133）。`);
+    }
+  }
+
+  requireIrrefutable(pattern: Pattern, type: Type, where: 'let' | 'assignment' | 'fn' | 'for'): void {
+    if (pattern.kind === 'binding' && !pattern.sub && !this.annotations.paths.has(pattern)) return;
     if (pattern.kind === 'wild') return;
     this.deferCoverage(() => {
-      const lowered = lowerPattern(pattern, this.annotations);
+      const lowered = lowerPattern(pattern, this.annotations, this.budget);
       if (!isIrrefutable(lowered, resolve(type, true), this.budget)) {
-        const name = where === 'let' ? 'let' : where === 'for' ? 'for' : '関数の引数';
+        const name = { let: 'let', assignment: '分割代入', for: 'for', fn: '関数の引数' }[where];
         compileError(
           pattern.span,
           `${name} のパターンは、すべての値に合うものにしてください（合わない値があるなら if let か match を使います）。`
@@ -1271,10 +1391,6 @@ export class Checker {
     this.body.coverage.push({ run, constantPattern });
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
-  // Expressions
-
-  /** Checks an expression, whose type `expected` may guide (the type of a literal, a closure's parameters). */
   expr(expr: Expr, expected: Type | undefined): Type {
     this.budget.spend();
     const type = exprInner(this, expr, expected);
@@ -1288,14 +1404,14 @@ export class Checker {
     for (const param of fn.params) {
       const arg = subst.get(param) as Type;
       // A bound of the method being checked holds of its own parameter there, not of each use of the parameter.
-      const declared = param.bounds.filter((bound) => !this.bodyBounds.has(bound));
+      const declared = param.bounds.filter((bound) => !this.opaqueChecks.bodyBounds.has(bound));
       const bounds = declared.map((bound) => substituteTraitRef(bound, subst));
       this.recordTypeBounds(arg, bounds);
       if (span) {
         for (const bound of bounds) {
           this.obligations.push({ type: arg, ref: bound, span });
         }
-        if (!(fn.module as Module).isStd && !param.isSelf) this.requireTrait(arg, 'Sized', span);
+        if (!(fn.module as Module).isStd && !param.isSelf && !param.maybeUnsized) this.requireTrait(arg, 'Sized', span);
       }
     }
     if (span) {
@@ -1306,6 +1422,9 @@ export class Checker {
           span,
         });
       }
+      for (const { type, bound } of fn.wherePredicates ?? []) {
+        this.obligations.push({ type: substitute(type, subst), ref: substituteTraitRef(bound, subst), span });
+      }
     }
     return {
       params: fn.paramTypes.map((type) => substitute(type, subst)),
@@ -1315,7 +1434,10 @@ export class Checker {
   }
 
   requireAdtArguments(def: AdtDef, args: Type[], span: Span): void {
-    if (!(def.module as Module | undefined)?.isStd) for (const arg of args) this.requireTrait(arg, 'Sized', span);
+    if (!(def.module as Module | undefined)?.isStd) {
+      for (const [index, arg] of args.entries())
+        if (!def.params[index]?.maybeUnsized) this.requireTrait(arg, 'Sized', span);
+    }
     for (const [arg, bound] of adtArgumentBounds(def, args)) {
       this.recordTypeBounds(arg, [bound]);
       this.require(arg, bound, span);
@@ -1334,6 +1456,12 @@ export { hasParams, deepNormalize, derefOnce };
 
 function* adtArgumentBounds(def: AdtDef, args: Type[]): Iterable<[Type, TraitRef]> {
   const subst = new Map(def.params.map((param, index) => [param, args[index]]));
+  const projection = def.projection;
+  if (projection) {
+    const associated = projection.trait.assocTypes.get(projection.name);
+    for (const goal of associated?.outerPredicates ?? [])
+      yield [substitute(goal.type, subst), substituteTraitRef(goal.bound, subst)];
+  }
   for (const [index, param] of def.params.entries()) {
     for (const bound of param.bounds) yield [args[index], substituteTraitRef(bound, subst)];
   }
@@ -1362,12 +1490,7 @@ function openOpaqueResults(type: Type, results: [OpaqueType, Type][]): Type {
   return hidden;
 }
 
-function hasOpaque(type: Type): boolean {
-  const t = shallow(type);
-  return t.kind === 'opaque' || childTypes(t).some(hasOpaque);
-}
-
-/** What a trait's method signature reads as in an impl: its `Self`, the trait's and the method's own type parameters. */
+/** What a trait's method signature reads as in an impl: its `Self`, the trait's and the method's type parameters. */
 function implSubst(impl: ImplDef, traitRef: TraitRef, decl: FnDef, fn: FnDef): Map<TypeParam, Type> {
   const { trait } = traitRef;
   const subst = new Map<TypeParam, Type>([[trait.self, impl.selfType]]);
@@ -1430,5 +1553,7 @@ function checkDynCompatible(trait: TraitDef, span: Span, checked = new Set<Trait
 function mentionsParam(type: Type, param: TypeParam): boolean {
   const t = shallow(type);
   if (t.kind === 'param') return t.param === param;
+  // `Self::Item` is the associated type a `dyn Trait<Item = T>` names, which methods may use.
+  if (t.kind === 'adt' && t.def.projection) return t.args.slice(1).some((arg) => mentionsParam(arg, param));
   return childTypes(t).some((child) => mentionsParam(child, param));
 }

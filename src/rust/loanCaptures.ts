@@ -2,8 +2,9 @@ import type { Annotations, LocalVar } from './annotations';
 import type { Expr, Pattern } from './ast';
 import { forEachDirect, patternBindingParts } from './astWalk';
 import { normalize } from './infer';
+import { derefProjection, isReference } from './loanPlaces';
 import { derefSteps, typeAfter } from './regions';
-import { shallow, substitute, type Type } from './types';
+import { type AdtDef, type DerefKind, shallow, substitute, type Type } from './types';
 
 interface Projection {
   proj: string[];
@@ -20,12 +21,21 @@ export interface ProjectedCapture extends Projection {
 export function captureStoragePlaces(captures: ProjectedCapture[], type: Type): ProjectedCapture[] {
   return mergeCaptures(
     captures.map((capture) => {
-      const boundary = capture.proj.findIndex((part) => part === '*' || part === '#' || part === '[]');
-      if (boundary === -1) return capture;
-      const proj = capture.proj.slice(0, boundary);
+      const proj = storagePath(capture.proj);
+      if (proj === capture.proj) return capture;
       return { ...capture, proj, type: projectionPrefixType(type, proj) };
     })
   );
+}
+
+function storagePath(projection: string[]): string[] {
+  const boundary = projection.findIndex((part) => ['*', '#', '&', '[]'].includes(part));
+  return boundary === -1 ? projection : projection.slice(0, boundary);
+}
+
+export interface CaptureOwnership {
+  isCopy: (type: Type) => boolean;
+  dropImpls: ReadonlySet<AdtDef>;
 }
 
 export function captureProjections(
@@ -33,17 +43,37 @@ export function captureProjections(
   body: Expr,
   local: LocalVar,
   modeOf: (place: Expr, binding?: LocalVar) => CaptureMode,
-  fallback: CaptureMode
-): ProjectedCapture[] {
+  fallback: CaptureMode,
+  ownership: CaptureOwnership
+): { captures: ProjectedCapture[]; ignoredPaths: string[] } {
   const observations: ProjectedCapture[] = [];
   const ignored = forEachCapture(annotations, body, local, (place, { proj, type }, binding) => {
     const mode = modeOf(place, binding);
-    const boundary = proj.findIndex((part) => part === '[]' || (mode === 'value' && (part === '#' || part === '*')));
+    const boundary = proj.findIndex(
+      (part) => part === '[]' || part === '&' || (mode === 'value' && (part === '#' || part === '*'))
+    );
     const path = boundary === -1 ? proj : proj.slice(0, boundary);
-    observations.push({ proj: path, type: boundary === -1 ? type : projectionPrefixType(local.type, path), mode });
+    const pathType = boundary === -1 ? type : projectionPrefixType(local.type, path);
+    observations.push(
+      mode === 'value' && !ownership.isCopy(pathType)
+        ? { ...movedPlace(local.type, path, pathType, ownership.dropImpls), mode }
+        : { proj: path, type: pathType, mode }
+    );
   });
-  if (observations.length === 0 && !ignored) observations.push({ proj: [], type: local.type, mode: fallback });
-  return mergeCaptures(observations);
+  if (observations.length === 0 && ignored.length === 0)
+    observations.push({ proj: [], type: local.type, mode: fallback });
+  return { captures: mergeCaptures(observations), ignoredPaths: ignored };
+}
+
+/** Like rustc, a closure moving a field of a value whose type has a `Drop` impl moves that whole value instead. */
+function movedPlace(base: Type, path: string[], type: Type, dropImpls: ReadonlySet<AdtDef>): Projection {
+  const owner = path.findIndex((_, index) => {
+    const prefix = normalize(shallow(projectionPrefixType(base, path.slice(0, index))));
+    return prefix.kind === 'adt' && dropImpls.has(prefix.def);
+  });
+  if (owner === -1) return { proj: path, type };
+  const proj = path.slice(0, owner);
+  return { proj, type: projectionPrefixType(base, proj) };
 }
 
 function mergeCaptures(observations: ProjectedCapture[]): ProjectedCapture[] {
@@ -67,8 +97,8 @@ function forEachCapture(
   body: Expr,
   local: LocalVar,
   capture: (expr: Expr, projection: Projection, binding?: LocalVar) => void
-): boolean {
-  let ignored = false;
+): string[] {
+  const ignored: string[] = [];
   visit(body);
   return ignored;
 
@@ -91,10 +121,16 @@ function forEachCapture(
     if (expr.kind === 'index') visit(expr.index);
   }
 
-  function capturePattern(pattern: Pattern, source: Expr): boolean {
-    const projections = projectedPattern(annotations, pattern, source, local);
+  function capturePattern(patterns: Pattern[], source: Expr): boolean {
+    const path = ignoredInputPath(annotations, source, patterns, local);
+    if (path) {
+      const fields = storagePath(path);
+      ignored.push(fields.length === 0 ? '' : `.${fields.join('.')}`);
+      return true;
+    }
+    if (patterns.length !== 1) return false;
+    const projections = projectedPattern(annotations, patterns[0], source, local);
     if (!projections) return false;
-    if (projections.length === 0) ignored = true;
     for (const { place, binding } of projections) capture(source, place, binding);
     if (source.kind === 'index') visit(source.index);
     return true;
@@ -110,7 +146,8 @@ function projectedPattern(
   const base = fieldChain(annotations, source, local);
   if (!base) return;
   const parts = projectedBindings(pattern, annotations);
-  if (parts?.length === 0 && base.includes('[]')) return;
+  // A pattern binding nothing reads nothing, unless reaching the place calls `Index` or `Deref`, which borrows the base.
+  if (parts?.length === 0 && (base.includes('[]') || callsDeref(annotations, source))) return;
   return parts?.map(({ path, throughRef, local: binding }) => {
     if (throughRef) return { place: { proj: base, type: source.ty ?? local.type }, binding };
     const type = normalize(shallow(binding.type));
@@ -119,16 +156,63 @@ function projectedPattern(
   });
 }
 
-export function projectedBindings(
-  pattern: Pattern,
-  annotations: Annotations
-): ReturnType<typeof patternBindingParts> | undefined {
-  if (pattern.kind === 'wild') return [];
-  const aggregate = pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct';
-  return aggregate && canProjectPattern(pattern, annotations) ? patternBindingParts(pattern, annotations) : undefined;
+function callsDeref(annotations: Annotations, expr: Expr): boolean {
+  if (expr.kind === 'unary' && expr.op === '*') {
+    return !builtinDeref(expr.operand.ty, 'own') || callsDeref(annotations, expr.operand);
+  }
+  if (expr.kind !== 'field') return false;
+  let type = expr.operand.ty;
+  for (const step of annotations.fields.get(expr)?.derefs ?? []) {
+    if (!builtinDeref(type, step)) return true;
+    type = typeAfter(type, [step]);
+  }
+  return callsDeref(annotations, expr.operand);
 }
 
-function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean {
+function builtinDeref(type: Type | undefined, step: DerefKind): boolean {
+  if (step === 'ref' || step === 'mutRef' || isReference(type)) return true;
+  const t = type && normalize(shallow(type));
+  return step === 'own' && t?.kind === 'adt' && t.def.builtin === 'Box';
+}
+
+export function ignoresCaptureInput(annotations: Annotations, source: Expr, patterns: Pattern[]): boolean {
+  let root = source;
+  while (root.kind === 'field' || root.kind === 'index' || (root.kind === 'unary' && root.op === '*')) {
+    root = root.operand;
+  }
+  const binding = annotations.paths.get(root);
+  return binding?.kind === 'capture' && ignoredInputPath(annotations, source, patterns, binding.local) !== undefined;
+}
+
+function ignoredInputPath(
+  annotations: Annotations,
+  source: Expr,
+  patterns: Pattern[],
+  local: LocalVar
+): string[] | undefined {
+  const path = fieldChain(annotations, source, local);
+  if (!path || patterns.length === 0 || path.includes('[]') || callsDeref(annotations, source)) return undefined;
+  return patterns.every((pattern) => projectedBindings(pattern, annotations)?.length === 0) ? path : undefined;
+}
+
+export function projectedBindings(
+  pattern: Pattern,
+  annotations: Annotations,
+  choices?: Extract<Pattern, { kind: 'or' }>[]
+): ReturnType<typeof patternBindingParts> | undefined {
+  if (pattern.kind === 'wild') return [];
+  const aggregate =
+    pattern.kind === 'tuple' || pattern.kind === 'struct' || pattern.kind === 'tupleStruct' || pattern.kind === 'or';
+  return aggregate && canProjectPattern(pattern, annotations, choices)
+    ? patternBindingParts(pattern, annotations)
+    : undefined;
+}
+
+function canProjectPattern(
+  pattern: Pattern,
+  annotations: Annotations,
+  choices?: Extract<Pattern, { kind: 'or' }>[]
+): boolean {
   switch (pattern.kind) {
     case 'binding': {
       return !pattern.sub && !annotations.paths.has(pattern);
@@ -136,20 +220,29 @@ function canProjectPattern(pattern: Pattern, annotations: Annotations): boolean 
     case 'wild': {
       return true;
     }
+    case 'or': {
+      if (!isWildcardPattern(pattern)) return false;
+      choices?.push(pattern);
+      return true;
+    }
     case 'tuple': {
-      return pattern.elems.every((part) => canProjectPattern(part, annotations));
+      return pattern.elems.every((part) => canProjectPattern(part, annotations, choices));
     }
     case 'tupleStruct':
     case 'struct': {
       const type = pattern.ty && normalize(shallow(pattern.ty));
       if (type?.kind !== 'adt' || type.def.kind !== 'struct') return false;
       const fields = pattern.kind === 'struct' ? pattern.fields.map((field) => field.pattern) : pattern.elems;
-      return fields.every((part) => canProjectPattern(part, annotations));
+      return fields.every((part) => canProjectPattern(part, annotations, choices));
     }
     default: {
       return false;
     }
   }
+}
+
+function isWildcardPattern(pattern: Pattern): boolean {
+  return pattern.kind === 'wild' || (pattern.kind === 'or' && pattern.alternatives.every(isWildcardPattern));
 }
 
 function projectionPrefixType(base: Type, path: string[]): Type {
@@ -192,15 +285,11 @@ function fieldChain(annotations: Annotations, expr: Expr, local: LocalVar): stri
   }
   if (expr.kind === 'unary' && expr.op === '*') {
     const base = fieldChain(annotations, expr.operand, local);
-    return base && [...base, isReference(expr.operand.ty) ? '*' : '#'];
+    return base && [...base, derefProjection(expr.operand.ty)];
   }
   if (expr.kind !== 'field' && expr.kind !== 'index') return undefined;
   const base = fieldChain(annotations, expr.operand, local);
   if (!base) return undefined;
   if (expr.kind === 'index') return [...base, ...derefSteps(annotations.indexes.get(expr)?.derefs), '[]'];
   return [...base, ...derefSteps(annotations.fields.get(expr)?.derefs), expr.name];
-}
-
-function isReference(type: Type | undefined): boolean {
-  return type !== undefined && normalize(shallow(type)).kind === 'ref';
 }

@@ -23,6 +23,26 @@ export type NativeMethod = (
   typeArgs: readonly DartType[]
 ) => Value;
 
+/**
+ * Stops the run at what the interpreter cannot give the SDK's result for. It is no Dart exception, so that no catch or
+ * finally of the program sees it and goes on with a result the SDK would not give: the run ends with the diagnostic,
+ * as one rejected before running does.
+ */
+export class UnavailableFeatureError extends Error {
+  constructor(what: string) {
+    super(`${what}は、この採点環境では使えません。`);
+    this.name = 'UnavailableFeatureError';
+  }
+}
+
+/**
+ * Rejects at run time what the interpreter cannot give the SDK's result for; every such check, in the libraries'
+ * Dart (through `_unavailable`) and in the natives, ends the run with this one diagnostic.
+ */
+export function throwUnavailable(_runtime: Runtime, what: string): never {
+  throw new UnavailableFeatureError(what);
+}
+
 /** Registers a method, getter, setter, static member, or top-level function. */
 export function define(key: string, run: NativeMethod): void {
   const native: Callable = (runtime, receiver, args, typeArgs, callRow) =>

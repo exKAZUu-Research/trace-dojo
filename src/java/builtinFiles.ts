@@ -10,6 +10,8 @@ import {
   filePaths,
   fileSink,
   type IOContext,
+  javaFileKind,
+  javaFileLength,
   lastNameOf,
   normalizeSlashes,
   openModeOf,
@@ -101,12 +103,12 @@ function defineFile(context: IOContext, { file, path, newFile, newPath }: FileTy
     ['getAbsolutePath', stringType, (frame, text) => newString(frame, absolutePathOf(text))],
     ['getAbsoluteFile', file.type, (frame, text) => newFile(frame, absolutePathOf(text))],
     ['toPath', path.type, (frame, text) => newPath(frame, text)],
-    ['exists', BOOLEAN, (frame, text) => kindOfFile(frame, text) !== undefined],
-    ['canRead', BOOLEAN, (frame, text) => kindOfFile(frame, text) !== undefined],
-    ['canWrite', BOOLEAN, (frame, text) => kindOfFile(frame, text) !== undefined],
-    ['isFile', BOOLEAN, (frame, text) => kindOfFile(frame, text) === 'file'],
-    ['isDirectory', BOOLEAN, (frame, text) => kindOfFile(frame, text) === 'directory'],
-    ['length', LONG, (frame, text) => BigInt(sizeOf(frame, text))],
+    ['exists', BOOLEAN, (frame, text) => javaFileKind(fileSystemOf(frame), text) !== undefined],
+    ['canRead', BOOLEAN, (frame, text) => javaFileKind(fileSystemOf(frame), text) !== undefined],
+    ['canWrite', BOOLEAN, (frame, text) => javaFileKind(fileSystemOf(frame), text) !== undefined],
+    ['isFile', BOOLEAN, (frame, text) => javaFileKind(fileSystemOf(frame), text) === 'file'],
+    ['isDirectory', BOOLEAN, (frame, text) => javaFileKind(fileSystemOf(frame), text) === 'directory'],
+    ['length', LONG, (frame, text) => javaFileLength(fileSystemOf(frame), text)],
     ['delete', BOOLEAN, (frame, text) => succeeds(() => fileSystemOf(frame).remove(text))],
     ['mkdir', BOOLEAN, (frame, text) => succeeds(() => fileSystemOf(frame).createDirectory(text, false))],
     ['mkdirs', BOOLEAN, (frame, text) => createsDirectories(frame, text)],
@@ -171,20 +173,8 @@ function optional<T>(value: T | undefined, map: (value: T) => Value): Value {
   return value === undefined ? undefined : map(value);
 }
 
-/** What a `File` names, where its empty path names nothing, though a `Path` takes it for the working directory. */
-function kindOfFile(frame: Frame, text: string): 'file' | 'directory' | undefined {
-  return text === '' ? undefined : fileSystemOf(frame).kindOf(text);
-}
-
 function fileSystemOf(frame: Frame): VirtualFileSystem {
   return frame.runtime.io.files;
-}
-
-/** The size of a file in bytes, or 0 for a missing one; Linux gives a directory the size of a block. */
-function sizeOf(frame: Frame, text: string): number {
-  const kind = kindOfFile(frame, text);
-  if (kind === 'directory') return 4096;
-  return kind === 'file' ? utf8Length(fileSystemOf(frame).readFile(text)) : 0;
 }
 
 /** Whether a file system call succeeds, as the methods of `File` that return false on failure tell. */

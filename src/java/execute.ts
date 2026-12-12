@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { parseJava } from './parse';
@@ -8,19 +6,10 @@ import { Frame, JavaThrow, ProgramExit, Runtime } from './runtime';
 import { JavaArray } from './values';
 
 export function executeJavaProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let compiled: CompiledProgram;
-  try {
-    compiled = compileProgram(parseJava(source));
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(compiled.builtins, input), compiled) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileProgram(parseJava(source)),
+    (compiled) => runProgram(new Runtime(compiled.builtins, input), compiled)
+  );
 }
 
 /**
@@ -43,7 +32,7 @@ export function runProgram(
     finalTurtles = runtime.world.turtleTraces();
   };
   const uncaughtException = runMain(runtime, program);
-  return { finalBoard: runtime.world.boardText(), finalTurtles, uncaughtException, ...runtime.io.output() };
+  return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 
 function runMain(runtime: Runtime, program: CompiledProgram): string | undefined {

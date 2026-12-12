@@ -27,7 +27,7 @@ export const lecture6: CorrectProblem[] = [
     title: '引数の亀と保存された亀を使い分ける',
     courseId: 'tuBeginner2',
     lectureIndex: 5,
-    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2, "R");\n    Dial d = new Dial(a);\n    d.draw();\n    d.draw(b);\n    a.後に戻る();\n    d.draw();\n    b.左を向く();\n  }\n}\nclass Dial {\n  Turtle saved;\n  Dial(Turtle initial) {\n    this.saved = initial;\n  }\n  void draw() {\n    this.draw(this.saved);\n  }\n  void draw(Turtle target) {\n    target.右を向く();\n    target.前に進む();\n  }\n}',
+    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2);\n    Dial d = new Dial(a);\n    d.draw();\n    d.draw(b);\n    a.後に戻る();\n    d.draw();\n    b.左を向く();\n  }\n}\nclass Dial {\n  Turtle saved;\n  Dial(Turtle initial) {\n    this.saved = initial;\n  }\n  void draw() {\n    this.draw(this.saved);\n  }\n  void draw(Turtle target) {\n    target.右を向く();\n    target.前に進む();\n  }\n}',
   },
   {
     id: 'challengeII6TextAndCount',
@@ -69,6 +69,6 @@ export const lecture6: CorrectProblem[] = [
     title: '同じ個数でも引数の型の順で選ぶ',
     courseId: 'tuBeginner2',
     lectureIndex: 5,
-    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2, "R");\n    Order.act(1, a);\n    Order.act(b, 1);\n    Order.act(0, b);\n    Order.act(a, 0);\n    a.前に進む();\n    b.後に戻る();\n  }\n}\nclass Order {\n  static void act(int value, Turtle target) {\n    if (value == 1) {\n      target.右を向く();\n    }\n    target.前に進む();\n  }\n  static void act(Turtle target, int value) {\n    target.前に進む();\n    if (value == 1) {\n      target.左を向く();\n    }\n  }\n}',
+    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2);\n    Order.act(1, a);\n    Order.act(b, 1);\n    Order.act(0, b);\n    Order.act(a, 0);\n    a.前に進む();\n    b.後に戻る();\n  }\n}\nclass Order {\n  static void act(int value, Turtle target) {\n    if (value == 1) {\n      target.右を向く();\n    }\n    target.前に進む();\n  }\n  static void act(Turtle target, int value) {\n    target.前に進む();\n    if (value == 1) {\n      target.左を向く();\n    }\n  }\n}',
   },
 ];

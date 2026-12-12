@@ -1,0 +1,50 @@
+yielded 0 => 1
+yielded 1 => 2
+array(2) {
+  [0]=>
+  string(1) "a"
+  [1]=>
+  string(1) "b"
+}
+sum: yielded 2 => 3
+yielded 3 => 4
+30
+yielded 4 => 5
+got X!
+yielded 5 => 6
+truthy
+yielded 6 => 7
+loop 1
+yielded 7 => 7
+loop 2
+yielded 8 => 7
+yielded 9 => 8
+j=1
+yielded 10 => 9
+j=2
+yielded 11 => 9
+yielded 12 => 10
+v=7
+v=8
+yielded 13 => 11
+case x
+yielded 14 => 12
+p=1 q=2
+yielded 15 => 13
+HELLO
+yielded 16 => 14
+yielded 17 => 15
+array(2) {
+  [0]=>
+  string(2) "v1"
+  ["k"]=>
+  string(2) "v2"
+}
+yielded 18 => 16
+two
+yielded 19 => 17
+dflt
+yielded 20 => 18
+F
+yielded 21 => 19
+string(3) "ret"

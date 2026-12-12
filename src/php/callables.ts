@@ -2,7 +2,7 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { placeOf } from './assignment';
 import type { Arg, Expr } from './ast';
-import { hasNullsafeReceiver, isReferenceArgumentTemporary } from './astAnalysis';
+import { hasNullsafeReceiver, isConstantFetch, isReferenceArgumentTemporary } from './astAnalysis';
 import {
   compiledBuiltinName,
   compiledBuiltinResult,
@@ -31,6 +31,7 @@ import { canCall, classScopeMessage, lookupMethod, requireClass } from './classe
 import { debugType, toBool, valueName } from './conversions';
 import { deprecated, notice, probe, ProbeFailure, throwError, warn, withPendingException } from './errors';
 import { recordPossibleRoot, type ReleaseMode } from './garbage';
+import { rejectIncomplete } from './incompleteClass';
 import {
   type Chain,
   ev,
@@ -85,7 +86,7 @@ export function evalArgs(
     if (value.name === undefined) value.position = positional++;
     const index = named?.add(value);
     if (index !== undefined) positional = Math.max(positional, index + 1);
-    if (value.ref) {
+    if (value.ref && !value.heldReference) {
       value.ref.isRef = true;
       runtime.holdTemporaryReference(value.ref);
       value.heldReference = true;
@@ -94,6 +95,11 @@ export function evalArgs(
   };
   const frame = runtime.frame;
   for (const arg of args) {
+    if (arg.prepared) {
+      if (arg.prepared.ref) arg.prepared.v = arg.prepared.ref.v;
+      add(arg.prepared);
+      continue;
+    }
     const mark = frame.temporaries.length;
     const first = values.length;
     try {
@@ -207,13 +213,19 @@ function argumentUnpackValue(expression: Expr, source: ReturnType<typeof placeOf
 
 function argumentReference(expression: Expr): Ref {
   let receiver = expression;
+  let propertyReceiver = false;
   const operands: Expr[] = [];
   while (receiver.k === 'idx' || receiver.k === 'prop') {
+    propertyReceiver = receiver.k === 'prop';
     const operand = receiver.k === 'idx' ? receiver.index : receiver.name;
     if (operand && typeof operand !== 'string') operands.push(operand);
     receiver = receiver.k === 'idx' ? receiver.base : receiver.obj;
   }
-  if (receiver !== expression && temporaryArgumentReceiver(receiver)) {
+  if (
+    receiver !== expression &&
+    temporaryArgumentReceiver(receiver) &&
+    !(propertyReceiver && isConstantFetch(receiver))
+  ) {
     ev(receiver);
     for (const operand of operands.toReversed()) prepareOperand(operand);
     rt().row = compiledOperandRow(operands.at(-1) ?? receiver);
@@ -323,7 +335,7 @@ function callNativeNamed(
   fn: Extract<Callable, { kind: 'native' }>,
   discardResult: boolean
 ): Value {
-  const format = builtin === 'sprintf' ? simpleSprintfFormat(e.args) : undefined;
+  const format = !e.noSpecialization && builtin === 'sprintf' ? simpleSprintfFormat(e.args) : undefined;
   if (format !== undefined) {
     runtime.lastReturnRef = undefined;
     return renderSimpleSprintf(
@@ -333,7 +345,9 @@ function callNativeNamed(
     );
   }
   const specialized =
-    builtin === undefined ? undefined : specializedBuiltinCall(builtin, e.args, runtime.frame.decl !== undefined);
+    builtin === undefined || e.noSpecialization
+      ? undefined
+      : specializedBuiltinCall(builtin, e.args, runtime.frame.decl !== undefined);
   const frameless = specialized === 'frameless';
   const forwards = specialized === 'forwarding';
   const opcode = specialized === 'opcode' || forwards;
@@ -371,12 +385,17 @@ function callOperandRow(call: Extract<Expr, { k: 'call' }>): number {
 
 function evalCompiledCallbackArgs(args: Arg[], fn: NativeFunction): ArgValue[] {
   const [callback, ...remaining] = args;
-  const [target] = evalArgs([callback], fn, fn.name);
-  rt().row = compiledOperandRow(callback.e);
-  validateNativeCallback(fn, target);
+  const target = prepareCompiledCallback(callback, fn);
   const forwarded = evalArgs(remaining, undefined, undefined);
   for (const [index, argument] of forwarded.entries()) argument.position = index + 1;
   return [target, ...forwarded];
+}
+
+export function prepareCompiledCallback(callback: Arg, fn: NativeFunction): ArgValue {
+  const [target] = evalArgs([callback], fn, fn.name);
+  rt().row = compiledOperandRow(callback.e);
+  if (target.validatedCallback === undefined) validateNativeCallback(fn, target);
+  return target;
 }
 
 function compiledLiteralCallback(callback: Expr): boolean {
@@ -439,6 +458,7 @@ export function methodCallExpression(e: Extract<Expr, { k: 'mcall' }>, discardRe
   if (!(object instanceof PhpObject) || object.isResource) {
     throwError('Error', `Call to a member function ${methodName}() on ${valueName(object)}`);
   }
+  rejectIncomplete(object, 'call a method');
   checkInstanceReceiver(e, object);
   runtime.frame.temporaries.push(object);
   const scope = runtime.frame.scope;
@@ -507,12 +527,26 @@ function checkInstanceReceiver(expression: Extract<Expr, { k: 'mcall' }>, object
   if (object.cls.findMethod(lower(expression.name))) checkedInstanceReceivers.set(expression, object.cls);
 }
 
-function dynamicMethodName(value: Value, row: number): string {
+export function dynamicMethodName(value: Value, row: number): string {
   if (typeof value !== 'string') {
     rt().row = row;
     throwError('Error', 'Method name must be a string');
   }
   return value;
+}
+
+export function methodArgumentSignature(object: PhpObject, name: string): { fn?: Callable; label?: string } {
+  rejectIncomplete(object, 'call a method');
+  const scope = rt().frame.scope;
+  if (isClosure(object) && lower(name) === '__invoke') {
+    const target = closureTarget(object);
+    return { fn: target.fn, label: functionDisplayName(target, true) };
+  }
+  const method = lookupMethod(object.cls, lower(name), scope);
+  if (method && !method.isAbstract && canCall(method, scope))
+    return { fn: method.fn, label: classMethodLabel(method.scope, method.name) };
+  if (object.cls.findMethod('__call')) return {};
+  return throwMethodCallError(object, method, name, scope);
 }
 
 function packMagicArguments(args: ArgValue[]): ArgValue {
@@ -640,6 +674,31 @@ function staticConstructor(cls: PhpClass, frame: Frame): Method {
   return constructor;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Resolves static methods and magic fallbacks before preparing arguments.
+export function staticArgumentSignature(
+  cls: PhpClass,
+  name: string,
+  named: boolean
+): { fn?: Callable; label?: string } {
+  const frame = rt().frame;
+  const constructor = named && lower(name) === '__construct';
+  const method = constructor ? staticConstructor(cls, frame) : lookupMethod(cls, lower(name), frame.scope);
+  const thisObj = frame.thisObj && frame.thisObj.cls.isSubclassOf(cls) ? frame.thisObj : undefined;
+  if (method && (constructor || canCall(method, frame.scope))) {
+    if (method.isAbstract) throwError('Error', `Cannot call abstract method ${method.scope.name}::${method.name}()`);
+    if (!method.isStatic && !thisObj)
+      throwError('Error', `Non-static method ${method.scope.name}::${method.name}() cannot be called statically`);
+    return { fn: method.fn, label: classMethodLabel(method.scope, method.name) };
+  }
+  if ((thisObj && thisObj.cls.findMethod('__call')) || cls.findMethod('__callstatic')) return {};
+  if (method)
+    throwError(
+      'Error',
+      `Call to ${method.visibility} method ${method.scope.name}::${method.name}() from ${frame.scope ? `scope ${frame.scope.name}` : 'global scope'}`
+    );
+  throwError('Error', `Call to undefined method ${cls.name}::${name}()`);
+}
+
 function staticInvocationTarget(
   kind: Extract<Expr, { k: 'scall' }>['cls']['k'],
   cls: PhpClass,
@@ -701,6 +760,7 @@ export function callMethod(
     captureReturn?: (value: Value) => void;
   }
 ): Value {
+  rejectIncomplete(object, 'call a method');
   const method = (options?.lookupClass ?? object.cls).findMethod(lower(name));
   if (!method) {
     const magic = object.cls.findMethod('__call');

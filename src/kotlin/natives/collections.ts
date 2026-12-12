@@ -1,9 +1,14 @@
 // code-gauge-allow-file fileNcss -- the natives of the collections, which share the helpers of their items.
-import { runtimeClassOf } from '../dispatch';
+import { acceptsJvmArgument, callFunction, runtimeClassOf } from '../dispatch';
 import { hashOf, identityHash, stringOf, valueEquals } from '../format';
+import { erasedArgumentType } from '../jvmSignatures';
+import { invokeFunctionValue } from '../lambdaValue';
 import { toInt32 } from '../operators';
 import type { Frame } from '../runtime';
+import type { FunctionSymbol } from '../symbols';
+import { isNullable } from '../types';
 import {
+  Boxed,
   type HashEntry,
   indexedItem,
   indexedItems,
@@ -48,7 +53,7 @@ import { listEquals } from './listEquality';
 import { defineNativeEntry, newEntry } from './mapEntries';
 import { mapEquals } from './mapEquality';
 import { defineMapForEach } from './mapForEach';
-import { defineNative, defineNativeProperty, libraryClass, throwError } from './registry';
+import { defineNative, defineNativeProperty, defineTraceShape, fieldValue, libraryClass, throwError } from './registry';
 
 /**
  * The native lists of the library share one implementation, whose behavior depends on the class the JVM would use:
@@ -320,16 +325,33 @@ function findListValue(frame: Frame, list: KObject, element: Value, fromEnd = fa
   const values = (view?.source ?? list).items;
   const from = view?.from ?? 0;
   const size = indexedSize(list);
+  const chargeEvery = values && !(element instanceof KObject) ? 64 : 1;
+  const valueAt = values ? (index: number) => values[from + index] : (index: number) => indexedItem(list, index);
   return frame.runtime.withNativeRoots([values], () => {
     for (let offset = 0; offset < size; offset++) {
       const index = fromEnd ? size - 1 - offset : offset;
-      const value = values ? values[from + index] : indexedItem(list, index);
-      frame.runtime.spend();
+      const value = valueAt(index);
+      if (offset % chargeEvery === 0) frame.runtime.spend();
       if (valueEquals(frame, element, value)) return index;
     }
     return -1;
   });
 }
+
+defineNative('kotlin.sequences.hasIntrinsicExclusionEquality(Any?)', (_frame, _receiver, [value]) => {
+  return !(value instanceof KObject);
+});
+
+defineTraceShape('kotlin.sequences.SequenceWindow', (window) => {
+  const slots = fieldValue(window, 'slots') as KObject;
+  const head = fieldValue(window, 'head') as number;
+  const size = fieldValue(window, 'size') as number;
+  const capacity = fieldValue(window, 'capacity') as number;
+  return {
+    kind: 'array',
+    items: Array.from({ length: size }, (_, index) => indexedItem(slots, (head + index) % capacity)),
+  };
+});
 
 /** What changes a list of the library, which only its resizable and mutable kinds allow. */
 const LIST_CHANGING_NATIVES: Record<string, ListNative> = {
@@ -423,7 +445,14 @@ function insertionIndex(frame: Frame, list: Value, position: number): number {
   return position;
 }
 
-function replaceListItems(frame: Frame, list: KObject, index: number, removed: number, added: Value[]): void {
+function replaceListItems(
+  frame: Frame,
+  list: KObject,
+  index: number,
+  removed: number,
+  added: Value[],
+  bulk = false
+): void {
   const view = listView(list);
   const source = view?.source ?? list;
   const oldSize = indexedSize(source);
@@ -431,7 +460,7 @@ function replaceListItems(frame: Frame, list: KObject, index: number, removed: n
   const growth = added.length - removed;
   // An ArrayDeque moves the shorter side of its circular buffer, so removing or adding at either end costs nothing.
   const moved = listKind(source) === 'ArrayDeque' ? Math.min(from, oldSize - from - removed) : oldSize - from;
-  frame.runtime.spend(moved + added.length);
+  frame.runtime.spend((bulk ? 0 : moved) + added.length);
   if (growth > 0) frame.runtime.allocate(frame, growth);
   const values = listStorageForSize(frame, source, oldSize + growth);
   replaceListRange(values, from, removed, added, oldSize);
@@ -439,7 +468,89 @@ function replaceListItems(frame: Frame, list: KObject, index: number, removed: n
   else values.length = oldSize + growth;
   touch(source);
   updateListViews(list, source, growth);
+  if (bulk) frame.runtime.budget.checkClock();
 }
+
+defineNative('java.util.checkNaturalComparison(Any?, Any?)', (frame, _receiver, [left, right]) => {
+  checkNaturalComparison(frame, left, right);
+  return UNIT;
+});
+
+function checkNaturalComparison(frame: Frame, left: Value, right: Value): void {
+  if (left === undefined) throwError(frame, 'java.lang.NullPointerException');
+  const comparable = libraryClass('kotlin.Comparable');
+  const receiver = runtimeClassOf(left);
+  const compareTo = comparable.members.get('compareTo')?.[0];
+  if (!receiver.isSubclassOf(comparable)) throwError(frame, 'java.lang.ClassCastException');
+  if (compareTo?.kind !== 'function') return;
+  const parameter = receiver.dispatch(compareTo).params[0].type;
+  const erasedType = erasedArgumentType(parameter);
+  if (right === undefined) {
+    if (!isNullable(parameter)) throwError(frame, 'java.lang.NullPointerException');
+  } else if (!acceptsJvmArgument(right, erasedType)) {
+    throwError(frame, 'java.lang.ClassCastException');
+  }
+}
+
+defineNative(
+  'java.util.ArrayList<TreeMapEntry<K, V>>.searchOrdered(K, Comparator<in K>?)',
+  (frame, receiver, [key, order]) => {
+    const list = receiver as KObject;
+    const method = (
+      order === undefined
+        ? libraryClass('kotlin.Comparable').members.get('compareTo')
+        : libraryClass('kotlin.Comparator').members.get('compare')
+    )?.[0] as FunctionSymbol;
+    let low = 0;
+    let high = indexedSize(list) - 1;
+    while (low <= high) {
+      frame.runtime.spend();
+      const middle = (low + high) >>> 1;
+      const stored = fieldValue(indexedItem(list, middle) as KObject, 'key');
+      if (order === undefined) checkNaturalComparison(frame, key, stored);
+      const comparison = callFunction(
+        method,
+        frame,
+        order ?? key,
+        order === undefined ? [stored] : [key, stored],
+        undefined
+      ) as number;
+      if (comparison > 0) low = middle + 1;
+      else if (comparison < 0) high = middle - 1;
+      else return middle;
+    }
+    return -(low + 1);
+  }
+);
+
+defineNative('kotlin.collections.ArrayList.replaceAll((E) -> E)', (frame, receiver, [operator]) => {
+  const list = receiver as KObject;
+  const values = listStorage(list);
+  const size = indexedSize(list);
+  const version = list.modCount;
+  return frame.runtime.withNativeRoots([values], () => {
+    for (let index = 0; index < size && list.modCount === version; index++) {
+      values[index] = invokeFunctionValue(frame, operator as KObject, [values[index]]);
+    }
+    if (list.modCount !== version) throwError(frame, 'java.util.ConcurrentModificationException');
+    touch(list);
+    return UNIT;
+  });
+});
+
+defineNative('java.util.ArrayList<T>.insertOrdered(Int, T)', (frame, receiver, [index, value]) => {
+  const list = receiver as KObject;
+  replaceListItems(frame, list, insertionIndex(frame, list, index as number), 0, [value], true);
+  return UNIT;
+});
+defineNative('java.util.ArrayList<T>.removeOrdered(Int)', (frame, receiver, [index]) => {
+  const list = receiver as KObject;
+  const at = index as number;
+  checkIndex(frame, list, at);
+  const value = indexedItem(list, at);
+  replaceListItems(frame, list, at, 1, [], true);
+  return value;
+});
 
 function updateListViews(list: KObject, source: KObject, growth: number): void {
   for (let current = list, range = listView(list); range; current = range.parent, range = listView(current)) {
@@ -564,11 +675,9 @@ function removeIfArrayList(frame: Frame, list: KObject, predicate: KObject): boo
   const from = view?.from ?? 0;
   const size = view?.size ?? indexedSize(source);
   const removed = new Uint8Array(size);
-  const test = predicate.function;
-  if (!test) throw new Error('Missing collection predicate');
   frame.runtime.withNativeRoots([values], () => {
     for (let index = 0; index < size; index++) {
-      if (test.call(frame, [values[from + index]]) === true) removed[index] = 1;
+      if (invokeFunctionValue(frame, predicate, [values[from + index]]) === true) removed[index] = 1;
     }
   });
   if (source.modCount !== modCount) throwError(frame, 'java.util.ConcurrentModificationException');
@@ -836,7 +945,7 @@ function findHashedEntry(frame: Frame, store: KStore, key: Value, hash: number):
 }
 
 /** `HashMap.hash` keeps the hashes as Java's `hashCode` returns them; the store spreads them into buckets. */
-export function putEntry(frame: Frame, store: KStore, key: Value, value: Value): Value {
+export function putEntry(frame: Frame, store: KStore, key: Value, value: Value, onlyIfAbsent = false): Value {
   if (store instanceof BuilderStore) {
     const { entry } = store.addKey(frame, key);
     const old = entry.value;
@@ -852,7 +961,7 @@ export function putEntry(frame: Frame, store: KStore, key: Value, value: Value):
     : findHashedEntry(frame, store, key, hash);
   if (existing) {
     const old = existing.value;
-    existing.value = value;
+    if (!onlyIfAbsent || old === undefined) existing.value = value;
     return old;
   }
   frame.runtime.allocate(frame, 2);
@@ -914,6 +1023,22 @@ function defineMapConstructors(): void {
 }
 
 function defineMaps(): void {
+  defineHashMapUpdates();
+  for (const name of ['compute', 'computeValue'])
+    defineNative(`kotlin.collections.HashMap.${name}(K, (K, V?) -> V?)`, (frame, map, [key, remap]) =>
+      computeHashValue(frame, map as KObject, key, remap as KObject, 'always')
+    );
+  defineNative('kotlin.collections.HashMap.computeIfAbsent(K, (K) -> V)', (frame, map, [key, remap]) =>
+    computeHashValue(frame, map as KObject, key, remap as KObject, 'absent')
+  );
+  defineNative('kotlin.collections.HashMap.computeIfPresent(K, (K, V) -> V?)', (frame, map, [key, remap]) =>
+    computeHashValue(frame, map as KObject, key, remap as KObject, 'present')
+  );
+  defineNative('kotlin.collections.hashMapModCount(Map<*, *>)', (_frame, _receiver, [map]) => {
+    if (!(map instanceof KObject) || !map.store || map.store instanceof BuilderStore || map.modCount === undefined)
+      return;
+    return new Boxed('Int', map.modCount);
+  });
   defineNativeProperty(`${MAP}.size`, (_frame, map) => storeOf(map).entries.length);
   const natives: Record<string, (frame: Frame, map: Value, args: Value[]) => Value> = {
     'isEmpty()': (_frame, map) => storeOf(map).entries.length === 0,
@@ -957,10 +1082,67 @@ function defineMaps(): void {
   }
 }
 
-function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value): Value {
+function defineHashMapUpdates(): void {
+  const hashMap = 'kotlin.collections.HashMap';
+  defineNative(`${hashMap}.putIfAbsent(K, V)`, (frame, map, [key, value]) =>
+    putMapEntry(frame, map as KObject, key, value, true)
+  );
+  defineNative(`${hashMap}.replace(K, V)`, (frame, map, [key, value]) => {
+    const entry = findEntry(frame, storeOf(map), key);
+    if (!entry) return;
+    const previous = entry.value;
+    entry.value = value;
+    return previous;
+  });
+  defineNative(`${hashMap}.replace(K, V, V)`, (frame, map, [key, oldValue, value]) => {
+    const entry = findEntry(frame, storeOf(map), key);
+    if (!entry || !objectsEqual(frame, entry.value, oldValue)) return false;
+    entry.value = value;
+    return true;
+  });
+  defineNative(`${hashMap}.remove(K, V)`, (frame, map, [key, value]) => {
+    const entry = findEntry(frame, storeOf(map), key, true);
+    if (!entry || !objectsEqual(frame, value, entry.value)) return false;
+    removeStoreEntry(frame, map as KObject, entry);
+    return true;
+  });
+}
+
+function computeHashValue(
+  frame: Frame,
+  map: KObject,
+  key: Value,
+  remap: KObject,
+  when: 'always' | 'absent' | 'present'
+): Value {
+  const store = storeOf(map);
+  if (when !== 'present') store.growBeforeCompute();
+  const hash = when === 'present' ? undefined : hashOf(frame, key);
+  const entry = hash === undefined ? findEntry(frame, store, key) : findHashedEntry(frame, store, key, hash);
+  const old = entry?.value;
+  if ((when === 'present' && old === undefined) || (when === 'absent' && old !== undefined)) return old;
+  const version = map.modCount;
+  const value = invokeFunctionValue(frame, remap, when === 'absent' ? [key] : [key, old]);
+  if (map.modCount !== version) return throwError(frame, 'java.util.ConcurrentModificationException');
+  if (value === undefined) {
+    if (entry && when !== 'absent') {
+      const removed = findHashedEntry(frame, store, key, hash ?? hashOf(frame, key));
+      if (removed) removeStoreEntry(frame, map, removed);
+    }
+  } else if (entry) {
+    entry.value = value;
+  } else if (hash !== undefined) {
+    frame.runtime.allocate(frame, 2);
+    store.addAtBucketHead({ key, value, hash });
+    touch(map);
+  }
+  return value;
+}
+
+function putMapEntry(frame: Frame, map: KObject, key: Value, value: Value, onlyIfAbsent = false): Value {
   const store = storeOf(map);
   const sizeBefore = store.entries.length;
-  const previous = putEntry(frame, store, key, value);
+  const previous = putEntry(frame, store, key, value, onlyIfAbsent);
   if (!(store instanceof BuilderStore) && store.entries.length !== sizeBefore) touch(map);
   return previous;
 }

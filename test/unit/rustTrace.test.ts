@@ -238,6 +238,26 @@ test('a stale Rust reference disappears from the trace when its referent moves',
   expect(finalVars).toEqual({ moved: ['a', 'b'] });
 });
 
+test('macro locals keep learner spellings distinct in the trace and macro output', () => {
+  const program = `macro_rules! inspect {
+    ($caller:ident) => {{
+        let x = 11;
+        println!("{} {} {}", x, $caller, stringify!($caller));
+    }};
+}
+fn main() {
+    let x = 1;
+    let x__hyg1 = 2;
+    let x__hyg0_1 = 3;
+    inspect!(x__hyg1);
+    println!("{}", x__hyg0_1);
+}`;
+  const { traceItems, finalVars, stdout } = traceProgram('rust', program, program);
+  expect(stdout).toBe('11 2 x__hyg1\n3\n');
+  expect(traceItems.map(({ vars }) => vars)).toContainEqual({ x: 11, x__hyg1: 2, x__hyg0_1: 3 });
+  expect(finalVars).toEqual({ x: 1, x__hyg1: 2, x__hyg0_1: 3 });
+});
+
 test('a shadowing Rust binding replaces the previous trace display', () => {
   const program = `struct Item { count: i32 }
 fn main() {
@@ -421,6 +441,19 @@ test('traces the live value of an indexed referent without rerunning the index',
   const trace = traceProgram('rust', program, program);
   expect(trace.stdout).toBe('index\n1\n');
   expect(trace.finalVars).toEqual({ items: [9, 2], first: 9, alias: 9, done: true });
+});
+
+test('binds a borrow coerced through a user Deref without running deref again for snapshots', () => {
+  const program = `struct W(i32);
+impl std::ops::Deref for W { type Target = i32; fn deref(&self) -> &i32 { println!("deref"); &self.0 } }
+fn main() {
+    let w = W(7);
+    let r: &i32 = &w;
+    println!("{}", r);
+}`;
+  const trace = traceProgram('rust', program, program);
+  expect(trace.stdout).toBe('deref\n7\n');
+  expect(trace.finalVars).toMatchObject({ r: 7 });
 });
 
 test('binds a map-index borrow without reevaluating its key', () => {

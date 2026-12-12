@@ -642,6 +642,48 @@ fn main() {
   });
 });
 
+test('an overloaded compound assignment evaluates the receiver before moving its argument', () => {
+  const program = rustMain(
+    '    let text = String::from("a"); let mut v = [Count(0), Count(0)]; v[text.len()] += text; assert_eq!(v[1].0, 1);',
+    `struct Count(usize);
+impl std::ops::AddAssign<String> for Count { fn add_assign(&mut self, s: String) { self.0 += s.len(); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+});
+
+test('chain releases the exhausted end before yielding from the other end', () => {
+  const program = rustMain(
+    `    let mut forward = std::iter::once(D(1)).take(0).chain(std::iter::once(D(2)));
+    let a = forward.next(); println!("forward"); drop(a);
+    let mut backward = std::iter::once(D(3)).chain(std::iter::once(D(4)).take(0));
+    let b = backward.next_back(); println!("backward"); drop(b);`,
+    'struct D(i32); impl Drop for D { fn drop(&mut self) { println!("{}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\nforward\n2\n4\nbackward\n3\n',
+  });
+});
+
+test('cycle replaces the current iterator and releases its retained values', () => {
+  const program = rustMain(`    let owner = std::rc::Rc::new(1);
+    let mut it = std::iter::once(owner.clone()).take(0).cycle();
+    assert!(it.next().is_none()); assert!(it.next().is_none());
+    assert_eq!(std::rc::Rc::strong_count(&owner), 3);
+    drop(it); assert_eq!(std::rc::Rc::strong_count(&owner), 1);`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+});
+
+test('scan drops its callback captures before its state', () => {
+  const program = rustMain(
+    `    let captured = D("callback");
+    drop((0..1).scan(D("state"), move |_: &mut D, x| { captured.touch(); Some(x) }));`,
+    `struct D(&'static str); impl D { fn touch(&self) {} }
+impl Drop for D { fn drop(&mut self) { println!("{}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'callback\nstate\n' });
+});
+
 test('Rust constant checks follow compound assignments', () => {
   const program = `fn main() {
     let mut divisor = 0;
@@ -1040,10 +1082,16 @@ fn main() -> io::Result<()> {
     let mut out = stdout.lock();
     writeln!(out, "{}", 42)?;
     out.write_all(&[0xe3, 0x81])?;
+    let empty = "";
+    print!("{}", empty);
     out.write_all(&[0x82])?;
     assert_eq!(out.write(&[b'!'])?, 1);
     out.write_all(&[b'\n'])?;
-    let mut err = io::stderr().lock();
+    let mut err = io::BufWriter::new(io::stderr());
+    err.write_all(&[0xe3, 0x81])?;
+    err.flush()?;
+    eprint!("{}", empty);
+    err.write_all(&[0x82])?;
     writeln!(&mut err, "error: {}", 1)?;
     err.flush()?;
     Ok(())
@@ -1052,7 +1100,7 @@ fn main() -> io::Result<()> {
     kind: 'executed',
     stdout: 'prompt> 42\nあ!\n',
     uncaughtException: undefined,
-    stderr: 'error: 1\n',
+    stderr: 'あerror: 1\n',
   });
 });
 
@@ -1156,6 +1204,63 @@ fn main() {
     stdout: 'PPPPPPP cached\n[P(1, 0), P(1, 1), P(2, 2), P(3, 0), P(3, 1)]\n',
     uncaughtException: undefined,
   });
+});
+
+test('cached-key sorting uses the layout and order of an opaque trait key', () => {
+  const program = rustMain(
+    'run(&Source);',
+    `trait Key { fn key(&self, value: i32) -> impl Ord; }
+    struct Source;
+    impl Key for Source { fn key(&self, value: i32) -> impl Ord { -value } }
+    fn run<T: Key>(source: &T) {
+        let mut values = vec![2, 1, 3];
+        let mut tuples = values.clone();
+        values.sort_by_cached_key(|value| source.key(*value));
+        tuples.sort_by_cached_key(|value| (source.key(*value), 0u8));
+        println!("{:?} {:?}", values, tuples);
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[3, 2, 1] [3, 2, 1]\n' });
+});
+
+test.each([
+  { type: 'u8', suffix: '', comparisons: '7:0 14:7 21:14 5:21 21:0 3:7 12:14 10:5 7:0 5:12 ' },
+  { type: '[u8; 13]', suffix: '[0]', comparisons: '7:0 14:7 21:14 5:21 7:0 21:14 14:0 21:7 14:7 8:1 ' },
+])('cached-key sorting preserves comparison order for a Copy key wrapping $type', ({ type, suffix, comparisons }) => {
+  const wrap = (value: string): string => (suffix ? `[${value} as u8; 13]` : `${value} as u8`);
+  const program = rustMain(
+    'run(&Source);',
+    `use std::cmp::Ordering;
+    #[derive(Clone, Copy, Eq, PartialEq)]
+    struct Logged(${type});
+    impl Ord for Logged {
+        fn cmp(&self, other: &Self) -> Ordering { self.0.cmp(&other.0) }
+    }
+    impl PartialOrd for Logged {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            print!("{}:{} ", self.0${suffix}, other.0${suffix});
+            Some(self.cmp(other))
+        }
+    }
+    trait Key { fn key(&self, value: i32) -> impl Ord; }
+    struct Source;
+    impl Key for Source { fn key(&self, value: i32) -> impl Ord { Logged(${wrap('value')}) } }
+    fn run<T: Key>(source: &T) {
+        let mut named: Vec<i32> = (0..21).map(|i| (i * 7) % 23).collect();
+        let mut opaque = named.clone();
+        named.sort_by_cached_key(|value| (Logged(${wrap('*value')}), 0u8));
+        println!("=> {:?}", named);
+        opaque.sort_by_cached_key(|value| (source.key(*value), 0u8));
+        println!("=> {:?}", opaque);
+    }`
+  );
+  const result = executeProgram('rust', program);
+  expect(result.kind).toBe('executed');
+  if (result.kind !== 'executed') return;
+  const [named, opaque] = result.stdout.trimEnd().split('\n');
+  expect(named?.startsWith(comparisons)).toBe(true);
+  expect(named).toContain('=> [0, ');
+  expect(opaque).toBe(named);
 });
 
 test('evaluates computed tuple and enum constants for pattern coverage', () => {
@@ -1303,6 +1408,90 @@ fn main() {
     stdout: 'false\ntrue\nfalse\n1\ntrue\nfalse\n1\ntrue\n',
     uncaughtException: undefined,
   });
+});
+
+test('trait constants resolve associated types in their declared signatures', () => {
+  const program = `trait Config { type Value; const DEFAULT: Self::Value; const MAYBE: Option<Self::Value>; }
+struct C;
+impl Config for C { type Value = i32; const DEFAULT: i32 = 7; const MAYBE: Option<i32> = Some(9); }
+fn main() { println!("{} {:?}", C::DEFAULT, C::MAYBE); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 Some(9)\n' });
+  expect(executeProgram('rust', program.replace('Option<i32> = Some(9)', 'Option<u8> = Some(9)'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0326') })],
+  });
+});
+
+test('trait constants normalize function pointer inputs and outputs', () => {
+  const program = `trait Config { type Value; const F: Option<fn(Self::Value) -> Self::Value>; }
+struct C;
+fn next(x: i32) -> i32 { x + 1 }
+impl Config for C { type Value = i32; const F: Option<fn(i32) -> i32> = Some(next); }
+fn main() { println!("{}", C::F.unwrap()(3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4\n' });
+  expect(
+    executeProgram('rust', program.replace('fn(i32) -> i32> = Some(next)', 'fn(u8) -> i32> = None'))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0326') })],
+  });
+});
+
+test.each(['Keyed<Key = TYPE>', "for<'a> Fn(&'a i32) -> TYPE"])(
+  'trait constants normalize associated types inside dyn %s',
+  (object) => {
+    const program = `trait Keyed { type Key; }
+trait Config { type Value: 'static; const SOURCE: Option<Box<dyn ${object.replace('TYPE', 'Self::Value')}>>; }
+struct C;
+impl Config for C { type Value = i32; const SOURCE: Option<Box<dyn ${object.replace('TYPE', 'i32')}>> = None; }
+fn main() { println!("{}", C::SOURCE.is_none()); }`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+    expect(executeProgram('rust', program.replace('type Value = i32;', 'type Value = u8;'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0326') })],
+    });
+  }
+);
+
+test('associated constant callbacks accept every reference lifetime promised by the trait', () => {
+  const callback = "for<'a> Fn(&'a i32)";
+  const program = `trait Config { const F: Option<Box<dyn ${callback}>>; }
+struct C;
+impl Config for C { const F: Option<Box<dyn CALLBACK>> = None; }
+fn main() {}`;
+  for (const written of ["for<'b> Fn(&'b i32)", 'Fn(&i32)']) {
+    expect(executeProgram('rust', program.replace('CALLBACK', written)).kind).toBe('executed');
+  }
+  const staticOnly = "Fn(&'static i32)";
+  expect(executeProgram('rust', program.replace('CALLBACK', staticOnly))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0308') })],
+  });
+  expect(executeProgram('rust', program.replace(callback, staticOnly).replace('CALLBACK', callback)).kind).toBe(
+    'executed'
+  );
+});
+
+test.each([
+  ["for<'a> fn(&'a i32) -> &'a i32", 'fn(&i32) -> &i32'],
+  ["for<'a> fn(&'a i32) -> &'a i32", "for<'b> fn(&'b i32) -> &'b i32"],
+  ["Box<dyn for<'a> Fn(&'a i32) -> &'a i32>", 'Box<dyn Fn(&i32) -> &i32>'],
+  ["fn(for<'a> fn(&'a i32) -> &'a i32)", "fn(for<'b> fn(&'b i32) -> &'b i32)"],
+])('associated constants preserve the callback borrow from input to output: %s and %s', (required, written) => {
+  const program = `trait Config { const F: Option<${required}>; }
+struct C;
+impl Config for C { const F: Option<${written}> = None; }
+fn main() {}`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
+test('associated constant callbacks use the lifetime supplied to the implemented trait', () => {
+  const program = `trait Config<'a> { const F: Option<Box<dyn for<'x> Fn(&'a i32, &'x i32)>>; }
+struct C<'a>(&'a ());
+impl<'a, 'b> Config<'b> for C<'a> { const F: Option<Box<dyn for<'y> Fn(&'b i32, &'y i32)>> = None; }
+fn main() {}`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program.replace("Fn(&'b i32", "Fn(&'a i32"))).toMatchObject({ kind: 'compileError' });
 });
 
 test('instantiates associated constants with concrete impl arguments', () => {
@@ -1814,6 +2003,22 @@ fn main() {
   });
 });
 
+test('macro rules see outer documentation as an attribute and regular comments as whitespace', () => {
+  const program = rustMain(
+    `println!("{}", label!(/// example
+       fn item() {}));
+     println!("{}", label!(/** first "line"
+second */ fn item() {}));
+     println!("{}", label!(//// ordinary
+       fn item() {}));`,
+    'macro_rules! label { (#[doc = $s:literal] fn item() {}) => { $s }; (fn item() {}) => { "plain" }; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: ' example\n first "line"\nsecond \nplain\n',
+  });
+});
+
 test('accepts Rust doc comments alongside real attributes', () => {
   const program = `/// The point to show.
 #[derive(Debug)]
@@ -1856,10 +2061,14 @@ fn main() {
     stdout: '7\nPoint { row: 7 }\n',
     uncaughtException: undefined,
   });
-  const attribute = program.replace('/// Use the position as the marker.', '#[inline]');
+  expect(executeProgram('rust', program.replace('/// Use the position as the marker.', '#[inline]'))).toMatchObject({
+    kind: 'executed',
+    stdout: '7\nPoint { row: 7 }\n',
+  });
+  const attribute = program.replace('/// Use the position as the marker.', '#[frobnicate]');
   expect(executeProgram('rust', attribute)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [expect.objectContaining({ message: expect.stringContaining('#[inline]') })],
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('#[frobnicate]') })],
   });
 });
 
@@ -1977,6 +2186,111 @@ fn main() {
     println!("{} {} {} {}", n, changed.numbers[0], original, START.numbers[0]);
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '9 7 1 2\n' });
+});
+
+test('a Rust function keeps its outgoing turtle on the board during destructors', () => {
+  for (const result of ['Turtle::new(1, 1)', 'return Turtle::new(1, 1);']) {
+    const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn make() -> Turtle { let _check = Check(Turtle::new(1, 0)); ${result} }
+fn main() { let _held = make(); }`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+  }
+});
+
+test('a future keeps its ready turtle rooted while releasing its captures', () => {
+  const program = `use std::{future::Future, task::{Context, Waker}};
+struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn main() {
+    let check = Check(Turtle::new(1, 0));
+    let mut f = std::pin::pin!(async move { let _keep = &check; Some(Turtle::new(1, 1)) });
+    let mut cx = Context::from_waker(Waker::noop());
+    let _held = f.as_mut().poll(&mut cx);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+});
+
+test('earlier operands keep a returning turtle on the board while they drop', () => {
+  const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn make(early: bool) -> Turtle {
+    let _pair = (Check(Turtle::new(1, 0)), if early { return Turtle::new(1, 1); } else { 0 });
+    Turtle::new(1, 1)
+}
+fn main() { let _held = make(true); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+});
+
+test('unwinding operands releases later turtles before earlier destructors', () => {
+  const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+struct Pair { later: Turtle, first: Check, number: i32 }
+fn make(early: bool) {
+    let _ = Pair { first: Check(Turtle::new(1, 0)), later: Turtle::new(1, 1), number: if early { return; } else { 0 } };
+}
+fn main() { make(true); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+});
+
+test('a borrowed temporary keeps its turtle until statement or extended-let cleanup', () => {
+  const program = `struct Owner(Turtle, i32);
+impl Owner { fn value(&self) -> i32 { self.1 } }
+impl Drop for Owner { fn drop(&mut self) { println!("cleanup"); } }
+fn main() {
+    let o = Turtle::new(1, 0);
+    let pair = (Owner(Turtle::new(1, 1), 7).value(), o.can_move_forward());
+    println!("{:?} {}", pair, o.can_move_forward());
+    {
+        let n = &Owner(Turtle::new(1, 1), 8).1;
+        println!("{} {}", n, o.can_move_forward());
+    }
+    println!("{}", o.can_move_forward());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'cleanup\n(7, false) true\n8 false\ncleanup\ntrue\n',
+  });
+});
+
+test('a borrowed temporary can acquire the first turtle on the board', () => {
+  const program = `struct Owner(Option<Turtle>);
+impl Owner { fn fill(&mut self) -> i32 { self.0 = Some(Turtle::new(1, 1)); 7 } }
+fn main() {
+    let pair = (Owner(None).fill(), Turtle::new(1, 0).can_move_forward());
+    println!("{:?}", pair);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(7, false)\n' });
+});
+
+test('mutable autoderef keeps the temporary wrapper until its statement ends', () => {
+  const program = `use std::ops::{Deref, DerefMut};
+struct W(String);
+impl Deref for W { type Target = String; fn deref(&self) -> &String { &self.0 } }
+impl DerefMut for W { fn deref_mut(&mut self) -> &mut String { &mut self.0 } }
+impl Drop for W { fn drop(&mut self) { println!("{}", self.0); } }
+fn main() {
+    W(String::from("a")).push_str("b");
+    println!("next");
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ab\nnext\n' });
+  const staticReceiver = `${program.slice(0, program.indexOf('fn main()'))}
+static WRAPPER: W = W(String::new());
+fn main() { println!("len={}", WRAPPER.len()); }`;
+  expect(executeProgram('rust', staticReceiver)).toMatchObject({ kind: 'executed', stdout: 'len=0\n' });
+});
+
+test('callable captures stay on the board until their own destructor runs', () => {
+  for (const callable of ['async move', 'move ||']) {
+    const program = `struct Check(Turtle);
+impl Drop for Check { fn drop(&mut self) { println!("{}", self.0.can_move_forward()); } }
+fn main() {
+    let check = Check(Turtle::new(1, 0));
+    let blocker = Turtle::new(1, 1);
+    let _owned = ${callable} { let _ = (&check, &blocker); };
+}`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\n' });
+  }
 });
 
 test('drops uncaptured Rust fields when a move closure outlives their owner', () => {
@@ -2190,6 +2504,25 @@ fn main() {
     }
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n'.repeat(6) });
+});
+
+test('drops both fields of a partially consumed owning Rust map projection', () => {
+  const source = `use std::collections::BTreeMap;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Label(i32);
+impl Drop for Label { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let map = BTreeMap::from([(Label(1), Label(2)), (Label(3), Label(4))]);
+    let mut keys = map.into_keys();
+    let key = keys.next().unwrap();
+    println!("key {}", key.0);
+    drop(keys);
+    drop(key);
+}`;
+  expect(executeProgram('rust', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\nkey 1\ndrop 3\ndrop 4\ndrop 1\n',
+  });
 });
 
 test('accumulates Rust outcomes before pulling the next iterator item', () => {
@@ -2541,6 +2874,12 @@ test.each([
     5,
   ],
   [
+    'a trait method implemented with another receiver type',
+    '',
+    3,
+    'trait State { fn finish(self: Box<Self>); }\nstruct S;\nimpl State for S { fn finish(self) {} }',
+  ],
+  [
     'a trait method implemented with another return type',
     '',
     6,
@@ -2889,24 +3228,24 @@ SkipWhile { iter: Cycle { orig: Iter([1, 2]), iter: Iter([]) }, flag: true }
 });
 
 test.each([
-  ['range patterns (stage C)', '    match 3 { 1..=5 => {}, _ => {} }'],
-  ['attributes on tuple elements (stage C)', '    let tuple = (#[cfg(any())] 1, 2);'],
   ['an unavailable string method', '    let escaped = "abc".escape_debug();'],
   [
     'an unavailable slice method reached through Vec',
     '    let mut values = vec![1, 1, 2]; let _ = values.select_nth_unstable(1);',
   ],
   ['available-in-Rust deque append', 'let mut a = std::collections::VecDeque::from([1]); a.append(&mut a.clone());'],
-  ['available-in-Rust integer Add method (stage C)', 'let n = 1i32; let _ = n.add(2);', 'use std::ops::Add;'],
-  ['threads (stage D)', '    std::thread::spawn(|| {});'],
-  ['standard input (stage D)', '    let mut s = String::new();\n    std::io::stdin().read_line(&mut s).unwrap();'],
+  ['atomics (stage D)', '    let n = std::sync::atomic::AtomicUsize::new(0);'],
+  ['inline const blocks', '    let n = const { 1 + 2 };'],
   [
-    'associated output types of operator bounds (stage C)',
-    '',
-    'use std::ops::Add; fn plus<T: Add<Output = T>>(a: T, b: T) -> T { a + b }',
+    'a receive found while running that only a waiting thread could send to',
+    `    let (tx1, rx1) = std::sync::mpsc::channel();
+    let (tx2, rx2) = std::sync::mpsc::channel();
+    tx1.send(0).unwrap();
+    let h = std::thread::spawn(move || for v in rx1 { tx2.send(v).unwrap(); });
+    rx2.recv().unwrap();
+    drop(tx1);
+    h.join().unwrap();`,
   ],
-  ['generic assignment operators (stage C)', '', 'fn inc<T: std::ops::AddAssign + Copy>(mut a: T, b: T) { a += b; }'],
-  ['operator overloading (stage C)', '', 'struct P;\nimpl std::ops::Add for P { fn add(self, o: P) -> P { o } }'],
 ])('%s are unavailable', (_name, body, items = '') => {
   const execution = executeProgram('rust', rustMain(body, items));
   expect(execution.kind).toBe('compileError');
@@ -3038,6 +3377,95 @@ note: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace`
 Hash table capacity overflow
 note: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace`,
   });
+});
+
+test('unused inherent associated type declarations report the unstable feature', () => {
+  for (const declaration of [
+    'struct Item; impl Item { type Output = i32; }',
+    'struct Item<T>(T); impl<T> Item<T> { type Output = T; }',
+  ]) {
+    expect(executeProgram('rust', rustMain('', declaration))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0658') })],
+    });
+  }
+});
+
+test('macro matchers reject duplicate bindings anywhere in one rule', () => {
+  for (const matcher of [
+    '($x:ident, $x:ident)',
+    '($x:ident, ($ x:ident))',
+    '($($ x:ident),*; $x:ident)',
+    '($x:ident, $ r#x:ident)',
+    '($é:ident, $e\u0301:ident)',
+    '($x:ident, ($ /* nested /* comment */ */ r#x:ident))',
+    ...['\u0085', '\u200E', '\u200F'].map((space) => `($x:ident, $${space}r#x:ident)`),
+  ]) {
+    expect(
+      executeProgram('rust', rustMain('', `macro_rules! pick { ${matcher} => { stringify!($x) } }`))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('が2回束縛されています') })],
+    });
+  }
+
+  const program = rustMain(
+    'println!("{} {} {}", pick!(left), pick!(3), pick!(@right));',
+    'macro_rules! pick { ($ /* binding */ x:ident) => { stringify!($x) }; ($x:literal) => { stringify!($ /* use */ x) }; (@$é:ident) => { stringify!($e\u0301) } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'left 3 right\n' });
+});
+
+test('optional macro repetitions reject a separator on either side of a rule', () => {
+  for (const rule of ['($($value:literal),?) => { 0 $(+ $value)? }', '($($value:literal)?) => { 0 $(+ $value),? }']) {
+    expect(executeProgram('rust', rustMain('', `macro_rules! optional { ${rule} }`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('区切り記号を書けません') })],
+    });
+  }
+
+  const program = rustMain(
+    'println!("{} {}", optional!(), optional!(4));',
+    'macro_rules! optional { ($($value:literal)?) => { 0 $(+ $value)? } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 4\n' });
+  for (const space of ['\u0085', '\u200E', '\u200F']) {
+    expect(executeProgram('rust', program.replaceAll(')?', `)${space}?`))).toMatchObject({
+      kind: 'executed',
+      stdout: '0 4\n',
+    });
+  }
+});
+
+test('format macros require Rust string literals without a C or byte prefix', () => {
+  const forward = 'macro_rules! render { ($text:literal) => { println!($text) } }';
+  for (const body of ['println!(c"hello");', 'let _ = format!(c"hello");', 'panic!(c"hello");', 'render!(c"hello");']) {
+    expect(executeProgram('rust', rustMain(body, forward))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('書式の文字列') })],
+    });
+  }
+  expect(executeProgram('rust', rustMain('render!("hello");', forward))).toMatchObject({
+    kind: 'executed',
+    stdout: 'hello\n',
+  });
+});
+
+test('explicit bindings cannot reuse the name of an in-scope constant', () => {
+  const items = 'mod limits { pub const LIMIT: i32 = 3; } use limits::LIMIT;';
+  for (const body of [
+    'match 8 { ref LIMIT => println!("{}", LIMIT) }',
+    'let ref mut LIMIT = 8;',
+    'let mut LIMIT = 8;',
+    'let LIMIT @ _ = 8;',
+  ]) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0530') })],
+    });
+  }
+  const program = rustMain('match 8 { LIMIT => println!("limit"), _ => println!("other") }', items);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'other\n' });
 });
 
 test('requires structural equality for constants used in Rust patterns', () => {
@@ -3183,9 +3611,11 @@ test('enforces Rust restricted visibility for paths and imports', () => {
     pub fn allowed() { alias(); }
 }
 fn main() { parent::allowed(); }`;
-  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'visible\n' });
-  for (const call of ['parent::child::message()', 'parent::child::hidden()', 'parent::alias()']) {
-    expect(executeProgram('rust', program.replace('parent::allowed()', call))).toMatchObject({ kind: 'compileError' });
+  for (const source of [program, program.replace('pub(super)', 'pub(/* scope */ in crate:: /* module */ parent)')]) {
+    expect(executeProgram('rust', source)).toMatchObject({ kind: 'executed', stdout: 'visible\n' });
+    for (const call of ['parent::child::message()', 'parent::child::hidden()', 'parent::alias()']) {
+      expect(executeProgram('rust', source.replace('parent::allowed()', call))).toMatchObject({ kind: 'compileError' });
+    }
   }
 });
 
@@ -3287,6 +3717,23 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 3\n' });
 });
 
+test('Rust rejects unsupported error-level lint changes at the attribute', () => {
+  for (const level of ['deny', 'forbid']) {
+    const program = `#![${level}(unused_must_use)]
+fn main() { std::fs::write("note", "hi"); }`;
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ row: 0, message: expect.stringContaining('この採点環境では使えません') }),
+      ],
+    });
+  }
+  const allowed = `#![warn(unused_must_use)]
+#![deny(arithmetic_overflow, clippy::pedantic, reason = "checked")]
+fn main() { println!("ok"); }`;
+  expect(executeProgram('rust', allowed)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+});
+
 test('reports a Rust three-dot range as a compile error', () => {
   expect(executeProgram('rust', rustMain('for value in 0...3 { println!("{}", value); }'))).toMatchObject({
     kind: 'compileError',
@@ -3317,16 +3764,76 @@ fn main() {
   }
 });
 
+test('CStr byte slices share their backing storage with and without the terminator', () => {
+  const program = rustMain(`for text in [c"", cr"abc"] {
+      let bytes = text.to_bytes();
+      let terminated = text.to_bytes_with_nul();
+      assert!(bytes.as_ptr() == terminated.as_ptr());
+      assert!(terminated.as_ptr() == text.to_bytes_with_nul().as_ptr());
+      println!("{:?} {:?} {} {} {:?}", text, terminated, text.count_bytes(), text.is_empty(), text.to_str().unwrap());
+  }`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '"" [0] 0 true ""\n"abc" [97, 98, 99, 0] 3 false "abc"\n',
+  });
+});
+
+test('C string literals provide static data in constant initializers', () => {
+  const program = rustMain('    assert_eq!(TEXT.to_bytes(), b"hello");', 'const TEXT: &std::ffi::CStr = c"hello";');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+});
+
+test('opaque Rust native types require their public constructors', () => {
+  for (const value of [
+    'std::sync::Mutex::<i32>',
+    'std::sync::Arc::<i32>',
+    'std::sync::mpsc::Sender::<i32>',
+    'std::future::Ready::<i32>',
+    'std::cell::Cell::<i32> { inner: () }',
+  ]) {
+    expect(executeProgram('rust', rustMain(`let _value = ${value};`))).toMatchObject({ kind: 'compileError' });
+  }
+  const program = rustMain(
+    `let lock = Arc::new(Mutex::new(3));
+     *lock.lock().unwrap() += 2;
+     let (send, receive) = std::sync::mpsc::channel();
+     send.send(*lock.lock().unwrap()).unwrap();
+     println!("{} {:?}", receive.recv().unwrap(), std::sync::mpsc::RecvError);`,
+    'use std::sync::{Arc, Mutex};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5 RecvError\n' });
+});
+
+test('a borrowed result elides its lifetime from a pinned receiver', () => {
+  const program = rustMain(
+    '    let mut s = S(2); *Pin::new(&mut s).value() = 5; assert_eq!(s.0, 5);',
+    `use std::pin::Pin;
+struct S(i32);
+impl S { fn value(self: Pin<&mut Self>) -> &mut i32 { &mut self.get_mut().0 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+  const twoInputs = program
+    .replace('Pin<&mut Self>)', 'Pin<&mut Self>, other: &mut i32)')
+    .replace('.value()', '.value(&mut 0)');
+  expect(executeProgram('rust', twoInputs)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+  expect(executeProgram('rust', twoInputs.replace('&mut self.get_mut().0', 'other')).kind).toBe('compileError');
+});
+
 test('accepts Rust const numeric methods and rejects destruction of values in const scopes', () => {
   const program = `const VALUE: i32 = 2_i32.pow(3) + i32::abs(-3);
 const EMPTY: Vec<u16> = { let result = Vec::new(); result };
 const NO_DROP: () = { let _value: Option<String> = None; };
+static TEXT: String = String::new();
+const fn get() -> &'static String { &TEXT }
+const DISCARDED: () = { _ = TEXT; _ = *get(); };
 fn main() { println!("{} {}", VALUE, EMPTY.len()); }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '11 0\n' });
   for (const invalid of [
     'const INVALID: usize = Vec::<u16>::new().as_slice().len();',
     'const INVALID: () = { let _value = Vec::<i32>::new(); };',
     'const INVALID: () = { let _ = String::new(); };',
+    'const INVALID: () = { _ = String::new(); };',
   ]) {
     expect(executeProgram('rust', invalid + '\n' + program)).toMatchObject({ kind: 'compileError' });
   }
@@ -3989,6 +4496,235 @@ test('checks Rust const array overwrites and zero-length drops', () => {
   expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '0 0\n' });
 });
 
+test('a panicking vec! repeat releases its seed followed by the completed clones', () => {
+  const program = rustMain(
+    `let _ = std::thread::spawn(|| { let _v = vec![D(0, Cell::new(0)); 4]; }).join();`,
+    `use std::cell::Cell;
+     struct D(usize, Cell<usize>);
+     impl Clone for D {
+         fn clone(&self) -> Self {
+             let n = self.1.get() + 1;
+             self.1.set(n);
+             if n == 3 { panic!("third clone"); }
+             D(n, Cell::new(0))
+         }
+     }
+     impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 0\ndrop 1\ndrop 2\n' });
+});
+
+test('empty Rust vec! repeats release the seed before evaluating the next expression', () => {
+  const program = rustMain(
+    `let shared = Rc::new(1);
+     let _ = (vec![shared.clone(); 0], println!("{}", Rc::strong_count(&shared)));
+     println!("end");`,
+    'use std::rc::Rc;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\nend\n' });
+});
+
+test('drops an ordinary empty-array repeat operand before evaluating the next tuple element', () => {
+  const program = rustMain(
+    `let pair = ([make(1); 0], make(2));
+     println!("end");`,
+    `struct D(i32);
+     impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+     fn make(n: i32) -> D { println!("make {}", n); D(n) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'make 1\ndrop 1\nmake 2\nend\ndrop 2\n',
+  });
+});
+
+test('whole-array writes through mutable rest bindings replace the backing elements', () => {
+  const program = rustMain(
+    `let mut numbers = [1, 2, 3];
+     let [_, ref mut part @ ..] = numbers;
+     let saved = *part;
+     part[0] = 7;
+     println!("{:?} {:?}", saved, numbers);
+     let mut values = [D(1), D(2), D(3)];
+     let [_, ref mut tail @ ..] = values;
+     *tail = [D(8), D(9)];
+     println!("{} {} {}", values[0].0, values[1].0, values[2].0);
+     let [head @ .., _] = &mut values;
+     let old = std::mem::replace(head, [D(4), D(5)]);
+     println!("{} {} / {} {}", old[0].0, old[1].0, values[0].0, values[1].0);`,
+    'struct D(i32); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '[2, 3] [1, 7, 3]\ndrop 2\ndrop 3\n1 8 9\n1 8 / 4 5\ndrop 1\ndrop 8\ndrop 4\ndrop 5\ndrop 9\n',
+  });
+});
+
+test('fixed-array copies preserve nested references and detach inline elements from a rest binding', () => {
+  const program = rustMain(
+    `let a = [3, 4];
+     let packet = Packet { data: [5, 6], link: (&a,) };
+     let mut copied = packet;
+     copied.data[0] = 9;
+     let [rest @ ..] = [copied.link.0; 2];
+     println!("{} {} {}", packet.data[0], copied.data[0], rest[1].as_ptr() == a.as_ptr());
+     let mut values = [1, 2, 3];
+     let [_, ref mut tail @ ..] = values;
+     let saved = unsafe { (tail as *mut [i32; 2]).read() };
+     tail[0] = 7;
+     println!("{:?} {:?}", saved, values);`,
+    "#[derive(Clone, Copy)] struct Packet<'a> { data: [i32; 2], link: (&'a [i32; 2],) }"
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '5 9 true\n[2, 3] [1, 7, 3]\n',
+    uncaughtException: undefined,
+  });
+});
+
+test('reference patterns require mutable access to bind a field by mutable reference', () => {
+  for (const signature of ['&ref mut n: &i32', '&(ref mut n,): &(i32,)', '&(n,): &&mut (i32,)']) {
+    expect(executeProgram('rust', rustMain('', `fn inspect(${signature}) {}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0596') })],
+    });
+  }
+  const program = rustMain(
+    'let mut value = (1,); bump(&mut value); println!("{}", value.0);',
+    'fn bump(&mut (ref mut n,): &mut (i32,)) { *n += 1; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('byte-string literal patterns cover empty and nonempty Rust byte arrays', () => {
+  const program = rustMain(
+    String.raw`let empty: &[u8; 0] = b"";
+     let b"" = empty;
+     println!("{} {}", classify(b"\0"), classify(b"A"));`,
+    String.raw`fn classify(bytes: &[u8; 1]) -> i32 { match bytes { b"\0" => 0, [1..=255] => 1 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 1\n' });
+  const uncovered = rustMain('let bytes: &[u8] = b""; let b"" = bytes;');
+  expect(executeProgram('rust', uncovered)).toMatchObject({ kind: 'compileError' });
+});
+
+test('exhaustive array field patterns use the instantiated const argument', () => {
+  const program = rustMain(
+    'println!("{}", classify(Flags([true])));',
+    `struct Flags<const N: usize>([bool; N]);
+     fn classify(flags: Flags<1>) -> u8 { match flags { Flags([true]) => 1, Flags([false]) => 0 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('or and at patterns preserve the inherited reference binding mode', () => {
+  for (const pattern of ['Some(ref value | ref value)', 'Some(whole @ ref part)', 'Some(whole @ &part)']) {
+    const input = pattern.endsWith('&part)') ? '&Some(&1)' : '&Some(1)';
+    const program = rustMain(`if let ${pattern} = ${input} {}`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ message: expect.stringMatching(/参照(?:を分解する|に合わせた)パターン/) }),
+      ],
+    });
+  }
+
+  const program = rustMain(`if let Some(whole @ (part | part)) = &Some(7) {
+    let _: &i32 = whole;
+    let _: &i32 = part;
+    println!("{} {}", whole, part);
+  }`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 7\n' });
+});
+
+test('fixed array patterns can move disjoint elements and rests', () => {
+  const initialization = 'let items = [String::from("a"), String::from("b"), String::from("c")];';
+  const program = rustMain(`${initialization}
+    let [first, ..] = items;
+    let [_, middle @ .., _] = items;
+    let [.., last] = items;
+    println!("{}{}{}", first, middle[0], last);
+    ${initialization}
+    let [rest @ .., _] = items;
+    let [_, _, last] = items;
+    println!("{}{}{}", rest[0], rest[1], last);`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'abc\nabc\n' });
+
+  for (const body of [
+    'let [first, ..] = items; let [span @ ..] = items;',
+    'let [rest @ .., _] = items; let [_, second, _] = items;',
+    'let [rest @ .., _] = items; let [_, overlap @ ..] = items;',
+  ]) {
+    expect(executeProgram('rust', rustMain(`${initialization} ${body}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('ムーブ') })],
+    });
+  }
+});
+
+test('array constants cover the same cases as written slice patterns in Rust matches', () => {
+  const program = rustMain(
+    `let a = match [true] { YES => 1, [false] => 2 };
+     let b = match (Some([false]),) { WRAPPED => 3, (Some([false]),) => 4, (None,) => 5 };
+     println!("{} {}", a, b);`,
+    `const YES: [bool; 1] = [true];
+     const WRAPPED: (Option<[bool; 1]>,) = (Some(YES),);`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
+});
+
+test('index operands keep their inferred locals when lookup follows Deref', () => {
+  const program = rustMain(
+    `let wrapped = Wrapped(Grid(42));
+     println!("{}", wrapped[{ let i = Default::default(); i }]);
+     let array = Wrapped([17]);
+     println!("{} {}", array[{ let i = Default::default(); i }], array[0]);`,
+    `use std::ops::{Deref, Index};
+     struct Wrapped<T>(T);
+     impl<T> Deref for Wrapped<T> {
+         type Target = T;
+         fn deref(&self) -> &T { &self.0 }
+     }
+     struct Grid(i32);
+     impl Index<usize> for Grid {
+         type Output = i32;
+         fn index(&self, _: usize) -> &i32 { &self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n17 17\n' });
+});
+
+test('generic Deref cannot move non-Copy contents out of its borrowed target', () => {
+  const negative = rustMain('', 'fn take<T: std::ops::Deref<Target = String>>(owner: T) -> String { *owner }');
+  expect(executeProgram('rust', negative)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('参照の先の値はムーブできません') })],
+  });
+
+  const program = rustMain(
+    'let value = Box::new(String::from("held")); println!("{} {}", len(value), *Box::new(String::from("owned")));',
+    'fn len<T: std::ops::Deref<Target = String>>(owner: T) -> usize { (&*owner).len() }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 owned\n' });
+});
+
+test('PathBuf supports derived defaults and generic path dereferencing', () => {
+  const program = rustMain(
+    `let mut settings = Settings::default();
+     println!("[{}]", shared(&settings.output).display());
+     settings.output.push("report.txt");
+     println!("[{}]", mutable(&mut settings.output).display());`,
+    `use std::ops::{Deref, DerefMut};
+     use std::path::{Path, PathBuf};
+     #[derive(Default)]
+     struct Settings { output: PathBuf }
+     fn shared<P: Deref<Target = Path>>(path: &P) -> &Path { Deref::deref(path) }
+     fn mutable<P: DerefMut<Target = Path>>(path: &mut P) -> &mut Path { DerefMut::deref_mut(path) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[]\n[report.txt]\n' });
+});
+
 test('evaluates Rust repeated constants before each owned array element is used', () => {
   const program = rustMain(
     `let mut vectors = [EMPTY; 2];
@@ -4624,6 +5360,21 @@ test('uses Rust key equality for hash candidates and retains it after deletion o
   });
 });
 
+test('standard sequence indexing uses built-in indices and rejects custom sequence impls', () => {
+  const preamble = 'use std::collections::VecDeque; use std::ops::Index; struct At(usize); type Queue = VecDeque<i32>;';
+  const main = 'let values = Queue::from([10, 20]); println!("{}", values[1]);';
+  expect(executeProgram('rust', rustMain(main, preamble))).toMatchObject({ kind: 'executed', stdout: '20\n' });
+  const custom = `${preamble}
+impl Index<At> for Queue {
+    type Output = i32;
+    fn index(&self, at: At) -> &i32 { &self[at.0] }
+}`;
+  expect(executeProgram('rust', rustMain(main, custom))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('シーケンス型への Index') })],
+  });
+});
+
 test('keeps Rust IndexMut borrows active through index and receiver argument evaluation', () => {
   const invalid = [
     'let mut v = vec![0, 1]; v[v.len() - 1] = 2;',
@@ -5224,6 +5975,18 @@ fn main() { draw(&Square); }`;
   }
 });
 
+test('defaults cells to their contents and weak pointers to empty ones', () => {
+  const program = `use std::{cell::{Cell, RefCell}, rc::Weak};
+fn main() {
+    let c: Cell<i32> = Default::default();
+    c.set(c.get() + 1);
+    let r: RefCell<Vec<i32>> = Default::default();
+    let w: Weak<i32> = Default::default();
+    println!("{} {:?} {:?}", c.get(), r.borrow(), w.upgrade());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 [] None\n' });
+});
+
 test('defaults boxed strings and slices to empty values without an element bound', () => {
   const program = `struct NoDefault;
 fn main() {
@@ -5312,6 +6075,167 @@ fn main() {
   });
 });
 
+test('Option and Result map_or release owned boxed callbacks', () => {
+  const program = rustMain(
+    `println!("{}", None::<i32>.map_or(7, callback("none")));
+    println!("{}", Err::<i32, Probe>(Probe("error")).map_or(8, callback("err")));
+    println!("{}", Some(9).map_or(0, callback("some")));
+    println!("{}", Ok::<i32, Probe>(10).map_or(0, callback("ok")));`,
+    `struct Probe(&'static str);
+    impl Drop for Probe { fn drop(&mut self) { println!("drop {}", self.0); } }
+    fn callback(label: &'static str) -> Box<dyn FnOnce(i32) -> i32> {
+        let probe = Probe(label);
+        Box::new(move |value| { drop(probe); value + 1 })
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop none\n7\ndrop err\ndrop error\n8\ndrop some\n10\ndrop ok\n11\n',
+  });
+});
+
+test('map_or drops its pending result when discarding the alternative panics', () => {
+  const items = `struct Probe(bool);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            if self.0 { panic!("discarded argument"); }
+            println!("return value");
+        }
+    }`;
+  for (const body of [
+    `let fails = Probe(true);
+     let callback: Box<dyn FnOnce(i32) -> Probe> = Box::new(move |_| { drop(fails); Probe(false) });
+     let _value = None::<i32>.map_or(Probe(false), callback);`,
+    'let _value = Some(1).map_or(Probe(true), |_| Probe(false));',
+  ]) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'executed',
+      stdout: 'return value\n',
+      uncaughtException: expect.stringContaining('discarded argument'),
+    });
+  }
+});
+
+test('Option and Result map_or_else drop the selected callback before the unused callback', () => {
+  const program = rustMain(
+    `println!("{}", Some(1).map_or_else(fallback("none"), mapper("some")));
+     println!("{}", None.map_or_else(fallback("none"), mapper("some")));
+     println!("{}", Ok(2).map_or_else(mapper("err"), mapper("ok")));
+     println!("{}", Err(3).map_or_else(mapper("err"), mapper("ok")));`,
+    `struct Capture(&'static str);
+     impl Capture { fn name(&self) -> &'static str { self.0 } }
+     impl Drop for Capture { fn drop(&mut self) { println!("drop {}", self.0); } }
+     fn fallback(name: &'static str) -> Box<dyn FnOnce() -> i32> {
+         let capture = Capture(name);
+         Box::new(move || { println!("call {}", capture.name()); 0 })
+     }
+     fn mapper(name: &'static str) -> Box<dyn FnOnce(i32) -> i32> {
+         let capture = Capture(name);
+         Box::new(move |value| { println!("call {}", capture.name()); value })
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'call some\ndrop some\ndrop none\n1\ncall none\ndrop none\ndrop some\n0\n' +
+      'call ok\ndrop ok\ndrop err\n2\ncall err\ndrop err\ndrop ok\n3\n',
+  });
+});
+
+test('map_or_else drops its pending value when the unused callback capture panics', () => {
+  const program = rustMain(
+    `let fails = Probe(true);
+     let _value = Some(1).map_or_else(move || { drop(fails); Probe(false) }, |_| Probe(false));`,
+    `struct Probe(bool);
+     impl Drop for Probe {
+         fn drop(&mut self) {
+             if self.0 { panic!("unused callback"); }
+             println!("return value");
+         }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'return value\n',
+    uncaughtException: expect.stringContaining('unused callback'),
+  });
+});
+
+test('outcome predicates drop skipped boxed callbacks and rejected payloads', () => {
+  const program = rustMain(
+    `println!("{}", None::<i32>.is_some_and(predicate("none")));
+     println!("{}", None::<i32>.is_none_or(predicate("none or")));
+     println!("{}", Err::<i32, _>(Probe("err payload")).is_ok_and(predicate("err predicate")));
+     println!("{}", Ok::<_, i32>(Probe("ok payload")).is_err_and(predicate("ok predicate")));
+     println!("{}", Some(2).is_some_and(predicate("used")));`,
+    `struct Probe(&'static str);
+     impl Drop for Probe { fn drop(&mut self) { println!("{}", self.0); } }
+     fn predicate(name: &'static str) -> Box<dyn FnOnce(i32) -> bool> {
+         let probe = Probe(name);
+         Box::new(move |_| { drop(probe); true })
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'none\nfalse\nnone or\ntrue\nerr predicate\nerr payload\nfalse\nok predicate\nok payload\nfalse\nused\ntrue\n',
+  });
+});
+
+test('native outcome methods call boxed trait objects that borrow a mutable closure', () => {
+  const program = rustMain(`let mut total = 0;
+    let mut add = |value| { total += value; total };
+    let boxed: Box<dyn FnMut(i32) -> i32> = Box::new(&mut add);
+    println!("{} {}", Some(3).map_or(0, boxed), add(4));`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 7\n' });
+});
+
+test('comparison selectors drop discarded inputs, keys, and callback captures in Rust order', () => {
+  const program = rustMain(
+    `let capture = Capture;
+    let winner = cmp::max_by(Item(1), Item(2), move |a, b| {
+        drop(capture);
+        a.0.cmp(&b.0)
+    });
+    println!("winner {}", winner.0);
+    drop(winner);
+    let capture = Capture;
+    let winner = cmp::min_by_key(Item(3), Item(4), move |a| { let _keep = &capture; Key(a.0) });
+    println!("winner {}", winner.0);
+    drop(winner);
+    let winner = Item(9).clamp(Item(5), Item(7));
+    println!("winner {}", winner.0);
+    drop(winner);
+    let _ = std::thread::spawn(|| {
+        let capture = Capture;
+        let _ = cmp::max_by_key(Item(1), Item(2), move |a| {
+            let _keep = &capture;
+            if a.0 == 1 { panic!("key"); }
+            Key(a.0)
+        });
+    }).join();
+    let _ = std::thread::spawn(|| {
+        let capture = Capture;
+        let _ = cmp::min_by(Item(1), Item(2), move |_, _| { let _keep = &capture; panic!("compare"); });
+    }).join();`,
+    `use std::cmp;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Item(i32);
+impl Drop for Item { fn drop(&mut self) { println!("item {}", self.0); } }
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Key(i32);
+impl Drop for Key { fn drop(&mut self) { println!("key {}", self.0); } }
+struct Capture;
+impl Drop for Capture { fn drop(&mut self) { println!("capture"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'capture\nitem 1\nwinner 2\nitem 2\nkey 3\nkey 4\ncapture\nitem 4\nwinner 3\nitem 3\n' +
+      'item 5\nitem 9\nwinner 7\nitem 7\nkey 2\ncapture\nitem 2\nitem 1\ncapture\nitem 2\nitem 1\n',
+  });
+});
+
 test('reports exact written range bounds before converting them into byte or slice offsets', () => {
   for (const [body, message] of [
     [
@@ -5389,6 +6313,201 @@ test('lints only reachable let-condition and let-else bodies', () => {
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'alive\n' });
   const reached = program.replace('while let 4 = n', 'while let 3 = n');
   expect(executeProgram('rust', reached)).toMatchObject({ kind: 'compileError' });
+});
+
+test('a diverging match guard leaves the paths that skip it reachable to panic lints', () => {
+  const outOfBounds = 'let values = [0]; let _value = values[1];';
+  for (const body of [
+    `match flag { true if { return; } => {}, _ => { ${outOfBounds} } }`,
+    `loop { match flag { true if { break; } => {}, _ => { ${outOfBounds} } } }`,
+    `match true { true if flag && let Some(_) = Some({ return; }) => {}, _ => { ${outOfBounds} } }`,
+  ]) {
+    const program = rustMain('check(false);', `fn check(flag: bool) { ${body} }`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+
+  for (const condition of ['{ return; }', 'let Some(_) = Some(()) && { return; }', 'let _x = 1 && { return; }']) {
+    const unreachable = rustMain(
+      'check();',
+      `fn check() { match true { true if ${condition} => {}, _ => { ${outOfBounds} } } }`
+    );
+    expect(executeProgram('rust', unreachable).kind).toBe('executed');
+  }
+
+  for (const pattern of ['(_, _)', '(_x, _y)', '(..)']) {
+    const program = rustMain(
+      'check((1, 2));',
+      `fn check(pair: (i32, i32)) {
+        match true { true if let ${pattern} = pair && { return; } => {}, _ => { ${outOfBounds} } }
+      }`
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    const irrefutableArm = program.replace('match true { true if let', `match pair { ${pattern} if let`);
+    expect(executeProgram('rust', irrefutableArm).kind).toBe('executed');
+  }
+});
+
+test('panic lints know named constants used as irrefutable arm and guard patterns', () => {
+  const items = '#[derive(PartialEq, Eq)] enum Token { End } const STOP: Token = Token::End;';
+  for (const pattern of ['STOP if { return; }', '_ if let STOP = value && { return; }']) {
+    const program = rustMain(
+      'check(Token::End);',
+      `${items}
+       fn check(value: Token) {
+           match value { ${pattern} => {}, _ => { let a = [0]; let _n = a[1]; } }
+       }`
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    expect(executeProgram('rust', program.replace('enum Token { End }', 'enum Token { End, Next }'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+});
+
+test('panic lints evaluate refutable named patterns when the matched value is known', () => {
+  for (const pattern of ['YES if { return; }', '_ if let YES = true && { return; }']) {
+    const program = rustMain(
+      `match true { ${pattern} => {}, _ => { let a = [0]; let _n = a[1]; } }`,
+      'const YES: bool = true;'
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    expect(executeProgram('rust', program.replace('const YES: bool = true', 'const YES: bool = false'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+});
+
+test('panic lints evaluate named range bounds in arms and guards', () => {
+  for (const pattern of ['LOW..=2', '0..=HIGH', 'LOW..HIGH', '_ if let LOW..=HIGH = 1 &&']) {
+    const guard = pattern.startsWith('_ if') ? pattern : `${pattern} if`;
+    const program = rustMain(
+      `match 1i32 { ${guard} { return; } => {}, _ => { let a = [0]; let _n = a[1]; } }`,
+      'const LOW: i32 = 0; const HIGH: i32 = 2;'
+    );
+    expect(executeProgram('rust', program).kind).toBe('executed');
+    expect(
+      executeProgram('rust', program.replace('match 1i32', 'match 3i32').replace('= 1 &&', '= 3 &&'))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+});
+
+test('panic lints compare character and float range bounds using their checked scalar type', () => {
+  for (const [input, pattern, items] of [
+    ["'b'", "LOW..='z'", "const LOW: char = 'a';"],
+    [String.raw`'\u{10000}'`, String.raw`'\u{e000}'..=HIGH`, String.raw`const HIGH: char = '\u{10000}';`],
+    ['char::MAX', "'z'..=char::MAX", ''],
+    ['TOP', "'z'..=char::MAX", 'const TOP: char = char::MAX;'],
+    ['1.0f32', 'LOW..=2.0', 'const LOW: f32 = 0.0;'],
+    ['0.1f32', '..=0.1', ''],
+  ]) {
+    const body = `match ${input} { ${pattern} if { return; } => {}, _ => { let a = [0]; let _n = a[1]; } }`;
+    expect(executeProgram('rust', rustMain(body, items)).kind).toBe('executed');
+  }
+});
+
+test('panic lints visit named aggregate patterns with partially known inputs', () => {
+  const arm = 'VALUE => { let a = [0]; let _n = a[1]; }, _ => {}';
+  const option = 'const VALUE: Option<i32> = Some(1);';
+  for (const [items, input] of [
+    [option, 'Some(1)'],
+    ['const VALUE: [i32; 1] = [1];', '[1]'],
+    ['#[derive(PartialEq, Eq)] struct Point { x: i32 } const VALUE: Point = Point { x: 1 };', '(Point { x: 1 })'],
+  ]) {
+    expect(executeProgram('rust', rustMain(`match ${input} { ${arm} }`, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+  expect(executeProgram('rust', rustMain(`match None::<i32> { ${arm} }`, option)).kind).toBe('executed');
+});
+
+test('panic lints recognize named array and record patterns whose fields are all known', () => {
+  for (const [items, input, different] of [
+    ['const VALUE: [i32; 1] = [1];', '[1]', '[2]'],
+    ['const VALUE: [i32; 2] = [1; 2];', '[1; 2]', '[2; 2]'],
+    ['const VALUE: [i32; 2] = [1; 2];', '[1, 1]', '[1, 2]'],
+    [
+      '#[derive(PartialEq, Eq)] struct Point { x: i32 } const VALUE: Point = Point { x: 1 };',
+      '(Point { x: 1 })',
+      '(Point { x: 2 })',
+    ],
+    [
+      '#[derive(PartialEq, Eq)] struct Point { x: i32, y: i32 } const VALUE: Point = Point { x: 1, y: 2 };',
+      '({ let base = Point { x: 0, y: 2 }; Point { x: 1, ..base } })',
+      '({ let base = Point { x: 0, y: 3 }; Point { x: 1, ..base } })',
+    ],
+    [
+      '#[derive(PartialEq, Eq)] enum Token { Value { x: i32 }, End } const VALUE: Token = Token::Value { x: 1 };',
+      '(Token::Value { x: 1 })',
+      '(Token::Value { x: 2 })',
+    ],
+  ]) {
+    const arm = 'VALUE if { return; } => {}, _ => { let a = [0]; let _n = a[1]; }';
+    expect(executeProgram('rust', rustMain(`match ${input} { ${arm} }`, items)).kind).toBe('executed');
+    expect(executeProgram('rust', rustMain(`match ${different} { ${arm} }`, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+    });
+  }
+});
+
+test('panic lints match rounded f32 literals in record patterns', () => {
+  const program = rustMain(
+    `match (Token::Value { x: 0.1 }) {
+        Token::Value { x: 0.1 } => { let a = [0]; let _n = a[1]; },
+        _ => {},
+    }`,
+    'enum Token { Value { x: f32 }, End }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('配列の範囲外') })],
+  });
+  expect(executeProgram('rust', program.replace('x: 0.1 } =>', 'x: 0.2 } =>')).kind).toBe('executed');
+});
+
+test('a skipped match guard cannot establish a constant for the next arm', () => {
+  const program = rustMain(
+    'println!("{}", quotient(false));',
+    `fn quotient(flag: bool) -> i32 {
+         let mut n = 1;
+         match flag { true if { n = 0; false } => 0, _ => 10 / n }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '10\n' });
+  expect(executeProgram('rust', program.replace('quotient(false)', 'quotient(true)'))).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('divide by zero'),
+  });
+});
+
+test('a successful match drops guard locals before the arm pattern bindings', () => {
+  const program = rustMain(
+    `match Probe("arm") {
+        _arm if let Some(_first) = Some(Probe("first")) && let Some(_second) = Some(Probe("second")) => {
+            println!("body");
+        }
+        _ => {}
+    }
+    match Probe("scrutinee") {
+        _failed if let Some(_early) = Some(Probe("early")) && false => {}
+        _kept => println!("fallback"),
+    }`,
+    `struct Probe(&'static str);
+     impl Drop for Probe { fn drop(&mut self) { println!("{}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'body\nsecond\nfirst\narm\nearly\nfallback\nscrutinee\n',
+  });
 });
 
 test('dispatches PartialEq inequality independently of equality', () => {
@@ -5484,6 +6603,14 @@ fn main() {
         f(&vec![1]), add((1, 2)), callbacks["sum"](&[2, 3]));
 }`;
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '9 2 3 1 3 5\n' });
+});
+
+test('a transitive static lifetime bound permits passing a borrowed input to a static parameter', () => {
+  const program = `fn needs_static<T: 'static>(_: T) {}
+fn check<'a: 'b, 'b: 'static>(value: &'a i32) { needs_static(value); }
+fn main() { check(&1); }`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program.replace("'b: 'static", "'b")).kind).toBe('compileError');
 });
 
 test('retains static callback bounds through generic parameters and trait objects', () => {
@@ -6141,6 +7268,22 @@ test('drops collection owners after the last use of a mutable element place', ()
   }
 });
 
+test('reports owned boxed array iteration as unavailable and permits mutable iteration', () => {
+  const boxed = 'let mut values = Box::new([1, 2]);';
+  const borrowed = rustMain(`${boxed}
+    for n in (&mut values).into_iter() { *n += 1; }
+    println!("{:?}", values);`);
+  expect(executeProgram('rust', borrowed)).toMatchObject({ kind: 'executed', stdout: '[2, 3]\n' });
+
+  for (const iterable of ['values', 'values.into_iter()']) {
+    const owned = rustMain(`${boxed} for n in ${iterable} { println!("{}", n); }`);
+    expect(executeProgram('rust', owned)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+});
+
 test('keeps boxed Rust array map results sized through autoderef', () => {
   const program = `fn main() {
     let boxed = Box::new([1, 2]);
@@ -6219,6 +7362,85 @@ fn main() {
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'executed',
     stdout: '2 Some(2) [1, 2] {1, 2} {1: 1, 2: 2} [2, 1] [3, 4]\n',
+  });
+});
+
+test.each([
+  'HashMap::from([(0, D(0)), (0, D(1)), (1, D(2))])',
+  'HashMap::<_, _>::from_iter(vec![(0, D(0)), (0, D(1)), (1, D(2))])',
+])('drops the remaining Rust collection input when %s panics', (constructor) => {
+  const program = `use std::collections::HashMap;
+struct D(i32);
+impl Drop for D {
+    fn drop(&mut self) {
+        println!("{}", self.0);
+        if self.0 == 0 { panic!("stop"); }
+    }
+}
+fn main() {
+    let _map = ${constructor};
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n2\n1\n' });
+});
+
+test('leaves the rest of a borrowed Rust iterator with its owner after FromIterator stops early', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let mut items = vec![Some(D(1)), None, Some(D(3))].into_iter();
+    let result: Option<Vec<D>> = FromIterator::from_iter(&mut items);
+    println!("{}", result.is_none());
+    drop(items.next());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 1\ntrue\ndrop 3\n' });
+});
+
+test('drops temporary Rust indexing receivers at the end of the borrow', () => {
+  const program = `use std::collections::HashMap;
+struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    {
+        let slice = &vec![D(1)][..];
+        println!("{}", slice.len());
+    }
+    println!("{}", HashMap::from([(1, D(2))])[&1].0);
+    println!("done");
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ndrop 1\n2\ndrop 2\ndone\n' });
+});
+
+test('drops unpaired Rust zip items before returning to the caller', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let mut z = vec![D(1), D(2)].into_iter().zip(vec![D(3)]);
+    let pair = z.next_back().unwrap();
+    println!("{} {}", pair.0.0, pair.1.0);
+    drop(pair);
+    let mut z = vec![D(4)].into_iter().filter(|_| true).zip(std::iter::empty::<i32>());
+    println!("{}", z.next().is_none());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\n1 3\ndrop 1\ndrop 3\ndrop 4\ntrue\n',
+  });
+});
+
+test('drops the remaining Rust partition input and both destinations when insertion panics', () => {
+  const program = `use std::collections::BTreeSet;
+use std::cmp::Ordering;
+#[derive(Eq, PartialEq)]
+struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+impl PartialOrd for D { fn partial_cmp(&self, x: &Self) -> Option<Ordering> { Some(self.cmp(x)) } }
+impl Ord for D { fn cmp(&self, _: &Self) -> Ordering { panic!("compare"); } }
+fn main() {
+    let _parts: (BTreeSet<_>, BTreeSet<_>) = [D(0), D(1), D(2), D(3)].into_iter().partition(|v| v.0 != 1);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\ndrop 3\ndrop 1\ndrop 0\n',
   });
 });
 
@@ -7073,13 +8295,13 @@ test('casts a char to char, and gives a Vec made through a boxed slice no spare 
 });
 
 test.each([
-  ['an unsupported pattern', 'matches!(v, Some(ref x))', 3, 'ref パターン'],
+  ['an unstable pattern', 'matches!(v, Some(box x))', 3, 'box パターン'],
   ['a syntax error', 'matches!(v, Some(x y))', 3, '書き方に誤り'],
   [
     'a later row of the pattern',
-    'matches!(\n        v,\n        Some(1)\n            | Some(2..=5)\n    )',
+    'matches!(\n        v,\n        Some(1)\n            | Some(box 2)\n    )',
     6,
-    '範囲のパターン',
+    'box パターン',
   ],
 ])('reports %s in a matches! pattern on its row', (_name, call, row, message) => {
   const program = rustMain(`    let v: Option<i32> = Some(3);\n\n    let c = ${call};`);
@@ -7196,6 +8418,11 @@ test.each([
   [
     'shifts and set operators in closures typed by their calls',
     `use std::collections::{BTreeSet, HashSet};
+struct Flag;
+impl std::ops::BitAnd<&Flag> for &BTreeSet<i32> {
+    type Output = usize;
+    fn bitand(self, _: &Flag) -> usize { self.len() }
+}
 fn main() {
     let left = |x| x << 1;
     let right = |x, y| x >> y;
@@ -7205,9 +8432,10 @@ fn main() {
     let p = BTreeSet::from([1, 2]);
     let q = BTreeSet::from([2, 3]);
     let common = |x, y| x & y;
-    println!("{} {} {} {:?}", left(2u32), right(8i64, 1u8), union(&a, &b).len(), common(&p, &q));
+    let flagged = |rhs| &p & &rhs;
+    println!("{} {} {} {:?} {}", left(2u32), right(8i64, 1u8), union(&a, &b).len(), common(&p, &q), flagged(Flag));
 }`,
-    '4 4 3 {2}\n',
+    '4 4 3 {2} 2\n',
   ],
   [
     'a struct update that copies a borrowed field',
@@ -7424,7 +8652,7 @@ fn main() {
   });
 });
 
-test('an iterator has {:?} when the iterators it writes do, and names of std::io are reported for what they are', () => {
+test('an iterator has {:?} when the iterators it writes do, and unavailable names of std::io are reported', () => {
   const shown = `#[derive(Debug)]
 struct Shown(i32);
 struct Hidden;
@@ -7456,12 +8684,77 @@ Peekable { iter: Map { iter: Iter([2]) }, peeked: Some(Some(2)) } Skip { iter: C
     });
   }
   for (const [use, message] of [
-    ['use std::io::BufWriter;', 'std::io::BufWriter は、この採点環境では使えません。'],
-    ['use std::io::BufRead;', '標準入力・ファイルの入出力は、この採点環境では使えません。'],
+    ['use std::io::Cursor;', 'std::io::Cursor は、この採点環境では使えません。'],
+    ['use std::io::Seek;', 'std::io::Seek は、この採点環境では使えません。'],
   ]) {
     expect(executeProgram('rust', `${use}\nfn main() {}`)).toMatchObject({
       kind: 'compileError',
       diagnostics: [{ row: 0, message }],
+    });
+  }
+});
+
+test('standard I/O glob imports diagnose known unsupported items and keep missing-name errors for typos', () => {
+  for (const [source, message] of [
+    ['fn main() { let _: Cursor<Vec<u8>>; }', 'std::io::Cursor は、この採点環境では使えません。'],
+    ['fn probe<T: Seek>() {} fn main() {}', 'std::io::Seek は、この採点環境では使えません。'],
+    ['fn main() { let _: LineWriter<_>; }', 'std::io::LineWriter は、この採点環境では使えません。'],
+    ['fn main() { let _ = sink(); }', 'std::io::sink は、この採点環境では使えません。'],
+    ['fn main() { let _ = snik(); }', 'snik が見つかりません。'],
+    ['fn main() { let _: Curosr<Vec<u8>>; }', 'Curosr が見つかりません。'],
+  ]) {
+    for (const imports of ['use std::io::*;', 'mod prelude { pub use std::io::*; } use prelude::*;']) {
+      expect(executeProgram('rust', `${imports}\n${source}`)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message })],
+      });
+    }
+  }
+});
+
+test('qualified paths and named imports respect visibility when diagnosing unavailable I/O re-exports', () => {
+  const exposed = 'mod prelude { pub use std::io::*; }';
+  for (const [source, name] of [
+    ['fn main() { let _ = prelude::sink(); }', 'sink'],
+    ['fn main() { let _: prelude::LineWriter<std::io::Stdout>; }', 'LineWriter'],
+    ['use prelude::sink as discard; fn main() {}', 'sink'],
+  ]) {
+    expect(executeProgram('rust', `${exposed}\n${source}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: `std::io::${name} は、この採点環境では使えません。` })],
+    });
+  }
+  for (const [source, name] of [
+    ['fn main() { let _: prelude::sink; }', 'prelude::sink'],
+    ['fn main() { let _ = prelude::Seek(); }', 'prelude::Seek'],
+  ]) {
+    expect(executeProgram('rust', `${exposed}\n${source}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: `${name} が見つかりません。` })],
+    });
+  }
+  const restricted = `mod outer {
+    pub mod exposed { pub(super) use std::io::*; }
+    pub mod caller { use crate::bridge::*; pub fn run() { let _ = sink(); } }
+}
+mod bridge { pub use crate::outer::exposed::*; }
+fn main() { outer::caller::run(); }`;
+  expect(executeProgram('rust', restricted)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: 'sink が見つかりません。' })],
+  });
+});
+
+test('I/O prelude diagnostics name only exports in the expected namespace', () => {
+  for (const [source, message] of [
+    ['use std::io::prelude::*; fn check<T: Seek>() {} fn main() {}', 'std::io::Seek は、この採点環境では使えません。'],
+    ['use std::io::prelude::*; fn main() { Seek(); }', 'Seek が見つかりません。'],
+    ['use std::io::prelude::*; fn main() { let _: Cursor<Vec<u8>>; }', 'Cursor が見つかりません。'],
+    ['fn main() { std::io::prelude::Seek(); }', 'std::io::prelude::Seek が見つかりません。'],
+  ]) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message })],
     });
   }
 });
@@ -8480,7 +9773,10 @@ test('an error that ? returns as it is may not borrow a local', () => {
   expect(executeProgram('rust', dangling)).toMatchObject({
     kind: 'compileError',
     diagnostics: [
-      { message: 'text は 5 行目でスコープの外に出てなくなりますが、3 行目で借りた参照がその後も使われます。' },
+      {
+        message:
+          'text は 5 行目でスコープの外に出てなくなりますが、3 行目で借りた参照は、それより長く使われるもの（スレッドに渡すクロージャや関数の戻り値など）に渡されています。',
+      },
     ],
   });
 
@@ -8780,11 +10076,3385 @@ test('the items a reborrowed iterator yields do not keep the iterator borrowed',
   });
 });
 
-test('an operator trait used as a bound is reported as unavailable', () => {
-  const program = rustMain('    println!("{}", same(1));', 'fn same<T: std::ops::Add>(a: T) -> T { a }');
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('primitive arithmetic selects the right operand from a closure call', () => {
+  const source = `use std::ops::Add;
+struct A;
+struct B;
+impl Add<A> for i32 { type Output = i32; fn add(self, _: A) -> i32 { 10 } }
+impl Add<B> for i32 { type Output = i32; fn add(self, _: B) -> i32 { 20 } }
+fn main() {
+    let custom = |x| 1i32 + x;
+    let numeric = |x| 1i32 + x;
+    println!("{} {}", custom(B), numeric(2));
+}`;
+  expect(executeProgram('rust', source)).toMatchObject({ kind: 'executed', stdout: '20 3\n' });
+});
+
+test('operators call the impls of the operator traits, also through generic bounds', () => {
+  const program = `use std::ops::{Add, AddAssign, Index, IndexMut, Mul, Neg};
+#[derive(Debug, Clone, Copy)]
+struct P { x: i32, y: i32 }
+impl Add for P { type Output = P; fn add(self, o: P) -> P { P { x: self.x + o.x, y: self.y + o.y } } }
+impl Mul<P> for i32 { type Output = P; fn mul(self, p: P) -> P { P { x: self * p.x, y: self * p.y } } }
+impl Neg for P { type Output = P; fn neg(self) -> P { P { x: -self.x, y: -self.y } } }
+impl AddAssign for P { fn add_assign(&mut self, o: P) { self.x += o.x; self.y += o.y; } }
+struct Grid { cells: Vec<i32>, w: usize }
+impl Index<(usize, usize)> for Grid { type Output = i32; fn index(&self, (r, c): (usize, usize)) -> &i32 { &self.cells[r * self.w + c] } }
+impl IndexMut<(usize, usize)> for Grid { fn index_mut(&mut self, (r, c): (usize, usize)) -> &mut i32 { &mut self.cells[r * self.w + c] } }
+fn total<T: Add<Output = T> + Copy>(items: &[T], zero: T) -> T { let mut acc = zero; for &i in items { acc = acc + i; } acc }
+fn multiply_add<T: Mul<Output = T> + Add<Output = T>>(a: T, b: T, c: T) -> T { a + b * c }
+fn plus_square<T>(a: T, b: T) -> T where T: Mul<Output=T> + Copy, for<'x> T: Add<&'x T,Output=T> { a + &(b*b) }
+fn twice<T>(x: T) -> T::Output where T: Add + Copy { x + x }
+fn main() {
+    println!("{} {}", multiply_add(2, 3, 4), plus_square(2, 3));
+    let mut a = P { x: 1, y: 2 };
+    a += P { x: 1, y: 1 };
+    let mut g = Grid { cells: vec![0; 4], w: 2 };
+    g[(1, 0)] = 7;
+    g[(1, 0)] += 1;
+    println!("{:?} {:?} {:?} {} {:?}", a + a, 2 * a, -a, g[(1, 0)], g.cells);
+    println!("{:?} {} {:?} {}", total(&[a, a], P { x: 0, y: 0 }), total(&[1, 2], 0), twice(a), twice(2.5));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '14 11\nP { x: 4, y: 6 } P { x: 4, y: 6 } P { x: -2, y: -3 } 8 [0, 0, 8, 0]\nP { x: 4, y: 6 } 3 P { x: 4, y: 6 } 5\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test("a program's own Iterator impl gets the adapters, for loops, and bounds of iterators", () => {
+  const program = `struct Counter { count: u32 }
+impl Iterator for Counter {
+    type Item = u32;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.count < 5 { self.count += 1; Some(self.count) } else { None }
+    }
+}
+fn first_two<I: Iterator>(mut it: I) -> (Option<I::Item>, Option<I::Item>) { (it.next(), it.next()) }
+fn main() {
+    let sum: u32 = Counter { count: 0 }.zip(Counter { count: 0 }.skip(1)).map(|(a, b)| a * b).filter(|x| x % 3 == 0).sum();
+    let mut c = Counter { count: 0 };
+    let firsts: Vec<u32> = c.by_ref().take(2).collect();
+    for n in &mut c { print!("{n} "); }
+    println!("{sum} {:?} {:?}", firsts, first_two(Counter { count: 3 }));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '3 4 5 18 [1, 2] (Some(4), Some(5))\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('only iterable ranges can use by_ref', () => {
+  const valid = rustMain('let mut range = 1..4; println!("{:?} {:?}", range.by_ref().next(), range.next());');
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: 'Some(1) Some(2)\n' });
+
+  for (const interval of ['0.0..1.0', '0.0..=1.0', '0.0..']) {
+    const program = rustMain(`let mut range = ${interval}; let _ = range.by_ref();`);
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('macro_rules! macros expand to expressions, statements, and items, with repetitions and recursion', () => {
+  const program = `macro_rules! square { ($x:expr) => { $x * $x }; }
+macro_rules! my_vec { () => { Vec::new() }; ($($x:expr),+ $(,)?) => {{ let mut v = Vec::new(); $( v.push($x); )+ v }}; }
+macro_rules! point { ($name:ident, $x:expr, $y:expr) => { let $name = ($x, $y); }; }
+macro_rules! make_struct { ($name:ident { $($field:ident : $ty:ty),* }) => { #[derive(Debug)] struct $name { $($field: $ty),* } }; }
+make_struct!(Person { name: String, age: u32 });
+macro_rules! count { () => { 0usize }; ($head:tt $($tail:tt)*) => { 1usize + count!($($tail)*) }; }
+fn main() {
+    let v: Vec<i32> = my_vec![1, 2, 3,];
+    point!(p, 3, 4);
+    println!("{} {:?} {:?} {:?} {}", square!(1 + 2), v, p, Person { name: String::from("Ann"), age: 30 }, count!(a b c));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '9 [1, 2, 3] (3, 4) Person { name: "Ann", age: 30 } 3\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test("a rule's format message names the rule's variables past generic and closure commas, and panics at the invocation", () => {
+  const program = `use std::collections::HashMap;
+macro_rules! check {
+    ($s:expr) => {{
+        let n = $s;
+        let add = |a: usize, b: usize| a + b;
+        assert!(add(0, 0) == n || HashMap::<String, i32>::new().len() + 2 == n, "len {n}");
+        println!("{}", HashMap::<String, Vec<i32>>::new().len() + n);
+        assert_eq!(HashMap::<String, i32>::new().len(), n, "len {n}");
+    }};
+}
+fn main() {
+    let n = 7usize;
+    check!(0usize);
+    println!("{n}");
+    check!(2usize);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '0\n7\n2\n',
+    uncaughtException: expect.stringContaining(
+      'panicked at src/main.rs:15:5:\nassertion `left == right` failed: len 2\n  left: 0\n right: 2'
+    ),
+  });
+});
+
+test.each([
+  ['show(k)', '2'],
+  ['k.is_positive() && k.pow(2) == 1', '2'],
+  ['{ let r = k as &i32; *r > 0 }', '2'],
+  ['{ let y = k as &mut i32; *y = 5; true }', 'compileError'],
+  ['{ let p = k as *mut i32; unsafe { *p = 7 }; true }', 'compileError'],
+  ['{ let y: &i32 = k; *y > 0 }', '2'],
+  ['{ let c = || show(k); c() }', '2'],
+  ['{ let _j = id(k); true }', 'E0507'],
+  ['{ let _j = k; true }', 'E0507'],
+  ['{ let _j = k; return; }', 'E0507'],
+  ['{ *k = 5; true }', 'compileError'],
+  ['bump(k)', 'compileError'],
+  ['{ let mut c = || *k = 3; c(); true }', 'compileError'],
+])('a match guard reads its ref mut binding, reborrowing it as & but not moving or writing it: %s', (guard, result) => {
+  const program = `fn show(x: &i32) -> bool { *x > 0 }
+fn bump(x: &mut i32) -> bool { *x += 1; true }
+fn id<T>(t: T) -> T { t }
+fn main() { let mut o = Some(1i32); match o { Some(ref mut k) if ${guard} => { *k += 1; println!("{}", k) } _ => {} } }`;
+  const execution = executeProgram('rust', program);
+  if (result === 'compileError') expect(execution.kind).toBe('compileError');
+  else if (result === 'E0507') {
+    expect(execution).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(result) })],
+    });
+  } else expect(execution).toMatchObject({ kind: 'executed', stdout: `${result}\n` });
+});
+
+test.each([
+  [
+    'an input its bound leaves out changes while the result lives',
+    `struct St { v: Vec<String> }
+impl St { fn items(&self, _sep: &str) -> impl Iterator<Item = &String> + '_ { self.v.iter() } }
+fn main() { let st = St { v: vec![String::from("a")] }; let mut sep = String::from("-"); let it = st.items(&sep); sep.push('!'); println!("{} {}", it.count(), sep); }`,
+    '1 -!',
+  ],
+  [
+    'the input its bound names changes while the result lives',
+    `fn scaled<'a>(v: &'a [i32], _label: &str) -> impl Iterator<Item = i32> + 'a { v.iter().map(|x| x * 2) }
+fn main() { let mut data = vec![1, 2, 3]; let it = scaled(&data, "x"); data.push(4); println!("{}", it.sum::<i32>()); }`,
+    undefined,
+  ],
+  [
+    'the input its Item names changes while the result lives',
+    `fn f<'a, 'b: 'a>(v: &'a [i32], w: &'b [i32]) -> impl Iterator<Item = &'b i32> + 'a { let _ = v; w.iter() }
+fn main() { let v = vec![1]; let mut w = vec![2, 3]; let it = f(&v, &w); w.push(4); for x in it { println!("{x}"); } }`,
+    undefined,
+  ],
+  [
+    'a closure parameter lifetime without a declared bound goes first',
+    `fn counter<'a, 'b>(base: &'a i32, _label: &'b str) -> impl Fn(&'b str) -> usize + 'a { let n = *base as usize; move |s: &str| s.len() + n }
+fn main() { let base = 3; let f; { let label = String::from("x"); f = counter(&base, &label); } println!("{}", f("abc")); }`,
+    '6',
+  ],
+  [
+    'a closure parameter lifetime declared to outlive the bound goes first',
+    `fn counter<'a, 'b: 'a>(base: &'a i32, _label: &'b str) -> impl Fn(&'b str) -> usize + 'a { let n = *base as usize; move |s: &str| s.len() + n }
+fn main() { let base = 3; let f; { let label = String::from("x"); f = counter(&base, &label); } println!("{}", f("abc")); }`,
+    undefined,
+  ],
+  [
+    'a closure parameter lifetime its impl declares to outlive the bound goes first',
+    `struct Holder<'a, 'b: 'a> { data: &'a i32, tag: &'b str }
+impl<'a, 'b: 'a> Holder<'a, 'b> { fn pick(&self) -> impl Fn(&'b str) -> usize + 'a { let d = *self.data as usize; move |t: &str| d + t.len() } }
+fn main() { let v = 3; let f; { let t = String::from("x"); let h = Holder { data: &v, tag: &t }; let _ = h.tag; f = h.pick(); } println!("{}", f("ab")); }`,
+    undefined,
+  ],
+  [
+    'a closure parameter lifetime its trait declares to outlive the bound goes first',
+    `trait Pick<'a, 'b: 'a> { fn data(&self) -> &'a i32; fn pick(&self, tag: &'b str) -> impl Fn(&'b str) -> usize + 'a { let d = *self.data() as usize + tag.len(); move |t: &str| d + t.len() } }
+struct Holder<'a> { data: &'a i32 }
+impl<'a, 'b: 'a> Pick<'a, 'b> for Holder<'a> { fn data(&self) -> &'a i32 { self.data } }
+fn main() { let v = 3; let f; { let t = String::from("x"); let h = Holder { data: &v }; f = h.pick(&t); } println!("{}", f("ab")); }`,
+    undefined,
+  ],
+  [
+    "a trait default method relies on its trait's bound",
+    `trait Tr<'a, 'b> where 'b: 'a { fn conv(&self, x: &'b str) -> &'a str { x } }
+struct H;
+impl<'a, 'b: 'a> Tr<'a, 'b> for H {}
+fn main() { let s = String::from("hi"); let r = H.conv(&s); println!("{}", r); }`,
+    'hi',
+  ],
+  [
+    "an impl leaves out its trait's bound",
+    `trait Tr<'a, 'b> where 'b: 'a { fn conv(&self, x: &'b str) -> &'a str { x } }
+struct H;
+impl<'a, 'b> Tr<'a, 'b> for H {}
+fn main() { let s = String::from("hi"); let r = H.conv(&s); println!("{}", r); }`,
+    undefined,
+  ],
+  [
+    "an impl elides the lifetimes its trait's bound relates",
+    `trait Tr<'a, 'b: 'a> {}
+struct H;
+impl Tr<'_, '_> for H {}
+fn main() { println!("ok"); }`,
+    undefined,
+  ],
+  [
+    "an impl leaves out its trait's lifetimes",
+    `trait Tr<'a, 'b: 'a> { fn conv(&self, x: &'b str) -> &'a str { x } }
+struct H;
+impl Tr for H {}
+fn main() { let s = String::from("hi"); println!("{}", H.conv(&s)); }`,
+    undefined,
+  ],
+  [
+    'a dyn result whose trait names an undeclared lifetime that goes first',
+    `fn f<'a, 'b>(_a: &'a i32, _w: &'b i32) -> Box<dyn Fn(&'b i32) -> i32 + 'a> { Box::new(|x: &i32| *x + 1) }
+fn main() { let a = 1; let g; { let w = 2; g = f(&a, &w); } println!("{}", g(&3)); }`,
+    undefined,
+  ],
+])('an impl Trait + lifetime result borrows from what it names: %s', (_name, program, stdout) => {
+  const execution = executeProgram('rust', program);
+  if (stdout === undefined) expect(execution.kind).toBe('compileError');
+  else expect(execution).toMatchObject({ kind: 'executed', stdout: `${stdout}\n` });
+});
+
+test('vector growth uses overlapping union fields and keeps their niches private', () => {
+  const program = rustMain(
+    `let mut values = Vec::new();
+     values.push(Byte { flag: true });
+     let mut optional = Vec::new();
+     optional.push(Some(Byte { raw: 0 }));
+     println!("{} {}", values.capacity(), optional.capacity());`,
+    '#[repr(C)] union Byte { flag: bool, raw: u8 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '8 4\n' });
+});
+
+test('active Rust alignment and packing hints report unsupported layout at the declaration', () => {
+  for (const attr of ['repr(align(/* cache line */ 64))', 'repr(C, packed)', 'cfg_attr(all(), repr(packed(2)))']) {
+    expect(executeProgram('rust', rustMain('', `#[${attr}] struct S(u8);`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+  const program = rustMain(
+    'let bits = Bits { signed: -1 }; println!("{} {} {}", Kept(7).0, unsafe { bits.byte }, Tag::Two as u8);',
+    `#[repr(align(16))] #[cfg(any())] struct Removed;
+     #[cfg_attr(any(), repr(packed))] #[repr(transparent)] struct Kept(u8);
+     #[repr(C)] union Bits { signed: i8, byte: u8 }
+     #[repr(u8)] enum Tag { Two = 2 }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7 255 2\n' });
+});
+
+test('repr accepts comments and a trailing comma but requires separators between hints', () => {
+  const item = 'enum Tag { Value(u8) }';
+  const body = 'let Tag::Value(n) = Tag::Value(7); println!("{n}");';
+  expect(executeProgram('rust', rustMain(body, `#[repr(C, /* tag */ u8,)] ${item}`))).toMatchObject({
+    kind: 'executed',
+    stdout: '7\n',
+  });
+  for (const hints of ['C u8', 'C,, u8', ', C']) {
+    expect(executeProgram('rust', rustMain(body, `#[repr(${hints})] ${item}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('カンマで区切ってください') })],
+    });
+  }
+  const conflicting = rustMain('', '#[repr(transparent)] #[repr(C)] struct Tag(u8);');
+  expect(executeProgram('rust', conflicting)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0692') })],
+  });
+});
+
+test('while conditions require labels for jumps that leave the condition', () => {
+  for (const pattern of ['', 'let Some(_) = Some(1) && ']) {
+    for (const jump of ['break', 'continue']) {
+      const program = rustMain(`loop { while ${pattern}{ ${jump}; } {} }`);
+      expect(executeProgram('rust', program)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0590') })],
+      });
+    }
+  }
+  const program = rustMain(`let mut attempts = 0;
+    'single: while { attempts += 1; if attempts == 1 { continue 'single; } break 'single; } {}
+    'chain: while let Some(n) = Some(6) && { loop { break; } print!("{n} "); break 'chain; } {}
+    println!("{attempts}");`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '6 2\n' });
+});
+
+test('continuing from a while condition releases its temporary borrow before the next attempt', () => {
+  for (const pattern of ['', 'let Some(_) = Some(()) && ']) {
+    const program = rustMain(
+      `let cell = RefCell::new(0);
+      let mut attempts = 0;
+      'retry: while ${pattern}*cell.borrow() == {
+          attempts += 1;
+          if attempts == 1 { continue 'retry; }
+          0
+      } {
+          *cell.borrow_mut() = 1;
+          break;
+      }
+      println!("{} {attempts}", cell.into_inner());`,
+      'use std::cell::RefCell;'
+    );
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2\n' });
+  }
+});
+
+test('comments spelled like macro fragment markers keep their ordinary Rust meaning', () => {
+  const program = rustMain(
+    'let n = (/*ty*/ 1); let p = /*path*/ Point { x: n }; println!("{} {}", p.x, stringify!((/*expr*/ 2)));',
+    'struct Point { x: i32 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 (2)\n' });
+  const invalid = rustMain(
+    'let _ = make!(Point);',
+    'struct Point { x: i32 } macro_rules! make { ($p:path) => { $p { x: 1 } }; }'
+  );
+  expect(executeProgram('rust', invalid)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('path 変数') })],
+  });
+});
+
+test('a ty variable stands in type positions but heads no expression', () => {
+  const program = `struct P { x: i32 }
+impl P { fn new(x: i32) -> P { P { x } } }
+macro_rules! m { ($t:ty) => { fn f(v: $t) -> Vec<$t> { vec![v] } fn h() -> $t { <$t>::new(2) } }; }
+m!(P);
+fn main() { let y: P = h(); println!("{} {} {}", f(P::new(1)).len(), y.x, stringify!(Vec<P>)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 Vec<P>\n' });
+  for (const [item, head] of [
+    ['struct Q(i32);', '$t(5)'],
+    ['struct Q { x: i32 }', '$t { x: 3 }'],
+  ]) {
+    const call = `${item} macro_rules! k { ($t:ty) => { ${head} }; } fn main() { let _q = k!(Q); }`;
+    expect(executeProgram('rust', call).kind).toBe('compileError');
+  }
+});
+
+test('a locally ambiguous macro repetition reports the competing binding before a fallback', () => {
+  for (const matcher of ['$($head:ident)* $tail:ident', '$($head:tt)? $tail:ident', '$($head:ident)+ $tail:tt']) {
+    const input = matcher.includes('+') ? 'one two' : 'one';
+    const program = rustMain(
+      `let _ = choose!(${input});`,
+      `macro_rules! choose { (${matcher}) => {1}; ($($t:tt)*) => {2}; }`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('曖昧') })],
+    });
+  }
+  const separate = rustMain(
+    'println!("{}", choose!(one two; end));',
+    'macro_rules! choose { ($($i:ident)* ; $tail:ident) => {1}; ($($t:tt)*) => {2}; }'
+  );
+  expect(executeProgram('rust', separate)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('macro boundaries that need a syntax-fragment choice report the supported limit', () => {
+  for (const [matcher, input] of [
+    ['$($t:tt)* $e:expr', '1 + 2'],
+    ['$($i:ident)* $p:path', 'Name'],
+    ['$($i:ident)? $p:pat', 'x'],
+  ]) {
+    const program = rustMain(
+      `let _ = choose!(${input});`,
+      `macro_rules! choose { (${matcher}) => {1}; ($($t:tt)*) => {2}; }`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+  const ordinary = rustMain(
+    'println!("{} {}", list!(2, 3,), suffix!(a b; 4 + 1));',
+    `macro_rules! list { ($($e:expr),* $(,)?) => { 0 $(+ $e)* }; }
+     macro_rules! suffix { ($($i:ident)* ; $e:expr) => { $e }; }`
+  );
+  expect(executeProgram('rust', ordinary)).toMatchObject({ kind: 'executed', stdout: '5 5\n' });
+});
+
+test('literal fragment ambiguity is detected for direct and forwarded macro arguments', () => {
+  for (const [matcher, invocation] of [
+    ['$($a:literal)* $b:literal', 'choose!(7)'],
+    ['$($a:literal)? 7', 'choose!(7)'],
+    ['$($a:literal)* $b:tt', 'choose!(-2)'],
+    ['$($a:literal)* $b:literal', 'forward!(7)'],
+  ]) {
+    const program = rustMain(
+      `let _ = ${invocation};`,
+      `macro_rules! choose { (${matcher}) => {1}; ($($t:tt)*) => {2}; }
+       macro_rules! forward { ($v:literal) => { choose!($v) }; }`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('曖昧') })],
+    });
+  }
+});
+
+test('a forwarded block competes with a token tree in an optional repetition', () => {
+  const program = rustMain(
+    'let _ = forward!({ 1 });',
+    `macro_rules! choose { ($($a:block)? $b:tt) => { 1 }; ($($fallback:tt)*) => { 2 }; }
+     macro_rules! forward { ($b:block) => { choose!($b) }; }`
+  );
   expect(executeProgram('rust', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: '演算子のトレイト Add を使う境界は、この採点環境では使えません。' }],
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('曖昧') })],
+  });
+});
+
+test('matching a forwarded Rust macro fragment preserves its captured syntax', () => {
+  const program = `macro_rules! number { (3) => { 0 }; ($n:literal) => { $n }; }
+macro_rules! relay { ($n:literal) => { number!($n) }; }
+macro_rules! pattern { (Some(_)) => { 0 }; ($p:pat) => { 1 }; }
+macro_rules! via_tt { ($whole:tt) => { pattern!($whole) }; }
+macro_rules! pass { ($p:pat) => { via_tt!($p) }; }
+macro_rules! named { (value) => { 4 }; ($i:ident) => { 0 }; }
+macro_rules! name { ($i:ident) => { named!($i) }; }
+fn main() { println!("{} {} {} {} {}", number!(3), relay!(3), pattern!(Some(_)), pass!(Some(_)), name!(value)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 3 0 1 4\n' });
+});
+
+test('private macro visibility stays an opaque token when forwarded and disappears on an item', () => {
+  const program = `macro_rules! shape { (()) => { 0 }; (($x:tt)) => { 1 }; }
+macro_rules! pair { ($x:tt $y:tt) => { 2 }; }
+macro_rules! relay { ($v:vis $name:ident) => {
+    $v fn $name() -> i32 { shape!(($v)) + pair!($v $v) }
+}; }
+relay!(private);
+relay!(pub public);
+fn main() { println!("{} {} {}", private(), public(), shape!((/*vis*/))); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 3 0\n' });
+});
+
+test('a forwarded Rust fragment skips macro arms that it cannot start', () => {
+  const program = `macro_rules! choose_pat { ($n:literal) => { 1 }; ($p:pat) => { 2 }; }
+macro_rules! choose_lit { ($t:ty) => { 3 }; ($n:literal) => { 4 }; }
+macro_rules! patterns { ($p:pat) => { choose_pat!($p) }; }
+macro_rules! literals { ($n:literal) => { choose_lit!($n) }; }
+fn main() { println!("{} {}", patterns!(Some(_)), literals!(3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4\n' });
+});
+
+test('reports rule-written bindings in Rust match guards as unavailable', () => {
+  const program = `fn start<T>() -> usize { 1 }
+macro_rules! read { () => {
+    match () {
+        _ if let n = for _ in start::<unsafe fn()>().. { break; } && n == () => 1,
+        _ => 0,
+    }
+}; }
+fn main() { println!("{}", read!()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
+test('matches! preserves macro binding origins in a nested match guard', () => {
+  const unsupported = `macro_rules! read { () => {
+    matches!((), () if match () { _ if let n = 1 => n == 1, _ => false })
+}; }
+fn main() { let n = 2; println!("{}", read!()); }`;
+  expect(executeProgram('rust', unsupported)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  const caller = `macro_rules! read { ($p:pat, $ok:expr) => {
+    matches!((), () if { match () { _ if let $p = 1 => $ok, _ => false } })
+}; }
+fn main() { println!("{}", read!(n, n == 1)); }`;
+  expect(executeProgram('rust', caller)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+});
+
+test('matches! rejects match arms and arm attributes in the pattern argument', () => {
+  for (const pattern of ['_ if true => (), 0', '#[cfg(any())] _ if true']) {
+    expect(executeProgram('rust', rustMain(`println!("{}", matches!(7, ${pattern}));`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('matches! の書き方に誤り') })],
+    });
+  }
+});
+
+test('macro guards accept caller-written bindings, named constants and ordinary guard expressions', () => {
+  const program = `const ONE: i32 = 1;
+macro_rules! read { ($p:pat, $result:expr) => {
+    match Some(2) {
+        Some(n) if let Some($p) = Some(n) && n == 2 => $result,
+        _ => 0,
+    }
+}; }
+macro_rules! check { ($v:expr) => {
+    match $v { Some(x) if let ONE = x => 4, Some(x) if x > 1 => x, _ => 0 }
+}; }
+fn main() { println!("{} {} {}", read!(v, v), check!(Some(1)), check!(Some(3))); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 4 3\n' });
+});
+
+test('keeps macro closure parameters after nested generic types separate from caller variables', () => {
+  const program = `macro_rules! add {
+    ($value:expr) => {{
+        let f = |_: Vec<Vec<i32>>, x: i32| x + $value;
+        f(Vec::new(), 2)
+    }};
+}
+fn main() { let x = 10; println!("{}", add!(x)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '12\n' });
+});
+
+test('rule-introduced raw and uppercase locals leave caller arguments and constant patterns intact', () => {
+  const program = `macro_rules! add { ($e:expr) => {{ let r#type = 2; $e + r#type }}; }
+macro_rules! named { ($e:expr) => {{ let r#value = 2; $e + value }}; }
+macro_rules! upper { ($e:expr) => {{ let UPPER = 2; $e + UPPER }}; }
+const NUMBER: i32 = 8;
+macro_rules! constants { ($e:expr) => {{ match $e { Some(NUMBER) => NUMBER, None => 0, Some(x) => x } }}; }
+fn main() {
+    let r#type = 1;
+    let value = 3;
+    let UPPER = 4;
+    println!("{} {} {} {} {}", add!(r#type), named!(value), upper!(UPPER), constants!(Some(7)), constants!(None));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3 5 6 7 0\n' });
+});
+
+test('macro expression fragments keep generic commas inside qualified paths', () => {
+  const program = `use std::collections::HashMap;
+macro_rules! pair { ($a:expr, $b:expr) => { ($a, $b) }; }
+fn main() {
+    let (n, yes) = pair!(1 + <HashMap<String, i32>>::new().len(), 1 < 2);
+    println!("{} {}", n, yes);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 true\n' });
+});
+
+test('a macro expression fragment accepts a qualified path after a labeled break', () => {
+  const program = `use std::collections::HashMap;
+macro_rules! take { ($e:expr) => { $e } }
+fn main() { let m = 'out: { take!(break 'out <HashMap<String, i32>>::new()); }; println!("{}", m.len()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0\n' });
+});
+
+test('a repeated statement fragment forwards consecutive block statements', () => {
+  const program = rustMain(
+    'run! { { println!("a"); } if true { println!("b"); } else { } match 1 { _ => println!("c") } }',
+    'macro_rules! run { ($($s:stmt)*) => {{ $($s)* }}; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a\nb\nc\n' });
+});
+
+test('a macro transcriber using + requires a nonempty repetition', () => {
+  for (const matcher of ['$($n:literal),*', '$($n:literal)?']) {
+    const items = `macro_rules! numbers { (${matcher}) => { [$($n),+] }; }`;
+    const valid = rustMain('println!("{:?}", numbers!(7));', items);
+    expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '[7]\n' });
+    const empty = rustMain('let _: [i32; 0] = numbers!();', items);
+    expect(executeProgram('rust', empty)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('少なくとも一回必要') })],
+    });
+  }
+});
+
+test('a macro expression fragment can borrow a qualified constructor result mutably', () => {
+  const program = `use std::collections::HashMap;
+macro_rules! take { ($e:expr) => { $e } }
+fn main() { let m = take!(&mut <HashMap<String, i32>>::new()); m.insert("a".into(), 4); println!("{}", m.len()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('concat preserves numeric literals and rejects bytes after macro expansion', () => {
+  const macro = "macro_rules! byte { () => { b'A' }; }";
+  for (const literal of ["b'A'", "-b'A'", 'byte!()', '-byte!()', 'b"A"']) {
+    expect(executeProgram('rust', rustMain(`let _ = concat!(${literal});`, macro))).toMatchObject({
+      kind: 'compileError',
+    });
+  }
+  const numeric = rustMain(
+    `println!("{}", concat!(1u8, -1u8, 1.5f32, - /* offset */ 0.25f64, - // scale
+      4f64, -decimal!(), decimal!()));`,
+    'macro_rules! decimal { () => { 1.250f32 }; }'
+  );
+  expect(executeProgram('rust', numeric)).toMatchObject({ kind: 'executed', stdout: '1-11.5-0.25-4-1.2501.250\n' });
+});
+
+test('an item fragment includes the semicolon after a braced initializer macro', () => {
+  const program = rustMain(
+    'println!("{}", MESSAGE);',
+    'macro_rules! forward { ($i:item) => { $i }; } forward! { const MESSAGE: &str = concat! { "a", "b" }; }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ab\n' });
+});
+
+test('an item fragment includes const argument braces in a function signature', () => {
+  const program = rustMain(
+    '    let _: Count<2> = marker();',
+    `struct Count<const N: usize>;
+macro_rules! forward { ($item:item) => { $item }; }
+forward! { fn marker() -> Count<{ 2 }> { Count::<2> } }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
+test('an item fragment forwards a qualified macro invocation', () => {
+  const program = rustMain(
+    '    let _ = S; let _ = Other;',
+    `#[macro_export]
+macro_rules! make { ($name:ident) => { struct $name; }; }
+macro_rules! outer { ($i:item) => { $i }; }
+outer! { crate::make! { S } }
+outer! { self::make!(Other); }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+});
+
+test('cloning a Cell copies its contents without calling their custom Clone', () => {
+  const program = rustMain(
+    '    let c = std::cell::Cell::new(D(1)); let d = c.clone(); println!("{}", d.get().0);',
+    `struct D(i32);
+impl Copy for D {}
+impl Clone for D { fn clone(&self) -> Self { println!("inner clone"); *self } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\n' });
+});
+
+test('compares Rust typed receivers by the types their imports resolve to', () => {
+  const program = `use std::sync::Arc as Rc;
+trait State { fn finish(self: std::sync::Arc<Self>); }
+struct S;
+impl State for S { fn finish(self: Rc<Self>) { println!("finished"); } }
+fn main() { Rc::new(S).finish(); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'finished\n' });
+  const mismatch = program.replace('std::sync::Arc as Rc', 'std::rc::Rc');
+  expect(executeProgram('rust', mismatch)).toMatchObject({ kind: 'compileError' });
+});
+
+test('trait methods accept the receiver lifetime promised to callers', () => {
+  const program = `struct S;
+type P = std::pin::Pin<&'static mut S>;
+trait Task { fn step(self: std::pin::Pin<&mut Self>); }
+impl Task for S { fn step(self: P) {} }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0308') })],
+  });
+  const named = `trait Task<'a> { fn step(&'a self); }
+struct S;
+impl<'b> Task<'b> for S { fn step(&'b self) {} }
+fn main() { S.step(); }`;
+  expect(executeProgram('rust', named)).toMatchObject({ kind: 'executed' });
+});
+
+test('trait methods compare receiver lifetime bounds after renaming method parameters', () => {
+  const program = `trait T { fn f<'a>(&'a self); }
+struct S; impl T for S { fn f<'b>(&'b self) where 'b: 'static {} }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
+  });
+  const bounded = program.replace("fn f<'a>", "fn f<'a: 'static>");
+  expect(executeProgram('rust', bounded)).toMatchObject({ kind: 'executed' });
+  expect(executeProgram('rust', bounded.replace(" where 'b: 'static", ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
+  });
+});
+
+test('trait matching expands input aliases before classifying a returned lifetime', () => {
+  const program = `type Marker<'a> = ();
+trait T { fn f<'a>(&self, _: Marker<'a>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: ()) -> &'b str { "ok" } }
+fn main() { println!("{}", S.f(())); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+});
+
+test('trait-object outputs in method inputs constrain returned lifetimes', () => {
+  for (const bound of ["Iterator<Item = &'a str>", "Fn() -> &'a str"]) {
+    const signature = `fn get<'a>(&self, _: Box<dyn ${bound}>) -> &'a str`;
+    const program = `trait T { ${signature}; } struct S; impl T for S { ${signature} { "ok" } } fn main() {}`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed' });
+    expect(
+      executeProgram('rust', program.replace("impl T for S { fn get<'a>", "impl T for S { fn get<'a: 'a>"))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0195') })],
+    });
+  }
+});
+
+test.each(["Iterator<Item = for<'a> fn(&'a str) -> &'a str>", "for<'a> Fn(&'a str) -> &'a str"])(
+  'a callback alias can name its own lifetime independently of a surrounding method: %s',
+  (callback) => {
+    const program = `type Iter = dyn ${callback};
+trait T { fn f<'a>(&self, _: Box<Iter>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: Box<Iter>) -> &'b str { "ok" } }
+fn main() {}`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed' });
+  }
+);
+
+test('exported macro imports respect named and textual shadowing', () => {
+  const program = `mod a {
+    use crate::show as alias;
+    pub fn v() -> i32 {
+        let before = alias!();
+        macro_rules! alias { () => { 2 } }
+        before + alias!() + self::alias!()
+    }
+}
+mod b { use crate::show; pub fn v() -> i32 { show!() } }
+mod c { use crate::*; pub fn v() -> i32 { show!() + self::show!() } }
+mod d { use crate::other as show; use super::*; pub fn v() -> i32 { show!() } }
+mod definitions {
+    #[macro_export] macro_rules! show { () => { 1 } }
+    #[macro_export] macro_rules! other { () => { 3 } }
+}
+fn main() { println!("{} {} {} {}", a::v(), b::v(), c::v(), d::v()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4 1 2 3\n' });
+});
+
+test('destructuring assignments require the written shape without implicitly borrowing its fields', () => {
+  for (const assignment of ['(a, b) = &(1, 2);', '[a, b] = &[1, 2];', '((a, b), _) = (&(1, 2), 3);']) {
+    const program = rustMain(`let mut a: &i32 = &0; let mut b: &i32 = &0; ${assignment}`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('パターンの型が合いません') })],
+    });
+  }
+  const valid = rustMain(
+    'let (mut a, mut b) = (&0, &0); (a, b) = (&1, &2); let (x, y) = &(3, 4); println!("{} {} {} {}", a, b, x, y);'
+  );
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: '1 2 3 4\n' });
+});
+
+test('macro-generated fields keep their names in declarations and destructuring assignments', () => {
+  const program = `struct Record { value: i32 }
+macro_rules! labels { ($caller:expr) => {{
+    let mut value = 0;
+    Record { value } = Record { value: 7 };
+    let mut other = 0;
+    Record { value: other } = Record { value: 8 };
+    struct Inner { value: i32 }
+    let r = Inner { value };
+    enum Kind { V { value: i32 } }
+    let Kind::V { value: field } = Kind::V { value: other };
+    ($caller, r.value, field)
+}}; }
+fn main() { let value = 3; println!("{:?}", labels!(value)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '(3, 7, 8)\n' });
+});
+
+test('Unicode macro identifiers keep token boundaries and pattern binding scopes', () => {
+  const program = `macro_rules! scan { ($items:ident, $choice:ident) => {{
+    for x in $items { print!("{}", x); }
+    if let Some(x) = $choice { print!("{}", x); }
+    while let Some(x) = $choice { print!("{}", x); break; }
+}}; }
+macro_rules! bind { ($v:ident) => { let $v = 7; }; }
+fn main() {
+    bind!(ᾱ);
+    let β̄ = [1]; let γ̄ = Some(2);
+    scan!(β̄, γ̄);
+    println!("{}", ᾱ);
+    println!("{}", stringify!(℘ (1)));
+    println!("{}", stringify!(b"x" (1)));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1227\n℘(1)\nb"x" (1)\n' });
+});
+
+test('macro lifetime fragments preserve Unicode and raw names in borrowed signatures', () => {
+  const program = `macro_rules! make { ($name:ident, $lt:lifetime) => { fn $name<$lt>(x: &$lt i32) -> &$lt i32 { x } }; }
+make!(a, 'α);
+make!(b, 'x̄);
+make!(c, 'r#loop);
+fn main() { println!("{} {} {}", a(&1), b(&2), c(&3)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 2 3\n' });
+});
+
+test('cfg_attr in a macro maps diagnostics to rule tokens and substituted arguments', () => {
+  const program = `macro_rules! make { ($d:ident) => {
+    #[cfg_attr(all(), cfg_attr(all(), derive(
+        $d
+    )))] struct S;
+}; }
+make!(
+    Unsupported
+);
+fn main() {}`;
+  for (const [source, row] of [
+    [program, 6],
+    [program.replace('        $d', '        Unsupported'), 2],
+    [program.replace('derive(\n        $d\n    )', 'unknown\n        $d').replace('Unsupported', 'Bad'), 5],
+  ] as const) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row })],
+    });
+  }
+});
+
+test('an inner inline placement diagnostic points to the expanded attribute', () => {
+  const program = `mod m {
+    #![allow(dead_code)]
+    #![cfg_attr(all(), cfg_attr(all(),
+        inline
+    ))]
+    fn f() {}
+}
+fn main() {}`;
+  const generated = program
+    .replace('mod m', 'macro_rules! make { () => { mod m')
+    .replace('fn main()', '}; } make!(); fn main()');
+  for (const source of [program, generated]) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row: 3, message: expect.stringContaining('#[inline]') })],
+    });
+  }
+  expect(executeProgram('rust', program.replace('mod m', 'fn m()')).kind).toBe('executed');
+});
+
+test('diagnostics inside nested cfg_attr identify the written attribute token', () => {
+  const program = `fn helper() {}
+#[cfg_attr(
+    all(),
+    cfg_attr(all(),
+        derive(
+            Unsupported
+        )
+    )
+)]
+struct S;
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 5, message: expect.stringContaining('Unsupported') })],
+  });
+  expect(executeProgram('rust', program.replace('Unsupported', 'Debug')).kind).toBe('executed');
+});
+
+test('cfg macro predicates allow ordinary comments and reject doc comments', () => {
+  const source = 'println!("{}", cfg!(all(debug_assertions /* explanation */)));';
+  expect(executeProgram('rust', rustMain(source))).toMatchObject({
+    kind: 'executed',
+    stdout: 'true\n',
+  });
+  for (const predicate of ['debug_assertions /*!*/', 'any(true, all(debug_assertions //!/ documentation\n))']) {
+    expect(executeProgram('rust', rustMain(`let _ = cfg!(${predicate});`))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('validates complete Rust configuration predicates before selecting a branch', () => {
+  const program = `#[cfg(all(debug_assertions,),)]
+#[cfg_attr(debug_assertions, inline,)]
+fn selected() -> bool { cfg!(any(false, not(false,),),) }
+fn main() { println!("{}", selected()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+  for (const [original, malformed] of [
+    ['all(debug_assertions,)', 'all(debug_assertions,,)'],
+    ['cfg_attr(debug_assertions,', 'cfg_attr(debug_assertions test,'],
+    ['any(false, not(false,),)', 'any(debug_assertions, feature = "on" extra)'],
+    ['any(false, not(false,),)', 'debug_assertions test'],
+  ]) {
+    expect(executeProgram('rust', program.replace(original, malformed))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('reports a removed repeat operand but allows cfg to remove a listed array element', () => {
+  const program = `fn main() {
+    let a = [
+        #[cfg_attr(all(), cfg(any()))] 1u8; 4
+    ];
+    println!("{:?}", a);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  const required = rustMain('    let _x = 1 + (#[cfg(any())] 2);');
+  expect(executeProgram('rust', required)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1, message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  expect(executeProgram('rust', program.replace('1u8; 4', '1u8, 4'))).toMatchObject({
+    kind: 'executed',
+    stdout: '[4]\n',
+  });
+});
+
+test('configuration attributes require parentheses and cfg macro calls accept other delimiters', () => {
+  const main = 'fn main() { println!("{} {}", cfg![debug_assertions], cfg!{all()}); }';
+  expect(executeProgram('rust', main)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  for (const attribute of [
+    'cfg[debug_assertions]',
+    'cfg{all()}',
+    'cfg_attr[all(), inline]',
+    'cfg_attr{all(), inline}',
+  ]) {
+    expect(executeProgram('rust', `#[${attribute}] ${main}`)).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('location macros accept ordinary comments and reject argument tokens', () => {
+  const program = rustMain(`println!("{} {} {} {}", line!(/* line */) > 0, column![/* column */] > 0,
+    file! { /* file */ }, module_path!(/* module */));`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true src/main.rs main\n' });
+  for (const call of ['line!(1)', 'column!(,)', 'file!(other)', 'module_path!(extra)', 'line!(/** docs */)']) {
+    expect(executeProgram('rust', rustMain(`let _ = ${call};`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('には引数を指定できません') })],
+    });
+  }
+});
+
+test.each(['cfg[all()]', 'cfg_attr{all(), inline}'])('locates the written %s inside a macro expansion', (attribute) => {
+  const source = `macro_rules! make { () => {
+    #[cfg_attr(all(),
+        ${attribute}
+    )] fn selected() {}
+}; }
+make!();
+fn main() {}`;
+  expect(executeProgram('rust', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2, message: expect.stringContaining('丸括弧') })],
+  });
+});
+
+test('cfg_attr can exclude an item before its other attributes are validated', () => {
+  const program = `#[path = "release.rs"]
+#[cfg_attr(debug_assertions, cfg(any()))]
+mod release;
+#[cfg_attr(all(), path = "missing.rs", cfg_attr(all(), cfg(any())))]
+mod another;
+#[cfg_attr(any(), cfg(any()))]
+fn active() -> i32 { 7 }
+fn main() { println!("{}", active()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  const retained = program.replace('cfg_attr(debug_assertions, cfg(any()))', 'cfg_attr(any(), cfg(any()))');
+  expect(executeProgram('rust', retained)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('#[path]') })],
+  });
+});
+
+test('imported standard string macros support aliases and preserve compile_error diagnostics', () => {
+  const program = `use std::{concat as cat, compile_error as fail};
+#[cfg(any())] fail!(cat!("selected", 2));
+fn main() { println!("{}", cat!("a", 2)); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a2\n' });
+  expect(executeProgram('rust', program.replace('cfg(any())', 'cfg(all())'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1, message: 'selected2' })],
+  });
+
+  const message = 'macro_rules! reason { () => { "expected a field name" } }';
+  for (const [argument, expected] of [
+    ['reason!()', 'expected a field name'],
+    ['stringify!(unsupported mode)', 'unsupported mode'],
+    ['r#"selected"#', 'selected'],
+    ...['b"stop"', 'c"stop"', 'br"stop"', 'cr"stop"'].map((literal) => [
+      literal,
+      'compile_error! には、文字列を書いてください。',
+    ]),
+  ]) {
+    expect(executeProgram('rust', rustMain(`compile_error!(${argument});`, message))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expected })],
+    });
+  }
+});
+
+test('diagnoses public macro re-exports at their declarations', () => {
+  const program = `mod m { pub use crate::show as alias; }
+mod defs { #[macro_export] macro_rules! show { () => { 1 } } }
+fn main() {}`;
+  for (const source of [
+    program,
+    program.replace('pub use crate::show', 'pub(super) use std::concat'),
+    program.replace('pub use crate::show as alias', 'pub(in crate) use crate::*'),
+    program.replace('pub use crate::show as alias', 'use std::concat as cat; pub use self::cat as alias'),
+    program.replace('pub use crate::show', 'macro_rules! local { () => { 1 } } pub(crate) use local'),
+  ]) {
+    expect(executeProgram('rust', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row: 0, message: expect.stringContaining('再公開') })],
+    });
+  }
+  expect(executeProgram('rust', program.replace('pub use', '#[cfg(any())] pub use')).kind).toBe('executed');
+});
+
+test('keeps direct local macro imports and ordinary public re-exports', () => {
+  const program = `mod source { pub fn value() -> i32 { 7 } }
+mod m {
+    pub use crate::source::value;
+    pub(self) use std::concat as cat;
+    use crate::show as alias;
+    pub fn run() { println!("{} {} {}", cat!("a", 2), alias!(), value()); }
+}
+mod defs { #[macro_export] macro_rules! show { () => { 1 } } }
+fn main() { m::run(); println!("{}", m::value()); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'a2 1 7\n7\n' });
+});
+
+test('qualified macro paths distinguish standard macros and exports at the crate root', () => {
+  const program = `#[macro_export]
+macro_rules! println { () => { std::println!("root") }; }
+mod inner {
+    pub fn run() {
+        macro_rules! println { () => { std::println!("local") }; }
+        println!();
+        super /* parent */ :: println!();
+        std :: println!("standard");
+    }
+}
+fn main() { inner::run(); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'local\nroot\nstandard\n' });
+});
+
+test('a shadowing macro can use the same string as literal data and a format string', () => {
+  const program = `macro_rules! print {
+    ($s:expr) => {{ std::println!("{}", $s); std::println!($s); }};
+}
+macro_rules! example { () => {{ let x = 7; print!("{x}"); }}; }
+fn main() { example!(); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '{x}\n7\n' });
+});
+
+test("a compile error in a rule's body names the body's row, and crate:: reaches only an exported macro", () => {
+  const program = `macro_rules! show {
+    () => {
+        let x: i32 = 1;
+        println!("{}", x
+            + "a");
+    };
+}
+fn main() {
+    show!();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: expect.stringContaining('+') }],
+  });
+  expect(executeProgram('rust', program.replace('show!', 'crate::show!'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 8, message: expect.stringContaining('crate::show!') }],
+  });
+});
+
+test('Drop impls run when values go out of scope, are replaced, discarded, or dropped', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn take(d: D) { println!("took {}", d.0); }
+fn main() {
+    let _a = D(1);
+    { let _b = D(2); }
+    take(D(3));
+    D(4);
+    let mut r = D(5);
+    r = D(6);
+    let mut v = vec![D(7), D(8)];
+    v.pop();
+    drop(r);
+    println!("end {}", v.len());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\ntook 3\ndrop 3\ndrop 4\ndrop 5\ndrop 8\ndrop 6\nend 1\ndrop 7\ndrop 1\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('Rc counts its owners and RefCell checks its borrows as std does', () => {
+  const program = `use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+#[derive(Debug)]
+struct Node { value: i32, parent: RefCell<Weak<Node>>, children: RefCell<Vec<Rc<Node>>> }
+fn main() {
+    let a = Rc::new(5);
+    let b = Rc::clone(&a);
+    { let _c = a.clone(); println!("{}", Rc::strong_count(&a)); }
+    println!("{} {}", Rc::strong_count(&b), *a + 1);
+    let leaf = Rc::new(Node { value: 3, parent: RefCell::new(Weak::new()), children: RefCell::new(vec![]) });
+    let branch = Rc::new(Node { value: 5, parent: RefCell::new(Weak::new()), children: RefCell::new(vec![Rc::clone(&leaf)]) });
+    *leaf.parent.borrow_mut() = Rc::downgrade(&branch);
+    println!("{:?} {} {}", leaf.parent.borrow().upgrade().map(|p| p.value), Rc::strong_count(&leaf), Rc::weak_count(&branch));
+    let shared = RefCell::new(vec![1, 2]);
+    if shared.borrow().len() == 2 { shared.borrow_mut().push(3); }
+    shared.borrow_mut()[0] = 7;
+    let hits = Cell::new(1);
+    hits.set(hits.get() + 1);
+    println!("{:?} {:?}", shared, hits);
+    let _first = shared.borrow_mut();
+    let _second = shared.borrow_mut();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '3\n2 6\nSome(5) 2 1\nRefCell { value: [7, 2, 3] } Cell { value: 2 }\n',
+    uncaughtException: expect.stringContaining('RefCell already borrowed'),
+  });
+});
+
+test('patterns borrow through DerefMut and an explicit mutable borrow through IndexMut', () => {
+  const program = `use std::cell::RefCell;
+use std::ops::{Index, IndexMut};
+struct G(Vec<Option<i32>>);
+impl Index<usize> for G { type Output = Option<i32>; fn index(&self, i: usize) -> &Option<i32> { &self.0[i] } }
+impl IndexMut<usize> for G { fn index_mut(&mut self, i: usize) -> &mut Option<i32> { &mut self.0[i] } }
+fn main() {
+    let c = RefCell::new(Some(1));
+    if let Some(v) = *c.borrow() { println!("v {v}"); }
+    match *c.borrow_mut() { ref mut x => *x = Some(9) }
+    let mut g = G(vec![Some(1)]);
+    let slot = &mut g[0];
+    if let Some(x) = slot { *x += 4; }
+    println!("{:?} {:?}", c.borrow(), g.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'v 1\nSome(9) [Some(5)]\n' });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('an indexed mutable reference uses IndexMut to write through it', () => {
+  const program = rustMain(
+    `let mut n = 0;
+     let mut holder = Holder(&mut n);
+     *holder[0] += 1;
+     let slot = &mut *holder[0];
+     *slot = 42;
+     println!("{}", n);`,
+    `use std::ops::{Index, IndexMut};
+     struct Holder<'a>(&'a mut i32);
+     impl<'a> Index<usize> for Holder<'a> {
+         type Output = &'a mut i32;
+         fn index(&self, _: usize) -> &&'a mut i32 { println!("shared"); &self.0 }
+     }
+     impl<'a> IndexMut<usize> for Holder<'a> {
+         fn index_mut(&mut self, _: usize) -> &mut &'a mut i32 { println!("mutable"); &mut self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'mutable\nmutable\n42\n' });
+});
+
+test('matches permits mutable patterns through builtin indexing', () => {
+  const program = rustMain('let mut grid = [Some(3)]; println!("{}", matches!(grid[0], Some(ref mut _item)));');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+});
+
+test('patterns can read through learner-defined indexes and diagnose mutable borrows through them', () => {
+  for (const [source, output, value] of [
+    ['holder[0]', "&'a mut Option<i32>", '&mut item'],
+    ['holder[0].0', "(&'a mut Option<i32>,)", '(&mut item,)'],
+  ]) {
+    const items = `use std::ops::{Index, IndexMut};
+       struct Holder<'a>(${output});
+       impl<'a> Index<usize> for Holder<'a> {
+           type Output = ${output};
+           fn index(&self, _: usize) -> &Self::Output { println!("shared"); &self.0 }
+       }
+       impl<'a> IndexMut<usize> for Holder<'a> {
+           fn index_mut(&mut self, _: usize) -> &mut Self::Output { println!("mutable"); &mut self.0 }
+       }`;
+    const setup = `let mut item = Some(3); let mut holder = Holder(${value});`;
+    const program = rustMain(
+      `${setup}
+       println!("{}", matches!(${source}, &mut Some(ref _item)));
+       println!("{}", matches!(${source}, &mut Some(_copied)));`,
+      items
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'executed',
+      stdout: 'shared\ntrue\nshared\ntrue\n',
+    });
+    for (const body of [
+      `let _ = matches!(${source}, &mut Some(ref mut _item));`,
+      `if let Some(_item) = ${source} {}`,
+      `match *${source} { Some(ref mut _item) => {}, _ => {} }`,
+    ]) {
+      expect(executeProgram('rust', rustMain(`${setup} ${body}`, items))).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+      });
+    }
+  }
+});
+
+test('patterns can borrow through a raw pointer copied by shared indexing', () => {
+  const program = rustMain(
+    `let mut item = Some(3);
+     let mut slot = &mut item;
+     let holder = Holder(&raw mut slot);
+     println!("{}", unsafe { matches!(*holder[0], Some(_item)) });
+     unsafe { if let Some(n) = *holder[0] { *n += 1; } }
+     println!("{:?}", item);`,
+    `use std::ops::Index;
+     struct Holder<'a>(*mut &'a mut Option<i32>);
+     impl<'a> Index<usize> for Holder<'a> {
+         type Output = *mut &'a mut Option<i32>;
+         fn index(&self, _: usize) -> &Self::Output { println!("shared"); &self.0 }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'shared\ntrue\nshared\nSome(4)\n',
+  });
+});
+
+test('ordinary comments between function qualifiers preserve their parsed meaning', () => {
+  const program = rustMain(
+    '    println!("{}", unsafe { answer() });',
+    'const /* extern async */ unsafe fn answer() -> i32 { 42 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  expect(executeProgram('rust', program.replace('/* extern async */', '/** Documentation */')).kind).toBe(
+    'compileError'
+  );
+  for (const qualifiers of ['const const', 'unsafe unsafe', 'async async', 'unsafe const', 'unsafe async']) {
+    expect(executeProgram('rust', rustMain('', `${qualifiers} fn unused() {}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('関数の修飾子') })],
+    });
+  }
+});
+
+test('inferred function pointers retain the safety of each branch', () => {
+  const functions = 'unsafe fn a() -> i32 { 1 } unsafe fn b() -> i32 { 2 } fn c() -> i32 { 3 }';
+  for (const choice of ['if true { a } else { b }', 'if true { c } else { b }', 'if true { a } else { c }']) {
+    const program = rustMain(`    let f = ${choice}; println!("{}", f());`, functions);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0133') })],
+    });
+    expect(executeProgram('rust', program.replace('f()', 'unsafe { f() }'))).toMatchObject({ kind: 'executed' });
+  }
+});
+
+test('function pointer types reject declaration-only qualifiers', () => {
+  const program = rustMain('    let p: fn() -> i32 = answer; println!("{}", p());', 'fn answer() -> i32 { 42 }');
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '42\n' });
+  for (const qualifier of ['async', 'const', 'unsafe unsafe']) {
+    expect(executeProgram('rust', program.replace('p: fn', `p: ${qualifier} fn`)).kind).toBe('compileError');
+  }
+});
+
+test('a safe callable bound accepts a closure wrapping an unsafe call', () => {
+  const items = 'unsafe fn value() -> i32 { 7 } fn call<F: Fn() -> i32>(f: F) -> i32 { f() }';
+  const run = (body: string): ReturnType<typeof executeProgram> => executeProgram('rust', rustMain(body, items));
+  expect(run('call(value);').kind).toBe('compileError');
+  expect(run('let ptr: unsafe fn() -> i32 = value; call(ptr);').kind).toBe('compileError');
+  expect(run('let ptr: unsafe fn() -> i32 = value; assert_eq!(call(|| unsafe { ptr() }), 7);')).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+  });
+});
+
+test('public layout queries follow inline storage and pointer offsets require a nonzero element size', () => {
+  const sizes = `use std::{cell::RefCell, mem::size_of};
+struct Inline<T>(T);
+fn main() {
+    println!("{} {}", size_of::<Inline<Box<RefCell<u8>>>>(), size_of::<Vec<RefCell<u8>>>());
+    let z: *const () = std::ptr::null();
+    let data = [2u8, 3];
+    unsafe { println!("{} {}", z.offset(0).is_null(), *data.as_ptr().add(1)); }
+}`;
+  expect(executeProgram('rust', sizes)).toMatchObject({ kind: 'executed', stdout: '8 24\ntrue 3\n' });
+  for (const program of [
+    sizes.replace('Inline<Box<RefCell<u8>>>', 'Inline<Option<RefCell<u8>>>'),
+    sizes.replace('z.offset(0)', 'z.offset(1)'),
+  ]) {
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('は、この採点環境では使えません。') })],
+    });
+  }
+});
+
+test('wildcard alternatives leave nested captures available after creating a future', () => {
+  const program = rustMain(
+    `    let outer = Outer { inner: Inner { text: String::from("hello") } };
+    let pending = async move { let (_ | _) = outer.inner.text; };
+    let ignored = move || { let (_ | _) = outer.inner.text; };
+    ignored();
+    println!("{}", outer.inner.text.len());
+    drop(pending);`,
+    'struct Inner { text: String } struct Outer { inner: Inner }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+});
+
+test('a guard can match an ignored capture without moving it, but the source must be initialized', () => {
+  const capture = 'let choose = move |flag: bool| match text { _ | _ if flag => 1, _ => 0 };';
+  const initialized = `let text = String::from("hello"); ${capture} println!("{} {}", text.len(), choose(true));`;
+  expect(executeProgram('rust', rustMain(initialized))).toMatchObject({ kind: 'executed', stdout: '5 1\n' });
+  const uninitialized = `let text: String; ${capture} println!("{}", choose(true));`;
+  expect(executeProgram('rust', rustMain(uninitialized))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('text に値が入っていない') })],
+  });
+});
+
+test('macro pattern captures work and direct pattern invocations receive an unsupported diagnostic', () => {
+  const item = `macro_rules! accepts { ($pattern:pat) => { matches!(7, $pattern) }; }
+macro_rules! any { () => { _ }; }`;
+  const ordinary = rustMain('println!("{} {}", accepts!(_), accepts!(7));', item);
+  expect(executeProgram('rust', ordinary)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  for (const body of ['let any!() = 3;', 'match 7 { any!() => () }']) {
+    expect(executeProgram('rust', rustMain(body, item))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({
+          message: expect.stringContaining('パターンの位置に書かれたマクロ呼び出しは、この採点環境では使えません。'),
+        }),
+      ],
+    });
+  }
+});
+
+test('union field patterns report the unsupported form before reading storage', () => {
+  const item = 'union Bits { integer: u32, float: f32 } struct Inner { bits: Bits } struct Outer { inner: Inner }';
+  const body = `let outer = Outer { inner: Inner { bits: Bits { float: 1.0 } } };
+    let probe = || { let Bits { integer: _ | _ } = outer.inner.bits; };
+    probe();`;
+  expect(executeProgram('rust', rustMain(body, item))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('共用体のフィールドを使うパターン') })],
+  });
+});
+
+test('unsafe code reaches raw pointers, mutable statics, unsafe functions, and unions', () => {
+  const program = `static mut COUNTER: u32 = 0;
+unsafe fn twice(x: i32) -> i32 { x * 2 }
+union IntOrFloat { i: u32, f: f32 }
+fn main() {
+    let mut num = 5;
+    let r1 = &raw const num;
+    let r2 = &raw mut num;
+    let mut values = [1, 2, 3];
+    let p = values.as_mut_ptr();
+    let u = IntOrFloat { f: 1.0 };
+    unsafe {
+        *r2 = 10;
+        COUNTER += 3;
+        *p.add(2) = 9;
+        println!("{} {} {} {:#x}", *r1, twice(COUNTER as i32), values[2], u.i);
+    }
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '10 6 9 0x3f800000\n' });
+  const outside = program.replace('    unsafe {\n        *r2 = 10;', '    *r2 = 10;\n    unsafe {');
+  expect(executeProgram('rust', outside)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0133') })],
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('trait paths interpret const arguments using the declared parameter types', () => {
+  const program = rustMain(
+    `let _: Slot<(_)> = Slot::<2>;
+    let _: Option<number_type!()> = Some(2);
+    println!("{}", <A as Level<{ -1 }, ENABLED>>::level());`,
+    `const ENABLED: bool = true;
+const N: i32 = -1;
+macro_rules! number_type { () => { i32 }; }
+macro_rules! grouped { () => { ((N)) }; }
+macro_rules! inferred { () => { _ }; }
+struct Slot<const N: usize>;
+trait Level<const N: i32, const ON: bool> { fn level() -> i32; }
+struct A;
+impl Level<{ -1 }, ENABLED> for A { fn level() -> i32 { -1 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '-1\n' });
+  for (const arg of [
+    '(u8,)',
+    "&'static u8",
+    '[u8; 1]',
+    '(N)',
+    '((N))',
+    'grouped!()',
+    'inferred!()',
+    '(inferred!())',
+    '((inferred!()))',
+  ]) {
+    const invalid = program.replace('{ -1 }', arg);
+    expect(executeProgram('rust', invalid)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0747') })],
+    });
+  }
+});
+
+test('generic parameters take const values, defaults, ?Sized, lifetime bounds, and self: Box<Self>', () => {
+  const program = `use std::fmt::Display;
+fn show<T: ?Sized + Display>(t: &T) -> String { format!("<{}>", t) }
+fn longest<'a, 'b: 'a>(x: &'a str, y: &'b str) -> &'a str { if x.len() > y.len() { x } else { y } }
+fn sum<const N: usize>(a: [i32; N]) -> i32 { let mut s = 0; for i in 0..N { s += a[i]; } s }
+struct Buf<const N: usize> { data: [u8; N] }
+impl<const N: usize> Buf<N> { fn new() -> Self { Buf { data: [0; N] } } }
+struct Pt<T = i32> { x: T }
+trait State { fn next(self: Box<Self>) -> Box<dyn State>; fn name(&self) -> &'static str; }
+struct A;
+struct B;
+impl State for A { fn next(self: Box<Self>) -> Box<dyn State> { Box::new(B) } fn name(&self) -> &'static str { "A" } }
+impl State for B { fn next(self: Box<Self>) -> Box<dyn State> { self } fn name(&self) -> &'static str { "B" } }
+fn main() {
+    let p: Pt = Pt { x: 3 };
+    let s: Box<dyn State> = Box::new(A);
+    println!("{} {} {} {} {} {}", show("str"), longest("ab", "abc"), sum([5; 4]), Buf::<8>::new().data.len(), p.x, s.next().name());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '<str> abc 20 8 3 B\n' });
+});
+
+test('argument-position impl Trait can opt out of Sized', () => {
+  const program = rustMain(
+    'show("hello"); show(&42);',
+    'fn show(value: &(impl std::fmt::Display + ?Sized)) { println!("{}", value); }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'hello\n42\n' });
+  expect(executeProgram('rust', program.replace(' + ?Sized', ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Sized') })],
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program and input.
+test("programs read standard input and read and write files of the run's file system", () => {
+  const program = `use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut name = String::new();
+    io::stdin().read_line(&mut name)?;
+    let nums: Vec<i32> = io::stdin().lock().lines().map(|l| l.unwrap().trim().parse().unwrap()).collect();
+    println!("Hello, {}! {:?}", name.trim(), nums);
+    fs::write("poem.txt", "one\\n")?;
+    let mut f = OpenOptions::new().append(true).open("poem.txt")?;
+    writeln!(f, "two")?;
+    for line in BufReader::new(File::open("poem.txt")?).lines() { println!("{}", line?); }
+    if let Err(e) = File::open("missing.txt") { println!("{} {:?}", e, e.kind()); }
+    Ok(())
+}`;
+  expect(executeProgram('rust', program, { stdin: 'Ferris\n3\n4\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: 'Hello, Ferris! [3, 4]\none\ntwo\nNo such file or directory (os error 2) NotFound\n',
+    finalFiles: { 'poem.txt': 'one\ntwo\n' },
+  });
+});
+
+test('write macros support generic and trait-object references to modeled writers', () => {
+  const program = rustMain(
+    `write_line(io::stdout());
+     write_line(std::fs::File::create("helper.txt").unwrap());
+     write_object(&mut io::stdout());`,
+    `use std::io::{self, Write};
+     fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }
+     fn write_object(out: &mut dyn Write) { writeln!(out, "object").unwrap(); }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'hello\nobject\n',
+    finalFiles: { 'helper.txt': 'hello\n' },
+  });
+});
+
+test('write macros diagnose destinations hidden behind impl Write', () => {
+  const items = `use std::io::{self, Write};
+     fn output() -> impl Write { io::stdout() }
+     fn write_line<W: Write>(mut out: W) { writeln!(out, "hello").unwrap(); }`;
+  for (const body of ['let mut out = output(); write!(out, "direct").unwrap();', 'write_line(&mut output());']) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+    });
+  }
+});
+
+test('write macros check mutability through nested writer references', () => {
+  for (const [writer, trait, output] of [
+    ['Vec::<u8>::new()', 'std::io::Write', '[120]\n'],
+    ['String::new()', 'std::fmt::Write', '"x"\n'],
+  ]) {
+    const program = rustMain(
+      `let mut data = ${writer};
+       let mut inner = &mut data;
+       let dest = &mut inner;
+       write!(dest, "x").unwrap();
+       println!("{:?}", data);`,
+      `use ${trait};`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: output });
+    expect(executeProgram('rust', program.replace('&mut data', '&data'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('&mut') })],
+    });
+  }
+});
+
+test('write macros accept a Formatter through nested mutable references', () => {
+  const program = rustMain(
+    'println!("{}", Example);',
+    `use std::fmt;
+     struct Example;
+     impl fmt::Display for Example {
+         fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+             let mut inner = out;
+             let destination = &mut inner;
+             write!(destination, "ok")
+         }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'ok\n' });
+  expect(executeProgram('rust', program.replace('= &mut inner', '= &inner'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('&mut') })],
+  });
+});
+
+test('write to a byte vector keeps the written prefix when formatting panics', () => {
+  const program = rustMain(
+    'let mut report = Report(Vec::new()); let _ = write!(report.0, "prefix {}", Fail);',
+    `use std::{fmt, io::Write};
+     struct Report(Vec<u8>);
+     impl Drop for Report {
+         fn drop(&mut self) { println!("{}", std::str::from_utf8(&self.0).unwrap()); }
+     }
+     struct Fail;
+     impl fmt::Display for Fail {
+         fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result { panic!("format failed"); }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'prefix \n',
+    uncaughtException: expect.stringContaining('format failed'),
+  });
+});
+
+test('write to a guarded String preserves earlier chunks when custom formatting panics', () => {
+  const program = rustMain(
+    'let report = Report(RefCell::new(String::from("start "))); let _ = writeln!(report.0.borrow_mut(), "prefix {}", Fail);',
+    `use std::cell::RefCell;
+     use std::fmt::{self, Write};
+     struct Report(RefCell<String>);
+     impl Drop for Report { fn drop(&mut self) { println!("[{}]", self.0.get_mut()); } }
+     struct Fail;
+     impl fmt::Display for Fail {
+         fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+             out.write_str("inside")?;
+             panic!("format failed");
+         }
+     }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '[start prefix inside]\n',
+    uncaughtException: expect.stringContaining('format failed'),
+  });
+});
+
+test('I/O and channel iterators work directly but cannot satisfy a Clone bound', () => {
+  const program = rustMain(
+    `let (send, recv) = std::sync::mpsc::channel::<i32>();
+     send.send(7).unwrap();
+     println!("{} {}", std::io::stdin().lines().next().unwrap().unwrap(), recv.try_iter().next().unwrap());`,
+    'fn require_clone<T: Clone>(_: T) {}'
+  );
+  expect(executeProgram('rust', program, { stdin: 'one\n' })).toMatchObject({ kind: 'executed', stdout: 'one 7\n' });
+  for (const iterator of ['std::io::stdin().lines()', 'recv.iter()', 'recv.try_iter().take(1)']) {
+    const uncloneable = program.replace('send.send(7).unwrap();', `send.send(7).unwrap(); require_clone(${iterator});`);
+    expect(executeProgram('rust', uncloneable)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Clone') })],
+    });
+  }
+});
+
+test('standard stream locks enforce their Send and Sync bounds', () => {
+  const items = 'fn send<T: Send>(_: T) {} fn sync<T: Sync>(_: &T) {}';
+  for (const stream of ['stdin', 'stdout', 'stderr']) {
+    const handle = `std::io::${stream}()`;
+    expect(executeProgram('rust', rustMain(`send(${handle}.lock());`, items))).toMatchObject({ kind: 'compileError' });
+    const sync = rustMain(`sync(&${handle}.lock());`, items);
+    expect(executeProgram('rust', sync)).toMatchObject({ kind: stream === 'stdin' ? 'executed' : 'compileError' });
+    expect(executeProgram('rust', rustMain(`send(${handle}); sync(&${handle});`, items))).toMatchObject({
+      kind: 'executed',
+    });
+  }
+});
+
+// The cooperative scheduler can complete the rendezvous when the caller waits on that channel.
+test.each([
+  ['the rendezvous channel', '', { kind: 'executed', stdout: 'sent\n7\n' }],
+  ['the start channel', 'ready.recv().unwrap();', { kind: 'compileError', diagnostics: [{ row: 6 }] }],
+])('a rendezvous send while the caller waits on %s', (_name, firstReceive, expected) => {
+  const program = `use std::sync::mpsc;
+fn main() {
+    let (start, ready) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(0);
+    let worker = std::thread::spawn(move || {
+        start.send(()).unwrap();
+        tx.send(7).unwrap();
+        println!("sent");
+    });
+    ${firstReceive}
+    println!("{}", rx.recv().unwrap());
+    worker.join().unwrap();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject(expected);
+});
+
+test('threads run when joined, waited for on a channel, or let run by sleep, sharing data through Arc and Mutex', () => {
+  const program = `use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+fn main() {
+    let child = thread::spawn(|| println!("child"));
+    thread::sleep(Duration::from_millis(50));
+    println!("main");
+    child.join().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let tx1 = tx.clone();
+    thread::spawn(move || { for v in [1, 2] { tx1.send(v).unwrap(); thread::sleep(Duration::from_millis(1)); } });
+    thread::spawn(move || tx.send(3).unwrap());
+    let mut got: Vec<i32> = rx.iter().collect();
+    got.sort();
+    let counter = Arc::new(Mutex::new(0));
+    let handles: Vec<_> = (0..10).map(|_| { let c = Arc::clone(&counter); thread::spawn(move || *c.lock().unwrap() += 1) }).collect();
+    for h in handles { h.join().unwrap(); }
+    let total = thread::scope(|s| s.spawn(|| (1..=10).sum::<i32>()).join().unwrap());
+    println!("{:?} {} {} {} {:?}", got, *counter.lock().unwrap(), Arc::strong_count(&counter), total, Duration::from_millis(1500));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'child\nmain\n[1, 2, 3] 10 1 55 1.5s\n',
+  });
+});
+
+test('ordinary and scoped join handles can be shared when their thread returns a Cell', () => {
+  const program = rustMain(
+    `let h = std::thread::spawn(|| Cell::new(7));
+     require_sync(&h);
+     println!("{}", h.join().unwrap().get());
+     std::thread::scope(|scope| {
+         let h = scope.spawn(|| Cell::new(8));
+         require_sync(&h);
+         println!("{}", h.join().unwrap().get());
+     });`,
+    'use std::cell::Cell; fn require_sync<T: Sync>(_: &T) {}'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n8\n' });
+});
+
+test('a thread result that needs drop is refused when its handle goes unjoined, and unwinds when joined', () => {
+  const items = `use std::thread;
+     struct Bomb;
+     impl Drop for Bomb { fn drop(&mut self) { panic!("result destructor"); } }
+     struct Caller;
+     impl Drop for Caller { fn drop(&mut self) { println!("caller drop"); } }`;
+  for (const body of [
+    'thread::scope(|scope| { scope.spawn(|| Bomb); });',
+    'let handle = thread::spawn(|| Bomb); thread::yield_now(); drop(handle);',
+    'thread::scope(|scope| { let (_s, r) = std::sync::mpsc::channel::<()>(); scope.spawn(move || { assert!(r.recv().is_err()); Bomb }); panic!("parent panic"); });',
+  ]) {
+    expect(
+      executeProgram('rust', rustMain(`let _caller = Caller; ${body} println!("returned");`, items))
+    ).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({
+          message: '結果を drop する必要のあるスレッドを join せずに手放すことは、この採点環境では使えません。',
+        }),
+      ],
+    });
+  }
+  const joined = rustMain('let _caller = Caller; drop(thread::spawn(|| Bomb).join().unwrap());', items);
+  expect(executeProgram('rust', joined)).toMatchObject({
+    kind: 'executed',
+    stdout: 'caller drop\n',
+    uncaughtException: expect.stringContaining('result destructor'),
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('closures kept in collections, fields a move closure owns, and loop-body temporaries go where rustc drops them', () => {
+  const program = `use std::cell::RefCell;
+use std::sync::mpsc;
+struct Noisy(i32);
+impl Drop for Noisy { fn drop(&mut self) { println!("drop {}", self.0); } }
+struct Holder { noisy: Noisy, n: i32, tx: mpsc::Sender<i32> }
+fn main() {
+    let mut fs = Vec::new();
+    let s = String::from("hello");
+    let f = move || s.len();
+    fs.push(f);
+    println!("{}", fs[0]());
+    let (tx, rx) = mpsc::channel();
+    let h = Holder { noisy: Noisy(1), n: 2, tx };
+    {
+        let c = move || { let _ = &h.noisy; h.tx.send(h.n).unwrap(); };
+        c();
+    }
+    println!("{:?}", rx.iter().collect::<Vec<_>>());
+    let cell = RefCell::new(Vec::new());
+    for i in 0..3 {
+        cell.borrow_mut().push(i);
+        match cell.borrow().len() { 1 => continue, _ => {} }
+        cell.borrow_mut().push(10)
+    }
+    for i in 2..4 { match Noisy(i) { Noisy(n) => println!("got {}", n) } }
+    println!("{:?}", cell.borrow());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '5\ndrop 1\n[2]\ngot 2\ndrop 2\ngot 3\ndrop 3\n[0, 1, 10, 2, 10]\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('open-start Rust range patterns reject an exclusive scalar minimum', () => {
+  for (const [subject, end] of [
+    ['0u8', '0'],
+    ['0i8', '-128'],
+    ["'a'", String.raw`'\0'`],
+    ['0isize', 'isize::MIN'],
+    ['0f32', 'f32::NEG_INFINITY'],
+  ]) {
+    expect(executeProgram('rust', rustMain(`match ${subject} { ..${end} => (), _ => () }`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0579') })],
+    });
+  }
+  const valid = rustMain('println!("{} {}", matches!(0u8, ..=0), matches!(f64::NEG_INFINITY, ..f64::MIN));');
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+});
+
+test('Rust range patterns compare float endpoints in the inferred scrutinee type', () => {
+  const valid = rustMain(
+    `let x = 1.0;
+     let hit = match x { 1.00000002..=1.00000001 => true, _ => false };
+     let _: f32 = x;
+     println!("{}", hit);`
+  );
+  expect(executeProgram('rust', valid)).toMatchObject({ kind: 'executed', stdout: 'true\n' });
+  const empty = rustMain('let x = 1.0f32; match x { 1.00000001..1.00000002 => (), _ => () }');
+  expect(executeProgram('rust', empty)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0579') })],
+  });
+});
+
+test('custom comparisons can ignore a field whose standard type cannot be compared', () => {
+  const program = rustMain(
+    `let a = Record(1, PathBuf::new());
+    let b = Record(1, PathBuf::new());
+    println!("{} {}", a == b, &a == &b);`,
+    `use std::path::PathBuf;
+struct Record<T>(i32, T);
+impl<T> PartialEq for Record<T> {
+    fn eq(&self, other: &Self) -> bool { self.0 == other.0 }
+}`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true\n' });
+  const mismatch = program.replace('a == b', 'a == 1i32');
+  expect(executeProgram('rust', mismatch)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('型をそろえてください') })],
+  });
+  const derived = rustMain(
+    'let a = Record(PathBuf::new()); let b = Record(PathBuf::new()); assert!(&a == &b);',
+    'use std::path::PathBuf; #[derive(PartialEq)] struct Record<T>(T);'
+  );
+  for (const compared of [derived, derived.replace('&a == &b', 'vec![a] == [b]')]) {
+    expect(executeProgram('rust', compared)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('PathBuf を == で比べること') })],
+    });
+  }
+  const pathComparison = rustMain('assert!(PathBuf::new() == PathBuf::new());', 'use std::path::PathBuf;');
+  expect(executeProgram('rust', pathComparison)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('PathBuf を == で比べること') })],
+  });
+});
+
+test('generic operator bounds can return a named static type independently of the operand', () => {
+  const program = `use std::ops::Neg;
+struct Wrap<'a>(&'a str);
+struct Input(String);
+impl<'a> Neg for &'a Input {
+    type Output = Wrap<'static>;
+    fn neg(self) -> Self::Output { Wrap("fixed") }
+}
+fn label<'a, T>(value: &'a T) -> Wrap<'static> where &'a T: Neg<Output = Wrap<'static>> { -value }
+fn main() {
+    let result;
+    { let input = Input(String::from("short")); result = label(&input); }
+    println!("{}", result.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
+});
+
+test('inherited operator bounds keep the output signature from their supertrait', () => {
+  const program = `use std::ops::Add;
+struct Wrap<'a>(&'a str);
+struct Right<'a>(&'a str);
+trait Plus<R>: Add<R, Output = Wrap<'static>> {}
+impl<'a> Add<Right<'a>> for i32 {
+    type Output = Wrap<'static>;
+    fn add(self, _: Right<'a>) -> Self::Output { Wrap("fixed") }
+}
+impl<'a> Plus<Right<'a>> for i32 {}
+fn label<'a, T: Plus<Right<'a>>>(x: T, y: Right<'a>) -> Wrap<'static> { x + y }
+fn main() {
+    let result;
+    { let right = String::from("short"); result = label(1, Right(right.as_str())); }
+    println!("{}", result.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
+  const bound = program
+    .replace("Add<R, Output = Wrap<'static>>", 'Add<R>')
+    .replace("T: Plus<Right<'a>>", "T: Plus<Right<'a>, Output = Wrap<'static>>");
+  expect(executeProgram('rust', bound)).toMatchObject({ kind: 'executed', stdout: 'fixed\n' });
+});
+
+test('an overloaded unary operator preserves the lifetime of its returned borrow', () => {
+  const program = `use std::ops::Neg;
+struct Wrap(String);
+impl<'a> Neg for &'a Wrap {
+    type Output = &'a str;
+    fn neg(self) -> Self::Output { self.0.as_str() }
+}
+fn label<'a, 'b>(value: &'a Wrap, _: &'b ()) -> &'a str { -value }
+fn main() {
+    let value = Wrap(String::from("borrowed"));
+    println!("{}", label(&value, &()));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'borrowed\n' });
+  expect(executeProgram('rust', program.replace("-> &'a str { -value }", "-> &'b str { -value }"))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining("'a: 'b") })],
+  });
+});
+
+test('an overloaded operator output borrows only from the lifetimes in its signature', () => {
+  const program = `use std::ops::Add;
+struct Wrap<'a>(&'a str);
+impl<'a, 'b> Add<Wrap<'b>> for Wrap<'a> {
+    type Output = (&'a str, Wrap<'static>);
+    fn add(self, _: Wrap<'b>) -> Self::Output { (self.0, Wrap("label")) }
+}
+fn add<'a, 'b>(a: Wrap<'a>, b: Wrap<'b>) -> (&'a str, Wrap<'static>) { a + b }
+fn main() {
+    let data = String::from("short");
+    let pair;
+    { let other = String::from("other"); pair = add(Wrap(data.as_str()), Wrap(other.as_str())); }
+    println!("{} {}", pair.0, pair.1.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'short label\n' });
+  const invalid = program.replace(
+    "-> (&'a str, Wrap<'static>) { a + b }",
+    "-> (&'static str, Wrap<'static>) { a + b }"
+  );
+  expect(executeProgram('rust', invalid)).toMatchObject({ kind: 'compileError' });
+});
+
+test('range patterns, #[cfg] on a tuple element, and an operator trait method run', () => {
+  const program = `use std::ops::Add;
+fn main() {
+    match 3 { 1..=5 => println!("in"), _ => println!("out") }
+    match -1 { ..0 => println!("neg"), 0..5 => println!("small"), 5.. => println!("big") }
+    println!("{:?}", (#[cfg(any())] 1, 2));
+    let n = 1i32;
+    println!("{} {}", n.add(2), n.add(&3));
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'in\nneg\n(2,)\n3 4\n' });
+});
+
+test('a condition variable releases the mutex during a plain wait and diagnoses wait_while', () => {
+  const program = `use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+fn main() {
+    let pair = Arc::new((Mutex::new(0), Condvar::new()));
+    let copy = pair.clone();
+    let mut value = pair.0.lock().unwrap();
+    let thread = thread::spawn(move || {
+        *copy.0.lock().unwrap() = 7;
+        copy.1.notify_one();
+    });
+    while *value == 0 { value = pair.1.wait(value).unwrap(); }
+    println!("{}", *value);
+    thread.join().unwrap();
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  expect(
+    executeProgram('rust', program.replace('.wait(value)', '.wait_while(value, |value| *value == 0)'))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      expect.objectContaining({ message: expect.stringContaining('wait_while は、この採点環境では使えません。') }),
+    ],
+  });
+});
+
+// Rust would wait forever on these; the interpreter stops them as deadlocks rather than ending them early.
+test('a receive that no thread can ever answer, or a lock taken twice, stops as a deadlock', () => {
+  const waiting = `use std::sync::mpsc;
+fn main() {
+    let (tx, rx) = mpsc::channel();
+    tx.send(1).unwrap();
+    for v in rx { println!("got {v}"); }
+}`;
+  expect(executeProgram('rust', waiting)).toMatchObject({
+    kind: 'executed',
+    stdout: 'got 1\n',
+    uncaughtException: expect.stringContaining('デッドロック'),
+  });
+  const relocked = `use std::sync::Mutex;
+fn main() { let m = Mutex::new(0); let _a = m.lock().unwrap(); let _b = m.lock().unwrap(); }`;
+  expect(executeProgram('rust', relocked)).toMatchObject({
+    uncaughtException: expect.stringContaining('デッドロック'),
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('async functions and blocks run under an executor the program writes, with futures it implements', () => {
+  const program = String.raw`use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+struct Countdown(u32);
+impl Future for Countdown {
+    type Output = &'static str;
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context) -> Poll<&'static str> {
+        if self.0 == 0 { return Poll::Ready("go"); }
+        self.0 -= 1;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+async fn half(n: u32) -> Result<u32, String> {
+    if n % 2 == 0 { Ok(n / 2) } else { Err(format!("{} is odd", n)) }
+}
+async fn quarter(n: u32) -> Result<u32, String> {
+    let h = half(n).await?;
+    half(h).await
+}
+fn block_on<F: Future>(fut: F) -> F::Output {
+    let mut fut = std::pin::pin!(fut);
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut polls = 0;
+    loop {
+        polls += 1;
+        if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) { println!("{} polls", polls); return v; }
+    }
+}
+fn main() {
+    println!("{:?} {:?}", block_on(quarter(12)), block_on(quarter(6)));
+    println!("{}", block_on(Countdown(2)));
+    let jobs: Vec<Pin<Box<dyn Future<Output = String>>>> = vec![Box::pin(async { String::from("a") }), Box::pin(async move { block_on(Countdown(0)).to_string() })];
+    for job in jobs { println!("{}", block_on(job)); }
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1 polls\n1 polls\nOk(3) Err("3 is odd")\n3 polls\ngo\n1 polls\na\n1 polls\n1 polls\ngo\n',
+  });
+});
+
+function checkSendFuture(body: string): ReturnType<typeof executeProgram> {
+  return executeProgram(
+    'rust',
+    `use std::{future::ready, rc::Rc};
+fn require_send<T: Send>(_: T) { println!("accepted"); }
+fn main() { require_send(async { ${body} }); }`
+  );
+}
+
+test('constructs and drops the replacement when taking a borrowed Rust RefCell', () => {
+  const program = `use std::cell::RefCell;
+struct D(i32);
+impl Default for D { fn default() -> Self { println!("default"); D(2) } }
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let cell = RefCell::new(D(1));
+    let guard = cell.borrow();
+    drop(cell.take());
+    drop(guard);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'default\ndrop 2\ndrop 1\n' });
+});
+
+test('RefCell holds its shared borrow while a custom Debug implementation runs', () => {
+  const program = `use std::cell::RefCell;
+use std::fmt;
+use std::rc::{Rc, Weak};
+struct Probe(Weak<RefCell<Option<Probe>>>);
+impl fmt::Debug for Probe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let owner = self.0.upgrade().unwrap();
+        let _read = owner.borrow();
+        write!(f, "inside")
+    }
+}
+fn main() {
+    let owner = Rc::new(RefCell::new(None));
+    *owner.borrow_mut() = Some(Probe(Rc::downgrade(&owner)));
+    println!("{:?}", owner);
+    let lock = owner.borrow_mut();
+    println!("{:?}", owner);
+    drop(lock);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'RefCell { value: Some(inside) }\nRefCell { value: <borrowed> }\n',
+  });
+  expect(
+    executeProgram('rust', program.replace('let _read = owner.borrow();', 'let _write = owner.borrow_mut();'))
+  ).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('RefCell already borrowed'),
+  });
+});
+
+test('holds a Rust mutex through formatting its protected value', () => {
+  const program = `use std::fmt;
+use std::rc::{Rc, Weak};
+use std::sync::Mutex;
+struct Watch(Weak<Mutex<Option<Watch>>>);
+impl fmt::Debug for Watch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let owner = self.0.upgrade().unwrap();
+        write!(f, "{}", owner.try_lock().is_ok())
+    }
+}
+fn main() {
+    let owner = Rc::new(Mutex::new(None));
+    *owner.lock().unwrap() = Some(Watch(Rc::downgrade(&owner)));
+    println!("{:?}", owner);
+    println!("{}", owner.try_lock().is_ok());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'Mutex { data: Some(false), poisoned: false, .. }\ntrue\n',
+  });
+});
+
+test('requires sendable, shareable, owned custom Rust I/O errors and accepts borrowed text', () => {
+  for (const [declaration, errorType, value, result] of [
+    ['struct E(std::rc::Rc<i32>);', 'E', 'E(std::rc::Rc::new(1))', 'compileError'],
+    ["struct E<'a>(&'a str);", "E<'_>", 'E(text.as_str())', 'compileError'],
+    ["struct E<'a>(&'a str);", "E<'_>", 'E("static")', 'executed'],
+  ]) {
+    const program = `use std::fmt;
+#[derive(Debug)]
+${declaration}
+impl fmt::Display for ${errorType} {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "error") }
+}
+impl std::error::Error for ${errorType} {}
+fn main() { let text = String::from("local"); let _error = std::io::Error::other(${value}); }`;
+    expect(executeProgram('rust', program)).toMatchObject({ kind: result });
+  }
+  const text = 'let error = { let s = String::from("local"); std::io::Error::other(s.as_str()) }; println!("{error}");';
+  expect(executeProgram('rust', rustMain(text))).toMatchObject({ kind: 'executed', stdout: 'local\n' });
+});
+
+test('replaces and drops the pointee through owned and borrowed Rust pins', () => {
+  const program = `struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let mut pinned = Box::pin(D(1));
+    pinned.set(D(2));
+    pinned.as_mut().set(D(3));
+    println!("{}", pinned.0);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 2\n3\ndrop 3\n',
+  });
+});
+
+test('diagnoses futures borrowing an async closure’s owned capture before executing it', () => {
+  const program = `struct D(String);
+impl D { fn len(&self) -> usize { self.0.len() } }
+impl Drop for D { fn drop(&mut self) { println!("drop"); } }
+fn main() {
+    let d = D(String::from("item"));
+    let f = async move || d.len();
+    drop(f());
+    println!("marker");
+    drop(f());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('この採点環境では使えません') })],
+  });
+});
+
+test('a future is Send when its Rc temporaries end before await', () => {
+  expect(checkSendFuture('Rc::new(1) == Rc::new(2) || ready(true).await')).toMatchObject({ stdout: 'accepted\n' });
+  expect(checkSendFuture('let _ = (format!("{:?}", Rc::new(1)), ready(2).await);')).toMatchObject({
+    stdout: 'accepted\n',
+  });
+  for (const body of [
+    '(Rc::new(1), true && ready(true).await)',
+    'match Rc::new(1) { _ => ready(true).await }',
+    'println!("{:?} {}", Rc::new(1), ready(2).await);',
+    'use std::{cell::RefCell, fmt::Write}; let c = RefCell::new(String::new()); write!(c.borrow_mut(), "{}", ready(2).await).unwrap();',
+  ]) {
+    expect(checkSendFuture(body)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Send') })],
+    });
+  }
+});
+
+test('async Send checks retain shadowed locals through their drop scope', () => {
+  for (const body of [
+    'let value = Rc::new(1); let value = 2; ready(value).await;',
+    'let cell = std::cell::RefCell::new(1); let item = cell.borrow(); let item = 2; ready(item).await;',
+  ]) {
+    expect(checkSendFuture(body)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('Send') })],
+    });
+  }
+  for (const body of [
+    'let value = Rc::new(1); drop(value); let value = 2; ready(value).await;',
+    '{ let value = Rc::new(1); let value = 2; println!("{}", value); } ready(3).await;',
+  ]) {
+    expect(checkSendFuture(body)).toMatchObject({ kind: 'executed', stdout: 'accepted\n' });
+  }
+});
+
+function pinnedReferenceAssignment(value: string, target: string): string {
+  return `use std::pin::Pin;
+fn main() {
+    let mut v = ${value};
+    let p = Pin::new(&mut v);
+    let _: Pin<${target}> = p;
+}`;
+}
+
+test('pinned references coerce through array and trait unsizing', () => {
+  for (const target of ['&[i32]', '&mut [i32]', '&dyn std::fmt::Debug']) {
+    expect(executeProgram('rust', pinnedReferenceAssignment('[1i32]', target))).toMatchObject({ kind: 'executed' });
+  }
+  for (const [value, target] of [
+    ['vec![1i32]', '&mut [i32]'],
+    ['String::new()', '&str'],
+    ['1i32', '&i32'],
+  ]) {
+    expect(executeProgram('rust', pinnedReferenceAssignment(value, target))).toMatchObject({ kind: 'compileError' });
+  }
+});
+
+test('safe pinning preserves the pointer and requires an Unpin target', () => {
+  const program = rustMain(
+    `    let n = 2;
+    let a = Pin::new(&n);
+    let b = Pin::new(Box::new(3));
+    println!("{}", *Pin::into_inner(a) + *Pin::into_inner(b));`,
+    'use std::pin::Pin;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+  expect(executeProgram('rust', program.replace('Box::new(3)', 'Box::new(async {})'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Unpin') })],
+  });
+});
+
+test('unchecked pinning requires a pointer to the future', () => {
+  const program = `use std::pin::Pin;
+fn main() { let f = async {}; let _p = unsafe { Pin::new_unchecked(f) }; }`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Deref') })],
+  });
+});
+
+test('a task context borrows its waker and the accessor can outlive the context', () => {
+  const imports = 'use std::task::{Context, Waker};';
+  const program = rustMain(
+    `let waker = Waker::noop().clone();
+    let recovered = { let context = Context::from_waker(&waker); context.waker() };
+    recovered.wake_by_ref();
+    println!("done");`,
+    imports
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'done\n' });
+  const escaping = rustMain(
+    `let context = { let waker = Waker::noop().clone(); Context::from_waker(&waker) };
+    context.waker().wake_by_ref();`,
+    imports
+  );
+  expect(executeProgram('rust', escaping)).toMatchObject({ kind: 'compileError' });
+});
+
+test('task contexts cannot satisfy Send or Sync bounds', () => {
+  for (const trait of ['Send', 'Sync']) {
+    const program = rustMain(
+      'require(&Context::from_waker(Waker::noop()));',
+      `use std::task::{Context, Waker}; fn require<T: ${trait}>(_: &T) {}`
+    );
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(trait) })],
+    });
+  }
+});
+
+test('vectors of ready futures and wakers grow from empty storage', () => {
+  const program = rustMain(
+    `let mut futures = Vec::<Ready<i32>>::new();
+    let mut wakers = Vec::<Waker>::new();
+    println!("{} {}", futures.capacity(), wakers.capacity());
+    futures.push(ready(7));
+    wakers.push(Waker::noop().clone());
+    let mut unit_futures = Vec::new();
+    unit_futures.push(ready(()));
+    println!("{} {} {}", futures.capacity(), wakers.capacity(), unit_futures.capacity());`,
+    'use std::{future::{ready, Ready}, task::Waker};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0\n4 4 8\n' });
+});
+
+test('size-dependent operations reject an inline compiler-generated future', () => {
+  const items = `async fn task() -> i32 { 7 }
+fn make_task() -> impl std::future::Future<Output = i32> { async { 8 } }`;
+  for (const body of [
+    'let tasks = vec![(Some(async { 7 }), 0)]; println!("{}", tasks.capacity());',
+    'let mut tasks = Vec::with_capacity(3); tasks.push(async { 7 });',
+    'let mut tasks = Vec::new(); tasks.push(async { 7 });',
+    'let mut tasks = std::collections::VecDeque::new(); tasks.push_back(async { 7 });',
+    'let task = || async { 7 }; let mut tasks = [task(), task()]; tasks.sort_by(|_, _| std::cmp::Ordering::Equal);',
+    'let tasks = vec![task()]; println!("{}", tasks.capacity());',
+    'let mut tasks = Vec::new(); tasks.push(Some(make_task()));',
+  ]) {
+    expect(executeProgram('rust', rustMain(body, items))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({
+          message: expect.stringContaining('Future の大きさが必要な操作は、この採点環境では使えません。'),
+        }),
+      ],
+    });
+  }
+});
+
+test('future values can be stored without an inline layout query', () => {
+  const program = rustMain(
+    `let tasks = vec![status()];
+    let task = status();
+    let mut references = Vec::new();
+    references.push(&task);
+    let mut boxed = Vec::new();
+    boxed.push(Box::pin(status()));
+    let mut ready = Vec::new();
+    ready.push(ready_status(ready_status(9i32)));
+    println!("{} {} {} {}", tasks.len(), references.capacity(), boxed.capacity(), ready.capacity());`,
+    `async fn status() -> i32 { 7 }
+fn ready_status<T>(value: T) -> impl std::future::Future<Output = T> { std::future::ready(value) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 4 4 4\n' });
+});
+
+test('collection layout follows the implementation of a generic trait method', () => {
+  const body = 'run(&Maker);';
+  const items = `use std::future::{ready, Future};
+    trait Make { fn make(&self) -> impl Future<Output = i32>; }
+    struct Maker;
+    fn run<T: Make>(maker: &T) {
+        let list = vec![Some(maker.make())];
+        let mut queue = std::collections::VecDeque::new();
+        queue.push_back(maker.make());
+        println!("{} {}", list.capacity(), queue.capacity());
+    }`;
+  const ready = rustMain(
+    body,
+    `${items}
+    impl Make for Maker { fn make(&self) -> impl Future<Output = i32> { ready(9) } }`
+  );
+  expect(executeProgram('rust', ready)).toMatchObject({ kind: 'executed', stdout: '1 4\n' });
+
+  const pending = rustMain(
+    body,
+    `${items}
+    impl Make for Maker { fn make(&self) -> impl Future<Output = i32> { async { 9 } } }`
+  );
+  expect(executeProgram('rust', pending)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Future の大きさが必要な操作') })],
+  });
+});
+
+test('collection layout follows consecutive calls to an opaque trait method', () => {
+  const program = rustMain(
+    'run(Counter(0));',
+    `trait Step { fn step(self) -> impl Step; }
+    struct Counter(u32);
+    impl Step for Counter { fn step(self) -> impl Step { Counter(self.0 + 1) } }
+    fn run<T: Step>(start: T) {
+        let first = start.step();
+        let second = first.step();
+        let list = vec![Some(second.step())];
+        println!("{} {}", list.len(), list.capacity());
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1 1\n' });
+});
+
+test('owning vector iterators can consume values whose inline layouts are unmodeled', () => {
+  const program = rustMain(
+    `let count = vec![status(), status()].into_iter().count();
+    let empty = Vec::<std::fs::Metadata>::new().into_iter().count();
+    let kept: Vec<_> = vec![status()].into_iter().collect();
+    println!("{} {} {}", count, empty, kept.len());`,
+    'async fn status() -> i32 { 7 }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2 0 1\n' });
+});
+
+test('ordered collection constructors accept native wrappers with unmodeled inline layouts', () => {
+  const program = rustMain(
+    `let map = BTreeMap::<i32, Metadata>::new();
+    let default_map: BTreeMap<i32, Metadata> = Default::default();
+    let set = BTreeSet::<Metadata>::new();
+    let default_set: BTreeSet<Metadata> = Default::default();
+    println!("{} {} {} {}", map.len(), default_map.len(), set.len(), default_set.len());`,
+    'use std::{collections::{BTreeMap, BTreeSet}, fs::Metadata};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0 0 0\n' });
+});
+
+test('an empty deque can be observed without knowing its element layout', () => {
+  const program = rustMain(
+    `let mut deque = VecDeque::<std::fs::Metadata>::new();
+     let (front, back) = deque.as_slices();
+     println!("{} {} {} {} {}", deque.len(), deque.is_empty(), front.len(), back.len(), deque.iter().count());
+     deque.clear();
+     assert!(deque.pop_front().is_none());`,
+    'use std::collections::VecDeque;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 true 0 0 0\n' });
+});
+
+test('no-op deque mutations need no inline element layout', () => {
+  const program = rustMain(
+    `std::fs::write("report.txt", "data").unwrap();
+     let mut deque = VecDeque::from([std::fs::metadata("report.txt").unwrap()]);
+     println!("{}", deque.make_contiguous().len());
+     deque.rotate_left(0);
+     deque.rotate_right(1);
+     println!("{} {}", deque.remove(2).is_none(), deque.len());`,
+    'use std::collections::VecDeque;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '1\ntrue 1\n' });
+});
+
+test('empty and singleton sorts need no inline layout for their elements', () => {
+  const program = rustMain(
+    `let mut empty = Vec::<Metadata>::new();
+    empty.sort_by(|_, _| unreachable!());
+    let empty_entries: [(i32, Metadata); 0] = [];
+    let empty_map = BTreeMap::from(empty_entries);
+    let singleton = BTreeMap::from([(1, OpenOptions::new())]);
+    println!("{} {} {}", empty.len(), empty_map.len(), singleton.len());`,
+    'use std::{collections::BTreeMap, fs::{Metadata, OpenOptions}};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '0 0 1\n' });
+});
+
+test('opaque I/O wrappers reject collection capacity that needs their inline layout', () => {
+  for (const type of ['std::fs::OpenOptions', 'std::fs::Metadata', 'std::io::Error']) {
+    const program = rustMain(`println!("{}", Vec::<${type}>::new().capacity());`);
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('大きさが必要な操作') })],
+    });
+  }
+});
+
+test('stored standard types require their declared borrow lifetimes', () => {
+  const imports = 'use std::{sync::MutexGuard, task::Context};';
+  for (const declaration of [
+    'struct Holder { context: Context }',
+    'enum Holder { Locked(MutexGuard<i32>) }',
+    "struct Holder { context: Context<'_> }",
+  ]) {
+    expect(executeProgram('rust', rustMain('', `${imports} ${declaration}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+  const program = rustMain(
+    'println!("declared");',
+    `${imports}
+    struct Holder<'a> { context: Context<'a>, guard: MutexGuard<'a, i32> }
+    fn borrow(_: &Context, _: MutexGuard<i32>) {}`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
+});
+
+test('stored standard wrappers use their public Rust lifetime arity', () => {
+  const imports = 'use std::{fmt::{DebugList, Formatter}, io::{StderrLock, StdinLock, StdoutLock}, thread::Scope};';
+  const program = rustMain(
+    'println!("declared");',
+    `${imports}
+    struct Stored<'a, 'b: 'a> {
+        formatter: Formatter<'a>,
+        builder: DebugList<'a, 'b>,
+        input: StdinLock<'static>,
+        output: StdoutLock<'static>,
+        error: StderrLock<'static>,
+        scope: Scope<'a, 'b>,
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
+  for (const [declaration, code] of [
+    ["struct Stored<'a> { scope: Scope<'a> }", 'E0107'],
+    ['struct Stored { input: StdinLock }', 'E0106'],
+    ["struct Stored<'a> { builder: DebugList<'a> }", 'E0107'],
+  ]) {
+    expect(executeProgram('rust', rustMain('', `${imports} ${declaration}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(code) })],
+    });
+  }
+});
+
+test('written standard lifetimes participate in callback elision', () => {
+  const imports = 'use std::{fmt::Formatter, io::{StderrLock, StdinLock, StdoutLock}, thread::Scope};';
+  for (const [type, code] of [
+    ['fn() -> StdinLock', 'E0106'],
+    ['fn() -> StderrLock', 'E0106'],
+    ["fn() -> Formatter<'_>", 'E0106'],
+    ['Box<dyn Fn() -> StdoutLock>', 'E0106'],
+    ['fn(&str, StdinLock) -> &str', 'E0106'],
+    ["fn(&str) -> Scope<'static>", 'E0107'],
+    ["fn(Scope<'static>)", 'E0107'],
+    ["Box<dyn Fn() -> StdinLock<'static, 'static>>", 'E0107'],
+  ]) {
+    expect(executeProgram('rust', rustMain('', `${imports} struct Holder { callback: ${type} }`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(code) })],
+    });
+  }
+  const program = rustMain(
+    'println!("declared");',
+    `${imports}
+    struct Holder {
+        factory: fn() -> StdinLock<'static>,
+        one_input: fn(&str) -> StderrLock,
+        explicit_scope: fn(Scope<'static, 'static>),
+        lock_input: fn(StdoutLock) -> &str,
+    }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'declared\n' });
+});
+
+test('an existing task context keeps its waker lifetime when moved or borrowed', () => {
+  const imports = `use std::task::{Context, Waker}; struct Wrapper<'a>(Context<'a>);`;
+  const program = rustMain(
+    'let waker = Waker::noop().clone(); keep(build(&waker)).waker().wake_by_ref();',
+    `${imports}
+    fn build<'a: 'b, 'b>(waker: &'a Waker) -> Context<'b> { Context::from_waker(waker) }
+    fn keep<'a>(cx: Context<'a>) -> Context<'a> { cx }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const [from, to] of [
+    ["Context<'a>", "Context<'b>"],
+    ["&'b Context<'a>", "&'b Context<'b>"],
+    ["Wrapper<'a>", "Wrapper<'b>"],
+  ]) {
+    const shorten = rustMain('', `${imports} fn shorten<'a: 'b, 'b>(cx: ${from}) -> ${to} { cx }`);
+    expect(executeProgram('rust', shorten).kind).toBe('compileError');
+  }
+});
+
+test('an executor reborrowing a future pinned through a reference returns its output', () => {
+  const program = `use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+fn block_on<F: Future>(mut f: F) -> F::Output {
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut p = unsafe { Pin::new_unchecked(&mut f) };
+    let q = p.as_mut();
+    if let Poll::Ready(v) = q.poll(&mut cx) { return v; }
+    panic!()
+}
+fn main() { println!("{}", block_on(std::future::ready(3))); }`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+});
+
+test.each([
+  ['a parameter without the lifetime the return type names', "fn f<'a>(x: &'a str, y: &str) -> &'a str { y }", 'E0621'],
+  ['a lifetime with no bound to the returned one', "fn f<'a, 'b>(x: &'a str, y: &'b str) -> &'a str { y }", "'b: 'a"],
+  [
+    'a method returning another parameter than self',
+    "struct S<'a> { t: &'a str }\nimpl<'a> S<'a> { fn f(&self, o: &str) -> &str { o } }",
+    'ライフタイムが足りません',
+  ],
+  ['a declared bound', "fn f<'a, 'b: 'a>(x: &'a str, y: &'b str) -> &'a str { y }", undefined],
+  [
+    'a field whose lifetime the type of self implies',
+    "struct S<'a> { t: &'a str }\nimpl<'a> S<'a> { fn f(&self, o: &str) -> &str { self.t } }",
+    undefined,
+  ],
+  [
+    'an elided lifetime that normalizing copies to several places',
+    'fn f(it: &mut std::iter::Peekable<std::slice::Iter<i32>>) { let _x = it.peek(); }',
+    undefined,
+  ],
+  ["a bound's reference to a type parameter without T: 'a", "fn f<'a, T>(g: impl Fn(&'a T) -> &'a T) {}", 'E0309'],
+  [
+    "a bound's reference to a type parameter a parameter implies",
+    "fn f<'a, T>(x: &'a T, g: impl Fn(&'a T)) {}",
+    undefined,
+  ],
+  [
+    'an implied static bound outlives a named callback input',
+    "fn f<'a, T>(x: &'static T, g: impl Fn(&'a T)) {}",
+    undefined,
+  ],
+  ['a static callback input without a type bound', "fn f<T>(g: impl Fn(&'static T)) {}", 'E0310'],
+])('checks the lifetimes a function body relates against its signature: %s', (_name, items, error) => {
+  const execution = executeProgram('rust', rustMain('', items));
+  if (error === undefined) expect(execution.kind).toBe('executed');
+  else {
+    expect(execution).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(error) })],
+    });
+  }
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('Option and Result methods drop discarded arguments and transfer the selected values', () => {
+  const program = rustMain(
+    `    let chosen = Some(D(1)).unwrap_or(D(2));
+    println!("keep {}", chosen.0);
+    let other: Result<D, D> = Err(D(3));
+    let right: Result<D, D> = Ok(D(4));
+    drop(other.and(right));
+    drop(Some(D(5)).xor(Some(D(6))));
+    drop(Some(D(7)).map_or(D(8), |v| { println!("map {}", v.0); D(9) }));`,
+    'struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\nkeep 1\ndrop 4\ndrop 3\ndrop 5\ndrop 6\nmap 7\ndrop 7\ndrop 8\ndrop 9\ndrop 1\n',
+  });
+});
+
+test('iterating an owned Result drops its error when conversion starts', () => {
+  const program = rustMain(
+    `let result: Result<i32, D> = Err(D(1));
+     for _ in &result {}
+     println!("borrowed");
+     for _ in result {}
+     let items = [Err(D(2)), Ok(7)];
+     println!("{:?}", items.into_iter().flatten().next());`,
+    'struct D(i32); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'borrowed\ndrop 1\ndrop 2\nSome(7)\n',
+    uncaughtException: undefined,
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a panicking vacant entry callback drops its captures before the entry key', () => {
+  const program = rustMain(
+    `    let _ = std::thread::spawn(|| {
+        let mut map = std::collections::BTreeMap::<Key, i32>::new();
+        let probe = Probe;
+        map.entry(Key(1)).or_insert_with(move || { let _keep = &probe; panic!("callback"); });
+    }).join();`,
+    `#[derive(PartialEq, Eq, PartialOrd, Ord)] struct Key(i32);
+impl Drop for Key { fn drop(&mut self) { println!("key"); } }
+struct Probe;
+impl Drop for Probe { fn drop(&mut self) { println!("probe"); } }`
+  );
+  for (const source of [program, program.replace('or_insert_with(move ||', 'or_insert_with_key(move |_|')]) {
+    expect(executeProgram('rust', source)).toMatchObject({ kind: 'executed', stdout: 'probe\nkey\n' });
+  }
+});
+
+test('an occupied entry drops a boxed default without calling it', () => {
+  const program = rustMain(
+    `    let mut map = std::collections::BTreeMap::from([(1, 2)]);
+    let probe = Probe;
+    let default: Box<dyn FnOnce() -> i32> = Box::new(move || { let _keep = &probe; panic!("unexpected call"); });
+    println!("{}", map.entry(1).or_insert_with(default));`,
+    'struct Probe; impl Drop for Probe { fn drop(&mut self) { println!("drop"); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop\n2\n' });
+});
+
+test('a vacant entry stays empty when its default callback destructor panics', () => {
+  const program = rustMain(
+    `    let map = Arc::new(Mutex::new(BTreeMap::<i32, i32>::new()));
+    let copy = map.clone();
+    let worker = std::thread::spawn(move || {
+        let mut locked = copy.lock().unwrap();
+        let probe = Probe;
+        locked.entry(1).or_insert_with(move || { let _keep = &probe; 7 });
+    });
+    println!("{}", worker.join().is_err());
+    map.clear_poison();
+    println!("{}", map.lock().unwrap().contains_key(&1));`,
+    `use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+struct Probe;
+impl Drop for Probe { fn drop(&mut self) { panic!("capture"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\nfalse\n' });
+});
+
+test('a cell stores its update only after the callback capture has been dropped', () => {
+  const program = rustMain(
+    `for fail in [false, true] {
+        let _ = std::thread::spawn(move || {
+            let cell = Cell::new(1);
+            let _observe = Observe(&cell);
+            let reset = Reset(&cell, fail);
+            cell.update(move |n| { let _keep = &reset; n + 1 });
+        }).join();
+    }`,
+    `use std::cell::Cell;
+struct Observe<'a>(&'a Cell<i32>);
+impl Drop for Observe<'_> {
+    fn drop(&mut self) { println!("cell {}", self.0.get()); }
+}
+struct Reset<'a>(&'a Cell<i32>, bool);
+impl Drop for Reset<'_> {
+    fn drop(&mut self) {
+        println!("drop {}", self.0.get());
+        if self.1 { panic!("reset"); }
+        self.0.set(9);
+    }
+}`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ncell 2\ndrop 1\ncell 1\n',
+  });
+});
+
+test('option callbacks finish dropping their captures before insertion or removal', () => {
+  const program = rustMain(
+    `for initial in [None, Some(7)] {
+        let slot = Arc::new(Mutex::new(initial));
+        let shared = slot.clone();
+        let worker = std::thread::spawn(move || {
+            let mut value = shared.lock().unwrap();
+            let probe = Probe;
+            if value.is_some() {
+                value.take_if(move |_| { let _keep = &probe; true });
+            } else {
+                value.get_or_insert_with(move || { let _keep = &probe; 7 });
+            }
+        });
+        println!("{}", worker.join().is_err());
+        slot.clear_poison();
+        println!("{:?}", *slot.lock().unwrap());
+    }`,
+    `use std::sync::{Arc, Mutex};
+struct Probe;
+impl Drop for Probe { fn drop(&mut self) { panic!("capture"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true\nNone\ntrue\nSome(7)\n' });
+});
+
+test('a folding iterator drops its accumulator once when fetching or folding panics', () => {
+  const program = rustMain(
+    `    let _ = std::thread::spawn(|| {
+        [1, 2].into_iter().map(|n| if n == 1 { D(1) } else { panic!("next") }).reduce(|a, _| a);
+    }).join();
+    let _ = std::thread::spawn(|| {
+        [1].into_iter().fold(D(2), |_a, _| panic!("callback"));
+    }).join();`,
+    'struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'drop 1\ndrop 2\n' });
+});
+
+test('flatten drops exhausted owned iterators and keeps borrowed iterators alive', () => {
+  const program = rustMain(
+    `    let mut borrowed = I(3);
+    println!("count {}", vec![I(1), I(2)].into_iter().flatten().count());
+    println!("borrow {}", vec![&mut borrowed].into_iter().flatten().count());
+    println!("flat {}", vec![4, 5].into_iter().flat_map(|x| I(x)).count());
+    let mut nums = vec![vec![1, 2, 3]].into_iter().flatten();
+    println!("{:?} {:?} {:?}", nums.next_back(), nums.next(), nums.next_back());`,
+    `struct I(i32);
+impl Iterator for I { type Item = i32; fn next(&mut self) -> Option<i32> { None } }
+impl Drop for I { fn drop(&mut self) { println!("drop {}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 2\ncount 0\nborrow 0\ndrop 4\ndrop 5\nflat 0\nSome(3) Some(1) Some(2)\ndrop 3\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a panicking adapter clone drops completed fields in reverse initialization order', () => {
+  const program = rustMain(
+    `    let _ = std::thread::spawn(|| {
+        let bad = Bad;
+        let a = vec![D(1)].into_iter().map(move |_| { let _ = &bad; });
+        let _ = a.clone();
+    }).join();
+    let _ = std::thread::spawn(|| {
+        let captured = D(5);
+        let a = vec![D(4)].into_iter().scan(Bad, move |_, _| { let _ = &captured; Some(0) });
+        let _ = a.clone();
+    }).join();`,
+    `#[derive(Clone)] struct D(i32);
+impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+struct Bad;
+impl Clone for Bad { fn clone(&self) -> Self { panic!("clone"); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 1\ndrop 5\ndrop 4\ndrop 4\ndrop 5\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('seeded iterators drop pending elements and transfer the ones they yield', () => {
+  const program = rustMain(
+    `    drop(std::iter::repeat(D(1)));
+    let zero = std::iter::repeat_n(D(2), 0);
+    println!("zero");
+    drop(zero);
+    let mut short = std::iter::repeat_n(D(3), 2);
+    drop(short.next());
+    println!("one left");
+    drop(short);
+    let mut full = std::iter::repeat_n(D(4), 1);
+    let last = full.next();
+    drop(full);
+    println!("last");
+    drop(last);
+    let mut it = std::iter::successors(Some(D(5)), |x| Some(D(x.0 + 1)));
+    let first = it.next();
+    drop(it);
+    println!("first");
+    drop(first);`,
+    '#[derive(Clone)] struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 1\ndrop 2\nzero\ndrop 3\none left\ndrop 3\nlast\ndrop 4\ndrop 6\nfirst\ndrop 5\n',
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('an iterator that owns its elements drops those it has not yielded when it goes', () => {
+  const program = rustMain(
+    `    let first = vec![D(1), D(2), D(3)].into_iter().next();
+    println!("after");
+    for d in vec![D(6), D(7)] { if d.0 == 6 { break; } }
+    println!("end {}", first.is_some());`,
+    'struct D(i32);\nimpl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'drop 2\ndrop 3\nafter\ndrop 6\ndrop 7\nend true\ndrop 1\n',
+  });
+});
+
+test('a retried match guard checks earlier moves and rebinds each alternative', () => {
+  const program = rustMain(`let owned = String::from("ok");
+    match Some((1, 2)) {
+        Some((x, _) | (_, x)) if let s = owned && x == 2 => println!("{s}"),
+        _ => {}
+    }`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringMatching(/owned.*ムーブ/) })],
+  });
+  expect(executeProgram('rust', program.replace('let s = owned', 'let ref s = owned'))).toMatchObject({
+    kind: 'executed',
+    stdout: 'ok\n',
+  });
+});
+
+test('a closure keeps a guard in its captured storage until the owner drops it', () => {
+  const program = rustMain(`let mutex = std::sync::Mutex::new(1);
+    let mut held = Vec::new();
+    let mut save = || { held.push(mutex.lock().unwrap()); };
+    save();
+    println!("{}", mutex.try_lock().is_ok());
+    drop(held);
+    println!("{}", mutex.try_lock().is_ok());`);
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'false\ntrue\n' });
+});
+
+test('an owning iterator keeps its RefCell borrow active until it drops the guard', () => {
+  const program = rustMain(`    let cell = std::cell::RefCell::new(1);
+    let it = std::iter::once(cell.borrow_mut());
+    drop(it);
+    println!("{}", *cell.borrow());
+    let it = vec![cell.borrow_mut()].into_iter();
+    cell.borrow();
+    drop(it);`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+    uncaughtException: expect.stringContaining('RefCell already mutably borrowed'),
+  });
+});
+
+// The expected text is what rustc 1.99.1 (edition 2024) prints for the same program.
+test('a generic associated type takes its own type arguments in signatures and paths', () => {
+  const program = rustMain(
+    `    let v: <VecMaker as Container>::Item<u8> = VecMaker.wrap(3u8);
+    println!("{:?} {:?} {:?}", make(&VecMaker), make(&OptMaker), v);`,
+    `use std::fmt::Debug;
+trait Container { type Item<T>: Debug where T: Debug; fn wrap<T: Debug>(&self, v: T) -> Self::Item<T>; }
+struct VecMaker;
+impl Container for VecMaker { type Item<T> = Vec<T> where T: Debug; fn wrap<T: Debug>(&self, v: T) -> Vec<T> { vec![v] } }
+struct OptMaker;
+impl Container for OptMaker { type Item<T> = Option<T> where T: Debug; fn wrap<T: Debug>(&self, v: T) -> Self::Item<T> { Some(v) } }
+fn make<C: Container>(c: &C) -> C::Item<i32> { c.wrap(5) }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '[5] Some(5) [3]\n' });
+});
+
+test('a const parameter on an associated type is diagnosed at its declaration', () => {
+  const program = 'trait Family {\n    type Item<const N: usize>;\n}\nfn main() {}';
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '関連型自身の const 型引数は、この採点環境では使えません。' }],
+  });
+});
+
+test('an empty capture list accepts owned named inputs and detects hidden input lifetimes', () => {
+  const program = rustMain(
+    '    println!("{:?}", len(String::from("abc")));',
+    'fn len(s: String) -> impl std::fmt::Debug + use<> { s.len() }'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  const partial = rustMain(
+    '',
+    `struct Text<'a>(&'a str);
+fn len(s: Text) -> impl std::fmt::Debug + use<> { s.0.len() }`
+  );
+  expect(executeProgram('rust', partial)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+  });
+});
+
+test('precise capture lists distinguish placeholder and default trait-object lifetimes', () => {
+  const program = rustMain('', "fn size(_: Box<dyn std::fmt::Debug + '_>) -> impl std::fmt::Debug + use<> { 1 }");
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+  });
+  expect(executeProgram('rust', program.replace(" + '_", '')).kind).toBe('executed');
+});
+
+test('a trait-object alias preserves its lifetime argument in a precise capture list', () => {
+  const program = rustMain(
+    '',
+    `type Obj<'a> = Box<dyn std::fmt::Debug + 'a>;
+fn size(_: Option<Obj<'static>>) -> impl std::fmt::Debug + use<> { 1 }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const alias of ["Obj<'_>", 'Obj']) {
+    expect(executeProgram('rust', program.replace("Obj<'static>", alias))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+    });
+  }
+});
+
+test('retrying a generic bound preserves a type alias lifetime diagnostic', () => {
+  const program = 'trait Marker<T> {} fn check<T: Marker<Bad>, U: Copy>() {} type Bad = &str; fn main() {}';
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+  });
+});
+
+test('precise capture lists distinguish callable alias arguments from lifetimes bound by the callable', () => {
+  const program = rustMain(
+    '',
+    `type Callback<'a> = fn(&'a i32);
+fn f(_: Callback) -> impl std::fmt::Debug + use<> { 1 }`
+  );
+  for (const input of ['Callback', "Callback<'_>"]) {
+    expect(executeProgram('rust', program.replace('_: Callback', `_: ${input}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('use<...>') })],
+    });
+  }
+  for (const input of ["Callback<'static>", 'fn(&i32)']) {
+    expect(executeProgram('rust', program.replace('_: Callback', `_: ${input}`)).kind).toBe('executed');
+  }
+});
+
+test('type alias defaults use the alias lifetime while written arguments keep the caller lifetime', () => {
+  const program = `type Obj<'a, T = Box<dyn std::fmt::Debug + 'a>, U = T> = (fn(&'a ()), T, U);
+fn size(_: Option<Obj<'_>>) -> impl std::fmt::Debug + use<> { 1 }
+fn explicit<'a>(_: Obj<'static, Box<dyn std::fmt::Debug + 'a>>) -> impl std::fmt::Debug + use<'a> { 1 }
+fn main() {}`;
+  for (const alias of ["Obj<'_>", 'Obj']) {
+    expect(executeProgram('rust', program.replace("Option<Obj<'_>>", `Option<${alias}>`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ row: 1, message: expect.stringContaining('use<...>') })],
+    });
+  }
+  expect(executeProgram('rust', program.replace("Option<Obj<'_>>", "Option<Obj<'static>>")).kind).toBe('executed');
+});
+
+test('trait methods require type-outlives bounds to follow from the declaration or signature', () => {
+  const program = `trait T { fn f<'a, A: 'a, B>(&'a self); }
+struct S;
+impl T for S { fn f<'b, X, Y>(&'b self) where Y: 'b {} }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+  });
+  expect(executeProgram('rust', program.replace("where Y: 'b", "where X: 'b")).kind).toBe('executed');
+  const implied = program.replace("&'a self", "&'a self, _: &'a B").replace("&'b self", "&'b self, _: &'b Y");
+  expect(executeProgram('rust', implied).kind).toBe('executed');
+});
+
+test('trait method outlives predicates resolve transparent aliases and collection arguments', () => {
+  const program = `type Alias<T> = T;
+trait Task { fn f<'a, A, B>(&'a self) where Alias<A>: 'a; }
+struct S;
+impl Task for S { fn f<'b, X, Y>(&'b self) where X: 'b {} }
+fn main() {}`;
+  for (const wrapper of ['Alias', 'Vec']) {
+    expect(executeProgram('rust', program.replace('where Alias<A>', `where ${wrapper}<A>`)).kind).toBe('executed');
+    expect(executeProgram('rust', program.replace('where X:', `where ${wrapper}<Y>:`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+});
+
+test('trait methods compare static requirements on a parameter and the types that contain it', () => {
+  const program = `type Alias<T> = (T,);
+trait T { fn f<X>(&self) where Vec<X>: 'static; }
+struct S;
+impl T for S { fn f<Y>(&self) where Y: 'static {} }
+fn main() {}`;
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const wrapper of ['Vec<Y>', '(Y,)', 'Alias<Y>']) {
+    const stronger = program.replace(" where Vec<X>: 'static", '').replace('where Y:', `where ${wrapper}:`);
+    expect(executeProgram('rust', stronger)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+});
+
+test('a trait bound on a composite method parameter implies its static supertrait', () => {
+  const program = `type Wrapper<T> = (T,);
+trait Owned: 'static {}
+impl<X: 'static> Owned for Vec<X> {}
+trait T { fn f<X>(&self) where Vec<X>: Owned; }
+struct S;
+impl T for S { fn f<Y: 'static>(&self) {} }
+fn main() {}`;
+  for (const wrapper of ['Vec<X>', '(X,)', 'Wrapper<X>']) {
+    const method = program.replaceAll('Vec<X>', wrapper);
+    expect(executeProgram('rust', method).kind).toBe('executed');
+    expect(executeProgram('rust', method.replace("trait Owned: 'static", 'trait Owned'))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+});
+
+test('a callable alias diagnoses a lifetime substitution captured by a nested binder', () => {
+  const program = `type C<'x> = dyn for<'a> Fn(&'a str) -> &'x str;
+trait T { fn f<'a>(&self, _: Box<C<'a>>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: Box<C<'b>>) -> &'b str { "ok" } }
+fn main() {}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1, message: expect.stringContaining('この採点環境では使えません') })],
+  });
+  const distinct = program.replace("for<'a> Fn(&'a str)", "for<'n> Fn(&'n str)");
+  expect(executeProgram('rust', distinct).kind).toBe('executed');
+  const outside = rustMain(
+    '',
+    `type Pair<'x> = (for<'a> fn(&'a str), &'x str);
+fn use_pair<'a>(_: Pair<'a>) {}`
+  );
+  expect(executeProgram('rust', outside).kind).toBe('executed');
+});
+
+test('callable alias type arguments diagnose capture of free lifetimes only', () => {
+  const explicit = `type C<R> = dyn for<'a> Fn(&'a str) -> R;
+trait T { fn f<'a>(&self, _: Box<C<&'a str>>) -> &'a str; }
+struct S;
+impl T for S { fn f<'b>(&self, _: Box<C<&'b str>>) -> &'b str { "ok" } }
+fn main() {}`;
+  const defaulted = explicit
+    .replace('C<R>', "C<'x, R = &'x str>")
+    .replace("C<&'a str>", "C<'a>")
+    .replace("C<&'b str>", "C<'b>");
+  for (const program of [explicit, defaulted]) {
+    expect(executeProgram('rust', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        expect.objectContaining({ row: 1, message: expect.stringContaining('この採点環境では使えません') }),
+      ],
+    });
+    const distinct = program.replace("for<'a> Fn(&'a str)", "for<'n> Fn(&'n str)");
+    expect(executeProgram('rust', distinct).kind).toBe('executed');
+  }
+  const bound = rustMain(
+    '',
+    `type C<R> = dyn for<'a> Fn(&'a str) -> R;
+fn f(_: Box<C<for<'a> fn(&'a str)>>) {}`
+  );
+  expect(executeProgram('rust', bound).kind).toBe('executed');
+});
+
+function gatBoundProgram(declared: string, written: string): string {
+  return `trait Family { type Item<${declared}>; }
+struct F;
+impl Family for F { type Item<${written}; }
+fn main() {}`;
+}
+
+test('generic associated type implementations honor the parameter bounds in their trait', () => {
+  for (const written of ['U: Clone> = U', 'U> = U where U: Copy']) {
+    expect(executeProgram('rust', gatBoundProgram('T', written))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0276') })],
+    });
+  }
+  expect(executeProgram('rust', gatBoundProgram('T: Copy', 'U> = U where U: Copy + Clone')).kind).toBe('executed');
+  expect(executeProgram('rust', gatBoundProgram('T: Copy', 'U> = U where U: Clone')).kind).toBe('compileError');
+});
+
+test('trait impls can use lifetime relations implied by their self type', () => {
+  const items = `trait Rel<'a, 'b: 'a> {}
+struct Pair<'a, 'b>(&'a &'b i32);
+impl<'a, 'b> Rel<'a, 'b> for Pair<'a, 'b> {}
+impl<'a, 'b> Rel<'a, 'b> for &'a &'b i32 {}`;
+  expect(executeProgram('rust', rustMain('', items)).kind).toBe('executed');
+  expect(
+    executeProgram('rust', rustMain('', items.replace("for &'a &'b i32", "for (&'a i32, &'b i32)")))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0478') })],
+  });
+});
+
+test('a raw borrow of an unprojected raw dereference preserves its pointer', () => {
+  const program = rustMain(`let fixed = 5;
+    let mut changed = 7;
+    let shared = &raw const *(&raw const fixed);
+    let unique = &raw mut *(&raw mut changed);
+    let p = std::ptr::null::<i32>();
+    let q = &raw const *p;
+    unsafe { *unique += *shared; }
+    println!("{} {}", q.is_null(), changed);`);
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true 12\n',
+    uncaughtException: undefined,
+  });
+});
+
+test('null pointer constructors reject pointees that require metadata', () => {
+  for (const constructor of ['null', 'null_mut']) {
+    for (const pointee of ['[u8]', 'str', 'std::path::Path']) {
+      const program = rustMain(`let _ = std::ptr::${constructor}::<${pointee}>();`);
+      expect(executeProgram('rust', program)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [expect.objectContaining({ message: expect.stringContaining('Sized') })],
+      });
+    }
+  }
+});
+
+test('constant evaluation can check whether a modeled raw pointer is null', () => {
+  const program = rustMain(
+    'println!("{EMPTY} {MUT_EMPTY} {LOCAL}");',
+    `const EMPTY: bool = std::ptr::null::<i32>().is_null();
+     const MUT_EMPTY: bool = std::ptr::null_mut::<i32>().is_null();
+     const LOCAL: bool = { let value = 1; (&raw const value).is_null() };`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'true true false\n' });
+});
+
+test('extending a vector stores yielded borrows and releases iterator callback borrows', () => {
+  const program = rustMain(
+    `    let label = String::from("label"); let mut out = Vec::new();
+    { let prefix = String::from("prefix"); out.extend((0..1).map(|_| { print!("{}", prefix); D(&label) })); }
+    drop(out);`,
+    `struct D<'a>(&'a String); impl<'a> Drop for D<'a> { fn drop(&mut self) { println!("{}", self.0); } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'prefixlabel\n',
+    uncaughtException: undefined,
+  });
+  expect(executeProgram('rust', program.replace('D(&label)', 'D(&prefix)')).kind).toBe('compileError');
+});
+
+function runTraitObjectFactory(signature: string): ReturnType<typeof executeProgram> {
+  return executeProgram('rust', rustMain('', `trait Label<'a> {} type Factory = ${signature};`));
+}
+
+test('callable elision counts the arguments written on type-only aliases', () => {
+  const program = rustMain(
+    '',
+    `trait Label<'a> {} type Twice<T> = (T, T); type Callback<T> = fn(T);
+type Static = &'static i32;
+type F = fn(Twice<&i32>) -> Box<dyn Label>;
+type G = fn(Callback<&'static i32>) -> Box<dyn Label>;`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const signature of ['fn() -> Callback<Box<dyn Label>>', 'fn(Static) -> Box<dyn Label>']) {
+    expect(executeProgram('rust', program.replace('fn(Twice<&i32>) -> Box<dyn Label>', signature))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
+test('return lifetime elision treats repeated borrows in one parameter as one named lifetime', () => {
+  const statements = 'let a = 3; let b = 5; println!("{} {}", first(("hello", "world")), choose((&a, &b), true));';
+  const items = `fn first<'a>(p: (&'a str, &'a str)) -> &str { p.0 }
+fn choose<'a>(p: (&'a i32, &'a i32), second: bool) -> &i32 { if second { p.1 } else { p.0 } }`;
+  expect(executeProgram('rust', rustMain(statements, items))).toMatchObject({ kind: 'executed', stdout: 'hello 5\n' });
+  for (const signature of [
+    "fn distinct<'a, 'b>(p: (&'a i32, &'b i32)) -> &i32 { p.0 }",
+    'fn anonymous(p: (&i32, &i32)) -> &i32 { p.0 }',
+    "fn separate<'a>(a: &'a i32, b: &'a i32) -> &i32 { a }",
+  ]) {
+    expect(executeProgram('rust', rustMain('', signature))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
+test('an elided result follows the lifetimes written on a type alias', () => {
+  const program = rustMain(
+    `let actual = String::from("payload");
+    let text = actual.as_str();
+    println!("{} {} {} {}", named(("tag", text)), generic(("tag", text)), anonymous(("tag", text)), twin((text, text)));`,
+    `type Tagged<'a> = (&'static str, &'a str);
+type TaggedValue<T> = (&'static str, T);
+type Twin<'a> = (&'a str, &'a str);
+fn named<'a>(p: Tagged<'a>) -> &str { p.1 }
+fn generic(p: TaggedValue<&str>) -> &str { p.1 }
+fn anonymous(p: Tagged<'_>) -> &str { p.1 }
+fn twin(p: Twin<'_>) -> &str { p.0 }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'payload payload payload payload\n',
+  });
+});
+
+test('alias lifetime arity is checked on struct expressions and associated calls', () => {
+  const program = rustMain(
+    '    println!("{}", Alias::make().n + Alias { n: 2 }.n);\n    let _ = EventAlias::Done { n: 1 };\n    let _ = events::Record { n: 4 };',
+    `struct Record { n: i32 }
+impl Record { fn make() -> Self { Record { n: 1 } } } type Alias = Record;
+enum Event { Done { n: i32 } } type EventAlias = Event;
+mod events { pub struct Record { pub n: i32 } }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+  for (const use of ['Alias::make', 'Alias {', 'EventAlias::Done']) {
+    expect(executeProgram('rust', program.replace(use, use.replace('Alias', "Alias::<'static>")))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0107') })],
+    });
+  }
+});
+
+test('alias arguments written outside a callable must declare their lifetimes', () => {
+  const program = rustMain(
+    '',
+    `type Reader<'a> = fn() -> &'a str;
+type Use<T = Reader<'static>> = Option<T>;
+type Callback = fn(Reader) -> &str;`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const input of ['Reader', "Reader<'_>", "Reader<'missing>"]) {
+    expect(executeProgram('rust', program.replace("Reader<'static>", input)).kind).toBe('compileError');
+  }
+  const typeArg = program
+    .replace("Reader<'a> = fn() -> &'a str", 'Reader<T> = fn() -> T')
+    .replace("Reader<'static>", 'Reader<&str>');
+  expect(executeProgram('rust', typeArg.replace('type Callback = fn(Reader) -> &str;', ''))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+  });
+});
+
+test('an alias declaration checks the lifetimes in unused callable defaults', () => {
+  const program = rustMain('', 'type Alias<T = fn(&str) -> &str> = Option<T>; type Override = Alias<i32>;');
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const fn of ['fn() -> &str', 'Box<dyn Fn() -> &str>']) {
+    expect(executeProgram('rust', program.replace('fn(&str) -> &str', fn))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
+test('an outer callable supplies lifetimes written in a callable alias argument', () => {
+  const program = rustMain(
+    '',
+    `trait Label<'a> {} type Reader<T> = fn() -> T;
+type Factory = fn(&i32) -> Reader<Box<dyn Label>>;`
+  );
+  for (const alias of ['fn() -> T', 'Box<dyn Fn() -> T>']) {
+    expect(executeProgram('rust', program.replace('fn() -> T', alias)).kind).toBe('executed');
+  }
+  expect(
+    executeProgram('rust', program.replace('Reader<Box<dyn Label>>', 'Reader<fn() -> Box<dyn Label>>'))
+  ).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+  });
+});
+
+test('one omitted alias lifetime can supply a callable result even if its definition repeats it', () => {
+  const program = rustMain(
+    '',
+    `trait Pair<'a, 'b> {} trait Label<'a> {}
+type Both<'a> = Box<dyn Pair<'a, 'a>>;
+type Factory = fn(Both) -> Box<dyn Label>;`
+  );
+  for (const input of ['Both', "Both<'_>", "Both<'static>"]) {
+    expect(executeProgram('rust', program.replace('fn(Both)', `fn(${input})`)).kind).toBe('executed');
+  }
+  expect(executeProgram('rust', program.replace('fn(Both)', 'fn(Both, Both)')).kind).toBe('compileError');
+});
+
+test('callable outputs infer trait lifetime arguments from a single input', () => {
+  for (const signature of [
+    'fn(&i32) -> Box<dyn Label>',
+    'fn(Box<dyn Label>) -> Box<dyn Label>',
+    "fn((&'static i32, Box<dyn Label<'static>>)) -> Box<dyn Label>",
+  ]) {
+    expect(runTraitObjectFactory(signature).kind).toBe('executed');
+  }
+  for (const signature of [
+    'fn() -> Box<dyn Label>',
+    'Box<dyn Fn() -> Box<dyn Label>>',
+    'Box<dyn Fn(fn() -> Box<dyn Label>)>',
+    'Box<dyn Fn() -> Box<dyn Fn() -> Box<dyn Label>>>',
+    "fn(&i32, &i32) -> Box<dyn Label<'_>>",
+    "fn(&'static i32, &'static i32) -> Box<dyn Label>",
+    'fn((&i32, &i32)) -> Box<dyn Label>',
+    "fn(Box<dyn for<'x> Label<'x>>) -> Box<dyn Label>",
+  ]) {
+    expect(runTraitObjectFactory(signature)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining('E0106') })],
+    });
+  }
+});
+
+test('trait lifetime arguments allow callback elision and require the declared arity when written', () => {
+  const program = rustMain(
+    '',
+    "trait Pair<'a, 'b> {} type Callback = fn(&dyn Pair); type P<'a> = Box<dyn Pair<'a, 'a>>;"
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const [args, code] of [
+    ["<'a>", 'E0107'],
+    ["<'a, 'a, 'a>", 'E0107'],
+    ['', 'E0106'],
+  ]) {
+    expect(executeProgram('rust', program.replace("Pair<'a, 'a>", `Pair${args}`))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining(code) })],
+    });
+  }
+});
+
+test('stored trait objects validate and substitute their explicit lifetime arguments', () => {
+  const program = rustMain(
+    '',
+    `trait Label<'a> {}
+type Object<'a> = Box<dyn Label<'a>>;
+type Renamed<'b> = Object<'b>;
+type Handler = Box<dyn for<'b> Fn(Box<dyn Label<'b>>)>;`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  for (const name of ["Label<'a>>", "Label<'b>>"]) {
+    expect(executeProgram('rust', program.replace(name, "Label<'missing>>"))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [expect.objectContaining({ message: expect.stringContaining("'missing") })],
+    });
+  }
+});
+
+test('stored callback types validate free and bound lifetime names', () => {
+  const type = "type Handler = Box<dyn for<'a> Fn(&'a i32, &str)>;";
+  expect(executeProgram('rust', rustMain('', type)).kind).toBe('executed');
+  expect(executeProgram('rust', rustMain('', type.replace("&'a i32", "&'missing i32")))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining("'missing") })],
+  });
+});
+
+test('an abstract associated type substitutes its own arguments into its result bounds', () => {
+  const program = rustMain(
+    '',
+    `trait Accept<T> {}
+trait Family { type Out<T>: Accept<T>; type Values<T>: Iterator<Item = T>; }
+fn require<A: Accept<u8>>(_: A) {}
+fn iterator<I: Iterator<Item = u8>>(_: I) {}
+fn use_it<F: Family>(a: F::Out<u8>, b: F::Values<u8>) { require(a); iterator(b); }`
+  );
+  expect(executeProgram('rust', program).kind).toBe('executed');
+  expect(executeProgram('rust', program.replace('Out<T>: Accept<T>', 'Out<T>: Accept<u16>')).kind).toBe('compileError');
+});
+
+test('an associated type can name an unsized result when its declaration permits one', () => {
+  const program = rustMain('', 'trait Family { type Item; } struct F; impl Family for F { type Item = str; }');
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Sized') })],
+  });
+  expect(executeProgram('rust', program.replace('type Item;', 'type Item: ?Sized;')).kind).toBe('executed');
+});
+
+test('an associated type definition enforces the bounds of a projection it names', () => {
+  const program = rustMain(
+    '',
+    `trait Maker { type Item<T> where T: Clone; }
+struct M;
+struct Hidden;
+impl Maker for M { type Item<T: Clone> = (); }
+trait Other { type Alias; }
+impl Other for M { type Alias = <M as Maker>::Item<Hidden>; }`
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringContaining('Clone') })],
   });
 });
 
@@ -8814,4 +13484,201 @@ test('a semicolon after a block-like expression discards its value', () => {
 test('a match on a reference to Infallible still needs an arm', () => {
   const program = rustMain('', 'fn convert(value: &std::convert::Infallible) -> i32 { match value {} }');
   expect(executeProgram('rust', program)).toMatchObject({ kind: 'compileError' });
+});
+
+test('or-patterns compare the borrowed binding mode with an inherited reference', () => {
+  const program = `enum E<'a> { Pair(&'a (i32,)), Number(i32) }
+fn main() {
+    let pair = (7,);
+    match E::Pair(&pair) { E::Pair((x,)) | E::Number(ref x) => println!("{}", x) }
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '7\n' });
+  const movedRef = program.replace('Number(i32)', "Number(&'a i32)").replace('ref x', 'x');
+  expect(executeProgram('rust', movedRef).kind).toBe('compileError');
+});
+
+test('retries nested or-pattern bindings when the first matching alternative fails its guard', () => {
+  const program = `fn main() {
+    match Some((1, 2)) {
+        Some((x, _) | (_, x)) if x == 2 => println!("{x}"),
+        _ => println!("missed"),
+    }
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '2\n' });
+});
+
+test('overwrites UTF-8 file bytes while preserving the remaining text', () => {
+  const program = `use std::{fs::OpenOptions, io::Write};
+fn main() {
+    let mut file = OpenOptions::new().write(true).open("note.txt").unwrap();
+    file.write_all(b"ab").unwrap();
+}`;
+  expect(executeProgram('rust', program, { files: { 'note.txt': 'éz' } })).toMatchObject({
+    kind: 'executed',
+    finalFiles: { 'note.txt': 'abz' },
+  });
+});
+
+test('byte-oriented Rust writers can copy a UTF-8 character in separate writes', () => {
+  for (const writer of ['file', 'io::BufWriter::new(file)']) {
+    const program = rustMain(
+      `let file = fs::File::create("out.txt").unwrap();
+       let mut out = ${writer};
+       let mut b = [0u8; 1];
+       while io::stdin().read(&mut b).unwrap() != 0 {
+           out.write_all(&b).unwrap();
+           out.flush().unwrap();
+       }
+       println!("{}", fs::read_to_string("out.txt").unwrap());`,
+      'use std::{fs, io::{self, Read, Write}};'
+    );
+    expect(executeProgram('rust', program, { stdin: 'é猫' })).toMatchObject({
+      kind: 'executed',
+      stdout: 'é猫\n',
+      finalFiles: { 'out.txt': 'é猫' },
+    });
+  }
+});
+
+test('byte-oriented Rust overwrites can split an existing UTF-8 scalar', () => {
+  const program = rustMain(
+    `let mut first = OpenOptions::new().write(true).open("first.txt").unwrap();
+     first.write_all(b"a").unwrap();
+     println!("{} {:?}", std::fs::metadata("first.txt").unwrap().len(), std::fs::read("first.txt").unwrap());
+     first.write_all(b"b").unwrap();
+     let mut second = OpenOptions::new().read(true).write(true).open("second.txt").unwrap();
+     let mut byte = [0];
+     assert_eq!(second.read(&mut byte).unwrap(), 1);
+     second.write_all(&[0xaa]).unwrap();
+     println!("{}", std::fs::read_to_string("second.txt").unwrap());`,
+    'use std::{fs::OpenOptions, io::{Read, Write}};'
+  );
+  expect(executeProgram('rust', program, { files: { 'first.txt': 'é', 'second.txt': 'é' } })).toMatchObject({
+    kind: 'executed',
+    stdout: '2 [97, 169]\nê\n',
+    finalFiles: { 'first.txt': 'ab', 'second.txt': 'ê' },
+  });
+});
+
+test('Rust file copy preserves bytes before they form Unicode text', () => {
+  const program = rustMain(
+    `let mut source = fs::File::create("source.txt").unwrap();
+     source.write_all(&[0xc3]).unwrap();
+     println!("{}", fs::copy("source.txt", "copy.txt").unwrap());
+     source.write_all(&[0xa9]).unwrap();
+     let mut copy = fs::OpenOptions::new().append(true).open("copy.txt").unwrap();
+     copy.write_all(&[0xa9]).unwrap();`,
+    'use std::{fs, io::Write};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1\n',
+    finalFiles: { 'source.txt': 'é', 'copy.txt': 'é' },
+  });
+});
+
+test('an unfinished Rust file write receives a diagnostic when collecting the result', () => {
+  const program = rustMain(
+    'let mut file = std::fs::File::create("out.txt").unwrap(); file.write_all(&[0xc3]).unwrap();',
+    'use std::io::Write;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ message: expect.stringMatching(/^UTF-8 .*この採点環境では使えません/) })],
+  });
+});
+
+test('Rust filesystem operations reject embedded NULs in input paths', () => {
+  const program = rustMain(
+    String.raw`let raw = "a\0b";
+     let path = Path::new(raw);
+     println!("{} {} {}", path.exists(), path.is_file(), path.is_dir());
+     let error = fs::write(path, "value").unwrap_err();
+     println!("{:?} {}", error.kind(), error);
+     println!("{:?} {:?} {:?}", fs::exists(raw).unwrap_err().kind(), fs::create_dir_all(raw).unwrap_err().kind(), fs::rename("", raw).unwrap_err().kind());`,
+    'use std::fs; use std::path::Path;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout:
+      'false false false\nInvalidInput file name contained an unexpected NUL byte\nInvalidInput InvalidInput InvalidInput\n',
+    finalFiles: {},
+  });
+});
+
+test('Rust filesystem reads share the stdin position across virtual input paths', () => {
+  const program = rustMain(
+    `let mut file = fs::File::open("/dev/stdin").unwrap();
+     let mut buf = [0u8; 1];
+     file.read(&mut buf).unwrap();
+     println!("{} {:?}", buf[0], fs::read("/dev/fd/0").unwrap());
+     println!("{}", fs::read_to_string("/dev/stdin").unwrap().len());`,
+    'use std::fs; use std::io::Read;'
+  );
+  expect(executeProgram('rust', program, { stdin: 'éz' })).toMatchObject({
+    kind: 'executed',
+    stdout: '195 [169, 122]\n0\n',
+  });
+  const text = rustMain('println!("{}", std::fs::read_to_string("/dev/fd/0").unwrap());');
+  expect(executeProgram('rust', text, { stdin: '月' })).toMatchObject({ kind: 'executed', stdout: '月\n' });
+});
+
+test('read-only Rust directory handles report the error on direct and buffered reads', () => {
+  const program = rustMain(
+    `let mut file = File::open(".").unwrap();
+     let mut buf = [0u8; 1];
+     let direct = file.read(&mut buf).unwrap_err();
+     let other = OpenOptions::new().read(true).open(".").unwrap();
+     let buffered = BufReader::new(other).lines().next().unwrap().unwrap_err();
+     println!("{:?} {:?}", direct.kind(), buffered.kind());`,
+    'use std::fs::{File, OpenOptions}; use std::io::{Read, BufRead, BufReader};'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: 'IsADirectory IsADirectory\n' });
+});
+
+test('Rust filesystem queries distinguish an empty pathname from the root', () => {
+  const program = rustMain(
+    `let empty = Path::new("");
+     println!("{} {} {} {}", fs::exists("").unwrap(), empty.exists(), empty.is_dir(), Path::new("/").is_dir());
+     println!("{:?} {:?} {:?}", fs::metadata("").err().unwrap().kind(), File::open("").unwrap_err().kind(), fs::create_dir("").unwrap_err().kind());
+     println!("{:?} {:?} {}", fs::copy("", "out").unwrap_err().kind(), fs::remove_dir("").unwrap_err().kind(), fs::create_dir_all("").is_ok());`,
+    'use std::fs::{self, File}; use std::path::Path;'
+  );
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false false false true\nNotFound NotFound NotFound\nNotFound NotFound true\n',
+  });
+});
+
+test('a newly created Rust file shares its byte cursor between reads and writes', () => {
+  const program = `use std::{fs::{self, File}, io::{Read, Write}};
+fn main() {
+    let mut file = File::create_new("note").unwrap();
+    file.write_all(b"a").unwrap();
+    fs::write("note", "123").unwrap();
+    let mut byte = [0; 1];
+    file.read(&mut byte).unwrap();
+    file.write_all(b"z").unwrap();
+    println!("{} {}", byte[0], File::create_new("note").is_err());
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '50 true\n',
+    finalFiles: { note: '12z' },
+  });
+});
+
+test('explicit Deref and DerefMut calls on references preserve the referenced place', () => {
+  const program = `use std::ops::{Deref, DerefMut};
+fn main() {
+    let mut x = 4;
+    let shared = &x;
+    println!("{}", <&i32 as Deref>::deref(&shared));
+    let mut r = &mut x;
+    println!("{}", <&mut i32 as Deref>::deref(&r));
+    *<&mut i32 as DerefMut>::deref_mut(&mut r) += 3;
+    println!("{}", x);
+}`;
+  expect(executeProgram('rust', program)).toMatchObject({ kind: 'executed', stdout: '4\n4\n7\n' });
 });

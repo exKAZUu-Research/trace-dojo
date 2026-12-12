@@ -138,6 +138,7 @@ test('a valid URL format starts exactly once under StrictMode and renders the ex
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -184,6 +185,7 @@ test('a browser format change starts the new format and ignores the stale previo
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   await act(async () => resolveRegular(regularDisplay));
   expect(screen.getByRole('textbox', { name: /Java/ })).toBeVisible();
@@ -276,6 +278,7 @@ test('an empty regular format can recover by choosing fill-in-blank', async () =
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
 });
 
@@ -327,6 +330,7 @@ test('completed fill-in-blank next keeps the active format and renders the retur
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     sessionId: 23,
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   expect(await screen.findByRole('textbox', { name: /Java/ })).toHaveAttribute('contenteditable', 'true');
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -368,6 +372,7 @@ test('a just-completed fill-in-blank keeps its answer, deduplicates Next, and re
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     sessionId: 23,
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
   const nextStarter = 'class NextProblem {\n  int nextValue = 【1】;\n}\n';
   await act(async () => resolveNext({ ...blankDisplay, sessionId: 24, displayProgram: nextStarter }));
@@ -437,6 +442,7 @@ test('an error stays inside the modal and choosing the other format updates the 
     courseId: 'test',
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
   });
 });
 
@@ -791,6 +797,7 @@ test('bug repair selection supports compiler feedback, full-source repair, compl
     lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
     sessionId: 23,
     problemFormat: 'bugFix',
+    generatesInBrowser: true,
   });
   expect(readRenderedJavaSource(await screen.findByRole('textbox', { name: /Java/ }))).toBe(
     syntaxBugDisplay.displayProgram

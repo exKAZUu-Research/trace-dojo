@@ -1,19 +1,24 @@
-import type { Block, Condition, Expr, Span } from './ast';
-import type { Checker, LoopContext } from './checker';
+import type { Block, Condition, Expr } from './ast';
+import type { Checker } from './checker';
 import { checkCall, checkMethodCall } from './checkerCalls';
 import { checkClosure } from './checkerClosures';
+import { checkCompoundAssign } from './checkerCompound';
+import { findLoop, inLoop, inWhileCondition } from './checkerLoopScope';
 import { checkMacro } from './checkerMacros';
-import { checkAssign, checkBinary, checkCast, checkCompoundAssign, checkUnary, refExpr } from './checkerOperators';
+import { checkAssign, checkBinary, checkCast, checkUnary, refExpr } from './checkerOperators';
 import { pathExpr, structExpr } from './checkerPaths';
-import { checkPattern } from './checkerPatterns';
-import { checkField, checkIndex } from './checkerPlaces';
-import { constInteger } from './constExpressions';
+import { checkPattern, requireRefMutSource } from './checkerPatterns';
+import { checkField, checkIndex, withGuardLocals } from './checkerPlaces';
+import { requiredConstInteger } from './constExpressions';
 import { lowerPattern, missingPattern } from './exhaustiveness';
+import { placeType } from './exhaustivePlaces';
+import { constParamOf } from './genericArgs';
 import { isPseudo, normalize } from './infer';
 import { compileError } from './items';
-import { intoIterItem } from './iterTypes';
+import { inferredIteratorItem, intoIterItem, unavailableIteration } from './iterTypes';
 import { RANGE_TYPES } from './traits';
 import {
+  arrayOfLength,
   BOOL,
   CHAR,
   F32,
@@ -143,7 +148,13 @@ function controlFlowExpr(
 ): Type {
   switch (expr.kind) {
     case 'block': {
-      return c.checkBlock(expr, expected);
+      if (!expr.isUnsafe) return c.checkBlock(expr, expected);
+      c.body.unsafeDepth++;
+      try {
+        return c.checkBlock(expr, expected);
+      } finally {
+        c.body.unsafeDepth--;
+      }
     }
     case 'if': {
       return ifExpr(c, expr, expected);
@@ -152,7 +163,7 @@ function controlFlowExpr(
       return matchExpr(c, expr, expected);
     }
     case 'loop': {
-      return loopExpr(c, expr);
+      return loopExpr(c, expr, expected);
     }
     case 'while': {
       return whileExpr(c, expr);
@@ -222,34 +233,61 @@ function arrayRepeatExpr(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }
   const e = expected ? shallow(expected) : undefined;
   const elem = e?.kind === 'array' ? e.elem : freshVar();
   c.coerceExpr(expr.value, elem);
+  const lengthParam = constParamOf(expr.count, { params: c.body.typeParams });
+  if (lengthParam) {
+    c.coerceExpr(expr.count, USIZE);
+    c.deferredChecks.push(() => requireRepeatable(c, expr, elem));
+    return arrayOfLength(elem, { kind: 'param', param: lengthParam });
+  }
   const len = constUsize(c, expr.count);
-  if (len === 0 && c.annotations.paths.get(expr.value)?.kind === 'const') {
-    c.annotations.unevaluatedRepeatOperands.add(expr.value);
+  if (len === 0 && c.annotations.isConstantRepeatOperand(expr.value)) {
+    c.annotations.markUnevaluatedRepeatOperand(expr.value, c.budget);
   }
   c.deferredChecks.push(() => {
-    if (len !== 1 && len !== 0 && !c.solver.isCopy(resolve(elem, true))) {
-      const value = expr.value;
-      if (value.kind !== 'path' || c.annotations.paths.get(value)?.kind !== 'const') {
-        compileError(
-          expr.span,
-          `[値; 個数] の値は Copy の型にしてください（${typeToString(resolve(elem))} は Copy ではありません）。`
-        );
-      }
-    }
+    if (len !== 1 && len !== 0) requireRepeatable(c, expr, elem);
   });
   return { kind: 'array', elem, len };
 }
 
-function loopExpr(c: Checker, expr: Extract<Expr, { kind: 'loop' }>): Type {
-  const breakType = freshVar();
-  inLoop(c, expr.label, breakType, () => blockUnit(c, expr.body));
-  return loopBroke(c, expr) ? breakType : NEVER;
+/** `[value; count]` copies its value unless the value is a `const` item, which is made anew. */
+function requireRepeatable(c: Checker, expr: Extract<Expr, { kind: 'arrayRepeat' }>, elem: Type): void {
+  if (c.solver.isCopy(resolve(elem, true))) return;
+  if (!c.annotations.isConstantRepeatOperand(expr.value)) {
+    compileError(
+      expr.span,
+      `[値; 個数] の値は Copy の型にしてください（${typeToString(resolve(elem))} は Copy ではありません）。`
+    );
+  }
+}
+
+function loopExpr(c: Checker, expr: Extract<Expr, { kind: 'loop' }>, expected: Type | undefined): Type {
+  const breakType = expected ?? freshVar();
+  const breakValues: [Expr, Type][] | undefined = shallow(breakType).kind === 'var' ? [] : undefined;
+  const broke = inLoop(
+    c,
+    expr.label,
+    breakType,
+    (loop) => {
+      loop.breakValues = breakValues;
+      blockUnit(c, expr.body);
+      return loop.broke;
+    },
+    expr.isBlock
+  );
+  if (!broke) return NEVER;
+  if (breakValues?.length) {
+    const merged = c.mergeTypes(breakValues, (value, a, b) => c.mismatch(value.span, a, b));
+    if (merged) c.unifyOrError(expr.span, breakType, merged);
+  }
+  return breakType;
 }
 
 function whileExpr(c: Checker, expr: Extract<Expr, { kind: 'while' }>): Type {
   c.withScope(() => {
-    checkCondition(c, expr.cond);
-    inLoop(c, expr.label, undefined, () => blockUnit(c, expr.body));
+    inLoop(c, expr.label, undefined, () => {
+      inWhileCondition(c, () => checkCondition(c, expr.cond));
+      blockUnit(c, expr.body);
+    });
   });
   return UNIT;
 }
@@ -258,16 +296,21 @@ function breakExpr(c: Checker, expr: Extract<Expr, { kind: 'break' }>): Type {
   const loop = findLoop(c, expr.label, expr.span, 'break');
   if (expr.value) {
     if (!loop.breakType)
-      compileError(expr.span, 'while や for の break には値を書けません（値を返せるのは loop だけです）。');
-    c.coerceExpr(expr.value, loop.breakType);
+      compileError(
+        expr.span,
+        'while や for の break には値を書けません（値を返せるのは loop とラベル付きブロックだけです）。'
+      );
+    if (loop.breakValues) loop.breakValues.push([expr.value, c.expr(expr.value, undefined)]);
+    else c.coerceAtReferenceSite(expr.value, loop.breakType);
   } else if (loop.breakType) {
     c.unifyOrError(expr.span, loop.breakType, UNIT);
   }
-  (loop as LoopContext & { broke?: boolean }).broke = true;
+  loop.broke = true;
   return NEVER;
 }
 
 function returnExpr(c: Checker, expr: Extract<Expr, { kind: 'return' }>): Type {
+  if (c.body.constInitializer === c.body.fn) compileError(expr.span, '定数の初期値では return を使えません（E0572）。');
   if (expr.value) c.coerceAtReferenceSite(expr.value, c.body.retType);
   else if (!c.unifier.tryUnify(c.body.retType, UNIT)) {
     compileError(expr.span, `return に値が要ります（${typeToString(c.body.retType)} を返してください）。`);
@@ -292,11 +335,10 @@ export function checkElements(c: Checker, elems: Expr[], elem: Type): void {
 function constUsize(c: Checker, expr: Expr): number {
   c.coerceExpr(expr, USIZE);
   const { module, typeParams, selfType } = c.body;
-  const count = constInteger(expr, { module, params: typeParams, selfType });
-  if (count === undefined) {
-    compileError(expr.span, '[値; 個数] の個数には、整数のリテラルか定数の式を書いてください。');
-  }
-  return Number(count);
+  const scope = { module, params: typeParams, selfType };
+  return Number(
+    requiredConstInteger(expr, scope, expr.span, '[値; 個数] の個数には、整数のリテラルか定数の式を書いてください。')
+  );
 }
 
 function blockUnit(c: Checker, block: Block): void {
@@ -306,49 +348,20 @@ function blockUnit(c: Checker, block: Block): void {
   }
 }
 
-function inLoop<T>(c: Checker, label: string | undefined, breakType: Type | undefined, run: () => T): T {
-  const loop: LoopContext = { label, breakType, context: c.body.fn };
-  c.body.loops.push(loop);
-  try {
-    return run();
-  } finally {
-    c.body.loops.pop();
-    (c as { lastLoop?: LoopContext }).lastLoop = loop;
-  }
-}
-
-function loopBroke(c: Checker, _expr: Expr): boolean {
-  const loop = (c as { lastLoop?: LoopContext & { broke?: boolean } }).lastLoop;
-  return loop?.broke ?? false;
-}
-
-function findLoop(c: Checker, label: string | undefined, span: Span, keyword: string): LoopContext {
-  for (let index = c.body.loops.length - 1; index >= 0; index--) {
-    const loop = c.body.loops[index];
-    if (loop.context !== c.body.fn) break;
-    if (label === undefined || loop.label === label) {
-      if (label !== undefined)
-        (loop as LoopContext & { broke?: boolean }).broke =
-          keyword === 'break' ? true : (loop as { broke?: boolean }).broke;
-      return loop;
-    }
-  }
-  if (label !== undefined) compileError(span, `ラベル '${label} のループが見つかりません。`);
-  return compileError(span, `${keyword} は、ループの中にだけ書けます。`);
-}
-
-function checkCondition(c: Checker, cond: Condition): void {
+function checkCondition(c: Checker, cond: Condition, inGuard = false): void {
   if (cond.kind === 'expr') {
     c.coerceExpr(cond.expr, BOOL);
     return;
   }
   const type = c.expr(cond.value, undefined);
-  checkPattern(c, cond.pattern, type, 'move');
+  checkPattern(c, cond.pattern, type, 'move', inGuard);
+  requireRefMutSource(c, cond.pattern, cond.value);
 }
 
 function ifExpr(c: Checker, expr: Extract<Expr, { kind: 'if' }>, expected: Type | undefined): Type {
   return c.withScope(() => {
-    checkCondition(c, expr.cond);
+    if (expr.cond.inWhileCondition) inWhileCondition(c, () => checkCondition(c, expr.cond));
+    else checkCondition(c, expr.cond);
     if (!expr.else) {
       blockUnit(c, expr.consequent);
       return UNIT;
@@ -406,6 +419,8 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
   for (const arm of expr.arms) {
     c.withScope(() => {
       checkPattern(c, arm.pattern, scrutinee, 'move');
+      requireRefMutSource(c, arm.pattern, expr.scrutinee);
+      checkGuard(c, arm.guard ?? []);
       const type = c.expr(arm.body, expected);
       if (shallow(type).kind === 'never') return;
       completes = true;
@@ -425,6 +440,13 @@ function matchExpr(c: Checker, expr: Extract<Expr, { kind: 'match' }>, expected:
   return merged ?? NEVER;
 }
 
+/** A guard sees the arm's bindings as shared, so it writes neither them nor through a `ref mut` one. */
+function checkGuard(c: Checker, guard: Condition[]): void {
+  withGuardLocals([...(c.body.scopes.at(-1)?.bindings.values() ?? [])], () => {
+    for (const cond of guard) checkCondition(c, cond, true);
+  });
+}
+
 function coerceArm(c: Checker, body: Expr, type: Type, result: Type): void {
   if (!c.tryCoerce(body, type, result)) {
     const span = body.kind === 'block' ? (body.tail?.span ?? body.span) : body.span;
@@ -436,8 +458,15 @@ function coerceArm(c: Checker, body: Expr, type: Type, result: Type): void {
 }
 
 function checkExhaustive(c: Checker, expr: Extract<Expr, { kind: 'match' }>, scrutinee: Type): void {
-  const patterns = expr.arms.map((arm) => lowerPattern(arm.pattern, c.annotations));
-  const missing = missingPattern(patterns, resolve(scrutinee, true), c.budget);
+  // An arm with a guard may not run for a value its pattern matches, so it covers nothing.
+  const patterns = expr.arms
+    .filter((arm) => !arm.guard)
+    .map((arm) => lowerPattern(arm.pattern, c.annotations, c.budget));
+  const missing = missingPattern(
+    patterns,
+    placeType(resolve(scrutinee, true), expr.scrutinee, c.annotations),
+    c.budget
+  );
   if (missing) {
     compileError(
       expr.span,
@@ -450,8 +479,9 @@ function forExpr(c: Checker, expr: Extract<Expr, { kind: 'for' }>): Type {
   const iterable = c.expr(expr.iterable, undefined);
   const resolved = normalize(shallow(iterable));
   if (resolved.kind === 'var') compileError(expr.iterable.span, '繰り返すものの型が決まりません。');
-  const item = intoIterItem(resolved);
+  const item = inferredIteratorItem(c, resolved, expr.iterable.span) ?? intoIterItem(resolved);
   if (!item) {
+    unavailableIteration(resolved, expr.iterable.span);
     const t = typeToString(resolve(iterable));
     if (resolved.kind === 'adt' && resolved.def.builtin === 'String') {
       compileError(
@@ -460,9 +490,6 @@ function forExpr(c: Checker, expr: Extract<Expr, { kind: 'for' }>): Type {
       );
     }
     compileError(expr.iterable.span, `${t} は for で繰り返せません。`);
-  }
-  if (resolved.kind === 'adt' && resolved.def.builtin === 'RangeFrom') {
-    // An unbounded range iterates forever.
   }
   c.annotations.loops.set(expr, { item, from: iterable });
   c.withScope(() => {

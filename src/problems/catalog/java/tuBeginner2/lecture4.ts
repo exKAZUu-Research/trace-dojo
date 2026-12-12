@@ -34,7 +34,7 @@ export const lecture4: CorrectProblem[] = [
     title: '二つの亀を静的メソッドへ渡す',
     courseId: 'tuBeginner2',
     lectureIndex: 3,
-    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2, "B");\n    Utility.cross(a, b);\n    a.前に進む();\n    b.後に戻る();\n    Utility.cross(b, a);\n  }\n}\nclass Utility {\n  static void cross(Turtle first, Turtle second) {\n    first.右を向く();\n    second.左を向く();\n    first.前に進む();\n    second.前に進む();\n  }\n}',
+    java: 'public class Main {\n  public static void main(String[] args) {\n    Turtle a = new Turtle(2, 2);\n    Turtle b = new Turtle(4, 2);\n    Utility.cross(a, b);\n    a.前に進む();\n    b.後に戻る();\n    Utility.cross(b, a);\n  }\n}\nclass Utility {\n  static void cross(Turtle first, Turtle second) {\n    first.右を向く();\n    second.左を向く();\n    first.前に進む();\n    second.前に進む();\n  }\n}',
   },
   {
     id: 'challengeII4SharedMode',
@@ -55,7 +55,7 @@ export const lecture4: CorrectProblem[] = [
     title: '共有の差分を使った静的計算',
     courseId: 'tuBeginner2',
     lectureIndex: 3,
-    java: 'public class Main {\n  public static void main(String[] args) {\n    int first = Offset.position(1);\n    Turtle a = new Turtle(first, 2);\n    Offset.shift = 2;\n    int second = Offset.position(1);\n    Turtle b = new Turtle(second, 2, "R");\n    a.前に進む();\n    b.右を向く();\n    b.前に進む();\n    a.左を向く();\n    a.前に進む();\n    b.左を向く();\n    b.前に進む();\n  }\n}\nclass Offset {\n  static int shift = 1;\n  static int position(int origin) {\n    return origin + Offset.shift;\n  }\n}',
+    java: 'public class Main {\n  public static void main(String[] args) {\n    int first = Offset.position(1);\n    Turtle a = new Turtle(first, 2);\n    Offset.shift = 2;\n    int second = Offset.position(1);\n    Turtle b = new Turtle(second, 2);\n    a.前に進む();\n    b.右を向く();\n    b.前に進む();\n    a.左を向く();\n    a.前に進む();\n    b.左を向く();\n    b.前に進む();\n  }\n}\nclass Offset {\n  static int shift = 1;\n  static int position(int origin) {\n    return origin + Offset.shift;\n  }\n}',
   },
   {
     id: 'challengeII4IssuedNumber',

@@ -1,7 +1,8 @@
 // `datetime.timedelta`, as CPython's `_datetimemodule.c` implements it.
+import { exactBinary } from '../../interpreter/floatFormat';
 import { method } from '../define';
 import { tupleHash } from '../hashing';
-import { exactBinary, floorDivInt, modInt, toIndex, trueDivideInt } from '../numbers';
+import { floorDivInt, modInt, toIndex, trueDivideInt } from '../numbers';
 import { intClass, isInstanceOf, newTuple, NotImplemented, pyError, typeError, typeName } from '../types';
 import { type Kwargs, type PyClass, PyInstance, type PyValue } from '../values';
 import { datetimeClass, defineComparisons, defineConstants, defineGetters, signOf, valueHash } from './datetimeClasses';

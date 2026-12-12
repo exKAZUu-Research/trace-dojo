@@ -1,6 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { inspect, uncaughtErrorHeadline } from './inspect';
@@ -15,23 +13,7 @@ export function executeJavaScriptProgram(source: string, input?: ProgramInput): 
 
 /** Parses a program with `parse`, which throws a `CompileError` to reject it, and runs it. */
 export function executeParsedProgram(parse: () => Program, input?: ProgramInput): ProgramExecution {
-  let program: Program;
-  try {
-    program = parse();
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    // Checking a program before it runs is bounded as running it is.
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(input), program) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    // A program can reach what is unavailable only as it runs, as turning a function reached through `any` into text.
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    throw error;
-  }
+  return executeCompiled(parse, (program) => runProgram(new Runtime(input), program));
 }
 
 /**
@@ -39,7 +21,6 @@ export function executeParsedProgram(parse: () => Program, input?: ProgramInput)
  *
  * @param onEnd Called when the program ends, while its scope still holds its variables.
  */
-// code-gauge-allow duplicateLines -- Each language's runner wraps its own runtime and collects the same output contract.
 export function runProgram(runtime: Runtime, program: Program, onEnd?: (scope: Scope) => void): ProgramRun {
   runtime.rejectsFunctionText = program.rejectsFunctionText ?? false;
   if (program.rejectsUnavailableMembers) runtime.unavailableMember = unavailableMemberCheck(runtime);
@@ -64,12 +45,7 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (scope: S
     runtime.collectGarbage();
     // Host work that charges no operations as it runs (such as a slow regular expression) may have ended late.
     runtime.budget.checkClock();
-    return {
-      finalBoard: runtime.world.boardText(),
-      finalTurtles: runtime.world.turtleTraces(),
-      uncaughtException,
-      ...runtime.io.output(),
-    };
+    return programRunOf(runtime, uncaughtException);
   } finally {
     runtime.popFrame();
   }

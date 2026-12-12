@@ -1,6 +1,5 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
-import type { ProgramExecution, ProgramRun } from '../interpreter/program';
+import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileProgram, setSpliceExecutor } from './compile';
 import type { GlobalDef } from './core';
@@ -33,20 +32,10 @@ setSpliceExecutor((program, span, names) => {
 });
 
 export function executeHaskellProgram(source: string, input?: ProgramInput): ProgramExecution {
-  let compiled: CompiledProgram;
-  try {
-    compiled = compileProgram(source);
-  } catch (error) {
-    if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
-  try {
-    return { kind: 'executed', ...runProgram(new Runtime(input), compiled) };
-  } catch (error) {
-    if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', limit: error.limit };
-    throw error;
-  }
+  return executeCompiled(
+    () => compileProgram(source),
+    (compiled) => runProgram(new Runtime(input), compiled)
+  );
 }
 
 /**
@@ -87,10 +76,5 @@ export function runProgram(
   onEnd?.(runtime.frames[0]);
   runtime.collectGarbage();
   while (runtime.frames.length > 0) runtime.popFrame(runtime.frames.at(-1)!, false);
-  return {
-    finalBoard: runtime.world.boardText(),
-    finalTurtles: runtime.world.turtleTraces(),
-    uncaughtException,
-    ...runtime.io.output(),
-  };
+  return programRunOf(runtime, uncaughtException);
 }

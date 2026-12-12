@@ -1,23 +1,60 @@
 import type { LocalVar, PathRes } from './annotations';
 import type { Expr, Pattern } from './ast';
+import { patternBindingParts } from './astWalk';
+import { overloadedPlaceProjection } from './checkerPlaces';
 import type { Compiler } from './compiler';
-import { derefAll, isPlaceExpr, isRefType } from './compilerCommon';
+import { copyForType, derefAll, isPlaceExpr, isRefType, stripRefs } from './compilerCommon';
+import { holdTemporary } from './compilerTemporaries';
 import { normalize } from './infer';
-import { projectedBindings } from './loanCaptures';
-import { copyValue, needsCopy, valuesEqual } from './ops';
+import { ignoresCaptureInput, projectedBindings } from './loanCaptures';
+import { compareValues, valuesEqual } from './ops';
 import { type Frame, MOVED } from './runtime';
 import { runtimeType } from './runtimeTypes';
 import { resolve, shallow, type Type } from './types';
-import { CellPlace, ElementPlace, type EnumValue, isPlace, type Place, type StructValue, type Value } from './values';
+import {
+  AccessorPlace,
+  ArrayRestPlace,
+  CellPlace,
+  ElementPlace,
+  type EnumValue,
+  isPlace,
+  type Place,
+  RangeValue,
+  sliceBase,
+  sliceLength,
+  SliceView,
+  type StructValue,
+  UNIT_VALUE,
+  type Value,
+} from './values';
 
 export type Matcher = (frame: Frame, value: Value, place: (() => Place) | undefined) => boolean;
 
-type PatternProbe = (frame: Frame, value: Value, place: (() => Place) | undefined, bindings: (() => void)[]) => boolean;
+/** A step of binding a pattern's variables; `movesOut` marks one that leaves a moved part in the matched value. */
+type Binding = (() => void) & { movesOut?: boolean };
+
+type PatternProbe = (
+  frame: Frame,
+  value: Value,
+  place: (() => Place) | undefined,
+  bindings: Binding[] & { choose?: (count: number) => number }
+) => boolean;
 
 type PatternOf<K extends Pattern['kind']> = Extract<Pattern, { kind: K }>;
 
-export function compilePatternInput(c: Compiler, expr: Expr): (frame: Frame) => { value: Value; place: Place } {
-  if (expr.kind === 'index' && c.annotations.indexes.get(expr)?.container === 'map') {
+/**
+ * The value a pattern matches and the place it lives in. A `*` or an index through the program's `Deref` or `Index`
+ * reaches it through `deref` or `index`, as rustc does, unless a pattern binds part of it by `ref mut`.
+ */
+export function compilePatternInput(
+  c: Compiler,
+  expr: Expr,
+  patterns: Pattern[]
+): (frame: Frame) => { value: Value; place: Place } {
+  if (ignoresCaptureInput(c.annotations, expr, patterns))
+    return () => ({ value: UNIT_VALUE, place: new CellPlace(UNIT_VALUE) });
+  const overloaded = overloadedPlaceProjection(c, expr) && !patterns.some((pattern) => bindsByRefMut(c, pattern));
+  if (overloaded || (expr.kind === 'index' && c.annotations.indexes.get(expr)?.container === 'map')) {
     const read = c.read(expr);
     return (frame) => {
       const value = read(frame);
@@ -29,10 +66,17 @@ export function compilePatternInput(c: Compiler, expr: Expr): (frame: Frame) => 
     const read = c.read(expr);
     return (frame) => ({ value: read(frame), place: place(frame) });
   }
+  // A value that no variable holds is a temporary, which goes with what the patterns leave of it.
+  const dropped = isPlaceExpr(expr, c.annotations) ? undefined : c.droppedType(expr.ty);
   return (frame) => {
     const evaluated = place(frame);
+    if (dropped) holdTemporary(frame, evaluated, dropped(frame));
     return { value: evaluated.get(), place: evaluated };
   };
+}
+
+function bindsByRefMut(c: Compiler, pattern: Pattern): boolean {
+  return patternBindingParts(pattern, c.annotations).some(({ local, refMut }) => refMut || local.mode === 'refMut');
 }
 
 /**
@@ -42,17 +86,63 @@ export function compilePatternInput(c: Compiler, expr: Expr): (frame: Frame) => 
 export function compileMatcher(c: Compiler, pattern: Pattern): Matcher {
   const probe = compileProbe(c, pattern);
   return (frame, value, place) => {
-    const bindings: (() => void)[] = [];
-    if (!probe(frame, value, place, bindings)) return false;
-    for (const bind of bindings) bind();
-    return true;
+    const moveOut = probeBindings(probe, frame, value, place, []);
+    moveOut?.();
+    return moveOut !== undefined;
+  };
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Backtracking keeps the current choice path and its next branch together to enumerate nested alternatives lazily.
+export function compileGuardedMatcher(c: Compiler, pattern: Pattern) {
+  const probe = compileProbe(c, pattern);
+  return function* (frame: Frame, value: Value, place: () => Place, guarded: boolean) {
+    if (!guarded) {
+      const match = probeBindings(probe, frame, value, place, []);
+      if (match) yield match;
+      return;
+    }
+    // Walk the alternatives encountered on this path lazily. Nested or-patterns can have exponentially many paths.
+    const choices: number[] = [];
+    for (;;) {
+      let depth = 0;
+      let next = -1;
+      const choose = (count: number): number => {
+        const index = choices[depth] ?? 0;
+        choices[depth] = index;
+        if (index + 1 < count) next = depth;
+        depth++;
+        return index;
+      };
+      const match = probeBindings(probe, frame, value, place, Object.assign([], { choose }));
+      if (match) yield match;
+      if (next < 0) return;
+      frame.runtime.spend();
+      choices.length = next + 1;
+      choices[next]++;
+    }
+  };
+}
+
+function probeBindings(
+  probe: PatternProbe,
+  frame: Frame,
+  value: Value,
+  place: (() => Place) | undefined,
+  bindings: Parameters<PatternProbe>[3]
+): (() => void) | undefined {
+  if (!probe(frame, value, place, bindings)) return;
+  for (const bind of bindings) if (!bind.movesOut) bind();
+  return () => {
+    for (const bind of bindings) if (bind.movesOut) bind();
   };
 }
 
 function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
-  if (projectedBindings(pattern, c.annotations)?.length === 0) return () => true;
+  const ignored = ignoredProbe(c, pattern);
+  if (ignored) return ignored;
   const type = resolve(pattern.ty ?? { kind: 'tuple', elems: [] }, true);
   switch (pattern.kind) {
+    case 'rest':
     case 'wild': {
       return () => true;
     }
@@ -80,12 +170,119 @@ function compileProbe(c: Compiler, pattern: Pattern): PatternProbe {
     case 'or': {
       return orMatcher(c, pattern);
     }
+    case 'range': {
+      return rangeMatcher(c, pattern, type);
+    }
+    case 'slice': {
+      return sliceMatcher(c, pattern);
+    }
   }
+}
+
+function ignoredProbe(c: Compiler, pattern: Pattern): PatternProbe | undefined {
+  const choices: PatternOf<'or'>[] = [];
+  if (projectedBindings(pattern, c.annotations, choices)?.length !== 0) return undefined;
+  const probes = choices.map((choice) => orMatcher(c, choice));
+  return (frame, value, place, bindings) =>
+    !bindings.choose || probes.every((probe) => probe(frame, value, place, bindings));
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Compares both ends of a range pattern.
+function rangeMatcher(c: Compiler, pattern: PatternOf<'range'>, type: Type): PatternProbe {
+  const endValue = (end: Pattern | undefined): ((frame: Frame) => Value) | undefined => {
+    if (!end) return undefined;
+    if (end.kind === 'lit') return c.value(end.expr);
+    const res = c.annotations.paths.get(end);
+    if (res?.kind === 'builtinConst') {
+      const value = c.support.builtinConst(res.name);
+      return () => value;
+    }
+    return res?.kind === 'const' ? compileConstant(c, res) : undefined;
+  };
+  const start = endValue(pattern.start);
+  const end = endValue(pattern.end);
+  const valueType = stripRefs(type);
+  const inclusive = pattern.inclusive;
+  return (frame, value) => {
+    const target = derefAll(value);
+    if (start && !((compareValues(valueType, start(frame), target, true) ?? 1) <= 0)) return false;
+    if (!end) return true;
+    const order = compareValues(valueType, target, end(frame), true);
+    return order !== undefined && (inclusive ? order <= 0 : order < 0);
+  };
+}
+
+// code-gauge-allow functionCognitiveComplexity -- Matches elements before and after the rest element.
+function sliceMatcher(c: Compiler, pattern: PatternOf<'slice'>): PatternProbe {
+  const rest = pattern.restIndex;
+  const elems = pattern.elems.map((elem, index) => (index === rest ? undefined : compileProbe(c, elem)));
+  const fixed = pattern.elems.length - (rest === undefined ? 0 : 1);
+  const restBinder = rest === undefined ? undefined : compileRestBinder(c, pattern.elems[rest]);
+  // An element after the `..` counts from the end.
+  const offsetOf = (index: number, after: number): number =>
+    rest !== undefined && index > rest ? index - 1 + after : index;
+  return (frame, value, place, bindings) => {
+    const target = derefAll(value);
+    const { base, start } = sliceBase(target);
+    const length = sliceLength(target);
+    if (rest === undefined ? length !== fixed : length < fixed) return false;
+    const after = length - fixed;
+    for (const [index, elem] of elems.entries()) {
+      const position = start + offsetOf(index, after);
+      const elemPlace = place || isPlace(value) ? () => new ElementPlace(base, position) : undefined;
+      if (elem && !elem(frame, base[position], elemPlace, bindings)) return false;
+    }
+    const from = start + (rest ?? 0);
+    restBinder?.(frame, target, from, from + after, place !== undefined || isPlace(value), bindings);
+    return true;
+  };
+}
+
+type RestBinder = (
+  frame: Frame,
+  target: Value,
+  from: number,
+  to: number,
+  hasPlace: boolean,
+  bindings: Binding[]
+) => void;
+
+/** Binds `rest @ ..` to the elements from `from` to `to`, moving them out of an array it takes by value. */
+function compileRestBinder(c: Compiler, restBinding: Pattern): RestBinder | undefined {
+  const restLocal = c.annotations.bindings.get(restBinding);
+  if (!restLocal) return undefined;
+  const restType = normalize(shallow(restLocal.type));
+  const restMode = restType.kind !== 'ref' ? 'value' : restType.mutable ? 'mut' : 'ref';
+  const movesOut = restMode === 'value' && !c.isCopy(restLocal.type);
+  const copy = restMode === 'value' && !movesOut ? copyForType(restType) : undefined;
+  return (frame, target, from, to, hasPlace, bindings) => {
+    const { base } = sliceBase(target);
+    const view = new SliceView(base, from, to, target instanceof SliceView ? target.owner : undefined);
+    bindings.push(() => (frame.locals[restLocal.slot] = copy ? copy(view, frame) : sliceRest(frame, view, restMode)));
+    if (movesOut && hasPlace) bindings.push(movingOut(base, from, to));
+  };
+}
+
+function movingOut(base: Value[], from: number, to: number): (() => void) & { movesOut: true } {
+  const moveOut = (): void => {
+    base.fill(MOVED, from, to);
+  };
+  return Object.assign(moveOut, { movesOut: true as const });
+}
+
+/**
+ * What `rest @ ..` binds: a view of the elements, the place of that view for a `&mut [T]` (as `&mut v[a..b]` makes),
+ * or the elements moved out by an array pattern.
+ */
+function sliceRest(frame: Frame, view: SliceView, mode: 'value' | 'ref' | 'mut'): Value {
+  if (mode === 'value') return view.base.slice(view.start, view.end);
+  return mode === 'mut' ? new ArrayRestPlace(view, frame.runtime) : view;
 }
 
 function orMatcher(c: Compiler, pattern: PatternOf<'or'>): PatternProbe {
   const alternatives = pattern.alternatives.map((alt) => compileProbe(c, alt));
   return (frame, value, place, bindings) => {
+    if (bindings.choose) return alternatives[bindings.choose(alternatives.length)](frame, value, place, bindings);
     const count = bindings.length;
     for (const alternative of alternatives) {
       if (alternative(frame, value, place, bindings)) return true;
@@ -101,19 +298,32 @@ function bindingMatcher(c: Compiler, pattern: PatternOf<'binding'>, type: Type):
   const local = c.annotations.bindings.get(pattern);
   if (!local) return () => true;
   const sub = pattern.sub ? compileProbe(c, pattern.sub) : undefined;
-  const copies = local.mode === 'move' && needsCopy(resolve(local.type, true)) && c.isCopy(local.type);
+  return localBindingMatcher(c, pattern, local, sub);
+}
+
+function localBindingMatcher(
+  c: Compiler,
+  pattern: PatternOf<'binding'>,
+  local: LocalVar,
+  sub: PatternProbe | undefined
+): PatternProbe {
+  const byValue = local.mode === 'move';
+  const isCopy = byValue && c.isCopy(local.type);
+  const copy = isCopy ? copyForType(resolve(local.type, true)) : undefined;
   const localType = normalize(shallow(local.type));
+  // An explicit `ref mut`, or a default binding mode, borrows what it matches, even a value that is itself a reference.
+  const mode = pattern.byRef === 'refMut' || pattern.inheritedRef === 'refMut' ? 'refMut' : local.mode;
   // Match ergonomics on a `&mut` value gives the parts of the value with `&mut` types, which are their places.
-  const bindsPlace = local.mode === 'refMut' || (localType.kind === 'ref' && localType.mutable);
+  const bindsPlace = mode === 'refMut' || (localType.kind === 'ref' && localType.mutable);
   // Binding a part of a variable by value moves it out, leaving the variable without it, as Rust does.
-  const movesOut = local.mode === 'move' && localType.kind !== 'ref' && !c.isCopy(local.type);
+  const movesOut = byValue && localType.kind !== 'ref' && !isCopy;
   return (frame, value, place, bindings) => {
-    if (sub && !sub(frame, value, place, bindings)) return false;
+    if (sub?.(frame, value, place, bindings) === false) return false;
     bindings.push(() => {
-      frame.locals[local.slot] = boundValue(value, place, local.mode, bindsPlace, copies);
-      if (!movesOut || !place) return;
-      place().set(MOVED);
+      const bound = boundValue(value, place, mode, bindsPlace);
+      frame.locals[local.slot] = copy ? copy(bound, frame) : bound;
     });
+    if (movesOut && place) bindings.push(Object.assign(() => place().set(MOVED), { movesOut: true }));
     return true;
   };
 }
@@ -122,12 +332,11 @@ function boundValue(
   value: Value,
   place: (() => Place) | undefined,
   mode: LocalVar['mode'],
-  bindsPlace: boolean,
-  copies: boolean
+  bindsPlace: boolean
 ): Value {
   if (bindsPlace && !(mode === 'move' && isPlace(value))) return place ? place() : new CellPlace(value);
   if (mode === 'ref' && isPlace(value)) return value.get();
-  return copies ? copyValue(value) : value;
+  return value;
 }
 
 function tupleMatcher(c: Compiler, pattern: PatternOf<'tuple'>): PatternProbe {
@@ -147,19 +356,37 @@ function ctorMatcher(c: Compiler, pattern: PatternOf<'tupleStruct' | 'struct' | 
   const variant = res.variant;
   const isEnum = res.def.kind === 'enum';
   const subs = fieldMatchers(c, pattern, res);
+  const names = res.def.variants[variant].fields.map((field) => field.name);
   return (frame, value, place, bindings) => {
     const target = derefAll(value);
     if (isEnum && (target as EnumValue).variant !== variant) return false;
-    const fields = (target as StructValue | EnumValue).fields;
-    for (const [index, sub] of subs) {
-      const fieldPlace = place || isPlace(value) ? () => new ElementPlace(fields, index) : undefined;
-      if (!sub(frame, fields[index], fieldPlace, bindings)) return false;
-    }
-    return true;
+    const fields = fieldsOf(target, names);
+    const hasPlace = place !== undefined || isPlace(value);
+    return subs.every(([index, sub]) => {
+      const fieldPlace = hasPlace ? () => fieldPlaceOf(target, fields, names[index], index) : undefined;
+      return sub(frame, fields[index], fieldPlace, bindings);
+    });
   };
 }
 
-/** The matchers of a constructor pattern's fields, with the indexes of the fields they match. */
+/** The place of a struct's or variant's field; a std range's field writes into the range, which holds it by name. */
+function fieldPlaceOf(target: Value, fields: Value[], name: string, index: number): Place {
+  if (!(target instanceof RangeValue)) return new ElementPlace(fields, index);
+  const key = name as 'start' | 'end';
+  return new AccessorPlace(
+    () => target[key],
+    (value) => {
+      target[key] = value;
+    }
+  );
+}
+
+/** A struct's or variant's fields; a std range (`Range { start, end }`) holds them by name. */
+function fieldsOf(target: Value, names: string[]): Value[] {
+  if (target instanceof RangeValue) return names.map((name) => target[name as 'start' | 'end']);
+  return (target as StructValue | EnumValue).fields;
+}
+
 function fieldMatchers(
   c: Compiler,
   pattern: PatternOf<'tupleStruct' | 'struct' | 'path'>,
@@ -187,10 +414,15 @@ function constMatcher(c: Compiler, res: PathRes, type: Type): (frame: Frame, val
     const read = compileConstant(c, res);
     return (frame, value) => valuesEqual(type, derefAll(value), read(frame));
   }
+  if (res.kind === 'builtinConst') {
+    const constant = c.support.builtinConst(res.name);
+    return (_frame, value) => valuesEqual(type, derefAll(value), constant);
+  }
   return () => true;
 }
 
 export function compileConstant(c: Compiler, res: Extract<PathRes, { kind: 'const' }>): (frame: Frame) => Value {
+  if (res.def.ast.isStatic) return (frame) => c.support.staticPlace(res.def, frame).get();
   const typeArgs = res.typeArgs.map(runtimeType);
   return (frame) =>
     c.support.constValue(

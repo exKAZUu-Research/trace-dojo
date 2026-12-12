@@ -34,7 +34,7 @@ const body = (grade: () => Promise<FillInBlankVerdict>, key = 'first', displayPr
     <FillInBlankBody
       draftContext={{
         userId: 'feedback-user',
-        mode: 'ordinary',
+        mode: 'challenge',
         courseId: 'test',
         lectureId: '1',
         problemId: 'feedback',
@@ -150,7 +150,7 @@ test('compiler diagnostic on the empty final CRLF learner line stays on that lin
       <FillInBlankBody
         draftContext={{
           userId: 'feedback-user',
-          mode: 'ordinary',
+          mode: 'challenge',
           courseId: 'test',
           lectureId: '1',
           problemId: 'feedback',

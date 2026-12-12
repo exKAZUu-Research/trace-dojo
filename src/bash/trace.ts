@@ -1,8 +1,14 @@
 import type { ProgramRecording } from '../interpreter/interpreter';
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { LIMITS } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import {
+  recordTrace,
+  TRACE_NODE_COST,
+  traceBudget,
+  traceItemBaseCost,
+  type TraceVariables,
+} from '../interpreter/traceRecorder';
 import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import { parseBash } from './parse';
 import { runProgram } from './run';
@@ -15,7 +21,6 @@ import {
   type VariableView,
 } from './variables';
 
-const NODE_COST = 32;
 const TURTLE_HANDLE_PATTERN = /^Turtle@\d+$/;
 
 // oxlint-disable-next-line unicorn/no-null -- Trace format represents null references as null.
@@ -39,25 +44,21 @@ interface AssociativeSnapshot {
   readonly snapshotCost: number;
 }
 
-// code-gauge-allow duplicateLines -- Each language's trace entry point wires its runtime into the shared recorder in the same way.
 export function traceBashProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const parsed = parseBash(program, trace);
   const runtime = new Runtime(input);
   const shell = new Shell(runtime);
   const snapshotter = new TraceSnapshotter(runtime);
-  const recorder = new TraceRecorder(runtime, {
+  const recording = recordTrace(runtime, {
     isAtomic: (frame) => frame.isAtomic,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
     scalarVarsOf: (frame) => snapshotter.variablesOf(frame, false).vars,
     recordItem: (item) => snapshotter.recordItem(item),
+    run: (keepFinalVars) =>
+      runProgram(shell, parsed, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  const run = runProgram(shell, parsed, (frame) => {
-    finalVars = snapshotter.variablesOf(frame, false).vars;
-  });
-  snapshotter.chargeScalarMap(finalVars);
-  return { traceItems: recorder.traceItems, finalVars, ...run };
+  snapshotter.chargeScalarMap(recording.finalVars);
+  return recording;
 }
 
 /**
@@ -65,8 +66,8 @@ export function traceBashProgram(program: string, trace: TraceOptions, input?: P
  * unchanged indexed and associative containers share immutable `DisplayNode` and dense `string[]` snapshots across steps.
  */
 class TraceSnapshotter {
-  private remainingTotal = LIMITS.maxDartTraceSize;
-  private remainingSnapshot = LIMITS.maxTraceSize;
+  private readonly chargeTotal = traceBudget(LIMITS.maxDartTraceSize);
+  private spendSnapshot = traceBudget(LIMITS.maxTraceSize);
   private readonly indexedCache = new WeakMap<ReadonlyIndexedTable, IndexedSnapshot>();
   private readonly associativeCache = new WeakMap<ReadonlyAssociativeTable, AssociativeSnapshot>();
   private readonly objectCosts = new WeakMap<object, number>();
@@ -75,7 +76,7 @@ class TraceSnapshotter {
   constructor(private readonly runtime: Runtime) {}
 
   variablesOf(frame: Frame, includeReferences: boolean): TraceVariables {
-    this.remainingSnapshot = LIMITS.maxTraceSize;
+    this.spendSnapshot = traceBudget(LIMITS.maxTraceSize);
     const { store } = frame;
     const variables: TraceVariables = { vars: {}, referenceVars: {} };
     for (const view of store.visibleViews(frame.scopeIndex)) {
@@ -90,7 +91,7 @@ class TraceSnapshotter {
   }
 
   recordItem(item: TraceItem): TraceItem {
-    this.chargeTotal(item.board.length + NODE_COST * (item.callLines.length + item.turtles.length * 4 + 1));
+    this.chargeTotal(traceItemBaseCost(item));
     this.chargeScalarMap(item.vars);
     for (const [name, node] of Object.entries(item.referenceVars)) {
       this.chargeTotal(name.length + 8);
@@ -106,7 +107,7 @@ class TraceSnapshotter {
         this.chargeTotal(8);
         this.chargeSharedObject(value);
       } else {
-        this.chargeTotal(NODE_COST + String(value).length);
+        this.chargeTotal(TRACE_NODE_COST + String(value).length);
       }
     }
   }
@@ -139,20 +140,20 @@ class TraceSnapshotter {
       if (!includeReferences) return;
       const turtle = turtleNode(this.runtime, text);
       if (turtle) {
-        this.spendSnapshot(NODE_COST * 3 + name.length);
-        this.objectCosts.set(turtle, NODE_COST * 3);
+        this.spendSnapshot(TRACE_NODE_COST * 3 + name.length);
+        this.objectCosts.set(turtle, TRACE_NODE_COST * 3);
         define(variables.referenceVars, name, turtle);
       }
       return;
     }
     if (view.nullReference && text === '') {
       if (includeReferences) {
-        this.spendSnapshot(NODE_COST + name.length);
+        this.spendSnapshot(TRACE_NODE_COST + name.length);
         define(variables.referenceVars, name, NULL_NODE);
       }
       return;
     }
-    this.spendSnapshot(NODE_COST + name.length + text.length);
+    this.spendSnapshot(TRACE_NODE_COST + name.length + text.length);
     define(variables.vars, name, text);
   }
 
@@ -160,7 +161,7 @@ class TraceSnapshotter {
     const snap = this.associativeSnapshot(table);
     for (const [key, element] of snap.scalarEntries) {
       const fieldName = `${alias}[${key}]`;
-      this.spendSnapshot(NODE_COST + fieldName.length + element.length);
+      this.spendSnapshot(TRACE_NODE_COST + fieldName.length + element.length);
       define(variables.vars, fieldName, element);
     }
   }
@@ -175,8 +176,8 @@ class TraceSnapshotter {
     const elements = sortedElements(table);
     let isDense = true;
     let hasTurtle = false;
-    let displayCost = NODE_COST;
-    let denseCost = NODE_COST;
+    let displayCost = TRACE_NODE_COST;
+    let denseCost = TRACE_NODE_COST;
     for (const [index, [key, element]] of elements.entries()) {
       const { child, isTurtle, valueCost } = this.indexedElementEntry(element);
       hasTurtle ||= isTurtle || TURTLE_HANDLE_PATTERN.test(element);
@@ -209,10 +210,10 @@ class TraceSnapshotter {
       return {
         child: turtleNode(this.runtime, element) ?? NULL_NODE,
         isTurtle: true,
-        valueCost: NODE_COST * 3,
+        valueCost: TRACE_NODE_COST * 3,
       };
     }
-    return { child: { kind: 'value', value: element }, isTurtle: false, valueCost: NODE_COST + element.length };
+    return { child: { kind: 'value', value: element }, isTurtle: false, valueCost: TRACE_NODE_COST + element.length };
   }
 
   private associativeSnapshot(table: ReadonlyAssociativeTable): AssociativeSnapshot {
@@ -224,20 +225,20 @@ class TraceSnapshotter {
     const entries: Record<string, DisplayNode> = Object.create(null);
     const scalarEntries: [string, string][] = [];
     let hasTurtle = false;
-    let displayCost = NODE_COST;
+    let displayCost = TRACE_NODE_COST;
     for (const [key, element] of table.entries()) {
       hasTurtle ||= TURTLE_HANDLE_PATTERN.test(element);
       if (this.runtime.isTurtleHandle(element)) {
         const turtle = turtleNode(this.runtime, element);
         if (turtle) {
-          displayCost += key.length + NODE_COST * 3;
-          this.spendSnapshot(key.length + NODE_COST * 3);
+          displayCost += key.length + TRACE_NODE_COST * 3;
+          this.spendSnapshot(key.length + TRACE_NODE_COST * 3);
           define(entries, key, turtle);
         }
       } else {
         scalarEntries.push([key, element]);
-        displayCost += key.length + NODE_COST + element.length;
-        this.spendSnapshot(key.length + NODE_COST + element.length);
+        displayCost += key.length + TRACE_NODE_COST + element.length;
+        this.spendSnapshot(key.length + TRACE_NODE_COST + element.length);
         define(entries, key, { kind: 'value', value: element });
       }
     }
@@ -268,17 +269,7 @@ class TraceSnapshotter {
   private chargeSharedObject(target: object): void {
     if (target === NULL_NODE || this.chargedObjects.has(target)) return;
     this.chargedObjects.add(target);
-    this.chargeTotal(this.objectCosts.get(target) ?? NODE_COST);
-  }
-
-  private spendSnapshot(cost: number): void {
-    this.remainingSnapshot -= cost;
-    if (this.remainingSnapshot < 0) throw new ExecutionLimitError('trace');
-  }
-
-  private chargeTotal(cost: number): void {
-    this.remainingTotal -= cost;
-    if (this.remainingTotal < 0) throw new ExecutionLimitError('trace');
+    this.chargeTotal(this.objectCosts.get(target) ?? TRACE_NODE_COST);
   }
 }
 

@@ -1,9 +1,9 @@
 import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
-import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
+import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayNode } from '../problems/trace';
 import { bytesText, PyBytes, PyMemoryView } from './bytesValues';
 import { complexRepr } from './complexNumbers';
 import { pyRepr } from './conversions';
@@ -43,17 +43,11 @@ import {
 export function tracePythonProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
   const parsed = parsePython(program, trace);
   const runtime = new Runtime(input);
-  const recorder = new TraceRecorder(runtime, {
+  return recordTrace(runtime, {
     isAtomic: (frame) => frame.isAtomic,
     variablesOf: (frame) => variablesOf(frame, true),
+    run: (keepFinalVars) => runModule(runtime, parsed, (frame) => keepFinalVars(variablesOf(frame, false).vars)),
   });
-  runtime.steps.recorder = recorder;
-  let finalVars: TraceItemVariable = {};
-  // A model program may end with an uncaught exception to show how one stops the program.
-  const run = runModule(runtime, parsed, (frame) => {
-    finalVars = variablesOf(frame, false).vars;
-  });
-  return { traceItems: recorder.traceItems, finalVars, ...run };
 }
 
 /** The variables a frame shows: its own, then the class variables and the fields of `self` when `withContext`. */

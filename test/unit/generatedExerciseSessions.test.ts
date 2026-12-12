@@ -40,6 +40,8 @@ const displaySchema = z
   .object({ sessionId: z.number(), problemId: z.string(), displayProgram: z.string(), completed: z.boolean() })
   .passthrough();
 const location = { courseId: 'tuBeginner1', lectureId: 'lecture1' };
+/** What a current page adds to its blank and bug repair Start and Next requests. */
+const generating = { generatesInBrowser: true } as const;
 let directory: string;
 let db: typeof databaseClient;
 let caller: ReturnType<BackendRouter['createCaller']>;
@@ -49,11 +51,11 @@ let sources: Record<string, string>;
 let originalSource: string;
 
 async function start(input: Parameters<typeof caller.startExercise>[0]): Promise<unknown> {
-  return await finishGeneration(caller.startExercise, input);
+  return await finishGeneration(caller.startExercise, { ...generating, ...input });
 }
 
 async function next(input: Parameters<typeof caller.nextExercise>[0]): Promise<unknown> {
-  return await finishGeneration(caller.nextExercise, input);
+  return await finishGeneration(caller.nextExercise, { ...generating, ...input });
 }
 
 beforeAll(async () => {
@@ -168,6 +170,9 @@ test('retired fixed sessions are retained as history but never regenerated or su
     )
     .run(auth.userId);
   const old = z.object({ id: z.number() }).parse(db.$client.prepare('SELECT id FROM ExerciseSession').get());
+  db.$client
+    .prepare("INSERT INTO ExerciseSubmission (sessionId, status, code) VALUES (?, 'incorrect', 'earlier answer')")
+    .run(old.id);
   const current = displaySchema.parse(await start({ ...location, problemFormat: 'bugFix' }));
   expect(current.sessionId).not.toBe(old.id);
   await expect(
@@ -180,7 +185,9 @@ test('retired fixed sessions are retained as history but never regenerated or su
     })
   ).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession WHERE id = ?').get(old.id)).toEqual({ id: old.id });
-  expect(db.$client.prepare('SELECT * FROM ExerciseSubmission').all()).toHaveLength(0);
+  expect(db.$client.prepare('SELECT sessionId, status, code FROM ExerciseSubmission').all()).toEqual([
+    { sessionId: old.id, status: 'incorrect', code: 'earlier answer' },
+  ]);
 });
 
 test('unsuccessful source is skipped and complete exhaustion inserts no session', async () => {
@@ -209,14 +216,6 @@ test.each(['bugFix', 'executionResult', 'fillInBlank'])(
       .returning()
       .get()!;
     const before = db.$client.prepare('SELECT * FROM ProblemSession').all();
-    await expect(
-      caller.createFillInBlankSubmission({
-        sessionId: row.id,
-        code: 'class Main {}',
-        elapsedMilliseconds: 1,
-        isCorrect: true,
-      })
-    ).rejects.toThrow();
     await expect(caller.updateProblemSession({ id: row.id, problemType: 'step', traceItemIndex: 1 })).rejects.toThrow();
     await expect(
       caller.createProblemSubmission({
@@ -264,77 +263,9 @@ test('retired ordinary page rejects before creating a session', async () => {
   expect(db.$client.prepare('SELECT * FROM ProblemSession').all()).toHaveLength(0);
 });
 
-test('restored snapshots resume and grade in the existing session, with dry-run and guarded retries', async () => {
-  const { restoreSessions } = await import('../../scripts/legacyExercises/restoreSessions');
-  const insert = db.$client.prepare(
-    `INSERT INTO ExerciseSession (createdAt,userId,courseId,lectureId,learningMode,problemFormat,problemId,seed,problemType,traceItemIndex) VALUES (?,?,'tuBeginner1','lecture1','challenge','bugFix','legacy','original','bugFix',0)`
-  );
-  const add = (created: number): number => Number(insert.run(created, auth.userId).lastInsertRowid);
-  const now = Date.now();
-  const ids = Array.from({ length: 9 }, () => add(now));
-  add(now + 1);
-  add(now - 1);
-  db.$client
-    .prepare("INSERT INTO ExerciseSubmission(sessionId,status,code) VALUES (?, 'incorrect', 'earlier answer')")
-    .run(ids[8]);
-  const submissions = (): Record<string, unknown>[] => db.$client.prepare('SELECT * FROM ExerciseSubmission').all();
-  const history = submissions();
-  for (const [index, change] of [
-    'completedAt=1',
-    'endedAt=1',
-    "problemFormat='regular'",
-    "learningMode='practice'",
-    "generatedProblem='preserved'",
-    "problemId='unknown'",
-  ].entries()) {
-    db.$client.prepare(`UPDATE ExerciseSession SET ${change} WHERE id=?`).run(ids[index]);
-  }
-  const model = await instantiateProblem('test1', 'original')!;
-  const snapshot = {
-    version: 1 as const,
-    displayProgram: 'class Incomplete {',
-    finalBoard: model.finalBoard,
-    finalTurtles: model.finalTurtles,
-  };
-  const window = { from: now, until: now + 1 };
-  const replay = (rows: readonly { id: number; problemId: string }[]): (typeof snapshot | undefined)[] =>
-    rows.map((row) => (row.problemId === 'unknown' ? undefined : snapshot));
-  const before = (): Record<string, unknown>[] => db.$client.prepare('SELECT * FROM ExerciseSession ORDER BY id').all();
-  const original = before();
-  await restoreSessions(db.$client, window, false, replay);
-  expect(before()).toEqual(original);
-  const report = await restoreSessions(db.$client, window, true, (rows) => {
-    db.$client.prepare('UPDATE ExerciseSession SET seed=? WHERE id=?').run('changed', ids[6]);
-    return replay(rows);
-  });
-  expect(report).toContainEqual({ id: ids[6], status: 'conflict' });
-  expect(before().slice(0, 6)).toEqual(original.slice(0, 6));
-  expect(before().slice(9)).toEqual(original.slice(9));
-  expect(before()[6]).toEqual({ ...original[6], seed: 'changed', generatedProblem: null });
-  expect(before()[8]).toEqual({ ...original[8], generatedProblem: JSON.stringify(snapshot) });
-  expect(submissions()).toEqual(history);
-  const again = await restoreSessions(db.$client, window, true, replay);
-  expect(again.map((row) => row.id)).not.toContain(ids[8]);
-  const resumed = displaySchema.parse(await start({ ...location, problemFormat: 'bugFix' }));
-  expect(resumed).toMatchObject({ sessionId: ids[8], displayProgram: snapshot.displayProgram });
-  const { gradeFillInBlankCode } = await import('../../src/problems/fillInBlank/grade');
-  const { nodeRunner } = await import('../helpers/nodeProblems');
-  const verdict = await gradeFillInBlankCode(nodeRunner, snapshot, model.displayProgramTemplate);
-  if (verdict.status !== 'correct') throw new Error('The original answer did not reach the restored target');
-  expect(
-    await caller.submitExercise({
-      ...location,
-      problemFormat: 'bugFix',
-      sessionId: resumed.sessionId,
-      code: model.displayProgramTemplate,
-      status: verdict.status,
-    })
-  ).toBeUndefined();
-});
-
 test('preparing a challenge writes no row and parallel confirmations return one session', async () => {
   const input = { ...location, problemFormat: 'bugFix' as const };
-  expect(await caller.startExercise(input)).toMatchObject({ status: 'generate' });
+  expect(await caller.startExercise({ ...generating, ...input })).toMatchObject({ status: 'generate' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([]);
   const [first, second] = await Promise.all([start(input), start(input)]);
   expect(first).toEqual(second);
@@ -343,23 +274,25 @@ test('preparing a challenge writes no row and parallel confirmations return one 
 
 test('confirmation checks the user again and Next checks whether the predecessor was ended', async () => {
   const input = { ...location, problemFormat: 'fillInBlank' as const };
-  const offer = await caller.startExercise(input);
+  const offer = await caller.startExercise({ ...generating, ...input });
   if (!('status' in offer) || offer.status !== 'generate') throw new Error('Expected a new offer');
   const { generateConfirmation } = await import('../../src/problems/generation/confirm');
   const confirmation = generateConfirmation(offer)!;
   auth.userId = 'other';
-  await expect(caller.startExercise({ ...input, confirmation })).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(caller.startExercise({ ...generating, ...input, confirmation })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([]);
   auth.userId = 'generated-student';
-  const first = displaySchema.parse(await caller.startExercise({ ...input, confirmation }));
+  const first = displaySchema.parse(await caller.startExercise({ ...generating, ...input, confirmation }));
   const previous = { ...input, sessionId: first.sessionId };
   await caller.submitExercise({ ...previous, code: 'class Main {}', status: 'correct' });
-  const successorOffer = await caller.nextExercise(previous);
+  const successorOffer = await caller.nextExercise({ ...generating, ...previous });
   if (!('status' in successorOffer) || successorOffer.status !== 'generate')
     throw new Error('Expected a successor offer');
   await caller.endExercise(previous);
   await expect(
-    caller.nextExercise({ ...previous, confirmation: generateConfirmation(successorOffer) })
+    caller.nextExercise({ ...generating, ...previous, confirmation: generateConfirmation(successorOffer) })
   ).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([{ id: first.sessionId }]);
 });

@@ -4,12 +4,12 @@ const prefix = 'trace-dojo:java-draft:';
 const sourceLimit = 100_000;
 const contextSchema = z.object({
   userId: z.string().min(1),
-  mode: z.enum(['ordinary', 'challenge']),
+  // Part of every stored draft's key: dropping it would orphan drafts saved before.
+  mode: z.literal('challenge'),
   courseId: z.string(),
   lectureId: z.string(),
   problemId: z.string(),
   sessionId: z.number(),
-  seed: z.string().optional(),
   problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
 });
 const draftSchema = z.object({

@@ -11,7 +11,7 @@ import { SyntaxHighlighter } from './SyntaxHighlighter';
 import { TraceViewer } from './TraceViewer';
 
 export interface RegularProblemView {
-  problemType: Exclude<ProblemType, 'fillInBlank'>;
+  problemType: ProblemType;
   currentTraceItemIndex: number;
   previousTraceItemIndex: number;
   currentVariables: TraceItemVariable;
@@ -106,7 +106,7 @@ export const RegularProblemPresentation: React.FC<Props> = ({
 
 export const deriveRegularProblemView = (
   problem: InstantiatedProblem,
-  problemType: Exclude<ProblemType, 'fillInBlank'>,
+  problemType: ProblemType,
   traceItemIndex: number,
   adminPreviousIndex = false
 ): RegularProblemView => {
@@ -141,7 +141,7 @@ export const deriveRegularProblemView = (
 };
 
 const getInitialVariables = (
-  problemType: Exclude<ProblemType, 'fillInBlank'>,
+  problemType: ProblemType,
   traceItems: InstantiatedProblem['traceItems'],
   previousIndex: number,
   currentIndex: number,
