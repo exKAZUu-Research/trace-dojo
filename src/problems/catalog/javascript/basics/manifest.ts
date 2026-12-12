@@ -8,7 +8,7 @@ export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
     title: 'JavaScript 基礎',
     language: 'javascript',
     problemIdPrefix: 'javascriptBasics-',
-    mainDefaults: { title: 'withFormat', seed: 'exerciseId' },
+    mainDefaults: { title: 'original', seed: 'exerciseId' },
     linkAvailability: 'always',
     challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
