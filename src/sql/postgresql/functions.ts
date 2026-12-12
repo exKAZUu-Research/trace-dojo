@@ -20,10 +20,11 @@ export const postgresqlFunctions: SqlFunctions = {
   ...postgresqlDateFunctions,
   // `round(double precision)` rounds half to even; `round(numeric, n)` rounds half away from zero.
   ROUND: strict(1, 2, ([value, places], context, kinds) => {
-    if (typeof value === 'number' && places === undefined) return roundHalfEven(value);
+    if (typeof value === 'number') return places === undefined ? roundHalfEven(value) : noPlacesForFloat('round');
     return standardScalar('ROUND').call(thunks([value, places]), context, kinds);
   }),
   TRUNC: strict(1, 2, ([value, places]) => {
+    if (typeof value === 'number' && places !== undefined) noPlacesForFloat('trunc');
     const number = numberOf(value);
     if (typeof number === 'bigint' && places === undefined) return number;
     const digits = places === undefined ? 0 : integerOf(places);
@@ -170,6 +171,11 @@ export const postgresqlFunctions: SqlFunctions = {
     true
   ),
 };
+
+/** PostgreSQL has `round` and `trunc` with places only for `numeric`, as learners meet when rounding an `AVG` of floats. */
+function noPlacesForFloat(name: string): never {
+  throw new SqlRuntimeError(`関数 ${name}(double precision, integer) はありません。numeric に変換してください。`);
+}
 
 function thunks(values: readonly (SqlValue | undefined)[]): (() => SqlValue)[] {
   return values.filter((value) => value !== undefined).map((value) => () => value);
