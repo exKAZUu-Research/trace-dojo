@@ -847,7 +847,8 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
   if (!features.allows('linearTypes'))
     throw syntaxError(spanOf(fn), '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
   if (!node) return { kind: 'one' };
-  const inner = namedChildren(node)[0];
+  let inner = namedChildren(node)[0];
+  while (inner?.type === 'parens' && inner.lastChild?.type !== '#)') inner = required(inner, 'type');
   const text = inner?.text.trim() ?? '';
   if (text === '1' || text === 'One') return { kind: 'one' };
   if (text === 'Many') return { kind: 'many' };
