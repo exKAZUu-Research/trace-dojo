@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import { db } from '@/infrastructures/database';
-import { logger } from '@/infrastructures/pino';
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import { getMainEntry } from '@/problems/problemData';
 import type { CourseId, ProblemId } from '@/problems/problemData';
@@ -16,38 +15,44 @@ const ProblemPage: MyAuthorizedNextPageOrLayout<{
   lectureId: string;
   problemId: ProblemId;
 }> = async ({ params, session }) => {
-  const entry = getMainEntry(params.courseId, params.lectureId, params.problemId) ?? notFound();
-  let incompleteProblemSession = await db.query.problemSessions.findFirst({
-    where: {
-      ...getLearningPeriodFilter(),
-      userId: session.superTokensUserId,
-      courseId: params.courseId,
-      lectureId: params.lectureId,
-      problemId: params.problemId,
-      completedAt: { isNull: true },
-    },
+  const mainEntry = getMainEntry(params.courseId, params.lectureId, params.problemId) ?? notFound();
+  const { courseId, lectureId, problemId } = params;
+  const identity = { courseId, lectureId, problemId, userId: session.superTokensUserId };
+  const incompleteProblemSession = db.transaction((tx) => {
+    const existing = tx.query.problemSessions
+      .findFirst({
+        where: { ...identity, ...getLearningPeriodFilter(), completedAt: { isNull: true } },
+      })
+      .sync();
+    if (existing) return existing;
+    const { format } = mainEntry;
+    return tx
+      .insert(problemSessions)
+      .values({
+        ...identity,
+        problemType: format === 'regular' ? 'executionResult' : format,
+        problemVariablesSeed: mainEntry.seed ?? Date.now().toString(),
+        traceItemIndex: 0,
+      })
+      .returning()
+      .get()!;
   });
-  incompleteProblemSession ??= db
-    .insert(problemSessions)
-    .values({
-      userId: session.superTokensUserId,
-      courseId: params.courseId,
-      lectureId: params.lectureId,
-      problemId: params.problemId,
-      problemVariablesSeed: entry.seed ?? Date.now().toString(),
-      problemType: 'executionResult',
-      traceItemIndex: 0,
-    })
-    .returning()
-    .get()!;
-  logger.debug('incompleteProblemSession: %o', incompleteProblemSession);
+  const lastSubmission =
+    mainEntry.format !== 'regular'
+      ? await db.query.problemSubmissions.findFirst({
+          where: { sessionId: incompleteProblemSession.id },
+          columns: { code: true },
+          orderBy: { id: 'desc' },
+        })
+      : undefined;
 
   return (
     <ProblemPageOnClient
       key={incompleteProblemSession.id}
-      programTemplate={entry.program}
       initialProblemSession={incompleteProblemSession}
-      userId={session.superTokensUserId}
+      mainEntry={mainEntry}
+      lastSubmittedCode={lastSubmission?.code ?? undefined}
+      userId={identity.userId}
     />
   );
 };

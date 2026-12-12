@@ -243,7 +243,7 @@ const ExerciseHeader: React.FC<{
   <ProblemPageHeader
     courseId={courseId as CourseId}
     lectureId={lectureId}
-    {...(mode === 'practice'
+    {...(mode === 'practice' && practiceIdToDefinition[problemId]
       ? { title: practiceIdToDefinition[problemId].title }
       : { problemId: problemId as ProblemId })}
     actions={actions}

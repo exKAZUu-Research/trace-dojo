@@ -11,6 +11,8 @@ The resolver prefixes each key with the course's `problemIdPrefix` to produce a 
 
 The Java courses use `publishedRegularFor(problems)` to publish each ordinary assignment under its key and show its original title. A new assignment attempt gets its own seed. Reopening an unfinished attempt keeps its seed and trace position. An explicit item seed is fixed across attempts.
 
+To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` from `mainItemsFor(problems)` in the lecture's `main` list. The browser worker uses the source, the session seed and the lecture selectors to prepare the exercise. The first accepted result saves the program and judging target in `ProblemSession.generatedProblem`. Reopening the assignment restores that snapshot even after the source changes. The editor restores a matching local draft or the last submitted code. Submissions count toward ordinary progress in `ProblemSubmission`.
+
 ## Practice and challenges
 
 The universities share the same dedicated challenge list across all three formats within each lecture. The checking course uses its main sources for challenges. Practice has a separate list of ordinary tracing problems.
@@ -23,7 +25,7 @@ The candidate contracts are documented beside `rules` in `src/problems/generatio
 
 Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs without a turtle at the end cannot serve as generated exercises, because grading compares only the final board and turtles. Neither can programs that fail compilation, exceed execution limits, or terminate with an uncaught exception. Of the latter, only programs that intentionally end with an uncaught exception can still serve as ordinary tracing problems; compilation failures and execution-limit failures cannot be traced.
 
-The browser worker generates a new challenge from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
+The browser worker generates a new practice or challenge exercise from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated practice and challenge sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
 
 ## Trace annotations
 

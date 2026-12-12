@@ -1,17 +1,27 @@
 import { TRPCError } from '@trpc/server';
-import { and, eq, gte, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
-import { getMainEntry } from '@/problems/problemData';
-import { isTraceProblemType } from '@/types';
+import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
+import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
+import { generatedProblemSchema } from '@/problems/generation/snapshot';
 
 import { problemSessions, problemSubmissions } from '../../../../db/schema';
 import { db } from '../../database';
 import { authorize } from '../middlewares';
 import { procedure, router } from '../trpc';
 import { exerciseProcedures } from './exercises';
+import {
+  checkGeneratedIdentity,
+  ownedOrdinarySession,
+  sessionEntry,
+  storedSnapshot,
+  validMode,
+} from './ordinarySessions';
+
+const generatedIdentity = z.object({ problemId: z.string().min(1), problemFormat: z.enum(['fillInBlank', 'bugFix']) });
 
 export const backendRouter = router({
   ...exerciseProcedures,
@@ -30,44 +40,48 @@ export const backendRouter = router({
         incrementalElapsedMilliseconds: z.number().nonnegative().optional(),
       })
     )
-    .mutation(async ({ ctx, input: { id, incrementalElapsedMilliseconds, ...data } }) => {
-      if (data.problemType === 'step' && data.traceItemIndex === 0) {
-        throw new TRPCError({ code: 'BAD_REQUEST' });
-      }
-
-      const ownedSession = await db.query.problemSessions.findFirst({
-        where: { id, userId: ctx.session.superTokensUserId, ...getLearningPeriodFilter() },
+    .mutation(({ ctx, input: { id, incrementalElapsedMilliseconds, ...data } }) => {
+      const now = new Date();
+      const updated = db.transaction((tx) => {
+        const session = ownedOrdinarySession(tx, id, ctx.session.superTokensUserId, now);
+        const entry = sessionEntry(session);
+        const type = data.problemType ?? session.problemType;
+        const index = data.traceItemIndex ?? session.traceItemIndex;
+        if (type === 'step' && index === 0) throw new TRPCError({ code: 'BAD_REQUEST' });
+        if (!validMode(entry.format, type) || (type !== 'step' && index !== 0))
+          throw new TRPCError({ code: 'BAD_REQUEST' });
+        return tx
+          .update(problemSessions)
+          .set({
+            ...data,
+            updatedAt: now,
+            elapsedMilliseconds: incrementalElapsedMilliseconds
+              ? sql`${problemSessions.elapsedMilliseconds} + ${incrementalElapsedMilliseconds}`
+              : undefined,
+          })
+          .where(eq(problemSessions.id, id))
+          .returning()
+          .get()!;
       });
-      if (!ownedSession) throw new TRPCError({ code: 'NOT_FOUND' });
-      if (
-        !getMainEntry(ownedSession.courseId, ownedSession.lectureId, ownedSession.problemId) ||
-        !isTraceProblemType(ownedSession.problemType)
-      )
-        throw new TRPCError({ code: 'BAD_REQUEST' });
-      const start = getLearningPeriodFilter().createdAt?.gte;
-      const problemSession = db
-        .update(problemSessions)
-        .set({
-          ...data,
-          updatedAt: new Date(),
-          elapsedMilliseconds: incrementalElapsedMilliseconds
-            ? sql`${problemSessions.elapsedMilliseconds} + ${incrementalElapsedMilliseconds}`
-            : undefined,
-        })
-        .where(
-          and(
-            eq(problemSessions.id, id),
-            eq(problemSessions.userId, ctx.session.superTokensUserId),
-            start ? gte(problemSessions.createdAt, start) : undefined
-          )
-        )
-        .returning()
-        .get();
-      if (!problemSession) throw new TRPCError({ code: 'NOT_FOUND' });
       revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
-      console.log(`revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');`);
-      return problemSession;
+      return updated;
     }),
+
+  admitGeneratedProblem: procedure
+    .use(authorize)
+    .input(generatedIdentity.extend({ sessionId: z.number().int().positive(), snapshot: generatedProblemSchema }))
+    .mutation(({ ctx, input }) =>
+      db.transaction((tx) => {
+        const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, new Date());
+        checkGeneratedIdentity(session, sessionEntry(session).format, input);
+        if (session.generatedProblem !== null) return storedSnapshot(session);
+        tx.update(problemSessions)
+          .set({ generatedProblem: JSON.stringify(input.snapshot) })
+          .where(eq(problemSessions.id, session.id))
+          .run();
+        return input.snapshot;
+      })
+    ),
 
   createProblemSubmission: procedure
     .use(authorize)
@@ -81,20 +95,15 @@ export const backendRouter = router({
         isCompleted: z.boolean(),
       })
     )
-    .mutation(async ({ ctx, input }) => {
+    .mutation(({ ctx, input }) => {
       const receivedAt = new Date();
       db.transaction((tx) => {
-        const session = tx.query.problemSessions
-          .findFirst({
-            where: { id: input.sessionId, ...getLearningPeriodFilter(receivedAt) },
-          })
-          .sync();
-        if (!session) throw new TRPCError({ code: 'NOT_FOUND' });
-        if (session.userId !== ctx.session.superTokensUserId) throw new TRPCError({ code: 'UNAUTHORIZED' });
-
+        const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
+        const entry = sessionEntry(session);
         if (
-          !getMainEntry(session.courseId, session.lectureId, session.problemId) ||
-          !isTraceProblemType(session.problemType)
+          entry.format !== 'regular' ||
+          input.problemType !== session.problemType ||
+          input.traceItemIndex !== session.traceItemIndex
         )
           throw new TRPCError({ code: 'BAD_REQUEST' });
 
@@ -119,6 +128,42 @@ export const backendRouter = router({
           .run();
       });
       revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
+    }),
+
+  createFillInBlankSubmission: procedure
+    .use(authorize)
+    .input(
+      generatedIdentity.extend({
+        sessionId: z.number().int().positive(),
+        code: z.string().min(1).max(MAX_JAVA_PROGRAM_LENGTH),
+        elapsedMilliseconds: z.number().nonnegative(),
+        isCorrect: z.boolean(),
+      })
+    )
+    .mutation(({ ctx, input }) => {
+      const receivedAt = new Date();
+      db.transaction((tx) => {
+        const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
+        const entry = sessionEntry(session);
+        checkGeneratedIdentity(session, entry.format, input);
+        storedSnapshot(session);
+        if (session.completedAt) throw new TRPCError({ code: 'CONFLICT' });
+        tx.insert(problemSubmissions)
+          .values({
+            sessionId: session.id,
+            problemType: session.problemType,
+            traceItemIndex: session.traceItemIndex,
+            elapsedMilliseconds: input.elapsedMilliseconds,
+            isCorrect: input.isCorrect,
+            code: input.code,
+            gradingStage: GRADING_STAGE,
+          })
+          .run();
+        if (input.isCorrect) {
+          tx.update(problemSessions).set({ completedAt: receivedAt }).where(eq(problemSessions.id, session.id)).run();
+        }
+      });
+      if (input.isCorrect) revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
     }),
 
   countIncorrectSubmissions: procedure

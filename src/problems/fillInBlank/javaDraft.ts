@@ -4,12 +4,12 @@ const prefix = 'trace-dojo:java-draft:';
 const sourceLimit = 100_000;
 const contextSchema = z.object({
   userId: z.string().min(1),
-  // Part of every stored draft's key: dropping it would orphan drafts saved before.
-  mode: z.literal('challenge'),
+  mode: z.enum(['ordinary', 'challenge', 'practice']),
   courseId: z.string(),
   lectureId: z.string(),
   problemId: z.string(),
   sessionId: z.number(),
+  seed: z.string().optional(),
   problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
 });
 const draftSchema = z.object({
@@ -29,24 +29,34 @@ export function javaDraftKey(context: JavaDraftContext): string {
   return prefix + JSON.stringify(contextSchema.parse(context));
 }
 
-export function restoreJavaDraft(key: string, baseline: string, completed: boolean): JavaDraftRestoration {
+export function restoreJavaDraft(
+  key: string,
+  baseline: string,
+  completed: boolean,
+  lastSubmittedCode = baseline
+): JavaDraftRestoration {
   if (completed) return { code: baseline, failed: !removeJavaDraft(key) };
   try {
     const raw = localStorage.getItem(key);
-    if (raw === null) return { code: baseline, failed: false };
+    if (raw === null) return { code: lastSubmittedCode, failed: false };
     const draft = parseDraft(raw);
     if (!draft || javaDraftKey(draft.context) !== key || trimLineEnds(draft.baseline) !== trimLineEnds(baseline)) {
-      return { code: baseline, failed: !removeJavaDraft(key) };
+      return { code: lastSubmittedCode, failed: !removeJavaDraft(key) };
     }
     return { code: draft.code, failed: false };
   } catch {
-    return { code: baseline, failed: true };
+    return { code: lastSubmittedCode, failed: true };
   }
 }
 
-export function saveJavaDraft(context: JavaDraftContext, baseline: string, code: string): boolean {
+export function saveJavaDraft(
+  context: JavaDraftContext,
+  baseline: string,
+  code: string,
+  lastSubmittedCode = baseline
+): boolean {
   const key = javaDraftKey(context);
-  if (code === baseline) return removeJavaDraft(key);
+  if (code === lastSubmittedCode) return removeJavaDraft(key);
   if (code.length > sourceLimit || baseline.length > sourceLimit) return false;
   try {
     localStorage.setItem(key, JSON.stringify({ version: 1, context, baseline, code, writtenAt: Date.now() }));

@@ -63,7 +63,7 @@ test('published links retain their source and seed after reordering and adding a
   const { availableFormats } =
     await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/exerciseFormats');
   expect(availableFormats('fixture', 'lines', 'challenge')).toEqual(['bugFix']);
-  expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular']);
+  expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular', 'fillInBlank']);
 });
 
 test('only a regular item can publish its own source ID', async () => {

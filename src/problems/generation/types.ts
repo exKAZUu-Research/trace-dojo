@@ -62,3 +62,12 @@ export interface GenerationAdapter<T> {
   /** Whether some edit of a source could change this final state, so that grading against it tests the learner. */
   isJudgeable: (target: T) => boolean;
 }
+
+export interface MainGenerationInput {
+  kind: 'main';
+  language: 'java' | 'javascript';
+  programTemplate: string;
+  format: ChallengeFormat;
+  selectors: readonly Selector[];
+  seed: string;
+}

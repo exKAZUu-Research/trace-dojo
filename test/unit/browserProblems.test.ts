@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
 import { challengeBases } from '../../src/problems/catalog/java/definitions';
+import type { MainGenerationInput } from '../../src/problems/generation/types';
+import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { practiceDefinitions } from '../../src/problems/practice/definitions';
 import { problemIdToProgram } from '../../src/problems/problemData';
 import { browserEngines, openBrowserInterpreterPage } from '../helpers/browserInterpreterSession';
@@ -10,6 +12,57 @@ import { type ProblemJob, runProblemJob } from '../helpers/problemJobs';
 const JOBS_PER_MESSAGE = 100;
 
 describe.each(browserEngines)('%s', (engine) => {
+  test('ordinary Java entries use their template, seed and lecture selectors in the generation worker', async () => {
+    const programTemplate = `public class Main {
+    public static void main(String[] args) {
+        Turtle t = new Turtle(<1-3>, 2);
+        t.前に進む();
+        t.右を向く();
+    }
+}`;
+    const session = await openBrowserInterpreterPage(
+      'test/helpers/browserProblemPage.ts',
+      'generateMainProblem',
+      engine
+    );
+    try {
+      const generate = (input: MainGenerationInput): ReturnType<typeof globalThis.generateMainProblem> =>
+        session.page.evaluate((request) => globalThis.generateMainProblem(request), input);
+      for (const format of ['fillInBlank', 'bugFix'] as const) {
+        const request: MainGenerationInput = {
+          kind: 'main',
+          language: 'java',
+          programTemplate,
+          seed: `fixture-${format}`,
+          selectors: ['call'],
+          format,
+        };
+        const canonical = await instantiateTemplate(nodeRunner, programTemplate, request.seed);
+        const exercise = await generate(request);
+        if (!exercise) throw new Error(`Missing ${format} Java exercise`);
+        expect(exercise).toMatchObject({ finalBoard: canonical.finalBoard, finalTurtles: canonical.finalTurtles });
+        expect(await generate(request)).toEqual(exercise);
+        expect(await generate({ ...request, selectors: [] })).toBeUndefined();
+        const grade = (code: string): ReturnType<typeof globalThis.gradeJavaAnswer> =>
+          session.page.evaluate(({ target, code }) => globalThis.gradeJavaAnswer(target, code), {
+            target: exercise,
+            code,
+          });
+        if (format === 'fillInBlank') {
+          const parts = exercise.displayProgram.split('【1】');
+          expect(parts).toHaveLength(2);
+          expect(canonical.displayProgram.startsWith(parts[0])).toBe(true);
+          expect(canonical.displayProgram.endsWith(parts[1])).toBe(true);
+        } else {
+          await expect(grade(exercise.displayProgram)).resolves.toMatchObject({ status: 'incorrect' });
+        }
+        await expect(grade(canonical.displayProgram)).resolves.toMatchObject({ status: 'correct' });
+      }
+    } finally {
+      await session.close();
+    }
+  }, 60_000);
+
   test('generates every problem and runs every model program as Node.js does', async () => {
     const jobs = productJobs();
     const expected = [];
