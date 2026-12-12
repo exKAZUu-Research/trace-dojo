@@ -766,7 +766,6 @@ export class Converter extends ExpressionConverter {
   }
 
   // code-gauge-allow functionNcss -- One case per kind of statement node in the grammar.
-  // code-gauge-allow functionCognitiveComplexity -- Unsupported statement forms are rejected alongside their supported alternatives.
   convertStatement(node: Node): Statement {
     const position = positionOf(node);
     const parts = namedChildren(node);

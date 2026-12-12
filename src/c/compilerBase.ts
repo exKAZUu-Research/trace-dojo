@@ -613,7 +613,6 @@ export abstract class CompilerBase {
     if (param.specifiers.storage && param.specifiers.storage !== 'register') {
       this.error(param.row, '引数に記憶域の指定（static など）は書けません。');
     }
-    if (param.specifiers.isInline) this.error(param.row, '引数に inline は指定できません。');
     const previous = this.inParameter;
     this.inParameter = true;
     let declared: ReturnType<CompilerBase['declaredType']>;

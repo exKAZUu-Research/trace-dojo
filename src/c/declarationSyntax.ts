@@ -33,10 +33,7 @@ function validateTypedefSpecifiers(node: Node): void {
   for (const child of node.children) {
     if (child.type === 'comment') continue;
     if (child.type === '__extension__' && prefix) continue;
-    if (
-      child.type === '__extension__' ||
-      (child.type === 'type_qualifier' && ['noreturn', '_Noreturn'].includes(child.text))
-    )
+    if (child.type === '__extension__')
       throw new CSyntaxError(child, `typedef のこの位置には ${child.text} を書けません。`);
     prefix = false;
   }
