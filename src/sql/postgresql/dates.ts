@@ -580,6 +580,9 @@ function isDateValue(value: Exclude<SqlValue, null>): boolean {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
 }
 
+/** `NOW()` and `CURRENT_TIMESTAMP`: a `timestamp with time zone` in the session's zone, UTC, which shows as `+00`. */
+const currentTimestamp = strict(0, 0, (_args, context) => `${context.now}+00`, 'timestamp');
+
 /** PostgreSQL's functions of dates, timestamps and intervals. */
 export const postgresqlDateFunctions: SqlFunctions = {
   EXTRACT: strict(2, 2, ([field, value]) => {
@@ -600,7 +603,11 @@ export const postgresqlDateFunctions: SqlFunctions = {
     'timestamp'
   ),
   AGE: strict(2, 2, ([to, from]) => intervalText(age(readDateTime(to), readDateTime(from))), INTERVAL_KIND),
-  NOW: strict(0, 0, (_args, context) => `${context.now}+00`, 'timestamp'),
+  NOW: currentTimestamp,
+  CURRENT_TIMESTAMP: currentTimestamp,
+  CURRENT_TIME: strict(0, 0, () => {
+    throw unsupported('CURRENT_TIME（time with time zone 型）');
+  }),
   TO_CHAR: strict(2, 2, ([value, format]) => {
     if (typeof value !== 'string') throw unsupported('数の TO_CHAR');
     return formatDate(readDateTime(value), postgresqlText(format));
