@@ -1,7 +1,7 @@
 import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 
 import type { Checker } from './checker';
-import { checkOverloadOptionality, checkTypeMemberDuplicates } from './declarations';
+import { checkMethodOverloadConsistency, checkTypeMemberDuplicates } from './declarations';
 import { checkDuplicateIndexSignatures, checkIndexConformance } from './indexConformance';
 import { importTypeMemberChain, isImportTypeCall } from './namespaces';
 import { isStandaloneTypeReference, named } from './syntax';
@@ -32,7 +32,7 @@ function checkTypeNode(c: Checker, node: TreeNode): void {
     c.typeNodes.checkDeferredReferenceArguments(c.typeNodes.typeFromNode(node));
   if (node.type !== 'object_type') return;
   checkTypeMemberDuplicates(c, node);
-  checkOverloadOptionality(c, node);
+  checkMethodOverloadConsistency(c, node);
   checkDuplicateIndexSignatures(c, named(node));
   const type = c.typeNodes.typeFromNode(node);
   if (type.kind === 'object') checkIndexConformance(c, type.resolve(), { bodies: [node] });

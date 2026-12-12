@@ -624,7 +624,7 @@ export class ClassChecker {
     }
   }
 
-  private visibilityOf(member: TreeNode): Property['visibility'] {
+  visibilityOf(member: TreeNode): Property['visibility'] {
     const modifier = member.namedChildren.find((child) => child?.type === 'accessibility_modifier');
     return (modifier?.text as Property['visibility'] | undefined) ?? 'public';
   }

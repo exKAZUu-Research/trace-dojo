@@ -13,7 +13,7 @@ import type { Checker } from './checker';
 import { checkConstraintDeclarations } from './circularConstraints';
 import {
   checkInheritedPropertiesAreIdentical,
-  checkOverloadOptionality,
+  checkMethodOverloadConsistency,
   checkTypeMemberDuplicates,
 } from './declarations';
 import { FlowState, isUnit, type State } from './flow';
@@ -438,7 +438,7 @@ export class StatementChecker {
     const body = node.childForFieldName('body');
     if (body) {
       checkTypeMemberDuplicates(this.c, body);
-      checkOverloadOptionality(this.c, body);
+      checkMethodOverloadConsistency(this.c, body);
     }
     this.c.signatures.typeParametersOf(node);
     const type = this.c.typeNodes.declaredTypeOf(symbol);

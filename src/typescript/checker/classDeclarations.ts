@@ -3,7 +3,7 @@ import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 import { isAmbient } from '../namespaceInstantiation';
 import { checkAmbientInitializer } from './ambientDeclarations';
 import type { Checker } from './checker';
-import { checkDuplicateMembers, checkOverloadOptionality, memberName } from './declarations';
+import { checkDuplicateMembers, checkMethodOverloadConsistency, memberName } from './declarations';
 import { checkDecorators } from './decoratorChecks';
 import { FlowState, propertyReferenceKey, type State } from './flow';
 import { checkIndexConformance } from './indexConformance';
@@ -45,7 +45,7 @@ export class ClassDeclarationChecker {
     const members = body ? named(body) : [];
     if (body) {
       checkDuplicateMembers(this.c, body);
-      checkOverloadOptionality(this.c, body);
+      checkMethodOverloadConsistency(this.c, body);
     }
     this.resolveMemberTypes(node, info);
     const ctor = this.c.classes.constructorNode(node);
