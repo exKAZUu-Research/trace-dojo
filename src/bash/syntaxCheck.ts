@@ -4,9 +4,10 @@
  * GNU Bash Reference Manual §3.2–3.4. Owns syntax diagnostics, contextual literal-quote offsets, deferred backquote
  * diagnostics, and deferred balanced arithmetic/subscript spans in one pass for tree-sitter CST conversion.
  */
-import type { Node, Parser } from '@willbooster/web-tree-sitter';
+import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
+import type { LanguageParser } from '../interpreter/treeSitter';
 import { skipSubscript } from './arithmetic';
 import type { BackquoteSyntaxError } from './ast';
 import { parseConditional, trailingLineToken } from './conditionalSyntax';
@@ -54,7 +55,7 @@ export interface AnalyzedBashSource {
 }
 
 /** Validates `source` and builds the single source-aware span and deferred-error map for `Converter`. */
-export function analyzeBashSource(parser: Parser, source: string, initialExtglob = false): AnalyzedBashSource {
+export function analyzeBashSource(parser: LanguageParser, source: string, initialExtglob = false): AnalyzedBashSource {
   const checked = checkBashSyntax(source, initialExtglob);
   if (checked.error && checked.error !== 'unknown') {
     throw new CompileError([{ row: checked.error.row, message: syntaxErrorMessage(checked.error.text) }]);
@@ -294,7 +295,7 @@ function applySourceNormalizations(
 }
 
 function resolveDeferredArithmeticRegions(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   originalSource: string,
   regions: readonly DeferredRegion[]

@@ -8,16 +8,18 @@ import type { DisplayNode, TraceItemVariable } from '../problems/trace';
 import type { CompiledProgram } from './compiler';
 import { runProgram } from './execute';
 import { charToString } from './format';
-import { compileKotlin, getLibrary, libraryExceptions } from './library';
-import { parseKotlin } from './parse';
+import { compileKotlinSource, getLibrary, libraryExceptions } from './library';
+import { traceShapeOf } from './natives/registry';
 import { UNSIGNED_ARRAYS } from './prelude/arrays';
-import { type Frame, Runtime, UNASSIGNED } from './runtime';
-import type { ClassSymbol, PropertySymbol } from './symbols';
+import { currentUserFrame, type Frame, Runtime, UNASSIGNED } from './runtime';
+import { type ClassSymbol, isTraceConstant, type PropertySymbol } from './symbols';
 import { type KType, resolved } from './types';
 import { Boxed, Cell, indexedItems, KObject, type PrimitiveKind, type Value } from './values';
 
+type SnapshotVariables = Pick<TraceVariables, 'vars'> & Partial<Pick<TraceVariables, 'referenceVars'>>;
+
 export function traceKotlinProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
-  const compiled = compileKotlin(parseKotlin(program), {
+  const compiled = compileKotlinSource(program, input?.kotlinSources, {
     atomicRows: new Set(trace.atomicAnnotations.keys()),
     recordsSteps: true,
   });
@@ -25,9 +27,11 @@ export function traceKotlinProgram(program: string, trace: TraceOptions, input?:
   const snapshotter = new Snapshotter(runtime, compiled);
   return recordTrace(runtime, {
     isAtomic: (frame) => frame.info.isAtomic,
+    currentFrame: (frames) => runtime.steppingFrame ?? currentUserFrame(frames),
     variablesOf: (frame) => snapshotter.variablesOf(frame, true),
+    scalarVarsOf: (frame) => snapshotter.variablesOf(frame, true, false).vars,
     run: (keepFinalVars) =>
-      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false).vars)),
+      runProgram(runtime, compiled, (frame) => keepFinalVars(snapshotter.variablesOf(frame, false, false).vars)),
   });
 }
 
@@ -43,9 +47,11 @@ class Snapshotter {
    * steps also show the variables and `this` of the function that created it, as the JVM inlines `repeat` and `forEach`
    * bodies into that function; the lambda's own variables shadow them.
    */
-  variablesOf(frame: Frame, withContext: boolean): TraceVariables {
-    const { variables, shown } = this.frameVariables(frame);
-    if (!withContext) return variables;
+  variablesOf(frame: Frame, withContext: boolean, withReferences = true): TraceVariables {
+    const result: TraceVariables = { vars: {}, referenceVars: {} };
+    const variables = withReferences ? result : { vars: result.vars };
+    const shown = this.frameVariables(frame, variables);
+    if (!withContext) return result;
     const thisFrame = enclosingFrames(frame).find((each) => each.info.showsThis);
     if (thisFrame?.thisValue instanceof KObject) addThis(variables, thisFrame.thisValue);
     for (const global of this.program.globals) {
@@ -53,7 +59,7 @@ class Snapshotter {
       addVariable(variables, global.name, this.runtime.globals[global.slot], global.type);
     }
     for (const object of this.program.objects) this.addObject(variables, object);
-    return variables;
+    return result;
   }
 
   /**
@@ -62,14 +68,13 @@ class Snapshotter {
    * it captured and a captured variable before an enclosing frame's of the same name. Farther frames' variables come
    * first in the display.
    */
-  private frameVariables(frame: Frame): { variables: TraceVariables; shown: Set<string> } {
+  private frameVariables(frame: Frame, variables: SnapshotVariables): Set<string> {
     const shown = new Set<string>();
     const levels = enclosingFrames(frame, this.runtime.frames).map((each) =>
       this.bindingsOf(each).filter(({ name }) => !shown.has(name) && shown.add(name))
     );
-    const variables: TraceVariables = { vars: {}, referenceVars: {} };
     for (const { name, value, type } of levels.toReversed().flat()) addVariable(variables, name, value, type);
-    return { variables, shown };
+    return shown;
   }
 
   /**
@@ -114,11 +119,11 @@ class Snapshotter {
    * The properties of an object or companion object, which exist from the start for learners, as Java's static fields
    * do: before the object is created, they show the values their constant initializers give them.
    */
-  private addObject(variables: TraceVariables, object: ClassSymbol): void {
+  private addObject(variables: SnapshotVariables, object: ClassSymbol): void {
     const instance = this.runtime.objects.get(object);
     const owner = object.kind === 'companion' && object.outer ? object.outer.name : object.name;
     for (const property of object.ownFields) {
-      if (!property.isVar && property.constantInitializer !== undefined) continue;
+      if (isTraceConstant(property)) continue;
       const value = instance ? instance.fields[property.slot as number] : property.constantInitializer;
       addVariable(variables, `${owner}.${property.name}`, value, property.type as KType);
     }
@@ -138,24 +143,25 @@ function enclosingFrames(frame: Frame, running?: readonly Frame[]): Frame[] {
   return frames;
 }
 
-function addVariable(variables: TraceVariables, name: string, value: Value, type: KType): void {
+function addVariable(variables: SnapshotVariables, name: string, value: Value, type: KType): void {
   if (resolved(type).kind === 'function') return;
   if (value instanceof KObject && value.function) return;
   const scalar = typedScalar(value, type);
   if (scalar !== NOT_SCALAR) variables.vars[name] = scalar;
   // Arrays also appear as references so that learners can expand their elements.
-  if (scalar !== NOT_SCALAR && !isArray(value)) return;
+  if (!variables.referenceVars || (scalar !== NOT_SCALAR && !isArray(value))) return;
   const node = displayNodeOf(value, new Set());
   if (node) variables.referenceVars[name] = node;
 }
 
 /** The properties of the instance a method runs on, which Java's traces show as `this.x`. */
-function addThis(variables: TraceVariables, self: KObject): void {
+function addThis(variables: SnapshotVariables, self: KObject): void {
   for (const property of fieldsOf(self.cls)) {
     const value = self.fields[property.slot as number];
     const scalar = typedScalar(value, property.type as KType);
     if (scalar !== NOT_SCALAR) variables.vars[`this.${property.name}`] = scalar;
   }
+  if (!variables.referenceVars) return;
   const node = displayNodeOf(self, new Set());
   if (node) variables.referenceVars.this = node;
 }
@@ -294,7 +300,10 @@ function displayNodeOf(value: Value, seen: Set<unknown>): DisplayNode | undefine
 /** Lists, arrays, and sets show as arrays of their elements, and maps as objects keyed by their keys. */
 function collectionNodeOf(object: KObject, seen: Set<unknown>): DisplayNode | undefined {
   const kind = isArray(object) ? arrayElementKind(object) : undefined;
+  // A library class whose fields are how it is implemented declares what it shows as.
+  const shape = traceShapeOf(object);
   const items =
+    (shape?.kind === 'array' ? shape.items : undefined) ??
     indexedItems(object) ??
     (object.store && object.native?.isSet ? object.store.ordered().map((entry) => entry.key) : undefined);
   if (items && !object.cls.name.endsWith('Iterator')) {
@@ -305,11 +314,11 @@ function collectionNodeOf(object: KObject, seen: Set<unknown>): DisplayNode | un
     }
     return { kind: 'array', entries };
   }
-  if (!object.store) return undefined;
+  const mapEntries = shape?.kind === 'map' ? shape.entries : object.store?.ordered();
+  if (!mapEntries) return undefined;
   // Keys are the learner's strings, so they must not reach Object.prototype's setters, as `__proto__` would.
   const entries = Object.create(null) as Record<string, DisplayNode>;
-  for (const entry of object.store.ordered())
-    entries[keyText(entry.key, seen)] = displayNodeOf(entry.value, seen) ?? NULL_NODE;
+  for (const entry of mapEntries) entries[keyText(entry.key, seen)] = displayNodeOf(entry.value, seen) ?? NULL_NODE;
   return { kind: 'object', entries };
 }
 

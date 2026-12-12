@@ -1,9 +1,25 @@
-import type { Expression } from './ast';
-import { type Compiled, type Eval, isBareCallExpression } from './compilerBase';
+import type { Expression, ReferenceCall } from './ast';
+import { type Eval, isBareCallExpression } from './compilerBase';
 import { type Frame, MISSING } from './runtime';
 import type { FunctionSymbol } from './symbols';
-import { branchHint, determinedType, isSameType, soleLowerBound, withDeterminedVariables } from './typeRelations';
-import { hasOpenVariables, type KType, resolved, substitute, type Substitution } from './types';
+import {
+  branchHint,
+  commonSupertype,
+  determinedType,
+  isSameType,
+  soleLowerBound,
+  withDeterminedVariables,
+} from './typeRelations';
+import {
+  hasOpenVariables,
+  type KType,
+  nonNull,
+  nullable,
+  resolved,
+  substitute,
+  type Substitution,
+  type VariableType,
+} from './types';
 import type { KObject, Value } from './values';
 
 /** What the expected type of an argument needs of an attempt to call a candidate. */
@@ -30,7 +46,7 @@ export function firstAttempts<C, A>(levels: C[][], start: (candidate: C) => A | 
  */
 export function expectedArgumentType(
   attempts: ArgumentAttempt[],
-  compiledArgs: (Compiled | undefined)[],
+  compiledType: (index: number) => KType | undefined,
   index: number,
   argument: Expression,
   isOverloaded: boolean,
@@ -43,9 +59,9 @@ export function expectedArgumentType(
     .flatMap(
       (attempt) => attempt.mapping.find((indexes) => indexes.includes(index))?.filter((other) => other < index) ?? []
     )
-    .map((other) => compiledArgs[other])
+    .map(compiledType)
     .findLast((compiled) => compiled !== undefined);
-  return (sibling && branchHint(sibling.type, undefined, true)) ?? agreed;
+  return (sibling && branchHint(sibling, undefined, true)) ?? agreed;
 }
 
 export function siblingArguments(attempts: ArgumentAttempt[], index: number): number[] {
@@ -87,23 +103,28 @@ function agreedParameterType(
   return agreed;
 }
 
-export function argumentTypeHints(attempts: ArgumentAttempt[], argumentIndex: number): (KType | undefined)[] {
+export function argumentTypeHints(
+  attempts: ArgumentAttempt[],
+  argumentIndex: number,
+  joinLowerBounds = false
+): (KType | undefined)[] {
   return attempts.map((attempt) => {
     const paramIndex = attempt.mapping.findIndex((indexes) => indexes.includes(argumentIndex));
     const parameter = attempt.candidate.symbol.params[paramIndex];
     if (!parameter) return;
-    const inferred = hintSubstitution(attempt.substitution);
+    const inferred = hintSubstitution(attempt.substitution, joinLowerBounds);
     return withDeterminedVariables(substitute(parameter.type, inferred));
   });
 }
 
-function hintSubstitution(substitution: Substitution): Substitution {
+export function hintSubstitution(substitution: Substitution, joinLowerBounds: boolean): Substitution {
   const inferred = new Map(substitution);
   for (const [param, type] of inferred) {
     const actual = resolved(type);
     // kotlinc fixes a variable to its lowest proper bound, so `T` of `words.maxWith(...)` takes the receiver's element
     // type rather than an upper bound, such as `String?`, that the expected result type gives.
-    const hint = actual.kind === 'variable' ? (soleLowerBound(actual) ?? determinedType(actual)) : actual;
+    const lower = actual.kind === 'variable' && joinLowerBounds ? joinedLowerBound(actual) : undefined;
+    const hint = actual.kind === 'variable' ? (lower ?? soleLowerBound(actual) ?? determinedType(actual)) : actual;
     if (hint) inferred.set(param, hint);
   }
   for (const [param, type] of inferred) {
@@ -116,41 +137,72 @@ function hintSubstitution(substitution: Substitution): Substitution {
   return inferred;
 }
 
+function joinedLowerBound(type: VariableType): KType | undefined {
+  const bounds = type.variable.lower.map(resolved).filter((bound) => !hasOpenVariables(bound));
+  if (bounds.length === 0) return undefined;
+  const common = commonSupertype(bounds);
+  return type.definitelyNonNull ? nonNull(common) : type.nullable ? nullable(common) : common;
+}
+
 /** An argument's evaluation, by its index among the written arguments and the index of the parameter that takes it. */
 export interface ArgumentEvaluation {
   index: number;
   paramIndex: number;
+  expectedType: KType;
   eval: Eval;
   isSpread: boolean;
+  preparedSpread?: true;
+  referenceCall?: ReferenceCall;
 }
 
 /**
  * Evaluates the arguments in the order they are written into the values the parameters receive, collecting a vararg's
  * values into its array, while the values are held as temporaries for the garbage collector.
  */
+// code-gauge-allow functionCognitiveComplexity -- Direct and spread arguments are evaluated and rooted in source order.
+// code-gauge-allow functionNcss -- The argument loop and its GC roots share one invocation lifetime.
 export function argumentEvaluator(
   symbol: FunctionSymbol,
   evaluations: ArgumentEvaluation[],
-  varargArrayFactory: (type: KType) => (frame: Frame, values: Value[]) => KObject
+  packAfter: number | undefined,
+  varargArrayFactory: (type: KType) => (frame: Frame, values: Value[], singleSpread: KObject | undefined) => KObject
 ): (frame: Frame) => Value[] {
   const paramCount = symbol.params.length;
   const varargIndex = symbol.params.findIndex((param) => param.isVararg);
   const varargArray = varargIndex === -1 ? undefined : varargArrayFactory(symbol.params[varargIndex].type);
+  const varargArguments = evaluations.filter(({ paramIndex }) => paramIndex === varargIndex);
+  const forwardsOneArray = varargArguments.length === 1 && varargArguments[0].isSpread;
+  const entireArray = forwardsOneArray ? varargArguments[0] : undefined;
   return (frame) => {
     const values: Value[] = Array.from({ length: paramCount }, () => MISSING);
-    const varargs: Value[] = [];
+    let varargs: Value[] = [];
+    const forwardsArray = entireArray?.preparedSpread || entireArray?.referenceCall?.forwardsVarargArray === true;
+    let singleSpread: KObject | undefined;
     const { temporaries } = frame;
     const mark = temporaries.length;
     try {
-      for (const { paramIndex, eval: evaluate, isSpread } of evaluations) {
+      for (const { index, paramIndex, eval: evaluate, isSpread } of evaluations) {
         const value = evaluate(frame);
         temporaries.push(value);
-        if (isSpread) {
-          for (const item of (value as KObject).items as Value[]) varargs.push(item);
+        if (packAfter !== undefined && paramIndex === varargIndex) {
+          varargs.push(value);
+          if (index === packAfter)
+            varargs = varargs.flatMap((item, position) =>
+              varargArguments[position].isSpread ? ((item as KObject).items as Value[]) : [item]
+            );
+        } else if (isSpread) {
+          const array = value as KObject;
+          if (forwardsOneArray) singleSpread = array;
+          if (forwardsArray) continue;
+          for (const item of array.items as Value[]) {
+            varargs.push(item);
+            temporaries.push(item);
+          }
         } else if (paramIndex === varargIndex) varargs.push(value);
         else values[paramIndex] = value;
       }
-      if (varargArray) values[varargIndex] = varargArray(frame, varargs);
+      if (varargArray)
+        values[varargIndex] = forwardsArray && singleSpread ? singleSpread : varargArray(frame, varargs, singleSpread);
       return values;
     } finally {
       temporaries.length = mark;
