@@ -98,14 +98,9 @@ function monthIndex(name: string): number | undefined {
   return index === -1 ? undefined : index;
 }
 
-/**
- * The first year supported. JavaScript's `Date` reads the years 0 to 99 as 19xx, so the years are kept far enough from
- * them that no computation, such as the Thursday of a date's ISO week, reaches them.
- */
-const MIN_YEAR = 1000;
-
+/** Refuses years near 0 to 99, which `Date` reads as 19xx, so that no computation (an ISO week too) reaches them. */
 function checkYear(year: number): void {
-  if (year < MIN_YEAR) throw unsupported(`紀元 ${MIN_YEAR} 年より前の日付`);
+  if (year < 1000) throw unsupported('紀元 1000 年より前の日付');
 }
 
 function isValidDate(year: number, month: number, day: number): boolean {
@@ -227,7 +222,6 @@ function addInterval(base: DateTime, interval: Interval, sign: 1 | -1): DateTime
   const milliseconds =
     Date.UTC(year, month - 1, day) + (sign * interval.days * 86_400 + base.seconds + sign * interval.seconds) * 1000;
   const date = new Date(Math.round(milliseconds));
-  checkYear(date.getUTCFullYear());
   const midnight = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
   return {
     year: date.getUTCFullYear(),
