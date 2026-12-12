@@ -275,8 +275,14 @@ function roslynErrorOf(root: Node, error: Node, tokens: Node[], source: string):
   if (children.length === 1 && children[0].endIndex === error.endIndex && children[0].type === 'variable_declaration')
     return { row: error.endPosition.row, message: MISSING_TOKENS[';'] };
   const next = nextLeafOf(root, error);
-  const invalid =
-    next && tokens.length > 0 && tokens.every((token) => OPERATORS.has(token.type)) ? next : (tokens[0] ?? error);
+  const missingArgument =
+    error.parent?.type === 'argument_list' &&
+    error.childCount === 1 &&
+    tokens[0]?.type === ',' &&
+    next?.type === ')' &&
+    next.parent?.id === error.parent.id;
+  const missingOperand = tokens.length > 0 && tokens.every((token) => OPERATORS.has(token.type));
+  const invalid = next && (missingArgument || missingOperand) ? next : (tokens[0] ?? error);
   const text = source.slice(invalid.startIndex, invalid.endIndex).split(/\s/)[0];
   return { row: invalid.startPosition.row, message: `CS1525: '${text}' は無効です` };
 }
