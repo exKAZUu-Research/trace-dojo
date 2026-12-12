@@ -176,7 +176,7 @@ export class ExpressionConverter {
       case 'identifier': {
         return {
           kind: 'name',
-          name: this.source.slice(node.startIndex, node.endIndex),
+          name: this.sourceText(node),
           typeArgs: undefined,
           ...position,
         };
@@ -516,14 +516,14 @@ export class ExpressionConverter {
         name: undefined,
         modifier: undefined,
         value: this.convertExpression(node),
-        text: node.text,
+        text: this.sourceText(node),
         ...positionOf(node),
       };
     }
     const nameNode = field(node, 'name');
     const valueNode = namedChildren(node).find((child) => !sameNode(child, nameNode)) as Node;
     // The grammar puts an empty identifier where an argument is left out, as in `f(a, )`.
-    if (valueNode.text === '')
+    if (valueNode.startIndex === valueNode.endIndex)
       throw new CompileError([
         { row: valueNode.startPosition.row, message: `CS1525: '${node.nextSibling?.text ?? ')'}' は無効です` },
       ]);
@@ -532,9 +532,13 @@ export class ExpressionConverter {
       name: nameNode?.text,
       modifier,
       value: this.convertExpression(valueNode),
-      text: valueNode.text,
+      text: this.sourceText(valueNode),
       ...positionOf(node),
     };
+  }
+
+  private sourceText(node: Node): string {
+    return this.source.slice(node.startIndex, node.endIndex);
   }
 
   private convertArrayCreation(node: Node): Expression {
