@@ -286,7 +286,7 @@ function similarToRegex(pattern: string): string {
 function escapedCharacter(characters: readonly string[], index: number): string {
   const character = characters[index];
   if (character === undefined) throw new SqlRuntimeError('SIMILAR TO のパターンがエスケープ文字で終わっています。');
-  return character.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+  return `\\${character}`;
 }
 
 /**
