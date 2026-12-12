@@ -1,19 +1,24 @@
 import { checkElementStore } from './arrayStore';
-import type {
-  BoundArguments,
-  BoundBlock,
-  BoundExpression,
-  BoundInitializerEntry,
-  BoundLValue,
-  LambdaInfo,
+import {
+  type BoundArguments,
+  type BoundBlock,
+  type BoundExpression,
+  type BoundInitializerEntry,
+  type BoundLValue,
+  isBaseReceiver,
+  type LambdaInfo,
 } from './bound';
 import type { CompiledProgram } from './compiler';
 import { combineDelegates, delegatesEqual, removeDelegate } from './delegates';
 import { NULL_REFERENCE, type Place, Reference } from './evaluatorBase';
+import type { IteratorState } from './iterators';
 import { formatValue } from './library/formatting';
+import { typeObjectOf } from './library/nativesCore';
+import { newSpan } from './library/nativesSpan';
+import { liftedNullResult } from './liftedOperators';
 // code-gauge-allow-file fileNcss -- The evaluator module keeps one stage of the C# interpreter together.
 import { MeteredText } from './meteredText';
-import type { NativeCall } from './natives';
+import { type NativeCall, type NativeMethod, runNative } from './natives';
 import {
   arithmetic,
   booleanOperation,
@@ -24,16 +29,22 @@ import {
   stepNumeric,
   unaryNumeric,
 } from './numeric';
-import { environmentOf, exceptionMessage, recordMember, stringOf, toStringValue } from './objects';
+import { exceptionMessage, recordMember, stringOf, toStringValue } from './objects';
+import { deconstructionOperands } from './operands';
+import { isPointerExpression, PointerEvaluator } from './pointerEvaluator';
+import { readAt, writeAt } from './pointers';
 import { CsThrow, Frame, type Runtime, type Slot, StackOverflow } from './runtime';
-import { StatementExecutor } from './statementExecutor';
+import { newTypedReference, refValuePlace, typedReferenceTarget } from './typedReferences';
 import {
   type ArrayType,
   baseTypeOf,
+  isDynamicType,
+  isValueType,
   type LocalSymbol,
   type MethodSymbol,
   type NamedType,
   namedType,
+  NULL_TYPE,
   nullableUnderlying,
   specialOf,
   type SpecialType,
@@ -62,19 +73,39 @@ import {
 import { isVariable } from './variables';
 
 type BinaryExpression = Extract<BoundExpression, { kind: 'binary' }>;
+/** The expressions of references, typed references, and UTF-8 literals, which `evaluateAccess` reads. */
+const REFERENCE_KINDS: ReadonlySet<BoundExpression['kind']> = new Set([
+  'refAssign',
+  'refFieldAssign',
+  'refConditional',
+  'makeRef',
+  'refType',
+  'refValue',
+  'utf8',
+]);
+
 type AccessExpression = Extract<
   BoundExpression,
   {
     kind:
       | 'constant'
       | 'local'
+      | 'refAssign'
+      | 'refFieldAssign'
+      | 'refConditional'
       | 'this'
       | 'field'
       | 'staticField'
       | 'element'
       | 'property'
+      | 'implicitIndex'
+      | 'typeOf'
       | 'compoundOperand'
-      | 'conditionalAccess';
+      | 'conditionalAccess'
+      | 'makeRef'
+      | 'refType'
+      | 'refValue'
+      | 'utf8';
   }
 >;
 type InvocationExpression = Extract<
@@ -88,6 +119,7 @@ type OperationExpression = Extract<
       | 'unary'
       | 'binary'
       | 'logical'
+      | 'userLogical'
       | 'coalesce'
       | 'conditional'
       | 'convert'
@@ -106,7 +138,7 @@ type AssignmentExpression = Extract<
 >;
 
 /** Runs the bound tree of a compiled program. */
-export class Evaluator extends StatementExecutor {
+export class Evaluator extends PointerEvaluator {
   constructor(runtime: Runtime, program: CompiledProgram) {
     super(runtime, program);
     runtime.evaluator = this;
@@ -122,32 +154,18 @@ export class Evaluator extends StatementExecutor {
     args: (Value | VariableReference)[],
     callRow: number | undefined,
     typeEnvironment: Map<TypeParameterSymbol, Type>,
-    captured?: Map<LocalSymbol, Cell>
+    captured?: Map<LocalSymbol, Cell>,
+    isDiscarded = false
   ): Value {
+    // A delegate's Invoke has no body: a delegate made from `d.Invoke` calls d's invocation list.
+    if (method.kind === 'delegateInvoke') return this.invokeDelegate(caller, receiver, args, callRow);
     // A struct's method called through its box, as a virtual call on an object does, runs on the boxed value.
     const self = receiver instanceof CsBox && method.owner.isValueType ? receiver.value : receiver;
-    if (method.native) {
-      this.runtime.spend();
-      const call: NativeCall = {
-        frame: caller,
-        method,
-        typeArgs: method.typeParameters.map((parameter) => typeEnvironment.get(parameter) ?? parameter.type),
-        owner: this.ownerFromEnvironment(method, typeEnvironment),
-        row: callRow,
-      };
-      // The callbacks a native runs may collect garbage while its receiver and arguments are reachable from no frame.
-      const start = caller.temporaries.length;
-      caller.temporaries.push(self, ...(args as Value[]));
-      try {
-        return method.native(call, self, args);
-      } finally {
-        caller.temporaries.length = start;
-      }
-    }
+    if (method.native) return this.invokeNative(caller, method, self, args, callRow, typeEnvironment, isDiscarded);
     const body = method.body;
-    const backingField = method.property?.backingField;
+    const backingField = method.property?.backingField ?? method.property?.keywordField;
     if (!body && backingField) {
-      // An auto-property's accessors read and write its backing field.
+      // An auto-property's accessors, and `get;` or `set;` beside an accessor using `field`, use its backing field.
       const fields = backingField.isStatic
         ? this.runtime.staticsOf(this.ownerFromEnvironment(method, typeEnvironment) as NamedType)
         : this.fieldsOf(self);
@@ -162,14 +180,20 @@ export class Evaluator extends StatementExecutor {
         throw new PendingException('System.EntryPointNotFoundException', `Entry point was not found.`);
       return undefined;
     }
-    const frame = new Frame(this.runtime, method, self, typeEnvironment, callRow, method.locals.length);
-    if (captured) frame.captured = captured;
-    for (const [index, local] of method.locals.entries()) {
-      if (!local.isParameter || local.owner !== method) continue;
-      // A value parameter receives a copy also when the library calls back with a struct it stores.
-      const arg = args[index] instanceof CsStruct ? copyValue(args[index]) : args[index];
-      frame.slots[local.slot] = local.isCaptured ? new Cell(arg as Value) : arg;
+    if (method.isAsync || method.iterator) {
+      // The state machine of a struct's method keeps a copy of `this` from the call, which each enumeration copies.
+      const thisAtCall = self instanceof CsStruct ? self.clone() : self;
+      const stateMachineThis = (): Value => (thisAtCall instanceof CsStruct ? thisAtCall.clone() : thisAtCall);
+      const frame = this.frameFor(method, stateMachineThis(), args, typeEnvironment, callRow, captured);
+      if (!method.iterator) return this.startAsync(method, frame);
+      // An async iterator's state machine is one an iterator's, whose MoveNextAsync also awaits.
+      return this.startIterator(
+        method.iterator,
+        () => this.frameFor(method, stateMachineThis(), args, typeEnvironment, callRow, captured),
+        frame
+      );
     }
+    const frame = this.frameFor(method, self, args, typeEnvironment, callRow, captured);
     // An instance constructor, a base class's called from a derived one's included, first runs its class's static
     // constructor, as .NET does before the class's first instance.
     if (method.kind === 'constructor' && !method.isStatic && method.owner.staticConstructor) {
@@ -180,10 +204,60 @@ export class Evaluator extends StatementExecutor {
     try {
       if (method.kind === 'constructor') this.runConstructorPrologue(frame, method);
       const completion = this.executeBlock(body, frame, true);
-      return completion !== undefined && typeof completion === 'object' ? completion.value : undefined;
+      return completion !== undefined && typeof completion === 'object' && 'value' in completion
+        ? completion.value
+        : undefined;
     } finally {
       this.runtime.popFrame();
     }
+  }
+
+  /** The frame of a call of a method with a body, its parameters holding the arguments. */
+  private frameFor(
+    method: MethodSymbol,
+    self: Value,
+    args: (Value | VariableReference)[],
+    typeEnvironment: Map<TypeParameterSymbol, Type>,
+    callRow: number | undefined,
+    captured: Map<LocalSymbol, Cell> | undefined
+  ): Frame {
+    const frame = new Frame(this.runtime, method, self, typeEnvironment, callRow, method.locals.length);
+    if (captured) frame.captured = captured;
+    for (const [index, local] of method.locals.entries()) {
+      if (!local.isParameter || local.owner !== method) continue;
+      // A value parameter receives a copy also when the library calls back with a struct it stores.
+      const arg = args[index] instanceof CsStruct ? copyValue(args[index]) : args[index];
+      frame.slots[local.slot] = local.isCaptured ? new Cell(arg as Value) : arg;
+    }
+    return frame;
+  }
+
+  /**
+   * The object a call of an iterator method returns without running its body: an enumerable, whose each
+   * `GetEnumerator` but the first starts a fresh run with the call's arguments, or an enumerator.
+   */
+  private startIterator(
+    iterator: NonNullable<MethodSymbol['iterator']>,
+    makeFrame: () => Frame,
+    frame: Frame
+  ): CsObject {
+    const elementType = frame.resolve(iterator.elementType);
+    const kind = frame.method?.isAsync ? 'Async' : '';
+    const className = `System.Linq.Internal.Yield${kind}${iterator.isEnumerable ? 'Iterator' : 'Enumerator'}`;
+    const type = namedType(this.runtime.library.typeNamed(className, 1), [elementType]);
+    const create = (runFrame: Frame): IteratorState => ({
+      method: runFrame.method as MethodSymbol,
+      frame: runFrame,
+      elementType,
+      steps: undefined,
+      status: 'before',
+      current: this.defaultOf(elementType),
+      restart: iterator.isEnumerable ? () => create(makeFrame()) : undefined,
+      isTaken: !iterator.isEnumerable,
+    });
+    const object = new CsObject(type, []);
+    object.native = create(frame);
+    return object;
   }
 
   private ownerFromEnvironment(
@@ -317,10 +391,9 @@ export class Evaluator extends StatementExecutor {
         this.environmentOf(method, entry.owner, entry.typeArgs)
       );
     }
-    const implementation = entry.isVirtual ? this.runtime.dispatch(method, entry.target) : method;
-    const owner = entry.isVirtual
-      ? (this.ownerOfImplementation(implementation, entry.target) ?? entry.owner)
-      : entry.owner;
+    const resolved = entry.isVirtual ? this.runtime.resolve(method, entry.target, undefined, entry.owner) : undefined;
+    const implementation = resolved?.implementation ?? method;
+    const owner = resolved?.owner ?? entry.owner;
     return this.invoke(
       caller,
       implementation,
@@ -353,15 +426,6 @@ export class Evaluator extends StatementExecutor {
     return environment;
   }
 
-  /** The constructed type that declares an implementation, as the receiver's runtime type sees it. */
-  private ownerOfImplementation(method: MethodSymbol, receiver: Value): NamedType | undefined {
-    const type = this.runtime.runtimeTypeOf(receiver);
-    if (!type || type.kind !== 'named') return undefined;
-    for (let current: NamedType | undefined = type; current; current = baseTypeOf(current))
-      if (current.symbol === method.owner) return current;
-    return undefined;
-  }
-
   /** The cells that a local function reads from the functions around its call. */
   private localFunctionCells(frame: Frame, method: MethodSymbol): Map<LocalSymbol, Cell> | undefined {
     if (method.kind !== 'localFunction' || method.captures.length === 0) return undefined;
@@ -389,7 +453,18 @@ export class Evaluator extends StatementExecutor {
 
   // code-gauge-allow functionNcss -- One case label per kind of bound expression, grouped into sub-dispatchers.
   evaluate(expression: BoundExpression, frame: Frame): Value {
+    const { memo } = frame;
+    if (memo?.has(expression)) {
+      const value = memo.get(expression);
+      memo.delete(expression);
+      return value;
+    }
+    if (isPointerExpression(expression)) return this.evaluatePointer(expression, frame);
+    if (REFERENCE_KINDS.has(expression.kind)) return this.evaluateAccess(expression as AccessExpression, frame);
     switch (expression.kind) {
+      case 'late': {
+        return this.evaluateLate(expression, frame);
+      }
       case 'constant':
       case 'local':
       case 'this':
@@ -397,6 +472,8 @@ export class Evaluator extends StatementExecutor {
       case 'staticField':
       case 'element':
       case 'property':
+      case 'implicitIndex':
+      case 'typeOf':
       case 'compoundOperand':
       case 'conditionalAccess': {
         return this.evaluateAccess(expression, frame);
@@ -415,6 +492,7 @@ export class Evaluator extends StatementExecutor {
       case 'unary':
       case 'binary':
       case 'logical':
+      case 'userLogical':
       case 'coalesce':
       case 'conditional':
       case 'convert':
@@ -434,13 +512,16 @@ export class Evaluator extends StatementExecutor {
       case 'eventAccessor': {
         return this.evaluateAssignment(expression, frame);
       }
-      case 'unbound': {
+      case 'unbound':
+      // The suspending executor runs every `await`, taking the operands around one before the expression.
+      case 'await': {
         throw new Error(`Cannot evaluate ${expression.kind}`);
       }
     }
   }
 
   /** Evaluates an expression that reads a value or a variable. */
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private evaluateAccess(expression: AccessExpression, frame: Frame): Value {
     switch (expression.kind) {
       case 'constant': {
@@ -454,7 +535,8 @@ export class Evaluator extends StatementExecutor {
       }
       case 'field': {
         const receiver = this.evaluate(expression.receiver, frame);
-        return this.fieldsOf(receiver)[expression.field.slot];
+        const value = this.fieldsOf(receiver)[expression.field.slot];
+        return expression.field.byRef ? referenceIn(value).get() : value;
       }
       case 'staticField': {
         return this.runtime.staticsOf(frame.resolve(expression.owner) as NamedType)[expression.field.slot];
@@ -464,6 +546,45 @@ export class Evaluator extends StatementExecutor {
       }
       case 'property': {
         return this.propertyPlace(expression, frame).get();
+      }
+      case 'implicitIndex': {
+        for (const step of expression.setup) this.evaluate(step, frame);
+        return this.evaluate(expression.access, frame);
+      }
+      case 'refAssign': {
+        const reference = this.referenceTo(expression.target, frame);
+        this.bindReference(frame, expression.local, reference);
+        return reference.get();
+      }
+      case 'refConditional': {
+        return this.place(expression, frame).get();
+      }
+      case 'refFieldAssign': {
+        const fields = this.fieldsOf(this.evaluate(expression.field.receiver, frame));
+        const reference = this.referenceTo(expression.target, frame);
+        fields[expression.field.field.slot] = reference as unknown as Value;
+        return reference.get();
+      }
+      case 'typeOf': {
+        return typeObjectOf(this.runtime, frame.resolve(expression.target));
+      }
+      case 'makeRef': {
+        const reference = this.referenceTo(expression.target, frame);
+        return newTypedReference(expression.type, { reference, type: frame.resolve(expression.target.type) });
+      }
+      case 'refType': {
+        const target = typedReferenceTarget(this.evaluate(expression.operand, frame));
+        return target && typeObjectOf(this.runtime, target.type);
+      }
+      case 'refValue': {
+        return this.place(expression, frame).get();
+      }
+      case 'utf8': {
+        return newSpan(expression.type as NamedType, {
+          values: expression.bytes,
+          start: 0,
+          length: expression.bytes.length,
+        });
       }
       case 'compoundOperand': {
         return frame.operands.at(-1) as Value;
@@ -483,10 +604,16 @@ export class Evaluator extends StatementExecutor {
   private evaluateInvocation(expression: InvocationExpression, frame: Frame): Value {
     switch (expression.kind) {
       case 'call': {
-        return this.evaluateCall(expression, frame);
+        // C# removes a call of a partial method without an implementation, arguments and all.
+        if (expression.method.callsAreRemoved) return undefined;
+        const result = this.evaluateCall(expression, frame);
+        // A method that returns by reference returns the variable, whose value the call is where it is read.
+        return result instanceof Reference ? result.get() : result;
       }
+
       case 'invokeDelegate': {
-        return this.evaluateInvokeDelegate(expression, frame);
+        const result = this.evaluateInvokeDelegate(expression, frame);
+        return result instanceof Reference ? result.get() : result;
       }
       case 'new': {
         return this.evaluateNew(expression, frame);
@@ -515,6 +642,7 @@ export class Evaluator extends StatementExecutor {
 
   /** Evaluates an expression that operates on the values of its operands. */
   // code-gauge-allow functionNcss -- One case per kind of operation.
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private evaluateOperation(expression: OperationExpression, frame: Frame): Value {
     switch (expression.kind) {
       case 'unary': {
@@ -528,6 +656,12 @@ export class Evaluator extends StatementExecutor {
         if (expression.operator === '&&') return left && (this.evaluate(expression.right, frame) as boolean);
         return left || (this.evaluate(expression.right, frame) as boolean);
       }
+      case 'userLogical': {
+        const left = this.evaluate(expression.left, frame);
+        const { test, combine } = expression;
+        if (this.withOperand(frame, left, () => this.evaluate(test, frame))) return left;
+        return this.withOperand(frame, left, () => this.evaluate(combine, frame));
+      }
       case 'coalesce': {
         const left = this.evaluate(expression.left, frame);
         if (left === undefined) return this.evaluate(expression.right, frame);
@@ -540,12 +674,24 @@ export class Evaluator extends StatementExecutor {
           : this.evaluate(expression.whenFalse, frame);
       }
       case 'convert': {
-        return this.convertValue(
-          this.evaluate(expression.operand, frame),
-          expression.conversion,
-          frame.resolve(expression.from),
-          frame.resolve(expression.type)
-        );
+        const { elementConversions } = expression;
+        if (elementConversions) {
+          const tuple = this.evaluate(expression.operand, frame) as CsStruct | undefined;
+          // A lifted conversion takes a null tuple to null.
+          if (tuple === undefined) return undefined;
+          const fields = elementConversions.map((conversion, index) =>
+            this.withOperand(frame, tuple.fields[index], () => this.evaluate(conversion, frame))
+          );
+          const type = frame.resolve(expression.type);
+          return new CsStruct((nullableUnderlying(type) ?? type) as NamedType, fields);
+        }
+        if (expression.userCall) {
+          const operand = this.evaluate(expression.operand, frame);
+          if (expression.isLifted && operand === undefined) return undefined;
+          const call = expression.userCall;
+          return this.withOperand(frame, operand, () => this.evaluate(call, frame));
+        }
+        return this.evaluateStandardConversion(expression, frame);
       }
       case 'is': {
         return this.matches(expression.pattern, this.evaluate(expression.operand, frame), frame);
@@ -602,14 +748,23 @@ export class Evaluator extends StatementExecutor {
         return expression.isPrefix ? next : current;
       }
       case 'deconstructAssign': {
-        const value = this.evaluate(expression.value, frame);
-        frame.temporaries.push(value);
+        // The targets' operands, as an element's array and index, come before the value (C# spec §12.21.2).
+        const operands = deconstructionOperands(expression.targets);
+        const memo = (frame.memo ??= new Map());
         try {
-          this.deconstruct(expression.targets, value, frame);
+          for (const operand of operands) memo.set(operand, this.evaluate(operand, frame));
+          const value = this.evaluate(expression.value, frame);
+          frame.temporaries.push(value);
+          try {
+            this.deconstruct(expression.targets, value, frame);
+          } finally {
+            frame.temporaries.pop();
+          }
+          // The assignment's value is the tuple it took apart, as `(a, b) = (b, a)` used as a value gives.
+          return value;
         } finally {
-          frame.temporaries.pop();
+          for (const operand of operands) frame.memo?.delete(operand);
         }
-        return undefined;
       }
       case 'eventAccessor': {
         const place = this.place(expression.target, frame);
@@ -639,11 +794,21 @@ export class Evaluator extends StatementExecutor {
   }
 
   private evaluateNewDelegate(expression: Extract<BoundExpression, { kind: 'newDelegate' }>, frame: Frame): Value {
+    if (expression.constrainedType) {
+      const type = frame.resolve(expression.constrainedType) as NamedType;
+      const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
+      const { implementation: method, owner } = this.runtime.resolveStatic(type, expression.method, called);
+      return this.evaluateNewDelegate(
+        { ...expression, method, owner, isVirtual: false, constrainedType: undefined },
+        frame
+      );
+    }
     const receiver = expression.receiver ? this.evaluate(expression.receiver, frame) : undefined;
     if (expression.receiver && receiver === undefined && !expression.method.isExtension) throw NULL_REFERENCE();
     const entry: DelegateEntry = {
       method: expression.method,
       target: expression.method.isStatic && !expression.method.isExtension ? undefined : copyValue(receiver),
+      targetType: expression.receiver ? frame.resolve(expression.receiver.type) : undefined,
       typeArgs: expression.typeArgs.map((type) => frame.resolve(type)),
       owner: expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined,
       isVirtual: expression.isVirtual,
@@ -684,6 +849,19 @@ export class Evaluator extends StatementExecutor {
     });
   }
 
+  /** A conversion by the standard conversions, neither of a tuple's elements nor through an operator. */
+  private evaluateStandardConversion(expression: Extract<BoundExpression, { kind: 'convert' }>, frame: Frame): Value {
+    const operand = this.evaluate(expression.operand, frame);
+    const target = frame.resolve(expression.type);
+    return this.convertValue(
+      operand,
+      expression.conversion,
+      frame.resolve(expression.from),
+      target,
+      expression.isChecked ?? this.program.checkOverflow
+    );
+  }
+
   private evaluateAs(expression: Extract<BoundExpression, { kind: 'as' }>, frame: Frame): Value {
     const value = this.evaluate(expression.operand, frame);
     const target = frame.resolve(expression.targetType);
@@ -693,7 +871,7 @@ export class Evaluator extends StatementExecutor {
     return this.isInstanceOf(value, target) ? value : undefined;
   }
 
-  private evaluateSwitch(expression: Extract<BoundExpression, { kind: 'switch' }>, frame: Frame): Value {
+  protected evaluateSwitch(expression: Extract<BoundExpression, { kind: 'switch' }>, frame: Frame): Value {
     const value = this.evaluate(expression.value, frame);
     for (const arm of expression.arms) {
       // Each arm is a scope of its own, whose variables leave it whether the arm is taken or not.
@@ -705,7 +883,16 @@ export class Evaluator extends StatementExecutor {
       );
       if (result) return result.value;
     }
-    throw new PendingException(
+    throw this.unmatched(expression, value, frame);
+  }
+
+  /** The exception of a switch expression that no arm matches. */
+  protected unmatched(
+    expression: Extract<BoundExpression, { kind: 'switch' }>,
+    value: Value,
+    frame: Frame
+  ): PendingException {
+    return new PendingException(
       'System.Runtime.CompilerServices.SwitchExpressionException',
       `Non-exhaustive switch expression failed to match its input.\nUnmatched value was ${this.evaluator().formatUnmatched(value, expression.value.type, frame)}.`
     );
@@ -744,11 +931,18 @@ export class Evaluator extends StatementExecutor {
   }
 
   private evaluateCall(expression: Extract<BoundExpression, { kind: 'call' }>, frame: Frame): Value {
+    if (expression.constrainedType) {
+      const type = frame.resolve(expression.constrainedType) as NamedType;
+      const called = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
+      const { implementation, owner } = this.runtime.resolveStatic(type, expression.method, called);
+      return this.evaluateCall({ ...expression, method: implementation, owner, constrainedType: undefined }, frame);
+    }
     const { method } = expression;
     const receiver = this.evaluateReceiver(expression, frame);
     frame.temporaries.push(receiver);
     try {
       const args = this.evaluateArguments(expression.args, frame);
+      if (expression.lifted && args.includes(undefined)) return liftedNullResult(expression.lifted, args);
       if (method.kind === 'delegateInvoke') return this.invokeDelegate(frame, receiver, args, expression.row);
       const owner = expression.owner ? (frame.resolve(expression.owner) as NamedType) : undefined;
       if (method.isStatic && owner && method.owner.staticConstructor) this.runtime.ensureInitialized(owner);
@@ -765,7 +959,8 @@ export class Evaluator extends StatementExecutor {
         method.kind === 'localFunction'
           ? this.localFunctionEnvironment(frame, method, typeArgs)
           : this.environmentOf(method, owner, typeArgs),
-        this.localFunctionCells(frame, method)
+        this.localFunctionCells(frame, method),
+        expression.isDiscarded
       );
     } finally {
       frame.temporaries.pop();
@@ -806,9 +1001,11 @@ export class Evaluator extends StatementExecutor {
     frame: Frame
   ): Value {
     const staticType = expression.receiver ? frame.resolve(expression.receiver.type) : undefined;
-    const implementation = this.runtime.dispatch(expression.method, receiver, staticType);
+    const resolved = this.runtime.resolve(expression.method, receiver, staticType, owner);
+    const { implementation } = resolved;
+    // A value without a runtime type of its own, as a primitive's, runs with the type the call names.
     const implementationOwner =
-      this.ownerOfImplementation(implementation, receiver) ??
+      (this.runtime.runtimeTypeOf(receiver) ? resolved.owner : undefined) ??
       (staticType && nullableUnderlying(staticType) ? (staticType as NamedType) : owner);
     // An enum's or a primitive's value runs an implementation of a class (Enum, ValueType) in its box.
     const self =
@@ -828,7 +1025,7 @@ export class Evaluator extends StatementExecutor {
       expression.row,
       this.environmentOf(implementation, implementationOwner, typeArgs)
     );
-    return this.boxedAsCalled(expression.method, implementation, this.runtime.runtimeTypeOf(receiver), result);
+    return this.boxedAsCalled(expression.method, resolved, result);
   }
 
   private runsOnNullable(expression: Extract<BoundExpression, { kind: 'call' }>): boolean {
@@ -885,7 +1082,13 @@ export class Evaluator extends StatementExecutor {
     }
   }
 
-  private referenceTo(target: BoundLValue, frame: Frame): Reference {
+  referenceTo(target: BoundLValue, frame: Frame): Reference {
+    if (target.kind === 'call') return this.evaluateCall(target, frame) as unknown as Reference;
+    if (target.kind === 'invokeDelegate') return this.evaluateInvokeDelegate(target, frame) as unknown as Reference;
+    if (target.kind === 'refConditional') return this.referenceTo(this.chosenVariable(target, frame), frame);
+    // A ref field gives the variable it refers to now, which a later `F = ref y` does not change.
+    if (target.kind === 'field' && target.field.byRef)
+      return referenceIn(this.fieldsOf(this.evaluate(target.receiver, frame))[target.field.slot]);
     if (target.kind === 'local') {
       const { local } = target;
       const slot = local.owner === frame.method ? frame.slots[local.slot] : frame.captured.get(local);
@@ -903,8 +1106,13 @@ export class Evaluator extends StatementExecutor {
   }
 
   /** The storage an lvalue names, with its receiver and indices evaluated once. */
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   place(target: BoundLValue, frame: Frame): Place {
     switch (target.kind) {
+      case 'implicitIndex': {
+        for (const step of target.setup) this.evaluate(step, frame);
+        return this.place(target.access as BoundLValue, frame);
+      }
       case 'local': {
         const { local } = target;
         return { get: () => this.readLocal(frame, local), set: (value) => this.storeLocal(frame, local, value) };
@@ -913,6 +1121,7 @@ export class Evaluator extends StatementExecutor {
         const receiver = this.evaluate(target.receiver, frame);
         const fields = this.fieldsOf(receiver);
         const { slot } = target.field;
+        if (target.field.byRef) return referenceIn(fields[slot]);
         return {
           get: () => fields[slot],
           set: (value) => {
@@ -952,7 +1161,31 @@ export class Evaluator extends StatementExecutor {
       case 'discard': {
         return { get: () => {}, set: () => {} };
       }
+      case 'call': {
+        return this.evaluateCall(target, frame) as unknown as Reference;
+      }
+      case 'invokeDelegate': {
+        return this.evaluateInvokeDelegate(target, frame) as unknown as Reference;
+      }
+      case 'deref': {
+        const pointer = this.pointerValue(target.pointer, frame);
+        const type = frame.resolve(target.type);
+        return {
+          get: () => readAt(pointer, type, target.row),
+          set: (value) => writeAt(pointer, type, value, target.row),
+        };
+      }
+      case 'refValue': {
+        return refValuePlace(this.evaluate(target.operand, frame), frame.resolve(target.type));
+      }
+      case 'refConditional': {
+        return this.place(this.chosenVariable(target, frame), frame);
+      }
     }
+  }
+
+  private chosenVariable(target: Extract<BoundLValue, { kind: 'refConditional' }>, frame: Frame): BoundLValue {
+    return (this.evaluate(target.condition, frame) as boolean) ? target.whenTrue : target.whenFalse;
   }
 
   private elementPlace(target: Extract<BoundExpression, { kind: 'element' }>, frame: Frame): Place {
@@ -976,20 +1209,52 @@ export class Evaluator extends StatementExecutor {
     };
   }
 
+  /** The object or struct whose property an access reads or writes, or `this` for a property of its own. */
+  private propertyReceiver(target: Extract<BoundExpression, { kind: 'property' }>, frame: Frame): Value {
+    const { property } = target;
+    if (!target.receiver) return property.isStatic ? undefined : frame.thisValue;
+    const receiver = this.evaluate(target.receiver, frame);
+    if (receiver === undefined && property.owner.special !== 'nullable') throw NULL_REFERENCE();
+    // An accessor of a struct runs on a copy of a value that is not a variable, as a method does.
+    return receiver instanceof CsStruct && !isVariable(target.receiver, true) ? receiver.clone() : receiver;
+  }
+
+  private invokeNative(
+    caller: Frame,
+    method: MethodSymbol,
+    self: Value,
+    args: (Value | VariableReference)[],
+    callRow: number | undefined,
+    typeEnvironment: Map<TypeParameterSymbol, Type>,
+    isDiscarded: boolean
+  ): Value {
+    this.runtime.spend();
+    const call: NativeCall = {
+      frame: caller,
+      method,
+      typeArgs: method.typeParameters.map((parameter) => typeEnvironment.get(parameter) ?? parameter.type),
+      owner: this.ownerFromEnvironment(method, typeEnvironment),
+      row: callRow,
+      isDiscarded,
+    };
+    return runNative(method.native as NativeMethod, call, self, args);
+  }
+
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private propertyPlace(target: Extract<BoundExpression, { kind: 'property' }>, frame: Frame): Place {
-    const { property } = target;
-    let receiver: Value = undefined;
-    if (target.receiver) {
-      receiver = this.evaluate(target.receiver, frame);
-      if (receiver === undefined && property.owner.special !== 'nullable') throw NULL_REFERENCE();
-      // An accessor of a struct runs on a copy of a value that is not a variable, as a method does.
-      if (receiver instanceof CsStruct && !isVariable(target.receiver, true)) receiver = receiver.clone();
-    } else if (!property.isStatic) {
-      receiver = frame.thisValue;
+    if (target.constrainedType) {
+      const type = frame.resolve(target.constrainedType) as NamedType;
+      // Either accessor finds the implementing property, which a set-only one reaches by its setter.
+      const accessor = (target.property.getter ?? target.property.setter) as MethodSymbol;
+      const called = frame.resolve(target.owner) as NamedType;
+      const { implementation, owner } = this.runtime.resolveStatic(type, accessor, called);
+      const property = implementation.property ?? target.property;
+      return this.propertyPlace({ ...target, property, owner, constrainedType: undefined }, frame);
     }
-    const isBase = (target.receiver as { isBase?: boolean } | undefined)?.isBase === true;
+    const { property } = target;
+    const receiver = this.propertyReceiver(target, frame);
+    const isBase = isBaseReceiver(target.receiver);
     const owner = frame.resolve(target.owner) as NamedType;
     if (property.isStatic && owner.symbol.staticConstructor) this.runtime.ensureInitialized(owner);
     const args = this.evaluateArguments(target.args, frame);
@@ -999,18 +1264,20 @@ export class Evaluator extends StatementExecutor {
         !isBase &&
         (accessor.isVirtual || accessor.isAbstract || accessor.isOverride || accessor.owner.kind === 'interface');
       // The constructed owner picks a generic interface's overload by its substituted parameter types.
-      const implementation =
-        isVirtual && receiver !== undefined ? this.runtime.dispatch(accessor, receiver, owner) : accessor;
-      const implementationOwner = isVirtual ? (this.ownerOfImplementation(implementation, receiver) ?? owner) : owner;
+      const resolved =
+        isVirtual && receiver !== undefined ? this.runtime.resolve(accessor, receiver, owner) : undefined;
+      const implementation = resolved?.implementation ?? accessor;
+      const implementationOwner =
+        (resolved && this.runtime.runtimeTypeOf(receiver) ? resolved.owner : undefined) ?? owner;
       const result = this.invoke(
         frame,
         implementation,
         receiver,
         [...args, ...extra],
         target.row,
-        this.environmentOf(implementation, implementationOwner, [])
+        this.environmentOf(implementation, implementationOwner, target.typeArgs ?? [])
       );
-      return this.boxedAsCalled(accessor, implementation, this.runtime.runtimeTypeOf(receiver), result);
+      return this.boxedAsCalled(accessor, resolved ?? { implementation, owner, environment: new Map() }, result);
     };
     if (property.backingField && !property.getter?.native && !property.isAbstract) {
       const field = property.backingField;
@@ -1038,6 +1305,8 @@ export class Evaluator extends StatementExecutor {
         };
       }
     }
+    // A property returning by reference names the variable that its getter returns, which it calls once.
+    if (property.returnsByRef) return call(this.getterOf(property), []) as unknown as Reference;
     return {
       get: () => call(this.getterOf(property), []),
       set: (value) => {
@@ -1091,13 +1360,19 @@ export class Evaluator extends StatementExecutor {
     return created;
   }
 
-  private initialize(entries: BoundInitializerEntry[], frame: Frame): void {
+  protected initialize(entries: BoundInitializerEntry[], frame: Frame): void {
     for (const entry of entries) {
       if (entry.kind === 'collectionAdd') {
         this.evaluate(entry.call, frame);
         continue;
       }
       if (entry.target.kind === 'discard') continue;
+      if (entry.refTarget) {
+        const target = entry.target as Extract<BoundLValue, { kind: 'field' }>;
+        const fields = this.fieldsOf(this.evaluate(target.receiver, frame));
+        fields[target.field.slot] = this.referenceTo(entry.refTarget, frame) as unknown as Value;
+        continue;
+      }
       if (entry.nested) {
         const place = this.place(entry.target, frame);
         const nested = place.get();
@@ -1178,11 +1453,12 @@ export class Evaluator extends StatementExecutor {
   private evaluateUnary(expression: Extract<BoundExpression, { kind: 'unary' }>, operand: Value): Value {
     if (expression.isLifted && operand === undefined) return undefined;
     if (expression.operator === '!') return !(operand as boolean);
+    const isChecked = expression.isChecked ?? this.program.checkOverflow;
     if (expression.operandKind === 'enum') {
       const type = nullableUnderlying(expression.type) ?? expression.type;
       const underlying = specialOf((type as NamedType).symbol.enumUnderlying as Type) as SpecialType;
       if (expression.operator === '++' || expression.operator === '--')
-        return stepNumeric(underlying, operand as NumericValue, expression.operator === '++' ? 1 : -1);
+        return stepNumeric(underlying, operand as NumericValue, expression.operator === '++' ? 1 : -1, isChecked);
       return unaryNumeric('~', underlying as never, operand as NumericValue);
     }
     if (expression.operator === '++' || expression.operator === '--') {
@@ -1190,10 +1466,11 @@ export class Evaluator extends StatementExecutor {
       return stepNumeric(
         specialOf(type) as SpecialType,
         operand as NumericValue,
-        expression.operator === '++' ? 1 : -1
+        expression.operator === '++' ? 1 : -1,
+        isChecked
       );
     }
-    return unaryNumeric(expression.operator, expression.operandKind, operand as NumericValue);
+    return unaryNumeric(expression.operator, expression.operandKind, operand as NumericValue, isChecked);
   }
 
   private evaluateBinary(expression: BinaryExpression, frame: Frame): Value {
@@ -1210,7 +1487,13 @@ export class Evaluator extends StatementExecutor {
     if (operandKind === 'enum') return this.enumBinary(expression, left as NumericValue, right as NumericValue);
     if (COMPARISONS.has(operator))
       return compareNumeric(operator, operandKind, left as NumericValue, right as NumericValue);
-    return arithmetic(operator, operandKind, left as NumericValue, right as NumericValue);
+    return arithmetic(
+      operator,
+      operandKind,
+      left as NumericValue,
+      right as NumericValue,
+      expression.isChecked ?? this.program.checkOverflow
+    );
   }
 
   private enumBinary(expression: BinaryExpression, left: NumericValue, right: NumericValue): Value {
@@ -1220,8 +1503,10 @@ export class Evaluator extends StatementExecutor {
     const underlying = specialOf(enumType.symbol.enumUnderlying as Type) as SpecialType;
     const kind = ['long', 'ulong', 'uint'].includes(underlying) ? (underlying as 'long') : 'int';
     if (COMPARISONS.has(expression.operator)) return compareNumeric(expression.operator, kind, left, right);
-    const result = arithmetic(expression.operator, kind, left, right);
-    return convertNumeric(result, kind, underlying);
+    // `E + U` is `(E)((U)x + y)`, whose sum and conversion back a checked context checks.
+    const isChecked = expression.isChecked ?? this.program.checkOverflow;
+    const result = arithmetic(expression.operator, kind, left, right, isChecked);
+    return convertNumeric(result, kind, underlying, isChecked);
   }
 
   /**
@@ -1256,15 +1541,19 @@ export class Evaluator extends StatementExecutor {
     return freshString(text.toString());
   }
 
-  /** Formats one hole of an interpolated string or a composite format, with its format string and alignment. */
+  /**
+   * Formats one hole of an interpolated string or a composite format, with its format string and alignment, and the
+   * format provider of `string.Format(provider, ...)`.
+   */
   formatHole(
     value: Value,
     type: Type,
     format: string | undefined,
     alignment: number | undefined,
-    frame: Frame
+    frame: Frame,
+    provider?: Value
   ): string {
-    const text = formatValue(this, value, type, format, frame);
+    const text = formatValue(this, value, type, format, frame, provider);
     if (alignment === undefined) return text;
     // A wide alignment is checked against the string limit before the host pads to it.
     this.runtime.allocateString(Math.max(text.length, Math.abs(alignment)), 0);
@@ -1286,14 +1575,72 @@ export class Evaluator extends StatementExecutor {
     const property = exceptionSymbol?.properties.find((candidate) => candidate.name === 'Message');
     const getter = property?.getter;
     if (!getter) return exceptionMessage(exception);
-    const implementation = this.runtime.dispatch(getter, exception);
+    const { implementation, environment } = this.runtime.resolve(getter, exception);
     if (implementation === getter) return exceptionMessage(exception);
     const frame = this.runtime.frames.at(-1) ?? new Frame(this.runtime, undefined, undefined, new Map(), undefined, 0);
-    return (
-      (this.invoke(frame, implementation, exception, [], undefined, environmentOf(this, implementation, exception)) as
-        | string
-        | undefined) ?? ''
-    );
+    return (this.invoke(frame, implementation, exception, [], undefined, environment) as string | undefined) ?? '';
+  }
+
+  /**
+   * Runs an operation on `dynamic` values: evaluates its operands in order, binds it to their runtime types (the
+   * static types of operands that are not `dynamic`), and evaluates what it bound to with the operands as locals.
+   */
+  private evaluateLate(expression: Extract<BoundExpression, { kind: 'late' }>, frame: Frame): Value {
+    const values: (Value | Reference)[] = [];
+    const start = frame.temporaries.length;
+    try {
+      for (const operand of expression.operands) {
+        if (operand.kind === 'refArgument') {
+          values.push(this.referenceTo(operand.target, frame));
+          continue;
+        }
+        const value = copyValue(this.evaluate(operand, frame));
+        values.push(value);
+        frame.temporaries.push(value);
+      }
+      if (expression.receiver !== undefined && values[expression.receiver] === undefined)
+        throw this.runtimeBinderError('Cannot perform runtime binding on a null reference');
+      const types = this.lateOperandTypes(expression, values, frame);
+      const target = expression.target && frame.resolve(expression.target.type);
+      const binding = this.program.bindLate?.(expression, types, target);
+      if (!binding) throw new Error('A dynamic operation ran without a binder');
+      if ('message' in binding) throw this.runtimeBinderError(binding.message);
+      const { bound, method } = binding;
+      const inner = new Frame(
+        this.runtime,
+        method,
+        frame.thisValue,
+        frame.typeEnvironment,
+        expression.row,
+        method.locals.length
+      );
+      for (const [index, local] of method.locals.entries()) inner.slots[local.slot] = lateSlot(local, values[index]);
+      return this.evaluate(bound, inner);
+    } finally {
+      frame.temporaries.length = start;
+    }
+  }
+
+  /** The types a late-bound operation binds its operands as: the runtime types of `dynamic` values, else static types. */
+  private lateOperandTypes(
+    expression: Extract<BoundExpression, { kind: 'late' }>,
+    values: (Value | Reference)[],
+    frame: Frame
+  ): Type[] {
+    const objectType = namedType(this.runtime.library.typeNamed('System.Object'));
+    return expression.operands.map((operand, index) => {
+      // A variable passed by reference binds as its declared type, which a `dynamic` one gives as `object`.
+      if (operand.kind === 'refArgument') return isDynamicType(operand.type) ? objectType : frame.resolve(operand.type);
+      if (!isDynamicType(operand.type)) return frame.resolve(operand.type);
+      // A null value binds as the null literal does, which converts to any reference type.
+      if (values[index] === undefined) return index === expression.receiver ? objectType : NULL_TYPE;
+      const type = this.runtime.runtimeTypeOf(values[index] as Value);
+      return type ? withoutTupleNames(type) : objectType;
+    });
+  }
+
+  private runtimeBinderError(message: string): CsThrow {
+    return new CsThrow(this.runtime.createException('Microsoft.CSharp.RuntimeBinder.RuntimeBinderException', message));
   }
 
   /** The text of an exception that escaped the program: its `ToString()`, as .NET prints it after "Unhandled exception.". */
@@ -1312,10 +1659,10 @@ export class Evaluator extends StatementExecutor {
     const face = namedType(this.runtime.library.typeNamed('System.IEquatable', 1), [elementType]);
     if (!this.conversions.implicit(a.type, face)) return undefined;
     const method = face.symbol.methods.find((candidate) => candidate.name === 'Equals') as MethodSymbol;
-    const implementation = this.runtime.dispatch(method, a, face);
+    const { implementation, environment } = this.runtime.resolve(method, a, undefined, face);
     if (implementation === method) return undefined;
     if (b === undefined) return false;
-    return this.invoke(frame, implementation, a, [b], undefined, environmentOf(this, implementation, a)) as boolean;
+    return this.invoke(frame, implementation, a, [b], undefined, environment) as boolean;
   }
 
   /** Compares through `IComparable<T>.CompareTo` or `IComparable.CompareTo`, as `Comparer<T>.Default` does for other types. */
@@ -1333,9 +1680,10 @@ export class Evaluator extends StatementExecutor {
       for (const face of [...faces, nonGeneric]) {
         const method = face.methods.find((candidate) => candidate.name === 'CompareTo');
         if (!method) continue;
-        const implementation = this.runtime.dispatch(method, a);
+        const called = face === generic ? namedType(generic, [type]) : undefined;
+        const { implementation, environment } = this.runtime.resolve(method, a, undefined, called);
         if (implementation === method) continue;
-        return this.invoke(frame, implementation, a, [b], undefined, environmentOf(this, implementation, a)) as number;
+        return this.invoke(frame, implementation, a, [b], undefined, environment) as number;
       }
     }
     const inner = this.runtime.createException(
@@ -1404,4 +1752,45 @@ function liftedBool(operator: '&' | '|', a: boolean | undefined, b: boolean | un
   }
   if (a === true || b === true) return true;
   return a === undefined || b === undefined ? undefined : false;
+}
+
+/** The variable a ref field refers to, whose use throws for a null reference, as .NET's does. */
+function referenceIn(slot: Value): Reference {
+  if (slot instanceof Reference) return slot;
+  return new Reference(
+    () => {
+      throw NULL_REFERENCE();
+    },
+    () => {
+      throw NULL_REFERENCE();
+    }
+  );
+}
+
+/**
+ * What the hidden local of a late-bound operand holds: an operand bound as a value type takes the value out of its box,
+ * or refers to it there as a receiver.
+ */
+function lateSlot(local: LocalSymbol, value: Value | Reference): Value | Reference {
+  if (!(value instanceof CsBox) || !isValueType(local.type)) return value;
+  return local.isRefLocal ? boxContents(value) : copyValue(value.value);
+}
+
+/** The struct in a box as a variable, which a member of the struct changes in place, as one of a boxed value does. */
+function boxContents(box: CsBox): Reference {
+  const struct = box.value as CsStruct;
+  return new Reference(
+    () => struct,
+    (changed) => {
+      struct.fields.splice(0, struct.fields.length, ...(changed as CsStruct).fields);
+    }
+  );
+}
+
+/** A type as .NET's run time has it, without the tuple element names that only the compiler sees. */
+function withoutTupleNames(type: Type): Type {
+  if (type.kind === 'array') return { ...type, element: withoutTupleNames(type.element) };
+  if (type.kind !== 'named') return type;
+  const { tupleNames: _names, ...rest } = type;
+  return { ...rest, args: type.args.map(withoutTupleNames) };
 }

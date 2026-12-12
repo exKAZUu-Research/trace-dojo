@@ -28,6 +28,15 @@ export interface FlowDiagnostics {
   outNotAssigned(local: LocalSymbol, row: number): void;
 }
 
+const SILENT: FlowDiagnostics = {
+  unassigned: () => {},
+  unassignedField: () => {},
+  notAllPathsReturn: () => {},
+  lambdaNotAllPathsReturn: () => {},
+  fallsThrough: () => {},
+  outNotAssigned: () => {},
+};
+
 function union(a: State, b: State): State {
   if (a === 'unreachable' || b === 'unreachable') return 'unreachable';
   return new Set([...a, ...b]);
@@ -44,6 +53,14 @@ function intersectAll(first: State, others: State[]): State {
   let result = first;
   for (const other of others) result = intersect(result, other);
   return result;
+}
+
+/** At most how many passes settle a function's labels; each pass can only narrow a label's entry. */
+const MAX_LABEL_PASSES = 32;
+
+function sameState(a: State, b: State): boolean {
+  if (a === 'unreachable' || b === 'unreachable') return a === b;
+  return a.size === b.size && [...a].every((local) => b.has(local));
 }
 
 function copy(state: State): State {
@@ -73,22 +90,16 @@ type SwitchSection = Extract<BoundStatement, { kind: 'switch' }>['sections'][num
 type LoopStatement = Extract<BoundStatement, { kind: 'while' | 'do' | 'for' | 'foreach' }>;
 type AccessExpression = Extract<
   BoundExpression,
-  {
-    kind: 'field' | 'element' | 'call' | 'property' | 'invokeDelegate' | 'conditionalAccess';
-  }
+  { kind: 'field' | 'element' | 'call' | 'property' | 'invokeDelegate' | 'conditionalAccess' }
 >;
 type CreationExpression = Extract<BoundExpression, { kind: 'new' | 'newArray' | 'newDelegate' | 'lambda' | 'with' }>;
 type OperatorExpression = Extract<
   BoundExpression,
-  {
-    kind: 'unary' | 'convert' | 'as' | 'throw' | 'binary' | 'logical' | 'is' | 'coalesce' | 'conditional' | 'switch';
-  }
+  { kind: 'unary' | 'convert' | 'as' | 'throw' | 'binary' | 'logical' | 'is' | 'coalesce' | 'conditional' | 'switch' }
 >;
 type AssignmentExpression = Extract<
   BoundExpression,
-  {
-    kind: 'assign' | 'compoundAssign' | 'increment' | 'deconstructAssign' | 'eventAccessor';
-  }
+  { kind: 'assign' | 'compoundAssign' | 'increment' | 'deconstructAssign' | 'eventAccessor' }
 >;
 
 /** A jump out of statements, with the state it carries to where it goes. */
@@ -104,13 +115,22 @@ interface Jumps {
  */
 export class FlowAnalyzer {
   private jumps: Jumps = { breaks: [], continues: [], returns: [] };
+  /** The finally blocks of the try statements around the point analyzed, innermost last, which a return runs. */
+  private enclosingFinally: BoundBlock[] = [];
   /** The locals already reported, which Roslyn reports once and then treats as assigned. */
   private readonly reported = new Set<LocalSymbol>();
   private outParameters: LocalSymbol[] = [];
   /** The locals of the function being analyzed, which a call that never returns leaves assigned. */
   private functionLocals: LocalSymbol[] = [];
+  /** The states that the `goto`s analyzed so far carry to each label or switch section. */
+  private gotoStates = new Map<object, State[]>();
+  /**
+   * The states that every `goto` carried to each label or switch section in the previous pass over the function, so that
+   * a label also takes the `goto`s after it.
+   */
+  private earlierPass = new Map<object, State[]>();
 
-  constructor(private readonly diagnostics: FlowDiagnostics) {}
+  constructor(private diagnostics: FlowDiagnostics) {}
 
   /**
    * Analyzes a method body that starts with its parameters, except `out` ones, assigned, and tells which locals are
@@ -127,15 +147,48 @@ export class FlowAnalyzer {
     this.functionLocals = method.locals;
     const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
     const saved = this.jumps;
+    const savedFinally = this.enclosingFinally;
+    const savedGotos = [this.gotoStates, this.earlierPass];
+    this.earlierPass = new Map();
+    // A label's entry depends on the `goto`s after it, so the passes repeat silently until the labels' entries settle.
+    if (labelsWithin(body).size > 0) this.settleLabels(body, start);
+    this.gotoStates = new Map();
     this.jumps = { breaks: [], continues: [], returns: [] };
+    this.enclosingFinally = [];
     const end = this.statement(body, start);
+    [this.gotoStates, this.earlierPass] = savedGotos;
     if (end !== 'unreachable') {
       if (returnsValue) this.diagnostics.notAllPathsReturn(method.row);
       else this.checkOutParameters(end, endRow);
     }
     const exit = intersectAll(end, this.jumps.returns);
     this.jumps = saved;
+    this.enclosingFinally = savedFinally;
     return exit === 'unreachable' ? 'never' : (local) => isAssigned(exit, local);
+  }
+
+  private settleLabels(body: BoundBlock, start: State): void {
+    this.silently(() => {
+      for (let pass = 0; pass < MAX_LABEL_PASSES; pass++) {
+        this.gotoStates = new Map();
+        this.jumps = { breaks: [], continues: [], returns: [] };
+        this.enclosingFinally = [];
+        this.statement(body, start);
+        const settled = [...this.gotoStates].every(([target, states]) =>
+          sameState(
+            intersectAll('unreachable', states),
+            intersectAll('unreachable', this.earlierPass.get(target) ?? [])
+          )
+        );
+        this.earlierPass = this.gotoStates;
+        if (settled) return;
+      }
+    });
+  }
+
+  /** The state at a label or switch section: falling into it, and every `goto` to it, before it or after it. */
+  private targetEntry(target: object, state: State): State {
+    return intersectAll(intersectAll(state, this.gotoStates.get(target) ?? []), this.earlierPass.get(target) ?? []);
   }
 
   private checkOutParameters(state: State, row: number): void {
@@ -158,6 +211,8 @@ export class FlowAnalyzer {
         return this.expression(statement.expression, state);
       }
       case 'localDeclaration': {
+        if (statement.refTarget)
+          return assign(this.reference(statement.refTarget, state, statement.row), statement.local);
         if (!statement.value) return state;
         return assign(this.expression(statement.value, state), statement.local);
       }
@@ -182,8 +237,12 @@ export class FlowAnalyzer {
         return 'unreachable';
       }
       case 'return': {
-        const after = statement.value ? this.expression(statement.value, state) : state;
-        this.checkOutParameters(after, statement.row);
+        const after = statement.refTarget
+          ? this.reference(statement.refTarget, state, statement.row)
+          : statement.value
+            ? this.expression(statement.value, state)
+            : state;
+        this.checkOutParameters(this.throughFinallyBlocks(after), statement.row);
         this.jumps.returns.push(after);
         return 'unreachable';
       }
@@ -193,6 +252,29 @@ export class FlowAnalyzer {
       }
       case 'try': {
         return this.tryStatement(statement, state);
+      }
+      case 'labeled': {
+        return this.statement(statement.statement, this.targetEntry(statement.label, state));
+      }
+      case 'goto': {
+        if (!statement.target) return state;
+        const states = this.gotoStates.get(statement.target) ?? [];
+        states.push(state);
+        this.gotoStates.set(statement.target, states);
+        return 'unreachable';
+      }
+      case 'lock': {
+        return this.statement(statement.body, this.expression(statement.value, state));
+      }
+      case 'using': {
+        return this.statement(statement.body, state);
+      }
+      case 'yieldReturn': {
+        return this.expression(statement.value, state);
+      }
+      case 'yieldBreak': {
+        this.jumps.returns.push(state);
+        return 'unreachable';
       }
     }
   }
@@ -218,25 +300,12 @@ export class FlowAnalyzer {
         return this.loop(state, (start) => {
           const condition = this.condition(statement.condition, start);
           const constant = constantBool(statement.condition);
-          const bodyEnd = this.statement(statement.body, constant === false ? 'unreachable' : condition.whenTrue);
-          return {
-            exit: constant === true ? 'unreachable' : condition.whenFalse,
-            bodyEnd,
-          };
+          this.statement(statement.body, constant === false ? 'unreachable' : condition.whenTrue);
+          return constant === true ? 'unreachable' : condition.whenFalse;
         });
       }
       case 'do': {
-        return this.loop(state, (start) => {
-          const bodyEnd = this.statement(statement.body, start);
-          const continueState = intersectAll(bodyEnd, this.jumps.continues);
-          this.jumps.continues = [];
-          const condition = this.condition(statement.condition, continueState);
-          const constant = constantBool(statement.condition);
-          return {
-            exit: constant === true ? 'unreachable' : condition.whenFalse,
-            bodyEnd: 'unreachable',
-          };
-        });
+        return this.doStatement(statement, state);
       }
       case 'for': {
         return this.forStatement(statement, state);
@@ -247,10 +316,20 @@ export class FlowAnalyzer {
           let bodyStart = assign(start, statement.variable);
           if (statement.deconstruction) bodyStart = this.expression(statement.deconstruction, bodyStart);
           this.statement(statement.body, bodyStart);
-          return { exit: start, bodyEnd: 'unreachable' };
+          return start;
         });
       }
     }
+  }
+
+  private doStatement(statement: Extract<BoundStatement, { kind: 'do' }>, state: State): State {
+    return this.loop(state, (start) => {
+      const bodyEnd = this.statement(statement.body, start);
+      const continueState = intersectAll(bodyEnd, this.jumps.continues);
+      this.jumps.continues = [];
+      const condition = this.condition(statement.condition, continueState);
+      return constantBool(statement.condition) === true ? 'unreachable' : condition.whenFalse;
+    });
   }
 
   private forStatement(statement: Extract<BoundStatement, { kind: 'for' }>, state: State): State {
@@ -264,18 +343,30 @@ export class FlowAnalyzer {
       this.jumps.continues = [];
       let afterUpdates = continueState;
       for (const update of statement.updates) afterUpdates = this.expression(update, afterUpdates);
-      return {
-        exit: constant === true ? 'unreachable' : condition.whenFalse,
-        bodyEnd: 'unreachable',
-      };
+      return constant === true ? 'unreachable' : condition.whenFalse;
     });
   }
 
-  /** Analyzes a loop, whose exits are its condition's false state and its breaks. */
-  private loop(state: State, body: (start: State) => { exit: State; bodyEnd: State }): State {
+  /** Runs an analysis that reports nothing, as of a finally block again on the way out of a jump. */
+  private silently<T>(run: () => T): T {
+    const diagnostics = this.diagnostics;
+    // A local the silent run meets unassigned is reported by the run that reports, which must not take it as done.
+    const reported = new Set(this.reported);
+    this.diagnostics = SILENT;
+    try {
+      return run();
+    } finally {
+      this.diagnostics = diagnostics;
+      this.reported.clear();
+      for (const local of reported) this.reported.add(local);
+    }
+  }
+
+  /** Analyzes a loop, whose exits are what its body gives (its condition's false state) and its breaks. */
+  private loop(state: State, body: (start: State) => State): State {
     const saved = this.jumps;
     this.jumps = { breaks: [], continues: [], returns: saved.returns };
-    const { exit } = body(state);
+    const exit = body(state);
     const breaks = this.jumps.breaks;
     this.jumps = saved;
     return intersectAll(exit, breaks);
@@ -291,7 +382,9 @@ export class FlowAnalyzer {
     };
     let hasDefault = false;
     for (const [index, section] of statement.sections.entries()) {
-      const { entry, coversAll } = this.sectionEntry(section, afterValue);
+      const matched = this.sectionEntry(section, afterValue);
+      const { coversAll } = matched;
+      const entry = this.targetEntry(section, matched.entry);
       if (coversAll) hasDefault = true;
       if (this.statements(section.statements, entry) !== 'unreachable') {
         const label = section.labels.at(-1);
@@ -322,19 +415,109 @@ export class FlowAnalyzer {
     return { entry, coversAll };
   }
 
+  /**
+   * A try statement. A catch clause or the finally block may be entered from any point of what runs before it, so it
+   * starts with what was assigned before the statement; the state after the statement is the finally block's effect on
+   * where the body or a catch clause ends.
+   */
   private tryStatement(statement: Extract<BoundStatement, { kind: 'try' }>, state: State): State {
-    const tryEnd = this.statement(statement.body, state);
-    let end = tryEnd;
-    for (const clause of statement.catches) {
-      let entry: State = clause.local ? assign(state, clause.local) : state;
-      if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
-      end = intersect(end, this.statement(clause.body, entry));
+    const jumpsBefore = this.jumpCounts();
+    if (statement.finally) this.enclosingFinally.push(statement.finally);
+    let end: State;
+    try {
+      end = this.statement(statement.body, state);
+      for (const clause of statement.catches) {
+        let entry: State = clause.local ? assign(state, clause.local) : state;
+        if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
+        end = intersect(end, this.statement(clause.body, entry));
+      }
+    } finally {
+      if (statement.finally) this.enclosingFinally.pop();
     }
     if (!statement.finally) return end;
-    const finallyEnd = this.statement(statement.finally, state);
-    if (finallyEnd === 'unreachable') return 'unreachable';
+    const finallyBlock = statement.finally;
+    // A finally block that cannot end stops every jump that leaves the try too.
+    if (this.statement(finallyBlock, state) === 'unreachable') {
+      this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), () => 'unreachable');
+      return 'unreachable';
+    }
+    // A break, continue, goto, or return that leaves the try runs the finally block on its way out.
+    const afterFinally = (left: State): State =>
+      left === 'unreachable' ? left : this.silently(() => this.replayFinally(finallyBlock, left));
+    // Jumps to targets in the try statement itself, its finally block's own among them, do not leave it.
+    this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), afterFinally);
     if (end === 'unreachable') return 'unreachable';
-    return union(end, finallyEnd);
+    return afterFinally(end);
+  }
+
+  /** The state a return leaves with, after the finally blocks around it, as the method's out parameters see it. */
+  private throughFinallyBlocks(state: State): State {
+    const blocks = this.enclosingFinally;
+    let current = state;
+    try {
+      // A finally block runs with only the blocks outside it around it, as a return inside it (CS0157) would see them.
+      for (let index = blocks.length - 1; index >= 0 && current !== 'unreachable'; index--) {
+        this.enclosingFinally = blocks.slice(0, index);
+        const entry = current;
+        current = this.silently(() => this.replayFinally(blocks[index], entry));
+      }
+    } finally {
+      this.enclosingFinally = blocks;
+    }
+    return current;
+  }
+
+  /**
+   * A finally block run again from where a try body or a jump left it, whose own labels see only this run's gotos, as
+   * the states of another run's would take away what this one assigned.
+   */
+  private replayFinally(block: BoundStatement, entry: State): State {
+    const own = labelsWithin(block);
+    const saved = [...own].map(
+      (target) => [target, this.gotoStates.get(target), this.earlierPass.get(target)] as const
+    );
+    for (const target of own) {
+      this.gotoStates.delete(target);
+      this.earlierPass.delete(target);
+    }
+    try {
+      return this.statement(block, entry);
+    } finally {
+      for (const [target, states, earlier] of saved) {
+        if (states) this.gotoStates.set(target, states);
+        else this.gotoStates.delete(target);
+        if (earlier) this.earlierPass.set(target, earlier);
+        else this.earlierPass.delete(target);
+      }
+    }
+  }
+
+  /** How many states each kind of jump has recorded, from which a try statement tells the jumps that left it. */
+  private jumpCounts(): { breaks: number; continues: number; returns: number; gotos: Map<object, number> } {
+    return {
+      breaks: this.jumps.breaks.length,
+      continues: this.jumps.continues.length,
+      returns: this.jumps.returns.length,
+      gotos: new Map([...this.gotoStates].map(([target, states]) => [target, states.length])),
+    };
+  }
+
+  /** Maps the jump states recorded since the counts, except those of a `goto` to a target inside the statement. */
+  private applyToLeavingJumps(
+    before: ReturnType<FlowAnalyzer['jumpCounts']>,
+    inside: Set<object>,
+    apply: (state: State) => State
+  ): void {
+    // Only the states recorded before: applying the finally block may record more, which already passed through it.
+    const mapFrom = (states: State[], from: number): void => {
+      const end = states.length;
+      for (let index = from; index < end; index++) states[index] = apply(states[index]);
+    };
+    mapFrom(this.jumps.breaks, before.breaks);
+    mapFrom(this.jumps.continues, before.continues);
+    mapFrom(this.jumps.returns, before.returns);
+    for (const [target, states] of this.gotoStates)
+      if (!inside.has(target)) mapFrom(states, before.gotos.get(target) ?? 0);
   }
 
   /** The states when a boolean expression is true and when it is false. */
@@ -383,6 +566,7 @@ export class FlowAnalyzer {
 
   /** The state after matching a pattern: when it matched, its variables are assigned. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private pattern(pattern: BoundPattern, state: State, matched: boolean): State {
     switch (pattern.kind) {
       case 'type':
@@ -398,6 +582,12 @@ export class FlowAnalyzer {
       }
       case 'or': {
         return state;
+      }
+      case 'list': {
+        if (!matched) return state;
+        let current = pattern.local ? assign(state, pattern.local) : state;
+        for (const sub of [...pattern.before, ...pattern.after]) current = this.pattern(sub, current, true);
+        return pattern.slice ? this.pattern(pattern.slice.pattern, current, true) : current;
       }
       case 'recursive': {
         if (!matched) return state;
@@ -448,6 +638,18 @@ export class FlowAnalyzer {
       case 'switch': {
         return this.operatorExpression(expression, state);
       }
+      case 'await': {
+        return this.expression(expression.operand, state);
+      }
+      case 'implicitIndex': {
+        return this.expression(expression.access, this.expressions(expression.setup, state));
+      }
+      case 'userLogical': {
+        // The right operand runs only when the test fails, so it assigns nothing definitely.
+        const left = this.expression(expression.left, state);
+        this.expression(expression.combine, left);
+        return left;
+      }
       case 'assign':
       case 'compoundAssign':
       case 'increment':
@@ -469,6 +671,56 @@ export class FlowAnalyzer {
         let current = state;
         for (const local of expression.locals) current = assign(current, local);
         return this.expression(expression.value, this.expressions(expression.sideEffects, current));
+      }
+      default: {
+        return this.lessCommonExpression(expression, state);
+      }
+    }
+  }
+
+  /** The expressions of `dynamic`, ref reassignment, and pointers, and the ones that read nothing. */
+  private lessCommonExpression(expression: BoundExpression, state: State): State {
+    switch (expression.kind) {
+      // A ref conditional read as a value reads the variable of the branch it takes.
+      case 'refConditional': {
+        return this.reference(expression, state, expression.row);
+      }
+      case 'late': {
+        return this.arguments(expression.operands, state);
+      }
+      case 'refAssign': {
+        return assign(this.reference(expression.target, state, expression.row), expression.local);
+      }
+      case 'makeRef': {
+        return this.reference(expression.target, state, expression.row);
+      }
+      case 'refFieldAssign': {
+        const before = this.targetPrefix(expression.field, state);
+        return this.assignTarget(expression.field, this.reference(expression.target, before, expression.row));
+      }
+      case 'refType':
+      case 'refValue': {
+        return this.expression(expression.operand, state);
+      }
+      case 'addressOf': {
+        // `&x` needs no value in x, and x is definitely assigned after it (C# spec §24.6.5).
+        return this.assignTarget(expression.target, this.targetPrefix(expression.target, state));
+      }
+      case 'deref': {
+        return this.expression(expression.pointer, state);
+      }
+      case 'pointerArith': {
+        return this.expression(expression.offset, this.expression(expression.pointer, state));
+      }
+      case 'pointerDiff':
+      case 'pointerCompare': {
+        return this.expression(expression.right, this.expression(expression.left, state));
+      }
+      case 'stackalloc': {
+        return this.expressions(expression.values ?? [], this.expression(expression.length, state));
+      }
+      case 'fixedAddress': {
+        return this.expression(expression.value, state);
       }
       default: {
         return state;
@@ -669,7 +921,8 @@ export class FlowAnalyzer {
   }
 
   private read(local: LocalSymbol, state: State, row: number): void {
-    if (local.isHidden || isAssigned(state, local) || this.reported.has(local)) return;
+    if (local.isHidden || isAssigned(state, local)) return;
+    if (this.reported.has(local)) return;
     if (isStructLocal(local) && this.fieldsAssigned(local, state)) return;
     this.reported.add(local);
     this.diagnostics.unassigned(local, row);
@@ -697,13 +950,43 @@ export class FlowAnalyzer {
         const current = target.receiver ? this.expression(target.receiver, state) : state;
         return this.arguments(target.args, current);
       }
+      case 'call':
+      case 'invokeDelegate': {
+        return this.expression(target, state);
+      }
+      case 'deref': {
+        return this.expression(target.pointer, state);
+      }
+      case 'refValue': {
+        return this.expression(target.operand, state);
+      }
+      case 'refConditional': {
+        const condition = this.condition(target.condition, state);
+        return intersect(
+          this.reference(target.whenTrue, condition.whenTrue, target.row),
+          this.reference(target.whenFalse, condition.whenFalse, target.row)
+        );
+      }
       default: {
         return state;
       }
     }
   }
 
+  /** The state after taking a reference to a variable, which must be definitely assigned, as a `ref` argument is. */
+  private reference(target: BoundLValue, state: State, row: number): State {
+    const current = this.targetPrefix(target, state);
+    if (target.kind === 'local') this.read(target.local, current, row);
+    return current;
+  }
+
+  /** The state after assigning a target. */
   private assignTarget(target: BoundLValue, state: State): State {
+    if (target.kind === 'local' && target.local.isRefLocal) {
+      // Assigning a ref local writes through the reference, which it uses.
+      this.read(target.local, state, target.row);
+      return state;
+    }
     if (target.kind === 'local') return assign(state, target.local);
     if (target.kind === 'field' && target.receiver.kind === 'local' && isStructLocal(target.receiver.local)) {
       const local = target.receiver.local;
@@ -734,7 +1017,7 @@ export class FlowAnalyzer {
     // `out` arguments are assigned once the call returns.
     for (const arg of args) {
       if (arg.kind === 'refArgument') {
-        if (arg.target.kind === 'local' && !this.isOutArgument(arg)) this.read(arg.target.local, current, arg.row);
+        if (!this.isOutArgument(arg) && arg.target.kind === 'local') this.read(arg.target.local, current, arg.row);
         current = this.assignTarget(arg.target, current);
       }
     }
@@ -751,6 +1034,7 @@ export class FlowAnalyzer {
     for (const entry of entries) {
       if (entry.kind === 'collectionAdd') current = this.expression(entry.call, current);
       else if (entry.value) current = this.expression(entry.value, current);
+      else if (entry.refTarget) current = this.reference(entry.refTarget, current, entry.target.row);
       else if (entry.nested) current = this.initializer(entry.nested, current);
     }
     return current;
@@ -761,16 +1045,27 @@ export class FlowAnalyzer {
     if (!method.body) return;
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
-    this.jumps = { breaks: [], continues: [], returns: [] };
+    const savedFinally = this.enclosingFinally;
+    const savedGotos = [this.gotoStates, this.earlierPass];
     this.outParameters = [];
     const parameters = method.locals.filter((local) => local.isParameter && local.owner === method);
     const start = state === 'unreachable' ? state : new Set([...state, ...parameters]);
+    // A lambda's labels settle within its own body, as a method's do, its gotos reaching back to them.
+    this.earlierPass = new Map();
+    if (labelsWithin(method.body).size > 0) this.settleLabels(method.body, start);
+    this.gotoStates = new Map();
+    this.jumps = { breaks: [], continues: [], returns: [] };
+    this.enclosingFinally = [];
     const end = this.statement(method.body, start);
-    if (end !== 'unreachable' && method.returnType.kind !== 'void' && method.returnType.kind !== 'error') {
+    [this.gotoStates, this.earlierPass] = savedGotos;
+    // An async lambda returns what its task type wraps.
+    const returnType = method.async ? method.async.resultType : method.returnType;
+    if (end !== 'unreachable' && returnType.kind !== 'void' && returnType.kind !== 'error') {
       this.diagnostics.lambdaNotAllPathsReturn(delegateType, method.row);
     }
     this.jumps = savedJumps;
     this.outParameters = savedOut;
+    this.enclosingFinally = savedFinally;
   }
 }
 
@@ -792,4 +1087,31 @@ function caseText(pattern: BoundPattern): string {
     return String(value);
   }
   return '...';
+}
+
+/** The goto targets a statement holds, its labels and switch sections, which a jump to them never leaves it for. */
+function labelsWithin(statement: BoundStatement): Set<object> {
+  const found = new Set<object>();
+  // A goto's target is a reference to a statement elsewhere, which a cycle of `goto case` would revisit.
+  const seen = new Set<object>();
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) for (const item of node) visit(item);
+    else if (isBoundNode(node) && node.kind !== 'lambda' && node.kind !== 'goto' && !seen.has(node)) {
+      seen.add(node);
+      addTargets(node, found);
+      for (const value of Object.values(node)) visit(value);
+    }
+  };
+  visit(statement);
+  return found;
+}
+
+function isBoundNode(node: unknown): node is { kind?: string } {
+  return node !== null && typeof node === 'object' && Object.getPrototypeOf(node) === Object.prototype;
+}
+
+function addTargets(node: { kind?: string }, found: Set<object>): void {
+  if (node.kind === 'labeled') found.add((node as Extract<BoundStatement, { kind: 'labeled' }>).label);
+  if (node.kind === 'switch' && 'sections' in node)
+    for (const section of (node as { sections: object[] }).sections) found.add(section);
 }

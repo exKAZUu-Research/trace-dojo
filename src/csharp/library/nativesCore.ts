@@ -1,8 +1,10 @@
 // code-gauge-allow-file fileNcss -- The nativesCore module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
+import { fma } from '../../interpreter/binaryFloat';
 import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
+import { type Culture, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
-import { combineDelegates } from '../delegates';
+import { combineDelegates, delegatesEqual, removeDelegate } from '../delegates';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import {
@@ -22,6 +24,7 @@ import {
   enumText,
   exceptionMessage,
   exceptionText,
+  floatHash,
   hashOf,
   identityHash,
   primitiveHash,
@@ -34,9 +37,11 @@ import {
   unboxed,
   valuesEqual,
 } from '../objects';
-import { CsThrow, type ExceptionState, ProgramExit } from '../runtime';
+import { CsThrow, type ExceptionState, ProgramExit, type Runtime } from '../runtime';
+import { typedReferenceTarget } from '../typedReferences';
 import {
   type FieldSymbol,
+  isValueType,
   MAX_TUPLE_ARITY,
   type MethodSymbol,
   type NamedType,
@@ -56,16 +61,31 @@ import {
   CsObject,
   type CsString,
   CsStruct,
+  type DelegateEntry,
   freshString,
   isString,
   stringText,
   type Value,
   type VariableReference,
 } from '../values';
-import { formatValue, normalizeNumberText, parseNumber, trimNumberText } from './formatting';
+import { forwardTo, redirectionOf } from './consoleRedirection';
+import { formatProgramFormattable, formatValue } from './formatting';
+import { currentObject } from './nativesGlobalization';
 import { linqDisplayName } from './nativesLinq';
 import {
+  checkFloatStyles,
+  checkIntegerStyles,
+  DECIMAL_NAME,
+  NumberStyles,
+  parseDecimalText,
+  type ParseFailure,
+  parseFloatText,
+  parseIntegerText,
+  parseNatives,
+} from './numberParsing';
+import {
   arrayValues,
+  checkComparedType,
   evaluatorOf,
   fail,
   failNegative,
@@ -102,12 +122,30 @@ defineNativesKeepingStrings({
 
 /** `Object.ToString()`, which returns the type's name that .NET makes once, unless a library type says otherwise. */
 function objectString(call: NativeCall, receiver: Value): string | CsString {
+  rejectIteratorName(call, receiver);
   const text = defaultToString(evaluatorOf(call), receiver);
   const type = call.frame.runtime.runtimeTypeOf(receiver);
   const linqName = receiver instanceof CsObject ? linqDisplayName(receiver.native) : undefined;
   const typeName = linqName ?? (type && !(receiver instanceof CsBox) ? runtimeTypeName(type) : undefined);
   return text === typeName ? typeString(call, 'ToString', text) : freshString(text);
 }
+
+/**
+ * Rejects naming a program's iterator, whose type .NET names by the compiler's member ordinals (`Program+<G>d__3`),
+ * which this grader does not reproduce.
+ */
+function rejectIteratorName(call: NativeCall, receiver: Value): void {
+  const type = call.frame.runtime.runtimeTypeOf(receiver);
+  if (type?.kind === 'named' && ITERATOR_CLASSES.has(type.symbol.fullName))
+    unsupportedCall(call, '反復子メソッドが返すオブジェクトの ToString と GetType');
+}
+
+const ITERATOR_CLASSES = new Set([
+  'System.Linq.Internal.YieldIterator`1',
+  'System.Linq.Internal.YieldEnumerator`1',
+  'System.Linq.Internal.YieldAsyncIterator`1',
+  'System.Linq.Internal.YieldAsyncEnumerator`1',
+]);
 
 /** A name of a type that `Type`'s properties return, which .NET makes once for each type and property. */
 function typeString(call: NativeCall, property: string, text: string): CsString {
@@ -126,6 +164,7 @@ defineNatives({
     return primitiveHash(receiver) ?? identityHash(call.frame.runtime, receiver);
   },
   'System.Object.GetType': (call, receiver) => {
+    rejectIteratorName(call, receiver);
     const linqName = receiver instanceof CsObject ? linqDisplayName(receiver.native) : undefined;
     return typeObject(
       call,
@@ -188,22 +227,45 @@ defineNatives({
   },
 });
 
+defineNatives({
+  'System.TypedReference.GetTargetType': (call, _receiver, [value]) => {
+    const target = typedReferenceTarget(value as Value);
+    return target && typeObject(call, target.type);
+  },
+  'System.TypedReference.ToObject': (call, _receiver, [value]) => {
+    const target = typedReferenceTarget(value as Value);
+    if (!target) fail('System.ArgumentNullException', 'Type in TypedReference cannot be null.', 'value');
+    return evaluatorOf(call).box(target.reference.get(), target.type);
+  },
+  'System.TypedReference.Equals': () => fail('System.NotSupportedException', 'This feature is not implemented.'),
+  // .NET hashes the referenced variable's type, whose Type object's identity hash this is.
+  'System.TypedReference.GetHashCode': (call, receiver) => {
+    const target = typedReferenceTarget(receiver);
+    return target ? identityHash(call.frame.runtime, typeObject(call, target.type)) : 0;
+  },
+});
+
 /**
  * A `System.Type` object standing for a type, which only names it: a type of the program or the library, or the full
  * name of a LINQ iterator, which stands for .NET's internal classes.
  */
-function typeObject(call: NativeCall, type: Type | string): CsObject {
-  // .NET has one `Type` object per type, so that `==` and `ReferenceEquals` compare types.
-  let objects = typeObjects.get(call.frame.runtime);
+export function typeObject(call: NativeCall, type: Type | string): CsObject {
+  return typeObjectOf(call.frame.runtime, type);
+}
+
+/** The run's one `Type` object of a type, which `GetType()` and `typeof` give, so that `==` compares types. */
+export function typeObjectOf(runtime: Runtime, type: Type | string): CsObject {
+  let objects = typeObjects.get(runtime);
   if (!objects) {
     objects = new Map();
-    typeObjects.set(call.frame.runtime, objects);
+    typeObjects.set(runtime, objects);
   }
-  const key = typeof type === 'string' ? type : runtimeTypeName(type);
+  const target = typeof type !== 'string' && type.kind === 'void' ? 'System.Void' : type;
+  const key = typeof target === 'string' ? target : runtimeTypeName(target);
   let object = objects.get(key);
   if (!object) {
-    object = new CsObject(libraryType(call, 'System.Type'), []);
-    object.native = type;
+    object = new CsObject(namedType(runtime.library.typeNamed('System.Type')), []);
+    object.native = target;
     objects.set(key, object);
   }
   return object;
@@ -211,7 +273,7 @@ function typeObject(call: NativeCall, type: Type | string): CsObject {
 
 const typeObjects = new WeakMap<object, Map<string, CsObject>>();
 
-function typeOf(receiver: Value): Type | string {
+export function typeOf(receiver: Value): Type | string {
   return (receiver as CsObject).native as Type | string;
 }
 
@@ -298,7 +360,7 @@ defineNatives({
 });
 
 /** The members of an enum in the order of their values as unsigned numbers, as `GetValues` and `GetNames` list them. */
-function enumMembers(type: NamedType): FieldSymbol[] {
+export function enumMembers(type: NamedType): FieldSymbol[] {
   return type.symbol.fields
     .filter((field) => field.isConst)
     .toSorted((a, b) => {
@@ -311,21 +373,49 @@ function unsignedValue(field: FieldSymbol): bigint {
   return BigInt.asUintN(64, BigInt(field.constantValue as number | bigint));
 }
 
-function parseEnum(call: NativeCall, text: string | undefined, ignoreCase: boolean, throws: boolean): Value {
-  const type = call.typeArgs[0] as NamedType;
+// code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+export function parseEnum(
+  call: NativeCall,
+  text: string | undefined,
+  ignoreCase: boolean,
+  throws: boolean,
+  type = call.typeArgs[0] as NamedType
+): Value {
   if (text === undefined) {
     if (throws) failNull('value');
     return undefined;
   }
-  const trimmed = text.trim();
-  const member = type.symbol.fields.find(
-    (field) =>
-      field.isConst && (ignoreCase ? field.name.toLowerCase() === trimmed.toLowerCase() : field.name === trimmed)
-  );
-  if (member) return member.constantValue as Value;
-  if (/^[+-]?\d+$/.test(trimmed)) return Number(trimmed);
+  if (text.trim() === '') {
+    if (throws) fail('System.ArgumentException', 'Must specify valid information for parsing in the string.', 'value');
+    return undefined;
+  }
+  const special = (type.symbol.enumUnderlying as NamedType).symbol.special as SpecialType;
+  const combined = /^[+-]?\d+$/.test(text.trim()) ? BigInt(text.trim()) : combineEnumNames(type, text, ignoreCase);
+  if (combined !== undefined) {
+    const [min, max] = integerRange(special);
+    if (combined < min || combined > max) {
+      if (throws) overflowFor(special);
+      return undefined;
+    }
+    return special === 'long' || special === 'ulong' ? combined : Number(combined);
+  }
   if (throws) fail('System.ArgumentException', `Requested value '${text}' was not found.`);
   return undefined;
+}
+
+/** The bitwise OR of a comma-separated list of an enum's member names, which .NET reads with or without `[Flags]`. */
+function combineEnumNames(type: NamedType, text: string, ignoreCase: boolean): bigint | undefined {
+  let combined = 0n;
+  for (const part of text.split(',')) {
+    const trimmed = part.trim();
+    const member = type.symbol.fields.find(
+      (field) =>
+        field.isConst && (ignoreCase ? field.name.toLowerCase() === trimmed.toLowerCase() : field.name === trimmed)
+    );
+    if (!member) return undefined;
+    combined |= BigInt(member.constantValue as number | bigint);
+  }
+  return combined;
 }
 
 // ---- Primitives ----
@@ -335,9 +425,16 @@ const parsers: Record<string, NativeMethod> = {};
  * An integer's `ToString` with a format: .NET returns its cached text of a small number for the formats that print
  * the plain digits, which are `G` without a precision and `D` with at most one digit, and a new string for others.
  */
-function integerString(call: NativeCall, receiver: Value, format: Value, prefix: string): string | CsString {
+function integerString(
+  call: NativeCall,
+  receiver: Value,
+  format: Value,
+  prefix: string,
+  provider?: Value
+): string | CsString {
   const formatText = (format as string | undefined) ?? undefined;
-  const text = formatValue(evaluatorOf(call), unboxed(receiver), libraryType(call, prefix), formatText, call.frame);
+  const type = libraryType(call, prefix);
+  const text = formatValue(evaluatorOf(call), unboxed(receiver), type, formatText, call.frame, provider);
   return /^(?:[Gg]0*|[Dd]0*1?)?$/.test(formatText ?? '') ? call.frame.runtime.numberString(text) : text;
 }
 
@@ -366,14 +463,16 @@ for (const [name, special] of INTEGRAL) {
       rotated(bitsOf(value), (amount as number) % width, width, fromBits),
     [`${prefix}.RotateRight`]: (_call: NativeCall, _receiver: Value, [value, amount]: Value[]) =>
       rotated(bitsOf(value), (width - ((amount as number) % width)) % width, width, fromBits),
-    [`${prefix}.ToString()`]: (call: NativeCall, receiver: Value) =>
-      call.frame.runtime.numberString(String(unboxed(receiver))),
+    [`${prefix}.ToString()`]: (call: NativeCall, receiver: Value) => cultureIntegerString(call, receiver, undefined),
     [`${prefix}.ToString(string?)`]: (call: NativeCall, receiver: Value, [format]: Value[]) =>
       integerString(call, receiver, format, prefix),
-    [`${prefix}.ToString(IFormatProvider?)`]: (call: NativeCall, receiver: Value) =>
-      call.frame.runtime.numberString(String(unboxed(receiver))),
-    [`${prefix}.ToString(string?, IFormatProvider?)`]: (call: NativeCall, receiver: Value, [format]: Value[]) =>
-      integerString(call, receiver, format, prefix),
+    [`${prefix}.ToString(IFormatProvider?)`]: (call: NativeCall, receiver: Value, [provider]: Value[]) =>
+      cultureIntegerString(call, receiver, provider),
+    [`${prefix}.ToString(string?, IFormatProvider?)`]: (
+      call: NativeCall,
+      receiver: Value,
+      [format, provider]: Value[]
+    ) => integerString(call, receiver, format, prefix, provider),
     [`${prefix}.Equals`]: (_call: NativeCall, receiver: Value, [other]: Value[]) => {
       if (other instanceof CsBox) return specialOf(other.type) === special && unboxed(receiver) === other.value;
       return unboxed(receiver) === other;
@@ -381,33 +480,23 @@ for (const [name, special] of INTEGRAL) {
     [`${prefix}.GetHashCode`]: (_call: NativeCall, receiver: Value) => primitiveHash(unboxed(receiver)) ?? 0,
     [`${prefix}.CompareTo`]: (_call: NativeCall, receiver: Value, [other]: Value[]) => {
       if (other === undefined) return 1;
-      // `CompareTo(object)` receives a box, which must hold the same type; `CompareTo(int)` receives the number.
-      const isSameType =
-        other instanceof CsBox
-          ? specialOf(other.type) === special
-          : typeof other !== 'object' && typeof other !== 'string';
-      if (!isSameType) fail('System.ArgumentException', `Object must be of type ${name}.`);
+      checkComparedType(other as Value, special, name);
       const a = toBig(receiver);
       const b = toBig(other);
       // The types narrower than int return the difference, as .NET's `m_value - value`; the others the sign.
       if (NARROW_INTEGRALS.has(special)) return Number(a - b);
       return a < b ? -1 : a > b ? 1 : 0;
     },
-    [`${prefix}.Parse`]: (_call: NativeCall, _receiver: Value, [text]: Value[]) => {
-      if (text === undefined) failNull('s');
-      return fromBig(parseInteger(text as string, min, max, special, true) as bigint);
-    },
-    [`${prefix}.TryParse`]: (_call: NativeCall, _receiver: Value, [text, result]: (Value | VariableReference)[]) => {
-      const parsed = text === undefined ? undefined : parseInteger(text as string, min, max, special, false);
-      refOf(result).set(fromBig(parsed ?? 0n));
-      return parsed !== undefined;
-    },
-    [`${prefix}.Abs`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => {
-      const integer = toBig(value);
-      if (integer === min && min < 0n)
-        fail('System.OverflowException', 'Negating the minimum value of a twos complement number is invalid.');
-      return fromBig(integer < 0n ? -integer : integer);
-    },
+    ...parseNatives(prefix, {
+      parse: (text, styles, culture) => {
+        const parsed = parseIntegerText(text, styles, culture, [min, max]);
+        return typeof parsed === 'bigint' ? fromBig(parsed) : parsed;
+      },
+      defaultStyles: NumberStyles.Integer,
+      checkStyles: checkIntegerStyles,
+      overflowName: OVERFLOW_NAMES[special] as string,
+      zero: fromBig(0n),
+    }),
     [`${prefix}.Max`]: (_call: NativeCall, _receiver: Value, [a, b]: Value[]) => (toBig(a) >= toBig(b) ? a : b),
     [`${prefix}.Min`]: (_call: NativeCall, _receiver: Value, [a, b]: Value[]) => (toBig(a) <= toBig(b) ? a : b),
     [`${prefix}.Clamp`]: (_call: NativeCall, _receiver: Value, [value, low, high]: Value[]) =>
@@ -425,16 +514,26 @@ for (const [name, special] of INTEGRAL) {
       if (a / b > max) fail('System.OverflowException', 'Arithmetic operation resulted in an overflow.');
       return new CsStruct(call.method.returnType as NamedType, [fromBig(a / b), fromBig(a % b)]);
     },
-    [`${prefix}.CopySign`]: (_call: NativeCall, _receiver: Value, [value, sign]: Value[]) => {
-      const magnitude = toBig(value) < 0n ? -toBig(value) : toBig(value);
-      const result = toBig(sign) < 0n ? -magnitude : magnitude;
-      if (result > max)
-        fail('System.OverflowException', 'Negating the minimum value of a twos complement number is invalid.');
-      return fromBig(result);
-    },
-    [`${prefix}.IsNegative`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => toBig(value) < 0n,
-    [`${prefix}.IsPositive`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => toBig(value) >= 0n,
   });
+  // The unsigned types implement these members of INumberBase only explicitly, which a program cannot call.
+  if (isSigned)
+    Object.assign(parsers, {
+      [`${prefix}.Abs`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => {
+        const integer = toBig(value);
+        if (integer === min)
+          fail('System.OverflowException', 'Negating the minimum value of a twos complement number is invalid.');
+        return fromBig(integer < 0n ? -integer : integer);
+      },
+      [`${prefix}.CopySign`]: (_call: NativeCall, _receiver: Value, [value, sign]: Value[]) => {
+        const magnitude = toBig(value) < 0n ? -toBig(value) : toBig(value);
+        const result = toBig(sign) < 0n ? -magnitude : magnitude;
+        if (result > max)
+          fail('System.OverflowException', 'Negating the minimum value of a twos complement number is invalid.');
+        return fromBig(result);
+      },
+      [`${prefix}.IsNegative`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => toBig(value) < 0n,
+      [`${prefix}.IsPositive`]: (_call: NativeCall, _receiver: Value, [value]: Value[]) => toBig(value) >= 0n,
+    });
 }
 defineNatives(parsers);
 
@@ -456,28 +555,6 @@ function clampInteger(value: Value, low: Value, high: Value, toBig: (value: Valu
   return value;
 }
 
-/** Parses an integer as `int.Parse` does: optional whitespace and sign, decimal digits, and a thousands-free number. */
-function parseInteger(
-  text: string,
-  min: bigint,
-  max: bigint,
-  special: SpecialType,
-  throws: boolean
-): bigint | undefined {
-  const match = /^([+-]?)(\d+)$/.exec(trimNumberText(text));
-  if (!match) {
-    if (throws) fail('System.FormatException', `The input string '${text}' was not in a correct format.`);
-    return undefined;
-  }
-  const value = BigInt(`${match[1]}${match[2]}`);
-  if (value < min || value > max) {
-    if (throws)
-      fail('System.OverflowException', `Value was either too large or too small for ${OVERFLOW_NAMES[special]}.`);
-    return undefined;
-  }
-  return value;
-}
-
 for (const [name, special] of [
   ['Double', 'double'],
   ['Single', 'float'],
@@ -496,15 +573,23 @@ for (const [name, special] of [
         (format as string | undefined) ?? undefined,
         call.frame
       ),
-    [`${prefix}.ToString(IFormatProvider?)`]: (call, receiver) =>
-      formatValue(evaluatorOf(call), unboxed(receiver), libraryType(call, prefix), undefined, call.frame),
-    [`${prefix}.ToString(string?, IFormatProvider?)`]: (call, receiver, [format]) =>
+    [`${prefix}.ToString(IFormatProvider?)`]: (call, receiver, [provider]) =>
+      formatValue(
+        evaluatorOf(call),
+        unboxed(receiver),
+        libraryType(call, prefix),
+        undefined,
+        call.frame,
+        provider as Value
+      ),
+    [`${prefix}.ToString(string?, IFormatProvider?)`]: (call, receiver, [format, provider]) =>
       formatValue(
         evaluatorOf(call),
         unboxed(receiver),
         libraryType(call, prefix),
         (format as string | undefined) ?? undefined,
-        call.frame
+        call.frame,
+        provider as Value
       ),
     [`${prefix}.Equals`]: (_call, receiver, [other]) => {
       const a = unboxed(receiver) as number;
@@ -512,27 +597,26 @@ for (const [name, special] of [
       const b = unboxed(other as Value) as number;
       return a === b || (Number.isNaN(a) && Number.isNaN(b));
     },
-    [`${prefix}.GetHashCode`]: (_call, receiver) => primitiveHash(unboxed(receiver)) ?? 0,
+    [`${prefix}.GetHashCode`]: (_call, receiver) => floatHash(unboxed(receiver) as number, special === 'float'),
     [`${prefix}.CompareTo`]: (_call, receiver, [other]) => {
       if (other === undefined) return 1;
+      checkComparedType(other as Value, special, name);
       const a = unboxed(receiver) as number;
       const b = unboxed(other as Value) as number;
       if (Number.isNaN(a)) return Number.isNaN(b) ? 0 : -1;
       if (Number.isNaN(b)) return 1;
       return a < b ? -1 : a > b ? 1 : 0;
     },
-    [`${prefix}.Parse`]: (_call, _receiver, [text]) => {
-      if (text === undefined) failNull('s');
-      const value = parseNumber(text as string);
-      if (value === undefined)
-        fail('System.FormatException', `The input string '${text}' was not in a correct format.`);
-      return round(value);
-    },
-    [`${prefix}.TryParse`]: (_call, _receiver, [text, result]) => {
-      const value = text === undefined ? undefined : parseNumber(text as string);
-      refOf(result).set(value === undefined ? 0 : round(value));
-      return value !== undefined;
-    },
+    ...parseNatives(prefix, {
+      parse: (text, styles, culture) => {
+        const parsed = parseFloatText(text, styles, culture);
+        return parsed === undefined ? 'format' : round(parsed);
+      },
+      defaultStyles: NumberStyles.FloatWithThousands,
+      checkStyles: checkFloatStyles,
+      overflowName: name,
+      zero: 0,
+    }),
     [`${prefix}.IsNaN`]: (_call, _receiver, [value]) => Number.isNaN(value),
     [`${prefix}.IsInfinity`]: (_call, _receiver, [value]) =>
       value === Number.POSITIVE_INFINITY || value === Number.NEGATIVE_INFINITY,
@@ -565,6 +649,7 @@ defineNatives({
   'System.Boolean.GetHashCode': (_call, receiver) => (unboxed(receiver) ? 1 : 0),
   'System.Boolean.CompareTo': (_call, receiver, [other]) => {
     if (other === undefined) return 1;
+    checkComparedType(other as Value, 'bool', 'Boolean');
     const a = unboxed(receiver) as boolean;
     const b = unboxed(other as Value) as boolean;
     return a === b ? 0 : a ? 1 : -1;
@@ -589,11 +674,22 @@ function parseBool(text: string): boolean | undefined {
   return undefined;
 }
 
+/** The .NET names of the integer types that `decimal.ToByte` and its kin convert to. */
+const DECIMAL_TARGET_NAMES = {
+  byte: 'Byte',
+  sbyte: 'SByte',
+  short: 'Int16',
+  ushort: 'UInt16',
+  uint: 'UInt32',
+  ulong: 'UInt64',
+} as const;
+
 defineNatives({
   // The numeric conversion to decimal raises .NET's OverflowException for NaN, infinities, and values out of range.
   'System.Decimal..ctor': (call, _receiver, [value]) =>
     convertNumeric(value as NumericValue, specialOf(call.method.parameters[0].type) as SpecialType, 'decimal'),
-  'System.Decimal.ToString()': (_call, receiver) => (unboxed(receiver) as CsDecimal).toString(),
+  'System.Decimal.ToString()': (call, receiver) =>
+    decimalText(unboxed(receiver) as CsDecimal, providerCulture(call.frame.runtime, undefined, 'number').symbols),
   'System.Decimal.ToString(string?)': (call, receiver, [format]) =>
     formatValue(
       evaluatorOf(call),
@@ -602,14 +698,19 @@ defineNatives({
       (format as string | undefined) ?? undefined,
       call.frame
     ),
-  'System.Decimal.ToString(IFormatProvider?)': (_call, receiver) => (unboxed(receiver) as CsDecimal).toString(),
-  'System.Decimal.ToString(string?, IFormatProvider?)': (call, receiver, [format]) =>
+  'System.Decimal.ToString(IFormatProvider?)': (call, receiver, [provider]) =>
+    decimalText(
+      unboxed(receiver) as CsDecimal,
+      providerCulture(call.frame.runtime, provider as Value, 'number').symbols
+    ),
+  'System.Decimal.ToString(string?, IFormatProvider?)': (call, receiver, [format, provider]) =>
     formatValue(
       evaluatorOf(call),
       unboxed(receiver),
       libraryType(call, 'System.Decimal'),
       (format as string | undefined) ?? undefined,
-      call.frame
+      call.frame,
+      provider as Value
     ),
   'System.Decimal.Equals': (_call, receiver, [other]) => {
     const b = unboxed(other as Value);
@@ -622,17 +723,13 @@ defineNatives({
     if (!(value instanceof CsDecimal)) fail('System.ArgumentException', 'Object must be of type Decimal.');
     return (unboxed(receiver) as CsDecimal).compare(value);
   },
-  'System.Decimal.Parse': (_call, _receiver, [text]) => {
-    if (text === undefined) failNull('s');
-    const parsed = parseDecimal(text as string);
-    if (!parsed) fail('System.FormatException', `The input string '${text}' was not in a correct format.`);
-    return parsed;
-  },
-  'System.Decimal.TryParse': (_call, _receiver, [text, result]) => {
-    const parsed = text === undefined ? undefined : parseDecimal(text as string);
-    refOf(result).set(parsed ?? CsDecimal.ZERO);
-    return parsed !== undefined;
-  },
+  ...parseNatives('System.Decimal', {
+    parse: parseDecimalText,
+    defaultStyles: NumberStyles.Number,
+    checkStyles: checkFloatStyles,
+    overflowName: DECIMAL_NAME,
+    zero: CsDecimal.ZERO,
+  }),
   'System.Decimal.Abs': (_call, _receiver, [value]) => {
     const decimal = value as CsDecimal;
     return decimal.isNegative ? decimal.negate() : decimal;
@@ -663,6 +760,15 @@ defineNatives({
   'System.Decimal.ToInt32': (_call, _receiver, [value]) => convertNumeric(value as CsDecimal, 'decimal', 'int'),
   'System.Decimal.ToInt64': (_call, _receiver, [value]) => convertNumeric(value as CsDecimal, 'decimal', 'long'),
   'System.Decimal.ToDouble': (_call, _receiver, [value]) => (value as CsDecimal).toDouble(),
+  ...Object.fromEntries(
+    (['byte', 'sbyte', 'short', 'ushort', 'uint', 'ulong'] as const).map((target) => [
+      `System.Decimal.To${DECIMAL_TARGET_NAMES[target]}`,
+      ((_call, _receiver, [value]) => convertNumeric(value as CsDecimal, 'decimal', target)) as NativeMethod,
+    ])
+  ),
+  'System.Decimal.ToSingle': (_call, _receiver, [value]) => Math.fround((value as CsDecimal).toDouble()),
+  'System.Decimal.Compare': (_call, _receiver, [a, b]) => Math.sign((a as CsDecimal).compare(b as CsDecimal)),
+  'System.Decimal.get_Scale': (_call, receiver) => (unboxed(receiver) as CsDecimal).scale,
 });
 
 function decimalOperation(run: () => CsDecimal): CsDecimal {
@@ -711,12 +817,6 @@ defineNativesKeepingStrings({
       call.frame
     ),
 });
-
-/** Parses a decimal as `decimal.Parse` does, whose number style allows group separators but no exponent. */
-function parseDecimal(text: string): CsDecimal | undefined {
-  const normalized = normalizeNumberText(text, false);
-  return normalized === undefined ? undefined : CsDecimal.parse(normalized);
-}
 
 // ---- Math ----
 
@@ -772,7 +872,7 @@ function mathMin(a: number, b: number): number {
 const POWERS_OF_TEN = Array.from({ length: 16 }, (_unused, index) => 10 ** index);
 
 /** `Math.Round(double, digits, mode)`, which .NET computes by scaling by a power of ten. */
-function roundDouble(value: number, digits: number, mode: number): number {
+export function roundDouble(value: number, digits: number, mode: number): number {
   if (digits < 0 || digits > 15)
     fail('System.ArgumentOutOfRangeException', 'Rounding digits must be between 0 and 15, inclusive.', 'digits');
   if (Math.abs(value) >= 1e16) return value;
@@ -809,9 +909,20 @@ const numericMath =
   (call, _receiver, args) =>
     operation(call, args as Value[]);
 
+/** `Math.Clamp` and `decimal.Clamp`, which reject bounds in the wrong order with the bounds' text. */
+const clampNative: NativeMethod = numericMath((call, [value, low, high]) => {
+  const order = (x: Value, y: Value): number => compareNumbers(call, x, y);
+  if (order(low, high) > 0)
+    fail(
+      'System.ArgumentException',
+      `'${textOf(call, low, parameterType(call, 1))}' cannot be greater than ${textOf(call, high, parameterType(call, 2))}.`
+    );
+  if (order(value, low) < 0) return low;
+  if (order(value, high) > 0) return high;
+  return value;
+});
+
 defineNatives({
-  // .NET seeds HashCode per process, so programs rely only on equal values combining to equal hashes.
-  'System.HashCode.Combine': (call, _receiver, args) => tupleHash(call, args as Value[]),
   'System.Math.Abs': numericMath((call, [value]) => {
     const type = parameterType(call, 0);
     const special = specialOf(type) as SpecialType;
@@ -824,17 +935,8 @@ defineNatives({
   }),
   'System.Math.Max': numericMath((call, [a, b]) => extremum(call, a, b, true)),
   'System.Math.Min': numericMath((call, [a, b]) => extremum(call, a, b, false)),
-  'System.Math.Clamp': numericMath((call, [value, low, high]) => {
-    const order = (x: Value, y: Value): number => compareNumbers(call, x, y);
-    if (order(low, high) > 0)
-      fail(
-        'System.ArgumentException',
-        `'${textOf(call, low, parameterType(call, 1))}' cannot be greater than ${textOf(call, high, parameterType(call, 2))}.`
-      );
-    if (order(value, low) < 0) return low;
-    if (order(value, high) > 0) return high;
-    return value;
-  }),
+  'System.Math.Clamp': clampNative,
+  'System.Decimal.Clamp': clampNative,
   'System.Math.Sign': numericMath((call, [value]) => {
     const special = specialOf(parameterType(call, 0));
     if (special === 'decimal') return (value as CsDecimal).isZero() ? 0 : (value as CsDecimal).isNegative ? -1 : 1;
@@ -868,7 +970,7 @@ defineNatives({
   'System.Math.Atanh': (_call, _receiver, [value]) => Math.atanh(value as number),
   'System.Math.CopySign': (_call, _receiver, [x, y]) =>
     Math.abs(x as number) * (Object.is(y, -0) || (y as number) < 0 ? -1 : 1),
-  'System.Math.FusedMultiplyAdd': (_call, _receiver, [x, y, z]) => (x as number) * (y as number) + (z as number),
+  'System.Math.FusedMultiplyAdd': (_call, _receiver, [x, y, z]) => fma(x as number, y as number, z as number),
   'System.Math.IEEERemainder': (_call, _receiver, [x, y]) =>
     (x as number) - (y as number) * roundEven((x as number) / (y as number)),
   'System.Math.BigMul(int, int)': (_call, _receiver, [a, b]) => BigInt(a as number) * BigInt(b as number),
@@ -942,6 +1044,9 @@ defineNatives({
   'System.Convert.ToInt16': (call, _receiver, args) => convertTo(call, args, 'short'),
   'System.Convert.ToByte': (call, _receiver, args) => convertTo(call, args, 'byte'),
   'System.Convert.ToSByte': (call, _receiver, args) => convertTo(call, args, 'sbyte'),
+  'System.Convert.ToUInt16': (call, _receiver, args) => convertTo(call, args, 'ushort'),
+  'System.Convert.ToUInt32': (call, _receiver, args) => convertTo(call, args, 'uint'),
+  'System.Convert.ToUInt64': (call, _receiver, args) => convertTo(call, args, 'ulong'),
   'System.Convert.ToDouble': (call, _receiver, args) => convertTo(call, args, 'double'),
   'System.Convert.ToSingle': (call, _receiver, args) => convertTo(call, args, 'float'),
   'System.Convert.ToDecimal': (call, _receiver, args) => convertTo(call, args, 'decimal'),
@@ -979,9 +1084,21 @@ defineNativesKeepingStrings({
     radixText(call, BigInt(value as number), base as number, 16),
   'System.Convert.ToString(byte, int)': (call, _receiver, [value, base]) =>
     radixText(call, BigInt(value as number), base as number, 8),
-  // `ToString()` of the value, as the object it returns.
-  'System.Convert.ToString': (call, _receiver, [value]) =>
-    toStringValue(evaluatorOf(call), value as Value, parameterType(call, 0), call.frame),
+  // `ToString()` of the value, as the object it returns, or `ToString(provider)` with a culture of its own.
+  'System.Convert.ToString': (call, _receiver, [value, provider]) => {
+    const type = parameterType(call, 0);
+    // `ToString(string, provider)` returns the string itself, null included.
+    if (specialOf(type) === 'string') return value as Value;
+    if (provider === undefined) {
+      // `Convert.ToString(object)` formats a program's IFormattable with no provider.
+      const formatted = formatProgramFormattable(evaluatorOf(call), value as Value, undefined, undefined, call.frame);
+      if (formatted !== undefined) return freshString(formatted);
+      return toStringValue(evaluatorOf(call), value as Value, type, call.frame);
+    }
+    // Rejects a program's own provider; a CultureInfo or a format info formats in its culture.
+    providerCulture(call.frame.runtime, provider as Value, 'number');
+    return freshString(formatValue(evaluatorOf(call), value as Value, type, undefined, call.frame, provider as Value));
+  },
 });
 
 /** The digits of an integer in a base, of which base 10 is `ToString()` and its cached text of a small number. */
@@ -992,13 +1109,18 @@ function radixText(call: NativeCall, value: bigint, base: number, bits: number):
 }
 
 function convertTo(call: NativeCall, args: (Value | VariableReference)[], target: SpecialType): Value {
-  const [value, fromBase] = args as Value[];
+  const [value, second] = args as Value[];
+  const takesProvider = call.method.parameters[1]?.name === 'provider';
+  const fromBase = takesProvider ? undefined : second;
   const declared = specialOf(parameterType(call, 0));
   const isUntyped = declared === 'object' || declared === undefined;
   if (isUntyped && value === undefined) return zeroOf(target);
-  const { source, inner } = isUntyped ? convertibleOf(call, value) : { source: declared, inner: value };
+  const { source, inner } = isUntyped ? convertibleOf(call, value, target) : { source: declared, inner: value };
   checkConvertible(source, target);
-  if (source === 'string') return convertString(inner as string | undefined, fromBase, target);
+  if (source === 'string') {
+    const culture = providerCulture(call.frame.runtime, takesProvider ? second : undefined, 'number');
+    return convertString(inner as string | undefined, fromBase, target, culture);
+  }
   if (source === 'bool') return boolNumber(inner as boolean, target);
   if (isIntegral(target)) {
     if (source === 'double' || source === 'float') return floatToInteger(inner as number, target);
@@ -1038,8 +1160,19 @@ function zeroOf(target: SpecialType): Value {
 }
 
 /** The value inside an `object` argument and its type, which must implement `IConvertible`. */
-function convertibleOf(call: NativeCall, value: Value): { source: SpecialType; inner: Value } {
-  if (value instanceof CsBox) return { source: specialOf(value.type) ?? 'int', inner: value.value };
+function convertibleOf(call: NativeCall, value: Value, target: SpecialType): { source: SpecialType; inner: Value } {
+  if (value instanceof CsBox) {
+    const { type } = value;
+    // An enum converts as its underlying number.
+    const underlying = type.kind === 'named' ? type.symbol.enumUnderlying : undefined;
+    const source = specialOf(underlying ?? type);
+    if (source !== undefined) return { source, inner: value.value };
+    // A DateTime is IConvertible, which refuses every number.
+    if (type.kind === 'named' && type.symbol.fullName === 'System.DateTime') {
+      const name = runtimeTypeName(call.frame.runtime.library.specials.get(target)?.declaredType as Type);
+      fail('System.InvalidCastException', `Invalid cast from 'DateTime' to '${name.replace(/^System\./, '')}'.`);
+    }
+  }
   if (isString(value)) return { source: 'string', inner: stringText(value) };
   return fail(
     'System.InvalidCastException',
@@ -1047,26 +1180,33 @@ function convertibleOf(call: NativeCall, value: Value): { source: SpecialType; i
   );
 }
 
-function convertString(text: string | undefined, fromBase: Value, target: SpecialType): Value {
+function convertString(text: string | undefined, fromBase: Value, target: SpecialType, culture: Culture): Value {
   if (text === undefined) {
     if (target === 'char') fail('System.ArgumentNullException', 'Value cannot be null.', 'value');
     return zeroOf(target);
   }
   if (fromBase !== undefined) return parseRadix(text, fromBase as number, target);
-  if (!isIntegral(target)) return parseNonIntegral(text, target);
   if (target === 'char') {
     if (text.length !== 1) fail('System.FormatException', 'String must be exactly one character long.');
     return text.charCodeAt(0);
   }
-  const [min, max] = integerRange(target);
-  const parsed = parseInteger(text, min, max, target, true) as bigint;
-  return isBigIntKind(target) ? parsed : Number(parsed);
+  const parsed = parseText(text, target, culture);
+  if (parsed === 'format') fail('System.FormatException', `The input string '${text}' was not in a correct format.`);
+  if (parsed === 'overflow') {
+    if (target === 'decimal')
+      fail('System.OverflowException', `Value was either too large or too small for ${DECIMAL_NAME}.`);
+    overflowFor(target);
+  }
+  if (target === 'float') return Math.fround(parsed as number);
+  return typeof parsed === 'bigint' && !isBigIntKind(target) ? Number(parsed) : parsed;
 }
 
-function parseNonIntegral(text: string, target: SpecialType): Value {
-  const parsed = target === 'decimal' ? parseDecimal(text) : parseNumber(text);
-  if (parsed === undefined) fail('System.FormatException', `The input string '${text}' was not in a correct format.`);
-  return target === 'float' ? Math.fround(parsed as number) : parsed;
+/** A string's number as `Parse` of the target type reads it in its default style. */
+function parseText(text: string, target: SpecialType, culture: Culture): NumericValue | ParseFailure {
+  if (target === 'decimal') return parseDecimalText(text, NumberStyles.Number, culture);
+  if (target === 'double' || target === 'float')
+    return parseFloatText(text, NumberStyles.FloatWithThousands, culture) ?? 'format';
+  return parseIntegerText(text, NumberStyles.Integer, culture, integerRange(target));
 }
 
 function boolNumber(value: boolean, target: SpecialType): Value {
@@ -1078,7 +1218,12 @@ function boolNumber(value: boolean, target: SpecialType): Value {
 function floatToInteger(number: number, target: SpecialType): Value {
   const rounded = roundEven(number);
   const [min, max] = integerRange(target);
-  if (Number.isNaN(number) || rounded < Number(min) || rounded > Number(max)) overflowFor(target);
+  // The bounds compare exactly, as a long's or ulong's maximum has no double of its own.
+  if (!Number.isFinite(rounded) || BigInt(rounded) < min || BigInt(rounded) > max) {
+    // .NET converts to a long or a ulong by a checked cast, whose overflow says no more.
+    if (isBigIntKind(target)) fail('System.OverflowException', 'Arithmetic operation resulted in an overflow.');
+    overflowFor(target);
+  }
   return isBigIntKind(target) ? BigInt(rounded) : rounded;
 }
 
@@ -1123,29 +1268,33 @@ function parseRadix(text: string, base: number, target: SpecialType): Value {
     fail('System.FormatException', 'Additional non-parsable characters are at the end of the string.');
   const prefix = { 2: '0b', 8: '0o', 10: '', 16: '0x' }[base as 2 | 8 | 10 | 16];
   const magnitude = BigInt(`${prefix}${digits}`);
-  const bits = target === 'long' ? 64 : 32;
+  const bits = target === 'long' || target === 'ulong' ? 64 : 32;
+  const isUnsigned = target === 'byte' || target === 'ushort' || target === 'uint' || target === 'ulong';
   if (base !== 10) {
     // The digits make an unsigned number of the parse's width, which a narrower type must hold as unsigned.
-    if (magnitude >= 1n << BigInt(bits)) overflowFor(target === 'long' ? 'ulong' : 'uint');
-    const narrow = { short: 16, byte: 8, sbyte: 8 }[target as 'short' | 'byte' | 'sbyte'];
+    if (magnitude >= 1n << BigInt(bits)) overflowFor(bits === 64 ? 'ulong' : 'uint');
+    const narrow = { short: 16, ushort: 16, byte: 8, sbyte: 8 }[target as 'short' | 'ushort' | 'byte' | 'sbyte'];
     if (narrow !== undefined && magnitude >= 1n << BigInt(narrow)) overflowFor(target);
-    const value = target === 'byte' ? magnitude : BigInt.asIntN(narrow ?? bits, magnitude);
-    return target === 'long' ? value : Number(value);
+    const value = isUnsigned ? magnitude : BigInt.asIntN(narrow ?? bits, magnitude);
+    return bits === 64 ? value : Number(value);
   }
-  if (isNegative && target === 'byte')
+  if (isNegative && isUnsigned)
     fail(
       'System.OverflowException',
       'The string was being parsed as an unsigned number and could not have a negative sign.'
     );
   const value = isNegative ? -magnitude : magnitude;
   checkIntegerRange(value, target);
-  return target === 'long' ? value : Number(value);
+  return bits === 64 ? value : Number(value);
 }
 
 // ---- Console and TextWriter ----
 
-/** Writes what `Write` and `WriteLine` print for their argument types and composite formats. */
-function writeText(call: NativeCall, args: Value[]): string {
+/**
+ * The text that a `Write` or `WriteLine` overload writes for its arguments, as Console and TextWriter format them by
+ * their argument types and composite formats.
+ */
+export function writeText(call: NativeCall, args: Value[]): string {
   const parameters = call.method.parameters;
   if (args.length === 0) return '';
   if (parameters.length >= 2 && specialOf(parameters[0].type) === 'string' && parameters[0].name === 'format') {
@@ -1166,12 +1315,29 @@ function writeText(call: NativeCall, args: Value[]): string {
   }
   if (parameters[0].type.kind === 'array' && parameters.length === 3) return bufferRangeText(call, args);
   if (parameters[0].type.kind === 'array') return args[0] === undefined ? '' : textOfChars((args[0] as CsArray).values);
+  // A writer formats a program's IFormattable with its format provider, the current culture, as .NET's TextWriter does.
+  if (specialOf(parameterType(call, 0)) === 'object') {
+    const formatted = formatProgramFormattable(
+      evaluatorOf(call),
+      args[0],
+      undefined,
+      currentObject(call, 'current'),
+      call.frame
+    );
+    if (formatted !== undefined) return formatted;
+  }
   return textOf(call, args[0], parameterType(call, 0));
 }
 
 /** The text of `Write(char[] buffer, int index, int count)`. */
 function bufferRangeText(call: NativeCall, args: Value[]): string {
-  const buffer = args[0] as CsArray;
+  const [buffer, index, count] = charBufferRange(call, args);
+  return textOfChars(buffer.values.slice(index, index + count));
+}
+
+/** The checked `(char[] buffer, int index, int count)` arguments of TextWriter.Write and TextReader.Read. */
+export function charBufferRange(call: NativeCall, args: readonly unknown[]): [CsArray, number, number] {
+  const buffer = args[0] as CsArray | undefined;
   const [index, count] = [args[1] as number, args[2] as number];
   if (buffer === undefined) failNull('buffer');
   if (index < 0) failNegative(call, 'index', index);
@@ -1181,7 +1347,7 @@ function bufferRangeText(call: NativeCall, args: Value[]): string {
       'System.ArgumentException',
       'Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.'
     );
-  return textOfChars(buffer.values.slice(index, index + count));
+  return [buffer, index, count];
 }
 
 function textOfChars(chars: readonly Value[]): string {
@@ -1192,7 +1358,8 @@ function textOfChars(chars: readonly Value[]): string {
 export function compositeFormat(
   call: NativeCall,
   format: string | undefined,
-  args: { value: Value; type: Type }[]
+  args: { value: Value; type: Type }[],
+  provider?: Value
 ): string {
   if (format === undefined) failNull('format');
   const evaluator = evaluatorOf(call);
@@ -1205,16 +1372,31 @@ export function compositeFormat(
     }
     const arg = args[part.index];
     if (!arg) throw FORMAT_INDEX();
-    text.append(evaluator.formatHole(arg.value, arg.type, part.format, part.alignment, call.frame));
+    text.append(evaluator.formatHole(arg.value, arg.type, part.format, part.alignment, call.frame, provider));
   }
   return text.toString();
 }
 
-import { FORMAT_INDEX_ERROR as FORMAT_INDEX, parseCompositeFormat as parseFormat } from '../format';
+import {
+  decimalText,
+  FORMAT_INDEX_ERROR as FORMAT_INDEX,
+  integerText,
+  parseCompositeFormat as parseFormat,
+} from '../format';
+
+/** An integer's `ToString()` or `ToString(provider)`, with the culture's negative sign. */
+function cultureIntegerString(call: NativeCall, receiver: Value, provider: Value): string | CsString {
+  const value = unboxed(receiver) as number | bigint;
+  return call.frame.runtime.numberString(
+    integerText(value, providerCulture(call.frame.runtime, provider, 'number').symbols)
+  );
+}
 
 const writers =
   (stream: 'stdout' | 'stderr', newline: boolean): NativeMethod =>
   (call, _receiver, args) => {
+    const redirected = stream === 'stdout' ? redirectionOf(call).out : undefined;
+    if (redirected) return forwardTo(call, redirected, 'System.IO.TextWriter', args);
     const text = writeText(call, args as Value[]) + (newline ? '\n' : '');
     call.frame.runtime.io[stream].write(text);
     return;
@@ -1223,15 +1405,8 @@ const writers =
 defineNatives({
   'System.Console.Write': writers('stdout', false),
   'System.Console.WriteLine': writers('stdout', true),
-  'System.Console.get_Out': (call) => textWriter(call, 'stdout'),
-  'System.Console.get_Error': (call) => textWriter(call, 'stderr'),
-  'System.IO.TextWriter.Write': (call, receiver, args) =>
-    writers((receiver as CsObject).native as 'stdout', false)(call, receiver, args),
-  'System.IO.TextWriter.WriteLine': (call, receiver, args) =>
-    writers((receiver as CsObject).native as 'stdout', true)(call, receiver, args),
-  'System.IO.TextWriter.Flush': () => {},
-  'System.IO.TextWriter.Dispose': () => {},
-  'System.Environment.Exit': (_call, _receiver, [code]) => {
+  'System.Environment.Exit': (call, _receiver, [code]) => {
+    call.frame.runtime.isExiting = true;
     throw new ProgramExit(code as number);
   },
 });
@@ -1242,28 +1417,18 @@ defineNativesKeepingStrings({
   'System.Environment.get_NewLine': () => '\n',
 });
 
-const textWriters = new WeakMap<object, Record<string, CsObject>>();
-
-function textWriter(call: NativeCall, stream: 'stdout' | 'stderr'): CsObject {
-  const runtime = call.frame.runtime;
-  let writers = textWriters.get(runtime);
-  if (!writers) {
-    writers = {};
-    textWriters.set(runtime, writers);
-  }
-  let writer = writers[stream];
-  if (!writer) {
-    writer = new CsObject(libraryType(call, 'System.IO.TextWriter'), []);
-    writer.native = stream;
-    writers[stream] = writer;
-  }
-  return writer;
-}
+defineNatives({
+  'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute..ctor': (_call, receiver, [priority]) => {
+    (receiver as CsObject).native = priority;
+  },
+  'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute.get_Priority': (_call, receiver) =>
+    (receiver as CsObject).native as number,
+});
 
 // ---- Exceptions ----
 
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-const exceptionConstructor: NativeMethod = (call, receiver, args) => {
+export const exceptionConstructor: NativeMethod = (call, receiver, args) => {
   const exception = receiver as CsObject;
   const parameters = call.method.parameters.map((parameter) => parameter.name);
   const state: ExceptionState = {
@@ -1278,6 +1443,7 @@ const exceptionConstructor: NativeMethod = (call, receiver, args) => {
       state.messageString = value;
     }
     if (name === 'innerException') state.inner = value as CsObject | undefined;
+    if (name === 'fileName' && isString(value)) state.fileName = stringText(value);
     if (name === 'paramName' && isString(value)) {
       state.paramName = stringText(value);
       state.paramNameString = value;
@@ -1311,8 +1477,21 @@ function messageString(exception: CsObject): string | CsString {
   return state.messageString;
 }
 
+/** `TargetInvocationException`'s constructors, whose inner exception .NET names `inner`. */
+const targetInvocationConstructor: NativeMethod = (_call, receiver, args) => {
+  const [message, inner] = args.length === 1 ? [undefined, args[0]] : args;
+  const state: ExceptionState = { message: undefined, inner: inner as CsObject | undefined, wasThrown: false };
+  if (isString(message as Value)) {
+    state.message = stringText(message as CsString);
+    state.messageString = message as CsString;
+  }
+  (receiver as CsObject).native = state;
+  return;
+};
+
 defineNativesKeepingStrings({
   'System.Exception..ctor': exceptionConstructor,
+  'System.Reflection.TargetInvocationException..ctor': targetInvocationConstructor,
   'System.Exception.get_Message': (_call, receiver) => messageString(receiver as CsObject),
   'System.ArgumentException.get_Message': (_call, receiver) => messageString(receiver as CsObject),
   'System.ArgumentOutOfRangeException.get_Message': (_call, receiver) => messageString(receiver as CsObject),
@@ -1331,7 +1510,12 @@ defineNatives({
   'System.Exception.ToString': (call, receiver) => exceptionText(evaluatorOf(call), receiver as CsObject),
   'System.Exception.GetBaseException': (_call, receiver) => {
     let current = receiver as CsObject;
-    while ((current.native as ExceptionState).inner) current = (current.native as ExceptionState).inner as CsObject;
+    // An AggregateException's own GetBaseException goes in only while it holds exactly one inner exception.
+    if (exceptionState(current).innerExceptions) {
+      while (exceptionState(current).innerExceptions?.length === 1) current = exceptionState(current).inner as CsObject;
+      return current;
+    }
+    while (exceptionState(current).inner) current = exceptionState(current).inner as CsObject;
     return current;
   },
   'System.ArgumentNullException.ThrowIfNull': (_call, _receiver, [value, name]) => {
@@ -1359,39 +1543,72 @@ defineNatives({
     return;
   },
 });
-const OUT_OF_RANGE_CHECKS: [string, (value: number) => boolean, string][] = [
-  ['ThrowIfNegative', (value) => value < 0, 'a non-negative value'],
-  ['ThrowIfZero', (value) => value === 0, 'a non-zero value'],
-  ['ThrowIfNegativeOrZero', (value) => value <= 0, 'a non-negative and non-zero value'],
+/** A number's text in a range check's message, as `T.ToString()` gives it. */
+function rangeValueText(call: NativeCall, value: Value): string {
+  return textOf(call, value, parameterType(call, 0));
+}
+
+const zeroLike = (value: Value): Value =>
+  value instanceof CsDecimal ? CsDecimal.fromBigInt(0n) : typeof value === 'bigint' ? 0n : 0;
+
+/**
+ * The order of two numbers as .NET's `CompareTo` gives it, where NaN comes before every other value, as
+ * `ThrowIfLessThan` and `ThrowIfGreaterThan` compare them.
+ */
+function compareTo(call: NativeCall, a: Value, b: Value): number {
+  if (typeof a === 'number' && (Number.isNaN(a) || Number.isNaN(b as number)))
+    return Number.isNaN(a) ? (Number.isNaN(b as number) ? 0 : -1) : 1;
+  return compareNumbers(call, a, b);
+}
+
+function isZero(call: NativeCall, value: Value): boolean {
+  return compareTo(call, value, zeroLike(value)) === 0;
+}
+
+/** Whether a number is negative by its sign, as `T.IsNegative` tells -0.0 and .NET's NaN, which has the sign set. */
+function isNegative(call: NativeCall, value: Value): boolean {
+  if (typeof value === 'number') return value < 0 || Object.is(value, -0) || Number.isNaN(value);
+  return compareNumbers(call, value, zeroLike(value)) < 0;
+}
+
+const OUT_OF_RANGE_CHECKS: [string, (call: NativeCall, value: Value) => boolean, string][] = [
+  ['ThrowIfNegative', isNegative, 'a non-negative value'],
+  ['ThrowIfZero', isZero, 'a non-zero value'],
+  [
+    'ThrowIfNegativeOrZero',
+    (call, value) => isNegative(call, value) || isZero(call, value),
+    'a non-negative and non-zero value',
+  ],
 ];
 for (const [name, isOutOfRange, requirement] of OUT_OF_RANGE_CHECKS) {
   defineNatives({
     [`System.ArgumentOutOfRangeException.${name}`]: (call, _receiver, [value, param]) => {
       const paramName = (param as string | undefined) ?? 'value';
-      if (isOutOfRange(value as number))
-        failOutOfRange(call, paramName, `${paramName} ('${String(value)}') must be ${requirement}.`, String(value));
+      const text = rangeValueText(call, value as Value);
+      if (isOutOfRange(call, value as Value))
+        failOutOfRange(call, paramName, `${paramName} ('${text}') must be ${requirement}.`, text);
       return;
     },
   });
 }
 defineNatives({
   'System.ArgumentOutOfRangeException.ThrowIfGreaterThan': (call, _receiver, [value, other, param]) => {
-    if ((value as number) > (other as number))
+    if (compareTo(call, value as Value, other as Value) > 0)
       failOutOfRange(
         call,
         (param as string | undefined) ?? 'value',
-        `${(param as string) ?? 'value'} ('${String(value)}') must be less than or equal to '${String(other)}'.`,
-        String(value)
+        `${(param as string) ?? 'value'} ('${rangeValueText(call, value as Value)}') must be less than or equal to '${rangeValueText(call, other as Value)}'.`,
+        rangeValueText(call, value as Value)
       );
     return;
   },
   'System.ArgumentOutOfRangeException.ThrowIfLessThan': (call, _receiver, [value, other, param]) => {
-    if ((value as number) < (other as number))
+    if (compareTo(call, value as Value, other as Value) < 0)
       failOutOfRange(
         call,
         (param as string | undefined) ?? 'value',
-        `${(param as string) ?? 'value'} ('${String(value)}') must be greater than or equal to '${String(other)}'.`,
-        String(value)
+        `${(param as string) ?? 'value'} ('${rangeValueText(call, value as Value)}') must be greater than or equal to '${rangeValueText(call, other as Value)}'.`,
+        rangeValueText(call, value as Value)
       );
     return;
   },
@@ -1437,27 +1654,87 @@ tupleNatives['System.ValueTuple.Create'] = (call, _receiver, args) =>
     namedType((call.method.returnType as NamedType).symbol, call.typeArgs),
     (args as Value[]).map((value) => copyValue(value))
   );
-for (const arity of [2, 3]) {
+/** A `Tuple`'s items, with those of an eight-item tuple's `Rest` after its first seven, as .NET's `ITupleInternal` reads them. */
+function flatTupleItems(tuple: CsObject): Value[] {
+  const items = tuple.native as Value[];
+  if (items.length < 8) return items;
+  return [...items.slice(0, 7), ...flatTupleItems(items[7] as CsObject)];
+}
+
+function combinePair(h1: number, h2: number): number {
+  return ((h1 << 5) + h1) ^ h2;
+}
+
+/** .NET's `Tuple.CombineHashCodes` of 1 to 8 hash codes, which pairs them up as .NET's overloads do. */
+function combineHashCodes(hashes: readonly number[]): number {
+  if (hashes.length <= 3) {
+    let hash = hashes[0];
+    for (const next of hashes.slice(1)) hash = combinePair(hash, next);
+    return hash;
+  }
+  if (hashes.length === 4) return combinePair(combinePair(hashes[0], hashes[1]), combinePair(hashes[2], hashes[3]));
+  return combinePair(combineHashCodes(hashes.slice(0, 4)), combineHashCodes(hashes.slice(4)));
+}
+
+/** A `Tuple`'s hash code: of an eight-item tuple, that of its last eight items, as .NET limits it. */
+function tupleHashCode(call: NativeCall, tuple: CsObject): number {
+  const items = tuple.native as Value[];
+  const hash = (value: Value): number => (value === undefined ? 0 : hashOf(evaluatorOf(call), value, call.frame));
+  if (items.length < 8) return combineHashCodes(items.map((value) => hash(value)));
+  const rest = items[7] as CsObject;
+  const restLength = flatTupleItems(rest).length;
+  const restHash = tupleHashCode(call, rest);
+  if (restLength >= 8) return restHash;
+  return combineHashCodes([...items.slice(restLength - 1, 7).map((value) => hash(value)), restHash]);
+}
+
+function isTuple(value: Value): value is CsObject {
+  return value instanceof CsObject && value.type.symbol.fullName.startsWith('System.Tuple`');
+}
+
+for (let arity = 1; arity <= 8; arity++) {
   const name = `System.Tuple\`${arity}`;
   tupleNatives[`${name}..ctor`] = (call, receiver, args) => {
+    if (arity === 8 && !isTuple(args[7] as Value))
+      fail('System.ArgumentException', 'The last element of an eight element tuple must be a Tuple.');
     (receiver as CsObject).native = tupleItems(call, args as Value[]);
     return;
   };
   for (let index = 1; index <= arity; index++)
-    tupleNatives[`${name}.get_Item${index}`] = (_call, receiver) =>
+    tupleNatives[`${name}.get_${index === 8 ? 'Rest' : `Item${index}`}`] = (_call, receiver) =>
       ((receiver as CsObject).native as Value[])[index - 1];
   tupleNatives[`${name}.ToString`] = (call, receiver) => {
-    const values = (receiver as CsObject).native as Value[];
-    const type = (receiver as CsObject).type;
-    return `(${values.map((value, index) => textOf(call, value, type.args[index])).join(', ')})`;
+    const tuple = receiver as CsObject;
+    const types = flatTupleTypes(tuple.type);
+    return `(${flatTupleItems(tuple)
+      .map((value, index) => textOf(call, value, types[index]))
+      .join(', ')})`;
   };
   tupleNatives[`${name}.Equals`] = (call, receiver, [other]) => {
     if (!(other instanceof CsObject) || !sameType(other.type, (receiver as CsObject).type)) return false;
-    const a = (receiver as CsObject).native as Value[];
-    const b = other.native as Value[];
+    const a = flatTupleItems(receiver as CsObject);
+    const b = flatTupleItems(other);
     return a.every((value, index) => valuesEqual(evaluatorOf(call), value, b[index], call.frame));
   };
-  tupleNatives[`${name}.GetHashCode`] = (call, receiver) => tupleHash(call, (receiver as CsObject).native as Value[]);
+  tupleNatives[`${name}.GetHashCode`] = (call, receiver) => tupleHashCode(call, receiver as CsObject);
+  tupleNatives[`${name}.CompareTo`] = (call, receiver, [other]) => {
+    if (other === undefined) return 1;
+    const tuple = receiver as CsObject;
+    if (!(other instanceof CsObject) || !sameType(other.type, tuple.type))
+      fail('System.ArgumentException', `Argument must be of type ${runtimeTypeName(tuple.type)}.`, 'other');
+    const b = flatTupleItems(other);
+    for (const [index, value] of flatTupleItems(tuple).entries()) {
+      const order = defaultCompare(evaluatorOf(call), value, b[index], call.frame);
+      if (order !== 0) return order;
+    }
+    return 0;
+  };
+}
+
+/** The item types of a `Tuple` type, with those of an eight-item tuple's `TRest` after its first seven. */
+function flatTupleTypes(type: NamedType): Type[] {
+  if (type.args.length < 8) return type.args;
+  return [...type.args.slice(0, 7), ...flatTupleTypes(type.args[7] as NamedType)];
 }
 tupleNatives['System.TupleExtensions.ToTuple'] = (call, _receiver, [value]) => {
   const tuple = new CsObject(libraryType(call, 'System.Tuple', call.typeArgs), []);
@@ -1470,10 +1747,24 @@ tupleNatives['System.TupleExtensions.ToValueTuple'] = (call, _receiver, [value])
     ...((value as CsObject).native as Value[]),
   ]);
 };
+tupleNatives['System.TupleExtensions.Deconstruct'] = (_call, _receiver, [value, ...outs]) => {
+  if (value === undefined) nullReference();
+  const items = (value as CsObject).native as Value[];
+  for (const [index, out] of outs.entries()) refOf(out as Value).set(copyValue(items[index]));
+  return;
+};
 tupleNatives['System.Tuple.Create'] = (call, _receiver, args) => {
-  const type = libraryType(call, 'System.Tuple', call.typeArgs);
-  const tuple = new CsObject(type, []);
-  tuple.native = tupleItems(call, args as Value[]);
+  const values = args as Value[];
+  if (values.length === 8) {
+    // .NET's `Create` of eight items nests the eighth in a `Tuple<T8>`, the eight-item tuple's `Rest`.
+    const rest = new CsObject(libraryType(call, 'System.Tuple', [call.typeArgs[7]]), []);
+    rest.native = tupleItems(call, [values[7]]);
+    const tuple = new CsObject(libraryType(call, 'System.Tuple', [...call.typeArgs.slice(0, 7), rest.type]), []);
+    tuple.native = tupleItems(call, [...values.slice(0, 7), rest]);
+    return tuple;
+  }
+  const tuple = new CsObject(libraryType(call, 'System.Tuple', call.typeArgs), []);
+  tuple.native = tupleItems(call, values);
   return tuple;
 };
 defineNatives(tupleNatives);
@@ -1482,6 +1773,34 @@ defineNatives(tupleNatives);
 
 defineNatives({
   'System.Delegate.Combine': (call, _receiver, [a, b]) => combineDelegates(call.frame.runtime, a as Value, b as Value),
+  'System.Delegate.Remove': (call, _receiver, [a, b]) => {
+    checkSameDelegateType(a as Value, b as Value);
+    return removeDelegate(call.frame.runtime, a as Value, b as Value);
+  },
+  // A copy holds the same invocation list, so it equals its source, as .NET's memberwise clone does.
+  'System.Delegate.Clone': (_call, receiver) =>
+    new CsDelegate((receiver as CsDelegate).type, [...(receiver as CsDelegate).entries]),
+  'System.Delegate.RemoveAll': (call, _receiver, [source, value]) => {
+    checkSameDelegateType(source as Value, value as Value);
+    let remaining = source as Value;
+    for (;;) {
+      const next = removeDelegate(call.frame.runtime, remaining, value as Value);
+      if (next === remaining) return remaining;
+      remaining = next;
+    }
+  },
+  'System.Delegate.get_HasSingleTarget': (_call, receiver) => (receiver as CsDelegate).entries.length === 1,
+  // The target of the last method a delegate calls, as .NET's `Target` gives it.
+  'System.Delegate.get_Target': (call, receiver) => {
+    const entry = (receiver as CsDelegate).entries.at(-1) as DelegateEntry;
+    // .NET calls a lambda or a local function on an object the compiler generates, which has no counterpart here.
+    if (entry.lambda) unsupportedCall(call, 'ラムダ式やローカル関数から作ったデリゲートの Target');
+    // A delegate of a value's method holds the value boxed in .NET.
+    const { target, targetType } = entry;
+    return target !== undefined && targetType && isValueType(targetType)
+      ? evaluatorOf(call).box(copyValue(target), targetType)
+      : target;
+  },
   'System.Delegate.GetInvocationList': (call, receiver) => {
     const source = receiver as CsDelegate;
     return newArray(
@@ -1506,9 +1825,25 @@ defineNatives({
       ? undefined
       : evaluator.box(result, substitute(invoke.returnType, substitution));
   },
-  'System.Delegate.Equals': (_call, receiver, [other]) => receiver === other,
-  'System.Delegate.GetHashCode': (call, receiver) => identityHash(call.frame.runtime, receiver),
+  // .NET's delegates are equal when they are of one type and call the same methods on the same targets.
+  'System.Delegate.Equals': (_call, receiver, [other]) =>
+    other instanceof CsDelegate &&
+    sameType(other.type, (receiver as CsDelegate).type) &&
+    delegatesEqual(receiver as Value, other),
+  // Equal delegates hash alike; .NET's hash of a delegate depends on its type and its last target, which is opaque.
+  'System.Delegate.GetHashCode': (call, receiver) => delegateTypeHash(call.frame.runtime, receiver as CsDelegate),
 });
+
+const delegateTypeHashes = new WeakMap<object, number>();
+
+function delegateTypeHash(runtime: Runtime, delegate: CsDelegate): number {
+  let hash = delegateTypeHashes.get(delegate.type.symbol);
+  if (hash === undefined) {
+    hash = runtime.nextHashCode();
+    delegateTypeHashes.set(delegate.type.symbol, hash);
+  }
+  return hash;
+}
 
 // ---- Turtle ----
 
@@ -1532,6 +1867,8 @@ const turtleOperations: Record<keyof typeof TURTLE_METHOD_NAMES, NativeMethod> =
   turnRight: (call, receiver) => turn(call, receiver, 1),
   turnLeft: (call, receiver) => turn(call, receiver, 3),
   canMoveForward: (call, receiver) => {
+    if (!call.frame.runtime.canCollectTurtles())
+      unsupportedCall(call, 'async メソッドや反復子、タスクを使うプログラムの CanMoveForward');
     call.frame.runtime.collectGarbage();
     return call.frame.runtime.world.canMoveForward(call.frame.runtime.turtleOf(receiver));
   },
@@ -1561,15 +1898,18 @@ function turn(call: NativeCall, receiver: Value, quarters: number): Value {
   return undefined;
 }
 
-export { compareCulture, defaultCompare, CsThrow };
+export { compareCulture, defaultCompare, CsThrow, mathMax, mathMin };
 
 function toBig(value: Value): bigint {
   return BigInt(unboxed(value) as number | bigint);
 }
 
-function tupleHash(call: NativeCall, values: Value[]): number {
-  let hash = 17;
-  for (const value of values) hash = Math.imul(hash, 31) + hashOf(evaluatorOf(call), value, call.frame);
-  // oxlint-disable-next-line unicorn/prefer-math-trunc -- `| 0` wraps to 32 bits, which Math.trunc does not.
-  return hash | 0;
+function exceptionState(exception: CsObject): ExceptionState {
+  return exception.native as ExceptionState;
+}
+
+/** Rejects removing a delegate from one of another type, as .NET's Delegate.Remove and RemoveAll do. */
+function checkSameDelegateType(source: Value, value: Value): void {
+  if (source !== undefined && value !== undefined && !sameType((source as CsDelegate).type, (value as CsDelegate).type))
+    fail('System.ArgumentException', 'Delegates must be of the same type.');
 }

@@ -11,7 +11,12 @@ export type Space = Atom[];
 type Atom =
   | { kind: 'null' }
   | { kind: 'type'; type: Type; values: ValueSet }
-  | { kind: 'tuple'; type: Type; elements: Space[] };
+  | { kind: 'tuple'; type: Type; elements: Space[] }
+  /**
+   * The lists of a type whose length is from `min` to `max` (Infinity for a slice), whose first elements match
+   * `start` and whose last ones `end`, by position.
+   */
+  | { kind: 'list'; type: Type; element: Type; min: number; max: number; start: Space[]; end: Space[] };
 
 /** The values of one type: all of them, or some numbers, constants, and NaN. */
 type ValueSet =
@@ -61,6 +66,12 @@ export class PatternSpaces {
       case 'recursive': {
         return this.recursiveSpace(pattern, (sub) => this.under(sub)) ?? [];
       }
+      case 'list': {
+        // A slice with a pattern of its own may match fewer lists than its lengths allow.
+        if (pattern.slice && !isEverything(this.under(pattern.slice.pattern), pattern.slice.pattern.inputType))
+          return [];
+        return [listAtom(pattern, (sub) => this.under(sub))];
+      }
     }
   }
 
@@ -91,6 +102,9 @@ export class PatternSpaces {
       case 'recursive': {
         const type = underlyingOf(pattern.testType ?? pattern.narrowedType);
         return this.recursiveSpace(pattern, (sub) => this.over(sub)) ?? [{ kind: 'type', type, values: 'all' }];
+      }
+      case 'list': {
+        return [listAtom(pattern, (sub) => this.over(sub))];
       }
     }
   }
@@ -157,6 +171,81 @@ export class PatternSpaces {
     return values ? [...nullPart, { kind: 'type', type: input, values }] : undefined;
   }
 
+  /**
+   * Whether one list atom holds every list of another: its lengths take the other's, and each element it constrains,
+   * counted from the start or the end, holds what the other's lists have there, which for an element the other does
+   * not constrain at a fixed position is anything.
+   */
+  private coversList(wider: Extract<Atom, { kind: 'list' }>, narrower: Extract<Atom, { kind: 'list' }>): boolean {
+    if (!this.isSubtype(narrower.type, wider.type) || narrower.min < wider.min || narrower.max > wider.max)
+      return false;
+    const holds = (constraints: Space[], fromEnd: boolean): boolean =>
+      constraints.every((constraint, index) => {
+        const element = listElementAt(narrower, fromEnd, index);
+        // A position the narrower lists leave free holds any element, which the constraint must hold every one of.
+        return (element ?? everything(narrower.element)).every((part) => this.covers(constraint, part));
+      });
+    return holds(wider.start, false) && holds(wider.end, true);
+  }
+
+  /**
+   * Whether the list atoms of a space hold every list of an atom, each holding it for the lengths it allows, so that
+   * `[]` and `[_, ..]` together hold the lists of every length.
+   */
+  private coversLengths(space: Space, atom: Extract<Atom, { kind: 'list' }>): boolean {
+    const covered: [number, number][] = [];
+    for (const other of space) {
+      if (other.kind !== 'list') continue;
+      const min = Math.max(other.min, atom.min);
+      const max = Math.min(other.max, atom.max);
+      if (min <= max && this.coversList(other, { ...atom, min, max })) covered.push([min, max]);
+    }
+    covered.push(...this.coveredByOnePosition(space, atom));
+    covered.sort((a, b) => a[0] - b[0]);
+    let next = atom.min;
+    for (const [min, max] of covered) {
+      if (min > next) return false;
+      // A slice's lengths reach Infinity, which covers the rest at once.
+      if (max >= atom.max) return true;
+      next = Math.max(next, max + 1);
+    }
+    return false;
+  }
+
+  /**
+   * The lengths that list atoms constraining one and the same element, from the start or the end, hold together: their
+   * constraints there may hold every element only between them, as `[true, ..]` and `[false, ..]` hold every
+   * non-empty `bool[]`.
+   */
+  private coveredByOnePosition(space: Space, atom: Extract<Atom, { kind: 'list' }>): [number, number][] {
+    const groups = new Map<string, Extract<Atom, { kind: 'list' }>[]>();
+    for (const other of space) {
+      if (other.kind !== 'list' || !this.isSubtype(atom.type, other.type)) continue;
+      const constrained = [...other.start, ...other.end].filter((part) => !isEverything(part, other.element));
+      if (constrained.length !== 1) continue;
+      const fromEnd = other.end.some((part) => part === constrained[0]);
+      const index = (fromEnd ? other.end : other.start).indexOf(constrained[0]);
+      const key = `${fromEnd}:${index}`;
+      groups.set(key, [...(groups.get(key) ?? []), other]);
+    }
+    const covered: [number, number][] = [];
+    for (const [key, group] of groups) {
+      if (group.length < 2) continue;
+      const [fromEnd, index] = [key.startsWith('true'), Number(key.split(':')[1])];
+      // The members hold different lengths, so each stretch of lengths takes the members that hold all of it.
+      const bounds = [...new Set([atom.min, ...group.flatMap((other) => [other.min, other.max + 1]), atom.max + 1])]
+        .filter((bound) => bound >= atom.min && bound <= atom.max + 1)
+        .toSorted((a, b) => a - b);
+      for (const [position, low] of bounds.slice(0, -1).entries()) {
+        const high = bounds[position + 1] - 1;
+        const members = group.filter((other) => other.min <= low && other.max >= high);
+        const elements = members.flatMap((other) => (fromEnd ? other.end : other.start)[index]);
+        if (everything(atom.element).every((part) => this.covers(elements, part))) covered.push([low, high]);
+      }
+    }
+    return covered.toSorted((a, b) => a[0] - b[0]);
+  }
+
   /** Whether a space holds every value of an atom. */
   private covers(space: Space, atom: Atom): boolean {
     if (atom.kind === 'null') return space.some((other) => other.kind === 'null');
@@ -165,6 +254,25 @@ export class PatternSpaces {
         other.kind === 'type' && other.values === 'all' && this.isSubtype(atom.type, other.type)
     );
     if (wholeTypes.length > 0) return true;
+    if (atom.kind === 'list') return this.coversLengths(space, atom);
+    // Every list of a type is a list of any length, which list patterns may cover length by length.
+    if (atom.kind === 'type' && atom.values === 'all') {
+      const list = space.find(
+        (other): other is Extract<Atom, { kind: 'list' }> => other.kind === 'list' && sameType(other.type, atom.type)
+      );
+      if (list) {
+        const whole = {
+          kind: 'list',
+          type: atom.type,
+          element: list.element,
+          min: 0,
+          max: Infinity,
+          start: [],
+          end: [],
+        };
+        return this.coversLengths(space, whole as Extract<Atom, { kind: 'list' }>);
+      }
+    }
     if (atom.kind === 'tuple') {
       return space.some(
         (other) =>
@@ -183,6 +291,33 @@ export class PatternSpaces {
       values
     );
   }
+}
+
+/** A list pattern's atom: the lengths it allows, and the spaces of the elements its subpatterns match by position. */
+function listAtom(pattern: Extract<BoundPattern, { kind: 'list' }>, spaceOf: (sub: BoundPattern) => Space): Atom {
+  const fixed = pattern.before.length + pattern.after.length;
+  return {
+    kind: 'list',
+    type: underlyingOf(pattern.inputType),
+    element: pattern.element.type,
+    min: fixed,
+    max: pattern.hasSlice ? Infinity : fixed,
+    start: pattern.before.map(spaceOf),
+    end: pattern.after.map(spaceOf).toReversed(),
+  };
+}
+
+/**
+ * The space of a list atom's element at a position counted from the start or the end, or undefined where its lists'
+ * elements are not constrained by position. A list of one exact length has every element at a position from either end.
+ */
+function listElementAt(atom: Extract<Atom, { kind: 'list' }>, fromEnd: boolean, index: number): Space | undefined {
+  const own = fromEnd ? atom.end : atom.start;
+  if (index < own.length) return own[index];
+  if (atom.min !== atom.max) return undefined;
+  const otherIndex = atom.min - 1 - index;
+  const other = fromEnd ? atom.start : atom.end;
+  return otherIndex >= 0 && otherIndex < other.length ? other[otherIndex] : undefined;
 }
 
 /**

@@ -1,24 +1,63 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import type { SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
-import { Converter } from './convert';
+import { Converter, lateUsingErrors } from './convert';
+import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
 
+/** The errors of extension members, which stand for the file's syntax errors when no error lies outside the blocks. */
+interface ExtensionErrors {
+  errors: SourceDiagnostic[];
+  contains: (row: number) => boolean;
+}
+
 /** Parses a C# source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
-  return parseSource(
-    parser,
-    parenthesizeExpressionStatements(source),
-    MISSING_TOKEN_NAMES,
-    (root) => new Converter(isLibrary).convertCompilationUnit(root),
-    {
-      locateErrors: (root: Node, errors: SourceDiagnostic[]) => roslynSyntaxErrors(root, errors),
-    }
-  );
+  const { text, options, lineMap, diagnostics } = isLibrary
+    ? { text: source, options: undefined, lineMap: undefined, diagnostics: [] as SourceDiagnostic[] }
+    : preprocess(source);
+  let unit: CompilationUnit | undefined;
+  let syntaxErrors: SourceDiagnostic[] = [];
+  let extension: ExtensionErrors | undefined;
+  try {
+    unit = parseSource(
+      parser,
+      parenthesizeExpressionStatements(text),
+      MISSING_TOKEN_NAMES,
+      (root) => ({
+        ...new Converter(isLibrary, options?.allowUnsafe ?? false).convertCompilationUnit(root),
+        options,
+        lineMap,
+      }),
+      {
+        locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
+          const located = roslynSyntaxErrors(root, errors);
+          if (Array.isArray(located)) return located;
+          // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
+          extension = located;
+          return [];
+        },
+      }
+    );
+  } catch (error) {
+    if (!(error instanceof CompileError)) throw error;
+    syntaxErrors = error.diagnostics;
+  }
+  if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
+    unit = undefined;
+    syntaxErrors = extension.errors;
+  }
+  if (!unit || diagnostics.length > 0) {
+    const merged =
+      diagnostics.length > 0 ? [...diagnostics, ...syntaxErrors].toSorted((a, b) => a.row - b.row) : syntaxErrors;
+    const error = new CompileError(merged);
+    throw lineMap ? lineMap.remap(error) : error;
+  }
+  return unit;
 }
 
 const MISSING_TOKEN_NAMES = { identifier: '識別子' };
@@ -40,22 +79,117 @@ const MISSING_TOKENS: Record<string, string> = {
  * shows as a missing node or as an error spanning the next line, an unclosed parenthesis or brace, and an operator
  * without its operand.
  */
-function roslynSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const strayElse = strayElseErrors(root);
-  if (strayElse) return strayElse;
+function roslynSyntaxErrors(root: Node, all: SourceDiagnostic[]): SourceDiagnostic[] | ExtensionErrors {
+  // An extension block's invalid member is also a syntax error to tree-sitter, which Roslyn reports as the member's
+  // own error only when the file has no other syntax error.
+  const extension = extensionMemberErrors(root);
+  const bodies = root.descendantsOfType('extension_body').filter((body): body is Node => body !== null);
+  const inExtension = (row: number): boolean =>
+    extension.length > 0 && bodies.some((body) => row >= body.startPosition.row && row <= body.endPosition.row);
+  const others = syntaxErrorsOutside(root, all, inExtension);
+  return extension.length > 0 && others.length === 0 ? { errors: extension, contains: inExtension } : others;
+}
+
+/** The syntax errors of a file outside its extension blocks, the first kind found of those Roslyn words first. */
+function syntaxErrorsOutside(
+  root: Node,
+  all: SourceDiagnostic[],
+  inExtension: (row: number) => boolean
+): SourceDiagnostic[] {
+  const outside = (diagnostics: SourceDiagnostic[]): SourceDiagnostic[] =>
+    diagnostics.filter((diagnostic) => !inExtension(diagnostic.row));
+  const strayElse = outside(strayElseErrors(root) ?? []);
+  if (strayElse.length > 0) return strayElse;
   const misplaced = misplacedKeywordError(root);
-  if (misplaced) return [misplaced];
+  if (misplaced && !inExtension(misplaced.row)) return [misplaced];
+  const namespaceModifiers = outside(namespaceModifierErrors(root));
+  if (namespaceModifiers.length > 0) return namespaceModifiers;
+  const diagnostics = missingTokenErrors(root, outside(all));
+  for (const error of outermostErrors(root))
+    if (!inExtension(error.startPosition.row)) diagnostics.push(...roslynErrorsOf(root, error));
+  // A misplaced statement's error is at the statement's start, before any other on its row.
+  const statements = diagnostics.length > 0 ? [...misplacedTopLevelStatements(root), ...lateUsingErrors(root)] : [];
+  return [...statements, ...diagnostics].toSorted((a, b) => a.row - b.row);
+}
+
+/**
+ * The top-level statements after a type or namespace declaration, which Roslyn's parser reports (CS8803) beside the
+ * file's other syntax errors; the converter reports them for a file without any.
+ */
+function misplacedTopLevelStatements(root: Node): SourceDiagnostic[] {
+  const members = root.namedChildren.filter((child): child is Node => child !== null);
+  const firstDeclaration = members.findIndex(
+    (member) => member.type !== 'global_statement' && member.type !== 'using_directive' && member.type !== 'comment'
+  );
+  if (firstDeclaration === -1) return [];
+  const statement = members.slice(firstDeclaration).find((member) => member.type === 'global_statement');
+  return statement
+    ? [
+        {
+          row: statement.startPosition.row,
+          message: 'CS8803: トップレベルのステートメントは、名前空間および型の宣言の前にある必要があります。',
+        },
+      ]
+    : [];
+}
+
+/** Roslyn's errors for the tokens tree-sitter found missing, as `; が必要です`. */
+function missingTokenErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const diagnostics: SourceDiagnostic[] = [];
   for (const diagnostic of errors) {
     const missing = /^「(.+)」が足りません。$/.exec(diagnostic.message);
-    if (missing) {
-      const token = missing[1] === ';' && endsDeclarationBeforeMore(root, diagnostic.row) ? ',' : missing[1];
-      const message = MISSING_TOKENS[token] ?? `CS1003: 構文エラーです。'${token}' が必要です`;
-      diagnostics.push({ row: diagnostic.row, message });
-    }
+    if (!missing) continue;
+    const endsDeclaration = missing[1] === ';' && endsDeclarationBeforeMore(root, diagnostic.row);
+    const token = endsDeclaration ? ',' : missing[1];
+    const message = MISSING_TOKENS[token] ?? `CS1003: 構文エラーです。'${token}' が必要です`;
+    diagnostics.push({ row: diagnostic.row, message });
+    if (endsDeclaration) diagnostics.push(...skippedDeclarationErrors(root, diagnostic.row));
   }
-  for (const error of outermostErrors(root)) diagnostics.push(...roslynErrorsOf(root, error));
-  return diagnostics.toSorted((a, b) => a.row - b.row);
+  return diagnostics;
+}
+
+const TYPE_DECLARATION_KEYWORDS = new Set(['class', 'struct', 'interface', 'enum', 'record']);
+const NOT_IN_EXTENSION = 'CS9282: このメンバーは拡張ブロックでは使用できません';
+
+/**
+ * The errors of the members that an extension block may not declare, which the grammar does not read there: fields,
+ * events, constructors, conversion operators, nested types, and indexers, which C# 14 leaves in preview.
+ */
+function extensionMemberErrors(root: Node): SourceDiagnostic[] {
+  return root
+    .descendantsOfType('extension_body')
+    .flatMap((body) => body?.namedChildren ?? [])
+    .flatMap((member) => {
+      if (!member) return [];
+      const own = extensionMemberMessages(member).map((message) => ({ row: member.startPosition.row, message }));
+      // A member the grammar cannot read before another one becomes an ERROR inside the next member's declaration.
+      // It comes before the member's own name, where an ERROR after the name is a part of the member itself, as an
+      // indexer's parameters or a method's unclosed parameter list.
+      const name = member.childForFieldName('name');
+      const absorbed =
+        member.type === 'ERROR'
+          ? []
+          : member.namedChildren.filter(
+              (child) => child?.type === 'ERROR' && (!name || child.startIndex < name.startIndex)
+            );
+      return [
+        ...absorbed.map((error) => ({ row: (error as Node).startPosition.row, message: NOT_IN_EXTENSION })),
+        ...own,
+      ];
+    });
+}
+
+function extensionMemberMessages(member: Node): string[] {
+  const name = member.childForFieldName('name');
+  const type = member.childForFieldName('type');
+  if (member.type === 'ERROR') return [NOT_IN_EXTENSION];
+  if (member.type === 'property_declaration' && name?.text === 'this')
+    return ['拡張インデクサーは、この採点環境では使えません。'];
+  if (member.type === 'property_declaration' && type && TYPE_DECLARATION_KEYWORDS.has(type.text))
+    return [NOT_IN_EXTENSION];
+  if (member.type === 'method_declaration' && (!name || name.isMissing || name.text === ''))
+    return ['CS1520: メソッドは戻り値の型を持たなければなりません', NOT_IN_EXTENSION];
+  return [];
 }
 
 const MODIFIERS = new Set([
@@ -108,6 +242,45 @@ function misplacedKeywordError(root: Node): SourceDiagnostic | undefined {
   return { row, message: `CS1519: メンバー宣言のトークン '${keyword.text}' が無効です` };
 }
 
+const NAMESPACE_MEMBER =
+  'CS0116: 名前空間にフィールドやメソッド、またはステートメントのようなメンバーを直接含めることはできません';
+const NAMESPACE_MODIFIERS = 'CS1671: 名前空間の宣言に、修飾子または属性を指定することはできません';
+
+/**
+ * The errors of attributes or modifiers before a `namespace`, which the grammar does not read there: Roslyn reports
+ * the first attribute list and the first modifier once each.
+ */
+function namespaceModifierErrors(root: Node): SourceDiagnostic[] {
+  const leaves = leavesOf(root).filter((leaf) => leaf.type !== 'comment');
+  const diagnostics: SourceDiagnostic[] = [];
+  for (const [index, leaf] of leaves.entries()) {
+    if (leaf.type !== 'identifier' || leaf.text !== 'namespace') continue;
+    let attribute: Node | undefined;
+    let modifier: Node | undefined;
+    for (let before = index - 1; before >= 0; before--) {
+      const token = leaves[before];
+      if (MODIFIERS.has(token.text)) modifier = token;
+      else if (token.type === ']' && token.parent?.type === 'attribute_list') {
+        const opening = token.parent.firstChild ?? token;
+        attribute = opening;
+        before = leaves.findIndex((other) => other.id === opening.id);
+      } else break;
+    }
+    const found = [attribute, modifier].filter((token): token is Node => token !== undefined);
+    found.sort((a, b) => a.startIndex - b.startIndex);
+    // A namespace inside another's body takes its modifiers as a member's of that namespace (CS0116).
+    const isNested =
+      leaves
+        .slice(0, index)
+        .reduce((depth, token) => depth + (token.type === '{' ? 1 : token.type === '}' ? -1 : 0), 0) > 0;
+    // Roslyn reports a nested one once, at its modifier when it has one, and a top-level one's modifiers each.
+    const reported = isNested ? [modifier ?? attribute].filter((token): token is Node => token !== undefined) : found;
+    const message = isNested ? NAMESPACE_MEMBER : NAMESPACE_MODIFIERS;
+    diagnostics.push(...reported.map((token) => ({ row: token.startPosition.row, message })));
+  }
+  return diagnostics;
+}
+
 /**
  * The errors of an `else` inside the block it should follow, as `if (x) { a(); else { b(); }`, which the grammar reads
  * as an identifier: Roslyn reads a statement that cannot start with `else`, then misses the block's `}` at the end.
@@ -139,7 +312,78 @@ function endsDeclarationBeforeMore(root: Node, row: number): boolean {
   if (missing?.parent?.type !== 'local_declaration_statement' || missing.parent.parent?.type !== 'global_statement')
     return false;
   const next = nextLeafOf(root, missing);
-  return next !== undefined && next.type !== '}';
+  // A type, namespace, or modified member after it ends the declaration, which Roslyn reports as a missing `;`.
+  return next !== undefined && next.type !== '}' && !DECLARATION_STARTS.has(next.text);
+}
+
+/** The tokens that begin a declaration after a top-level statement, before which Roslyn expects the `;` itself. */
+const DECLARATION_STARTS = new Set([
+  'class',
+  'struct',
+  'interface',
+  'enum',
+  'record',
+  'delegate',
+  'namespace',
+  'using',
+  'extern',
+  ...MODIFIERS,
+]);
+
+/**
+ * The errors after a top-level declaration without its `;`, which Roslyn reads on as declarators to skip: up to the
+ * next `;`, or else to a `}`, before which it expects the `;` (CS1002); a `}` whose `{` it skipped then closes nothing
+ * (CS1022). A skip that stops inside parentheses, at a label's `:`, or before a clause such as `else` leaves Roslyn
+ * more errors to report, which only the first stands for here.
+ */
+function skippedDeclarationErrors(root: Node, row: number): SourceDiagnostic[] {
+  const leaves = leavesOf(root).filter((leaf) => !leaf.isMissing && leaf.type !== 'comment');
+  const missing = leavesOf(root).find((leaf) => leaf.isMissing && leaf.type === ';' && leaf.startPosition.row === row);
+  if (!missing) return [];
+  const skip = skippedTokens(
+    leaves,
+    leaves.findIndex((leaf) => leaf.startIndex >= missing.endIndex)
+  );
+  if (!skip) return [];
+  const diagnostics: SourceDiagnostic[] = [];
+  if (leaves[skip.end].type === '}')
+    diagnostics.push({ row: leaves[skip.end - 1].startPosition.row, message: MISSING_TOKENS[';'] });
+  return unmatchedBraces(root, skip.opened, diagnostics);
+}
+
+const NESTING: Record<string, number> = { '(': 1, '[': 1, ')': -1, ']': -1 };
+
+/**
+ * Where the skip from a token ends: at the `;` or `}` outside parentheses, with the `{` it passes; or undefined when it
+ * meets a `:` or `,` first, or none.
+ */
+function skippedTokens(leaves: Node[], start: number): { end: number; opened: Node[] } | undefined {
+  if (start < 0) return undefined;
+  const opened: Node[] = [];
+  let depth = 0;
+  for (let index = start; index < leaves.length; index++) {
+    const { type } = leaves[index];
+    if (type === ':' || type === ',' || depth < 0) return undefined;
+    if (type === ';' || type === '}') return depth === 0 ? { end: index, opened } : undefined;
+    if (type === '{') opened.push(leaves[index]);
+    depth += NESTING[type] ?? 0;
+  }
+  return undefined;
+}
+
+/** The skipped `{` of blocks, whose `}` each then stands alone (CS1022), unless a clause follows it. */
+function unmatchedBraces(root: Node, opened: Node[], diagnostics: SourceDiagnostic[]): SourceDiagnostic[] {
+  for (const brace of opened) {
+    const close = brace.parent?.type === 'block' ? lastLeafOf(brace.parent) : undefined;
+    if (close?.type !== '}') return [];
+    const next = nextLeafOf(root, close);
+    if (next && ['else', 'catch', 'finally'].includes(next.type)) return [];
+    diagnostics.push({
+      row: close.startPosition.row,
+      message: 'CS1022: 型、名前空間の定義、またはファイルの終わりが必要です',
+    });
+  }
+  return diagnostics;
 }
 
 function outermostErrors(root: Node): Node[] {

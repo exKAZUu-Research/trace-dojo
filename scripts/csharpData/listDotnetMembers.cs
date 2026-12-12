@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each script runs alone with `dotnet run`, so it cannot share the assembly loading with the other.
 // Lists the public members of .NET types, for DOTNET_MEMBERS in src/csharp/library/dotnetNames.ts: one entry per type
 // that the grader's library declares, so that a member .NET has but the library lacks is reported as unavailable. Run
 // with the .NET SDK the interpreter follows, passing a file of the library's declared types' metadata names:
@@ -35,8 +34,9 @@ foreach (var name in names)
     if (!types.TryGetValue(name, out var type)) continue;
     if (listsOverloads)
     {
-        // Each overload as `required:types`, with `+` after the count when a params array ends the types. Overloads
-        // taking a pointer or a span are left out, since no argument a learner writes can reach them.
+        // Each overload as `required:types`, with `+` after the count when a params array ends the types. A span's
+        // element is listed with `~`; overloads taking a function pointer or another ref struct (`!`) are left out,
+        // as the grader declares no such overload of a library method to tell apart.
         var overloads = type.GetMembers(flags)
             .OfType<MethodBase>()
             .Where((method) => method is ConstructorInfo || !method.IsSpecialName)
@@ -62,21 +62,47 @@ static string OverloadText(MethodBase method)
     var parameters = method.GetParameters();
     var required = parameters.Count((parameter) => !parameter.IsOptional && !parameter.IsDefined(typeof(ParamArrayAttribute)));
     var takesMore = parameters.Length > 0 && parameters[^1].IsDefined(typeof(ParamArrayAttribute));
-    var types = string.Join("|", parameters.Select((parameter) => TypeText(parameter.ParameterType)));
+    var types = string.Join("|", parameters.Select(ParameterText));
     return $"{required}{(takesMore ? "+" : "")}:{types}";
 }
 
-// A parameter type by its metadata name: `*` for one that involves generics, which may take any argument, and `!` for
-// a pointer or a span.
+// A parameter's type, with `&` before that of a `ref` parameter and `^` before that of an `out` one, which take only an
+// argument passed so; an `in` parameter takes an argument passed by value too.
+static string ParameterText(ParameterInfo parameter)
+{
+    var text = TypeText(parameter.ParameterType);
+    if (!parameter.ParameterType.IsByRef || parameter.IsIn) return text;
+    return parameter.IsOut ? $"^{text}" : $"&{text}";
+}
+
+// A parameter type by its metadata name, with `*` after a pointer's element and `~` after a span's: `*` alone for one
+// that involves generics, which may take any argument, `@` alone for a delegate type that does, which alone of them
+// takes a lambda or a method group, and `!` for another ref struct or a function pointer.
 static string TypeText(Type type)
 {
     if (type.IsByRef) type = type.GetElementType()!;
-    if (type.IsPointer || type.IsByRefLike || type.IsFunctionPointer) return "!";
-    if (type.ContainsGenericParameters || type.IsGenericType) return "*";
-    if (type.IsArray)
-    {
-        var element = TypeText(type.GetElementType()!);
-        return element is "*" or "!" ? element : $"{element}[{new string(',', type.GetArrayRank() - 1)}]";
-    }
+    if (type.IsPointer) return ElementText(type.GetElementType()!, "*");
+    if (IsSpan(type)) return ElementText(type.GetGenericArguments()[0], "~");
+    if (type.IsByRefLike || type.IsFunctionPointer) return "!";
+    if (type.ContainsGenericParameters || type.IsGenericType)
+        return typeof(Delegate).IsAssignableFrom(type) && !type.IsGenericParameter ? "@" : "*";
+    if (type.IsArray) return ElementText(type.GetElementType()!, $"[{new string(',', type.GetArrayRank() - 1)}]");
     return type.FullName!;
 }
+
+// An element's text with a suffix, or `*` or `!` alone for an element that involves generics or is another ref struct.
+static string ElementText(Type element, string suffix)
+{
+    var text = TypeText(element);
+    return text switch
+    {
+        "*" or "!" => text,
+        // An array or span of generic delegates takes no lambda itself.
+        "@" => "*",
+        _ => $"{text}{suffix}",
+    };
+}
+
+static bool IsSpan(Type type) =>
+    type.IsGenericType && type.GetGenericTypeDefinition() is var definition &&
+    (definition == typeof(Span<>) || definition == typeof(ReadOnlySpan<>));

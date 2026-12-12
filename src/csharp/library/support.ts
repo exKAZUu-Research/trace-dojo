@@ -7,6 +7,7 @@ import { stringOf } from '../objects';
 import { CsThrow, type ExceptionState } from '../runtime';
 import {
   isReferenceType,
+  type MethodSymbol,
   type NamedType,
   namedType,
   nullableUnderlying,
@@ -14,8 +15,10 @@ import {
   specialOf,
   type SpecialType,
   substitute,
+  substitutionOf,
   type Type,
   type TypeParameterSymbol,
+  type TypeSymbol,
 } from '../types';
 import {
   copyValue,
@@ -32,6 +35,18 @@ import {
 /** The evaluator that runs the call. */
 export function evaluatorOf(call: NativeCall): Evaluator {
   return call.frame.runtime.evaluator;
+}
+
+/** Calls a method as the implementation that the receiver's runtime type has, as a virtual or interface call does. */
+export function callImplementation(
+  call: NativeCall,
+  method: MethodSymbol,
+  receiver: Value,
+  args: (Value | VariableReference)[]
+): Value {
+  const evaluator = evaluatorOf(call);
+  const { implementation, environment } = evaluator.runtime.resolve(method, receiver);
+  return evaluator.invoke(call.frame, implementation, receiver, args, call.row, environment);
 }
 
 /** The text of a value of a parameter's declared type, as the library prints it. */
@@ -92,7 +107,9 @@ export function fail(typeName: string, message?: string, paramName?: string): ne
 
 /** Rejects a call whose arguments use what this environment cannot run, as the compiler rejects unsupported syntax. */
 export function unsupportedCall(call: NativeCall, what: string): never {
-  throw new CompileError([{ row: call.row ?? 0, message: `${what}は、この採点環境では使えません。` }]);
+  throw new CompileError([
+    { row: call.row ?? call.frame.statementRow, message: `${what}は、この採点環境では使えません。` },
+  ]);
 }
 
 export function failNull(paramName: string): never {
@@ -316,6 +333,12 @@ export function arrayValues(value: Value): Value[] {
   return (value as CsArray).values;
 }
 
+/** Gives a library object the state it keeps natively, as its constructor does. */
+export function setNative(receiver: Value, state: unknown): Value {
+  (receiver as CsObject).native = state;
+  return undefined;
+}
+
 /** The state that a library object keeps natively. */
 export function stateOf<T>(value: Value): T {
   if (value === undefined) nullReference();
@@ -339,4 +362,45 @@ export function dictionaryKeyText(call: NativeCall, key: Value, keyType: Type): 
   if ((key instanceof CsObject && !isString(key)) || key instanceof CsArray || key instanceof CsDelegate)
     return call.frame.runtime.displayIdentity(key);
   return textOf(call, key, keyType);
+}
+
+/**
+ * Rejects the argument of a primitive's `CompareTo(object)` that is not of its type, as .NET's ArgumentException does:
+ * the object overload receives a box or a reference, and the typed overload the bare value, which always passes.
+ */
+export function checkComparedType(other: Value, special: SpecialType, name: string): void {
+  const isSameType =
+    other instanceof CsBox ? specialOf(other.type) === special : typeof other !== 'object' && typeof other !== 'string';
+  if (!isSameType) fail('System.ArgumentException', `Object must be of type ${name}.`);
+}
+
+/** A text as a regular expression that matches it literally. */
+export function escapeRegExp(text: string): string {
+  return text.replaceAll(/[\\^$.*+?()[\]{}|/-]/g, String.raw`\$&`);
+}
+
+/** The string of UTF-16 code units, lone surrogates included, built in chunks that fit the host's argument limit. */
+export function stringOfUnits(units: readonly number[]): string {
+  let text = '';
+  for (let start = 0; start < units.length; start += UNITS_PER_CHUNK)
+    // oxlint-disable-next-line unicorn/prefer-code-point -- The units are UTF-16 code units, lone surrogates included.
+    text += String.fromCharCode(...units.slice(start, start + UNITS_PER_CHUNK));
+  return text;
+}
+
+const UNITS_PER_CHUNK = 8192;
+
+/**
+ * The construction of a generic interface that a native's parameter of the name takes, with the call's type
+ * arguments, which picks among the constructions a type implements several times, as a cast does.
+ */
+export function parameterFace(call: NativeCall, parameterName: string, face: TypeSymbol): NamedType | undefined {
+  const parameter = call.method.parameters.find((candidate) => candidate.name === parameterName);
+  if (!parameter) return undefined;
+  const environment = new Map([
+    ...(call.owner ? substitutionOf(call.owner) : []),
+    ...call.method.typeParameters.map((typeParameter, index) => [typeParameter, call.typeArgs[index]] as const),
+  ]);
+  const type = substitute(parameter.type, environment);
+  return type.kind === 'named' && type.symbol === face ? type : undefined;
 }

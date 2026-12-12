@@ -18,9 +18,9 @@ import {
   unsupportedCall,
 } from './support';
 
-const NAMESPACE = 'System.Text.RegularExpressions';
+export const NAMESPACE = 'System.Text.RegularExpressions';
 
-const OPTION = {
+export const OPTION = {
   ignoreCase: 1,
   multiline: 2,
   explicitCapture: 4,
@@ -38,7 +38,7 @@ const END = String.raw`(?![\s\S])`;
 const START = String.raw`(?<![\s\S])`;
 
 /** A pattern rewritten into a JavaScript regular expression that matches what .NET's would. */
-interface CompiledPattern {
+export interface CompiledPattern {
   pattern: string;
   options: number;
   /** The rewritten pattern on a matcher that charges the run's budget, which the host's RegExp could not. */
@@ -362,7 +362,7 @@ class GroupState implements NativeState {
   }
 }
 
-class MatchState extends GroupState {
+export class MatchState extends GroupState {
   groupObjects: CsObject[] | undefined;
 
   constructor(
@@ -479,7 +479,7 @@ function scanQuantifier(quantifier: RegExpExecArray, index: number, scan: Patter
   return index + text.length;
 }
 
-function patternOf(call: NativeCall, patternString: Value, options: Value = 0): CompiledPattern {
+export function patternOf(call: NativeCall, patternString: Value, options: Value = 0): CompiledPattern {
   if (patternString === undefined) failNull('pattern');
   const pattern = plainString(patternString);
   const key = `${options as number}:${pattern as string}`;
@@ -509,11 +509,11 @@ function patternOf(call: NativeCall, patternString: Value, options: Value = 0): 
   return compiled;
 }
 
-function regexOf(value: Value): CompiledPattern {
+export function regexOf(value: Value): CompiledPattern {
   return (value as CsObject).native as CompiledPattern;
 }
 
-function inputOf(value: Value): string | CsString {
+export function inputOf(value: Value): string | CsString {
   if (value === undefined) failNull('input');
   return value as string | CsString;
 }
@@ -564,7 +564,7 @@ function emptyMatch(call: NativeCall): CsObject {
   return match;
 }
 
-function allMatches(
+export function allMatches(
   call: NativeCall,
   compiled: CompiledPattern,
   input: string | CsString,
@@ -589,7 +589,7 @@ function matchStateOf(value: Value): MatchState {
   return (value as CsObject).native as MatchState;
 }
 
-function groupOf(value: Value): GroupResult {
+export function groupOf(value: Value): GroupResult {
   if (value === undefined) failNull('group');
   return ((value as CsObject).native as GroupState).group;
 }
@@ -741,7 +741,7 @@ function newMatchCollection(call: NativeCall, matches: CsObject[]): CsObject {
   return collection;
 }
 
-const REGEX = `${NAMESPACE}.Regex`;
+export const REGEX = `${NAMESPACE}.Regex`;
 
 defineNatives({
   [`${REGEX}.get_Options`]: (_call, receiver) => regexOf(receiver).options,
@@ -948,7 +948,7 @@ function keptUnlessChanged(text: string | CsString, change: (plain: string) => s
   return changed === stringText(text) ? text : freshString(changed);
 }
 
-function listOf(value: Value): CsObject[] {
+export function listOf(value: Value): CsObject[] {
   if (value === undefined) failNull('collection');
   return ((value as CsObject).native as MatchListState).matches;
 }

@@ -36,12 +36,22 @@ namespace System.Collections.Generic {
     void IntersectWith(IEnumerable<T> other);
     void ExceptWith(IEnumerable<T> other);
     void SymmetricExceptWith(IEnumerable<T> other);
+    bool IsProperSubsetOf(IEnumerable<T> other);
+    bool IsProperSupersetOf(IEnumerable<T> other);
     bool IsSubsetOf(IEnumerable<T> other);
     bool IsSupersetOf(IEnumerable<T> other);
     bool Overlaps(IEnumerable<T> other);
     bool SetEquals(IEnumerable<T> other);
   }
-  public interface IReadOnlySet<T> : IReadOnlyCollection<T> { bool Contains(T item); }
+  public interface IReadOnlySet<T> : IReadOnlyCollection<T> {
+    bool Contains(T item);
+    bool IsProperSubsetOf(IEnumerable<T> other);
+    bool IsProperSupersetOf(IEnumerable<T> other);
+    bool IsSubsetOf(IEnumerable<T> other);
+    bool IsSupersetOf(IEnumerable<T> other);
+    bool Overlaps(IEnumerable<T> other);
+    bool SetEquals(IEnumerable<T> other);
+  }
   public interface IReadOnlyDictionary<TKey, TValue> : IReadOnlyCollection<KeyValuePair<TKey, TValue>> {
     TValue this[TKey key] { get; }
     IEnumerable<TKey> Keys { get; }
@@ -92,7 +102,7 @@ namespace System.Collections.Generic {
     public List(IEnumerable<T> collection);
     public int Capacity { get; set; }
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<T>.IsReadOnly { get; }
     public T this[int index] { get; set; }
     public void Add(T item);
     public void AddRange(IEnumerable<T> collection);
@@ -106,6 +116,7 @@ namespace System.Collections.Generic {
     public void CopyTo(T[] array);
     public void CopyTo(T[] array, int arrayIndex);
     public void CopyTo(int index, T[] array, int arrayIndex, int count);
+    public int EnsureCapacity(int capacity);
     public bool Exists(Predicate<T> match);
     public T? Find(Predicate<T> match);
     public List<T> FindAll(Predicate<T> match);
@@ -145,7 +156,7 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class Dictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
+  public class Dictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, System.Collections.IDictionary where TKey : notnull {
     public Dictionary();
     public Dictionary(int capacity);
     public Dictionary(IEqualityComparer<TKey>? comparer);
@@ -154,7 +165,7 @@ namespace System.Collections.Generic {
     public Dictionary(IDictionary<TKey, TValue> dictionary, IEqualityComparer<TKey>? comparer);
     public Dictionary(IEnumerable<KeyValuePair<TKey, TValue>> collection);
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<KeyValuePair<TKey, TValue>>.IsReadOnly { get; }
     public TValue this[TKey key] { get; set; }
     public KeyCollection Keys { get; }
     public ValueCollection Values { get; }
@@ -175,6 +186,7 @@ namespace System.Collections.Generic {
     public TValue GetValueOrDefault(TKey key);
     public TValue GetValueOrDefault(TKey key, TValue defaultValue);
     public void TrimExcess();
+    public void TrimExcess(int capacity);
     public int EnsureCapacity(int capacity);
     public struct Enumerator : IEnumerator<KeyValuePair<TKey, TValue>> {
       public KeyValuePair<TKey, TValue> Current { get; }
@@ -182,9 +194,9 @@ namespace System.Collections.Generic {
       public void Dispose();
       private void Reset();
     }
-    public sealed class KeyCollection : ICollection<TKey>, IReadOnlyCollection<TKey> {
+    public sealed class KeyCollection : ICollection<TKey>, IReadOnlyCollection<TKey>, System.Collections.ICollection {
       public int Count { get; }
-      public bool IsReadOnly { get; }
+      bool ICollection<TKey>.IsReadOnly { get; }
       public Enumerator GetEnumerator();
       public bool Contains(TKey item);
       public void CopyTo(TKey[] array, int index);
@@ -198,9 +210,9 @@ namespace System.Collections.Generic {
         private void Reset();
       }
     }
-    public sealed class ValueCollection : ICollection<TValue>, IReadOnlyCollection<TValue> {
+    public sealed class ValueCollection : ICollection<TValue>, IReadOnlyCollection<TValue>, System.Collections.ICollection {
       public int Count { get; }
-      public bool IsReadOnly { get; }
+      bool ICollection<TValue>.IsReadOnly { get; }
       public Enumerator GetEnumerator();
       public bool Contains(TValue item);
       public void CopyTo(TValue[] array, int index);
@@ -215,15 +227,17 @@ namespace System.Collections.Generic {
       }
     }
   }
-  public class SortedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
+  public class SortedDictionary<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, System.Collections.IDictionary where TKey : notnull {
     public SortedDictionary();
     public SortedDictionary(IComparer<TKey>? comparer);
     public SortedDictionary(IDictionary<TKey, TValue> dictionary);
+    public SortedDictionary(IDictionary<TKey, TValue> dictionary, IComparer<TKey>? comparer);
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<KeyValuePair<TKey, TValue>>.IsReadOnly { get; }
     public TValue this[TKey key] { get; set; }
     public ICollection<TKey> Keys { get; }
     public ICollection<TValue> Values { get; }
+    public IComparer<TKey> Comparer { get; }
     public void Add(TKey key, TValue value);
     public void Clear();
     public bool ContainsKey(TKey key);
@@ -237,14 +251,20 @@ namespace System.Collections.Generic {
     public bool TryAdd(TKey key, TValue value);
     public bool TryGetValue(TKey key, out TValue value);
   }
-  public class SortedList<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue> where TKey : notnull {
+  public class SortedList<TKey, TValue> : IDictionary<TKey, TValue>, IReadOnlyDictionary<TKey, TValue>, System.Collections.IDictionary where TKey : notnull {
     public SortedList();
     public SortedList(IComparer<TKey>? comparer);
+    public SortedList(int capacity);
+    public SortedList(int capacity, IComparer<TKey>? comparer);
+    public SortedList(IDictionary<TKey, TValue> dictionary);
+    public SortedList(IDictionary<TKey, TValue> dictionary, IComparer<TKey>? comparer);
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<KeyValuePair<TKey, TValue>>.IsReadOnly { get; }
     public TValue this[TKey key] { get; set; }
     public IList<TKey> Keys { get; }
     public IList<TValue> Values { get; }
+    public int Capacity { get; set; }
+    public IComparer<TKey> Comparer { get; }
     public void Add(TKey key, TValue value);
     public void Clear();
     public bool ContainsKey(TKey key);
@@ -254,9 +274,14 @@ namespace System.Collections.Generic {
     private void CopyTo(KeyValuePair<TKey, TValue>[] array, int index);
     public bool ContainsValue(TValue value);
     public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator();
+    public TKey GetKeyAtIndex(int index);
+    public TValue GetValueAtIndex(int index);
     public int IndexOfKey(TKey key);
+    public int IndexOfValue(TValue value);
     public bool Remove(TKey key);
     public void RemoveAt(int index);
+    public void SetValueAtIndex(int index, TValue value);
+    public void TrimExcess();
     public bool TryGetValue(TKey key, out TValue value);
   }
   public class HashSet<T> : ISet<T>, IReadOnlySet<T> {
@@ -267,12 +292,14 @@ namespace System.Collections.Generic {
     public HashSet(IEqualityComparer<T>? comparer);
     public HashSet(IEnumerable<T> collection, IEqualityComparer<T>? comparer);
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    public IEqualityComparer<T> Comparer { get; }
+    bool ICollection<T>.IsReadOnly { get; }
     public bool Add(T item);
     public void Clear();
     public bool Contains(T item);
     public void CopyTo(T[] array);
     public void CopyTo(T[] array, int arrayIndex);
+    public int EnsureCapacity(int capacity);
     public void ExceptWith(IEnumerable<T> other);
     public Enumerator GetEnumerator();
     public void IntersectWith(IEnumerable<T> other);
@@ -285,6 +312,8 @@ namespace System.Collections.Generic {
     public int RemoveWhere(Predicate<T> match);
     public bool SetEquals(IEnumerable<T> other);
     public void SymmetricExceptWith(IEnumerable<T> other);
+    public void TrimExcess();
+    public void TrimExcess(int capacity);
     public bool TryGetValue(T equalValue, out T actualValue);
     public void UnionWith(IEnumerable<T> other);
     public struct Enumerator : IEnumerator<T> {
@@ -294,15 +323,16 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class SortedSet<T> : ISet<T>, IReadOnlySet<T> {
+  public class SortedSet<T> : ISet<T>, IReadOnlySet<T>, System.Collections.ICollection {
     public SortedSet();
     public SortedSet(IEnumerable<T> collection);
     public SortedSet(IComparer<T>? comparer);
     public SortedSet(IEnumerable<T> collection, IComparer<T>? comparer);
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<T>.IsReadOnly { get; }
     public T? Min { get; }
     public T? Max { get; }
+    public IComparer<T> Comparer { get; }
     public bool Add(T item);
     public void Clear();
     public bool Contains(T item);
@@ -311,6 +341,8 @@ namespace System.Collections.Generic {
     public IEnumerator<T> GetEnumerator();
     public SortedSet<T> GetViewBetween(T? lowerValue, T? upperValue);
     public void IntersectWith(IEnumerable<T> other);
+    public bool IsProperSubsetOf(IEnumerable<T> other);
+    public bool IsProperSupersetOf(IEnumerable<T> other);
     public bool IsSubsetOf(IEnumerable<T> other);
     public bool IsSupersetOf(IEnumerable<T> other);
     public bool Overlaps(IEnumerable<T> other);
@@ -319,6 +351,7 @@ namespace System.Collections.Generic {
     public IEnumerable<T> Reverse();
     public bool SetEquals(IEnumerable<T> other);
     public void SymmetricExceptWith(IEnumerable<T> other);
+    public bool TryGetValue(T equalValue, out T actualValue);
     public void UnionWith(IEnumerable<T> other);
   }
   public class Queue<T> : IReadOnlyCollection<T>, System.Collections.ICollection {
@@ -328,6 +361,8 @@ namespace System.Collections.Generic {
     public int Count { get; }
     public void Clear();
     public bool Contains(T item);
+    public void CopyTo(T[] array, int arrayIndex);
+    public int EnsureCapacity(int capacity);
     public T Dequeue();
     public void Enqueue(T item);
     public Enumerator GetEnumerator();
@@ -336,6 +371,7 @@ namespace System.Collections.Generic {
     public bool TryDequeue(out T result);
     public bool TryPeek(out T result);
     public void TrimExcess();
+    public void TrimExcess(int capacity);
     public struct Enumerator : IEnumerator<T> {
       public T Current { get; }
       public bool MoveNext();
@@ -350,6 +386,8 @@ namespace System.Collections.Generic {
     public int Count { get; }
     public void Clear();
     public bool Contains(T item);
+    public void CopyTo(T[] array, int arrayIndex);
+    public int EnsureCapacity(int capacity);
     public Enumerator GetEnumerator();
     public T Peek();
     public T Pop();
@@ -358,6 +396,7 @@ namespace System.Collections.Generic {
     public bool TryPeek(out T result);
     public bool TryPop(out T result);
     public void TrimExcess();
+    public void TrimExcess(int capacity);
     public struct Enumerator : IEnumerator<T> {
       public T Current { get; }
       public bool MoveNext();
@@ -365,14 +404,14 @@ namespace System.Collections.Generic {
       private void Reset();
     }
   }
-  public class LinkedList<T> : ICollection<T>, IReadOnlyCollection<T> {
+  public class LinkedList<T> : ICollection<T>, IReadOnlyCollection<T>, System.Collections.ICollection {
     public LinkedList();
     public LinkedList(IEnumerable<T> collection);
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<T>.IsReadOnly { get; }
     public LinkedListNode<T>? First { get; }
     public LinkedListNode<T>? Last { get; }
-    public void Add(T item);
+    void ICollection<T>.Add(T item);
     public LinkedListNode<T> AddAfter(LinkedListNode<T> node, T value);
     public LinkedListNode<T> AddBefore(LinkedListNode<T> node, T value);
     public LinkedListNode<T> AddFirst(T value);
@@ -399,14 +438,33 @@ namespace System.Collections.Generic {
     public PriorityQueue();
     public PriorityQueue(IComparer<TPriority>? comparer);
     public PriorityQueue(int initialCapacity);
+    public PriorityQueue(IEnumerable<(TElement Element, TPriority Priority)> items);
     public int Count { get; }
+    public IComparer<TPriority> Comparer { get; }
+    public UnorderedItemsCollection UnorderedItems { get; }
     public void Clear();
     public TElement Dequeue();
+    public TElement DequeueEnqueue(TElement element, TPriority priority);
     public void Enqueue(TElement element, TPriority priority);
     public TElement EnqueueDequeue(TElement element, TPriority priority);
+    public void EnqueueRange(IEnumerable<(TElement Element, TPriority Priority)> items);
+    public void EnqueueRange(IEnumerable<TElement> elements, TPriority priority);
+    public int EnsureCapacity(int capacity);
     public TElement Peek();
+    public bool Remove(TElement element, out TElement removedElement, out TPriority priority, IEqualityComparer<TElement>? equalityComparer = null);
+    public void TrimExcess();
     public bool TryDequeue(out TElement element, out TPriority priority);
     public bool TryPeek(out TElement element, out TPriority priority);
+    public sealed class UnorderedItemsCollection : IReadOnlyCollection<(TElement Element, TPriority Priority)>, System.Collections.ICollection {
+      public int Count { get; }
+      public Enumerator GetEnumerator();
+      public struct Enumerator : IEnumerator<(TElement Element, TPriority Priority)> {
+        public (TElement Element, TPriority Priority) Current { get; }
+        public bool MoveNext();
+        public void Dispose();
+        private void Reset();
+      }
+    }
   }
   public class KeyNotFoundException : SystemException {
     public KeyNotFoundException();
@@ -417,14 +475,16 @@ namespace System.Collections.Generic {
     public static TValue? GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key);
     public static TValue GetValueOrDefault<TKey, TValue>(this IReadOnlyDictionary<TKey, TValue> dictionary, TKey key, TValue defaultValue);
     public static bool TryAdd<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, TValue value);
+    public static bool Remove<TKey, TValue>(this IDictionary<TKey, TValue> dictionary, TKey key, out TValue value);
   }
 }
 
 namespace System.Collections.ObjectModel {
-  public class ReadOnlyCollection<T> : IList<T>, IReadOnlyList<T> {
+  public class ReadOnlyCollection<T> : IList<T>, IReadOnlyList<T>, System.Collections.IList {
     public ReadOnlyCollection(IList<T> list);
+    public static ReadOnlyCollection<T> Empty { get; }
     public int Count { get; }
-    public bool IsReadOnly { get; }
+    bool ICollection<T>.IsReadOnly { get; }
     public T this[int index] { get; private set; }
     public bool Contains(T value);
     public void CopyTo(T[] array, int index);
@@ -502,11 +562,20 @@ namespace System.Linq {
     public static IEnumerable<IGrouping<TKey, TSource>> GroupBy<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector);
     public static IEnumerable<IGrouping<TKey, TElement>> GroupBy<TSource, TKey, TElement>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector);
     public static IEnumerable<TResult> GroupBy<TSource, TKey, TResult>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TKey, IEnumerable<TSource>, TResult> resultSelector);
+    public static IEnumerable<IGrouping<TKey, TSource>> GroupBy<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, IEqualityComparer<TKey>? comparer);
+    public static IEnumerable<IGrouping<TKey, TElement>> GroupBy<TSource, TKey, TElement>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector, IEqualityComparer<TKey>? comparer);
+    public static IEnumerable<TResult> GroupBy<TSource, TKey, TElement, TResult>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector, Func<TKey, IEnumerable<TElement>, TResult> resultSelector);
+    public static IEnumerable<TResult> GroupBy<TSource, TKey, TResult>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TKey, IEnumerable<TSource>, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
+    public static IEnumerable<TResult> GroupBy<TSource, TKey, TElement, TResult>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector, Func<TKey, IEnumerable<TElement>, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TResult> GroupJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, IEnumerable<TInner>, TResult> resultSelector);
+    public static IEnumerable<TResult> GroupJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, IEnumerable<TInner>, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<(int Index, TSource Item)> Index<TSource>(this IEnumerable<TSource> source);
     public static IEnumerable<TSource> Intersect<TSource>(this IEnumerable<TSource> first, IEnumerable<TSource> second);
     public static IEnumerable<TSource> IntersectBy<TSource, TKey>(this IEnumerable<TSource> first, IEnumerable<TKey> second, Func<TSource, TKey> keySelector);
     public static IEnumerable<TResult> Join<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner, TResult> resultSelector);
+    public static IEnumerable<TResult> Join<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
+    public static IEnumerable<TResult> LeftJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner?, TResult> resultSelector);
+    public static IEnumerable<TResult> LeftJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter, TInner?, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static TSource Last<TSource>(this IEnumerable<TSource> source);
     public static TSource Last<TSource>(this IEnumerable<TSource> source, Func<TSource, bool> predicate);
     public static TSource? LastOrDefault<TSource>(this IEnumerable<TSource> source);
@@ -552,12 +621,15 @@ namespace System.Linq {
     public static IEnumerable<int> Range(int start, int count);
     public static IEnumerable<TResult> Repeat<TResult>(TResult element, int count);
     public static IEnumerable<TSource> Reverse<TSource>(this IEnumerable<TSource> source);
+    public static IEnumerable<TResult> RightJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter?, TInner, TResult> resultSelector);
+    public static IEnumerable<TResult> RightJoin<TOuter, TInner, TKey, TResult>(this IEnumerable<TOuter> outer, IEnumerable<TInner> inner, Func<TOuter, TKey> outerKeySelector, Func<TInner, TKey> innerKeySelector, Func<TOuter?, TInner, TResult> resultSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TResult> Select<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, TResult> selector);
     public static IEnumerable<TResult> Select<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, int, TResult> selector);
     public static IEnumerable<TResult> SelectMany<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, IEnumerable<TResult>> selector);
     public static IEnumerable<TResult> SelectMany<TSource, TResult>(this IEnumerable<TSource> source, Func<TSource, int, IEnumerable<TResult>> selector);
     public static IEnumerable<TResult> SelectMany<TSource, TCollection, TResult>(this IEnumerable<TSource> source, Func<TSource, IEnumerable<TCollection>> collectionSelector, Func<TSource, TCollection, TResult> resultSelector);
     public static bool SequenceEqual<TSource>(this IEnumerable<TSource> first, IEnumerable<TSource> second);
+    public static IEnumerable<TSource> Shuffle<TSource>(this IEnumerable<TSource> source);
     public static TSource Single<TSource>(this IEnumerable<TSource> source);
     public static TSource Single<TSource>(this IEnumerable<TSource> source, Func<TSource, bool> predicate);
     public static TSource? SingleOrDefault<TSource>(this IEnumerable<TSource> source);
@@ -604,6 +676,8 @@ namespace System.Linq {
     public static List<TSource> ToList<TSource>(this IEnumerable<TSource> source);
     public static ILookup<TKey, TSource> ToLookup<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector);
     public static ILookup<TKey, TElement> ToLookup<TSource, TKey, TElement>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector);
+    public static ILookup<TKey, TSource> ToLookup<TSource, TKey>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, IEqualityComparer<TKey>? comparer);
+    public static ILookup<TKey, TElement> ToLookup<TSource, TKey, TElement>(this IEnumerable<TSource> source, Func<TSource, TKey> keySelector, Func<TSource, TElement> elementSelector, IEqualityComparer<TKey>? comparer);
     public static IEnumerable<TSource> Union<TSource>(this IEnumerable<TSource> first, IEnumerable<TSource> second);
     public static IEnumerable<TSource> UnionBy<TSource, TKey>(this IEnumerable<TSource> first, IEnumerable<TSource> second, Func<TSource, TKey> keySelector);
     public static IEnumerable<TSource> Where<TSource>(this IEnumerable<TSource> source, Func<TSource, bool> predicate);
@@ -633,9 +707,19 @@ namespace System.Linq.Internal {
     public bool Remove(T item);
     public void RemoveAt(int index);
   }
-  public static class CollectionBuilder { public static void AddAll<T>(ICollection<T> target, IEnumerable<T> items); }
+  public static class CollectionBuilder { public static void AddAll<T>(ICollection<T> target, IEnumerable<T> items); public static void AddEach<C, T>(C target, IEnumerable<T> items, Action<C, T> add); }
   public sealed class Iterator<T> : IOrderedEnumerable<T> { public IEnumerator<T> GetEnumerator(); }
   public sealed class Enumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
+  /** What an iterator method returns, which runs the method's body as \`MoveNext\` asks for its values. */
+  public sealed class YieldIterator<T> : IEnumerable<T>, IEnumerator<T> { public IEnumerator<T> GetEnumerator(); public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
+  /** What an iterator method declared to return an enumerator returns, which is no enumerable. */
+  public sealed class YieldEnumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
+  /** What an async iterator method returns, which runs the method's body as \`MoveNextAsync\` asks for its values. */
+  public sealed class YieldAsyncIterator<T> : IAsyncEnumerable<T>, IAsyncEnumerator<T> { public IAsyncEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default); public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
+  /** What an async iterator method declared to return an async enumerator returns, which is no async enumerable. */
+  public sealed class YieldAsyncEnumerator<T> : IAsyncEnumerator<T> { public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
+  /** An async stream of values the library has at hand, which \`MoveNextAsync\` gives at once. */
+  public sealed class ListAsyncEnumerable<T> : IAsyncEnumerable<T>, IAsyncEnumerator<T> { public IAsyncEnumerator<T> GetAsyncEnumerator(System.Threading.CancellationToken cancellationToken = default); public T Current { get; } public System.Threading.Tasks.ValueTask<bool> MoveNextAsync(); public System.Threading.Tasks.ValueTask DisposeAsync(); }
   public sealed class Grouping<TKey, TElement> : IGrouping<TKey, TElement> { public TKey Key { get; } public IEnumerator<TElement> GetEnumerator(); }
   public sealed class Lookup<TKey, TElement> : ILookup<TKey, TElement> {
     public int Count { get; }
@@ -653,6 +737,7 @@ namespace System.Text {
     public StringBuilder(string? value, int capacity);
     public int Length { get; set; }
     public int Capacity { get; set; }
+    public int MaxCapacity { get; }
     public char this[int index] { get; set; }
     public StringBuilder Append(bool value);
     public StringBuilder Append(char value);
@@ -684,6 +769,8 @@ namespace System.Text {
     public StringBuilder AppendLine();
     public StringBuilder AppendLine(string? value);
     public StringBuilder Clear();
+    public void CopyTo(int sourceIndex, char[] destination, int destinationIndex, int count);
+    public int EnsureCapacity(int capacity);
     public bool Equals(StringBuilder? sb);
     public StringBuilder Insert(int index, bool value);
     public StringBuilder Insert(int index, char value);
@@ -710,7 +797,17 @@ namespace System.Text.RegularExpressions {
   public class Regex {
     public Regex(string pattern);
     public Regex(string pattern, RegexOptions options);
+    public static readonly TimeSpan InfiniteMatchTimeout = new TimeSpan(0, 0, 0, 0, -1);
+    public static int CacheSize { get; set; }
     public RegexOptions Options { get; }
+    public bool RightToLeft { get; }
+    public TimeSpan MatchTimeout { get; }
+    public int Count(string input);
+    public static int Count(string input, string pattern);
+    public static int Count(string input, string pattern, RegexOptions options);
+    public int[] GetGroupNumbers();
+    public string GroupNameFromNumber(int i);
+    public int GroupNumberFromName(string name);
     public bool IsMatch(string input);
     public Match Match(string input);
     public Match Match(string input, int startat);
@@ -757,7 +854,8 @@ namespace System.Text.RegularExpressions {
     public int Count { get; }
     public bool IsReadOnly { get; }
     public virtual Match this[int i] { get; private set; }
-    public IEnumerator<Match> GetEnumerator();
+    public System.Collections.IEnumerator GetEnumerator();
+    IEnumerator<Match> IEnumerable<Match>.GetEnumerator();
     public void CopyTo(Match[] array, int arrayIndex);
     private bool Contains(Match item);
     private int IndexOf(Match item);
@@ -772,7 +870,12 @@ namespace System.Text.RegularExpressions {
     public bool IsReadOnly { get; }
     public Group this[int groupnum] { get; private set; }
     public Group this[string groupname] { get; }
-    public IEnumerator<Group> GetEnumerator();
+    public IEnumerable<string> Keys { get; }
+    public IEnumerable<Group> Values { get; }
+    public bool ContainsKey(string key);
+    public bool TryGetValue(string key, out Group? value);
+    public System.Collections.IEnumerator GetEnumerator();
+    IEnumerator<Group> IEnumerable<Group>.GetEnumerator();
     public void CopyTo(Group[] array, int arrayIndex);
     private bool Contains(Group item);
     private int IndexOf(Group item);
