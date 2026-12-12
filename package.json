@@ -80,7 +80,7 @@
     "@willbooster/tree-sitter-c": "45.0.3",
     "@willbooster/tree-sitter-c-sharp": "23.0.1",
     "@willbooster/tree-sitter-cpp": "44.0.2",
-    "@willbooster/tree-sitter-dart": "23.0.1",
+    "@willbooster/tree-sitter-dart": "26.2.2",
     "@willbooster/tree-sitter-go": "19.0.3",
     "@willbooster/tree-sitter-haskell": "27.0.1",
     "@willbooster/tree-sitter-java": "38.1.2",
