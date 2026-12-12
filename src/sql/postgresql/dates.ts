@@ -174,7 +174,8 @@ export function parseInterval(text: string): Interval | undefined {
     }
     const amount = Number(token);
     const unitName = tokens[index + 1]?.replace(/s$/, '');
-    const unit = unitName === undefined ? undefined : INTERVAL_UNITS[unitName];
+    const unit =
+      unitName !== undefined && Object.hasOwn(INTERVAL_UNITS, unitName) ? INTERVAL_UNITS[unitName] : undefined;
     if (!/^[+-]?\d+(\.\d+)?$/.test(token) || !unit) return undefined;
     if (!Number.isInteger(amount) && unit.seconds === 0) throw unsupported('日以上の単位の小数を含む期間');
     index++;
