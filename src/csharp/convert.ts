@@ -750,6 +750,7 @@ export class Converter extends ExpressionConverter {
   }
 
   // code-gauge-allow functionNcss -- One case per kind of statement node in the grammar.
+  // code-gauge-allow functionCognitiveComplexity -- Unsupported statement forms are rejected alongside their supported alternatives.
   convertStatement(node: Node): Statement {
     const position = positionOf(node);
     const parts = namedChildren(node);
@@ -813,11 +814,11 @@ export class Converter extends ExpressionConverter {
           ...position,
         };
       }
-      case 'break_statement': {
-        return { kind: 'break', ...position };
-      }
+      case 'break_statement':
       case 'continue_statement': {
-        return { kind: 'continue', ...position };
+        const label = field(node, 'label');
+        if (label) unsupported(label, 'ラベル付きの文');
+        return { kind: node.type === 'break_statement' ? 'break' : 'continue', ...position };
       }
       case 'return_statement': {
         return { kind: 'return', value: parts[0] ? this.convertExpression(parts[0]) : undefined, ...position };

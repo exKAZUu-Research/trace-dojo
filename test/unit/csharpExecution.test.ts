@@ -215,3 +215,11 @@ test('syntax and library members beyond the grader are rejected as unavailable',
     diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
   });
 });
+
+test.each(['break', 'continue'])('a label on %s cannot silently change the loop target', (jump) => {
+  const program = `for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 2; j++) { ${jump} outer; }
+    Console.WriteLine(i);
+  }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+});
