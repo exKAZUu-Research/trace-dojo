@@ -235,18 +235,11 @@ export class ExpressionConverter {
           this.memberAccess(target, requiredField(node, 'name'), position)
         );
       }
-      case 'member_binding_expression': {
-        return this.memberAccess({ kind: 'conditionalReceiver', ...position }, requiredField(node, 'name'), position);
-      }
-      case 'element_binding_expression': {
-        const args = namedChildren(node).map((arg) => this.convertArgument(arg));
-        return { kind: 'elementAccess', target: { kind: 'conditionalReceiver', ...position }, args, ...position };
-      }
       case 'conditional_access_expression': {
         return this.extendAccess(requiredField(node, 'condition'), (target) => ({
           kind: 'conditionalAccess',
           target,
-          access: this.convertExpression(namedChildren(node)[1]),
+          access: this.convertConditionalBinding(namedChildren(node)[1]),
           ...position,
         }));
       }
@@ -321,6 +314,7 @@ export class ExpressionConverter {
       case 'initializer_expression': {
         return this.convertArrayInitializer(node);
       }
+      case 'element_binding_expression':
       case 'collection_expression': {
         return {
           kind: 'collection',
@@ -458,6 +452,14 @@ export class ExpressionConverter {
         throw new CompileError([{ row: node.startPosition.row, message: 'CS1733: 式が必要です' }]);
       }
     }
+  }
+
+  private convertConditionalBinding(node: Node): Expression {
+    const position = positionOf(node);
+    const target: Expression = { kind: 'conditionalReceiver', ...position };
+    if (node.type === 'member_binding_expression')
+      return this.memberAccess(target, requiredField(node, 'name'), position);
+    return { kind: 'elementAccess', target, args: this.convertArguments(node), ...position };
   }
 
   private extendAccess(node: Node, extend: (target: Expression) => Expression): Expression {
@@ -649,6 +651,11 @@ export class ExpressionConverter {
   }
 
   private convertCollectionElement(node: Node): CollectionElement {
+    if (node.type === 'argument') {
+      const { name, modifier, value } = this.convertArgument(node);
+      if (name || modifier) throw new CompileError([{ row: node.startPosition.row, message: 'CS1733: 式が必要です' }]);
+      return { spread: false, value, ...positionOf(node) };
+    }
     const [element] = namedChildren(node);
     if (!element) unsupported(node, 'プリプロセッサ ディレクティブ（`#if` など）');
     const [value] = namedChildren(element);
