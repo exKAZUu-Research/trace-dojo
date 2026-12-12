@@ -1,3 +1,4 @@
+import { emptyListItem } from '../interpreter/emptyListItem';
 import { compileError, unsupported } from './errors';
 import { headerFeature } from './library/headers';
 import { fieldOf, type Syntax } from './syntax';
@@ -129,6 +130,12 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
       case 'storage_class_specifier':
       case 'type_qualifier': {
         checkSpecifier(node);
+        break;
+      }
+      case 'parameter_list':
+      case 'parameter_or_argument_list': {
+        const comma = emptyListItem(node.all);
+        if (comma) compileError(comma.row, 'コンマで区切った項目を空にすることはできません。');
         break;
       }
       case 'noexcept': {

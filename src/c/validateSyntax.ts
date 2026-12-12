@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
+import { emptyListItem } from '../interpreter/emptyListItem';
 import type { TranslationUnit } from './ast';
 import { C17_KEYWORDS } from './lexer';
 import { CSyntaxError } from './syntaxDiagnostics';
@@ -29,7 +30,12 @@ export function validateSyntax(root: Node, checkFeature: (node: Node) => void): 
     }
     if (node.type === 'argument_list') {
       const children = node.children.filter((child) => child?.type !== 'comment');
-      if (children.at(-2)?.type === ',') fail(node, '引数の最後のコンマの後には式が必要です。');
+      const comma = emptyListItem(children);
+      if (comma)
+        fail(
+          comma,
+          comma === children.at(-2) ? '引数の最後のコンマの後には式が必要です。' : 'コンマの前には引数が必要です。'
+        );
     }
     pending.push(...node.namedChildren.toReversed());
   }
