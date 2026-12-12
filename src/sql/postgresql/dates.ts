@@ -118,10 +118,17 @@ function dateText({ year, month, day }: DateTime): string {
 }
 
 function timestampText(value: DateTime): string {
-  const whole = Math.floor(value.seconds);
-  const fraction = value.seconds - whole;
-  const fractionText = fraction > 0 ? new SqlDecimal(fraction).toFixed(6).slice(1).replace(/0+$/, '') : '';
-  return `${dateText(value)} ${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fractionText}${value.utc ? '+00' : ''}`;
+  return `${dateText(value)} ${clockText(value.seconds)}${value.utc ? '+00' : ''}`;
+}
+
+/** `hh:mm:ss[.ffffff]` of non-negative seconds, rounded to the microseconds PostgreSQL stores. */
+function clockText(seconds: number): string {
+  const microseconds = Math.round(seconds * 1_000_000);
+  const whole = Math.floor(microseconds / 1_000_000);
+  const fraction = String(microseconds % 1_000_000)
+    .padStart(6, '0')
+    .replace(/0+$/, '');
+  return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fraction && `.${fraction}`}`;
 }
 
 function pad(value: number, length = 2): string {
@@ -190,13 +197,7 @@ export function intervalText({ months, days, seconds }: Interval): string {
   if (restMonths !== 0) parts.push(plural(restMonths, 'mon', 'mons'));
   if (days !== 0) parts.push(`${signOf(days) === '+' ? '+' : ''}${plural(days, 'day', 'days')}`);
   if (seconds !== 0 || parts.length === 0) {
-    const sign = signOf(seconds);
-    const total = Math.abs(seconds);
-    const whole = Math.floor(total);
-    const fraction = total - whole > 0 ? new SqlDecimal(total - whole).toFixed(6).slice(1).replace(/0+$/, '') : '';
-    parts.push(
-      `${sign}${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fraction}`
-    );
+    parts.push(`${signOf(seconds)}${clockText(Math.abs(seconds))}`);
   }
   return parts.join(' ');
 }
