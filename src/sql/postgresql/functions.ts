@@ -261,15 +261,39 @@ function similarToRegex(pattern: string): string {
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index];
     if (character === '\\') {
-      const next = characters[++index];
-      if (next === undefined) throw new SqlRuntimeError('SIMILAR TO のパターンがエスケープ文字で終わっています。');
-      result += next.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+      result += escapedCharacter(characters, ++index);
+    } else if (character === '[') {
+      const bracket = bracketExpression(characters, index);
+      result += bracket.text;
+      index = bracket.end;
     } else if (character === '%') result += '.*';
     else if (character === '_') result += '.';
     else if (character === '.' || character === '^' || character === '$') result += `\\${character}`;
     else result += character;
   }
   return `^(${result})$`;
+}
+
+function escapedCharacter(characters: readonly string[], index: number): string {
+  const character = characters[index];
+  if (character === undefined) throw new SqlRuntimeError('SIMILAR TO のパターンがエスケープ文字で終わっています。');
+  return character.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+}
+
+/**
+ * The bracket expression that starts at `start`, whose members copy through unchanged, up to the index of its closing
+ * `]`; a `]` right after `[` or `[^` is a member, as in PostgreSQL.
+ */
+function bracketExpression(characters: readonly string[], start: number): { text: string; end: number } {
+  let index = characters[start + 1] === '^' ? start + 2 : start + 1;
+  let text = characters.slice(start, index).join('');
+  const first = index;
+  for (; index < characters.length; index++) {
+    const character = characters[index];
+    if (character === ']' && index > first) return { text: `${text}]`, end: index };
+    text += character === '\\' ? escapedCharacter(characters, ++index) : character === ']' ? String.raw`\]` : character;
+  }
+  return { text, end: index };
 }
 
 function arrayItem(value: SqlValue): string {
