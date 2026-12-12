@@ -3,16 +3,23 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  insertCompletionText,
+  pickedCompletion,
   snippetCompletion,
 } from '@codemirror/autocomplete';
-import { completionPath, javascriptLanguage, localCompletionSource } from '@codemirror/lang-javascript';
+import { completionPath, javascriptLanguage } from '@codemirror/lang-javascript';
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 
 import { turtleMethodHints } from './turtleMethodHints';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
-const methods: Completion[] = turtleMethodHints.map(([label, , detail]) => ({ label, type: 'method', detail }));
+const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
+  label,
+  type: 'method',
+  detail: `${result} ${label}()`,
+  info,
+}));
 const keywords: Completion[] = [
   ['let', '値を変更できる変数を宣言する'],
   ['const', '再代入できない変数を宣言する'],
@@ -72,50 +79,56 @@ function javascriptCompletion(context: CompletionContext): CompletionResult | nu
   const path = completionPath(context);
   if (!path) return null;
   const tree = syntaxTree(state);
-  const node = tree.resolveInner(pos, -1);
   const from = context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? pos;
-  const to = ['PropertyName', 'VariableName'].includes(node.name) ? node.to : pos;
-  const existingCall = hasArgumentList(node);
   if (path.path.length === 1) {
-    return isTurtleBinding(state, path.path[0], from) ? callOptions(methods, from, to, existingCall) : null;
+    return isTurtleBinding(state, path.path[0], from) ? callOptions(methods, from) : null;
   }
   if (path.path.length > 0) return null;
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
-    if (visibleDefinition(state, 'Turtle', from)) return null;
-    return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from, to, existingCall);
+    if (sourceNames(state, from).bindings.has('Turtle')) return null;
+    return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from);
   }
-  const locals = localCompletionSource(context);
-  if (!locals) return null;
-  return { from, to, options: nameOptions(state, node, from, locals.options) };
+  return { from, options: nameOptions(state, from, pos).map((option) => replaceIdentifier(option)) };
 }
 
-function nameOptions(state: EditorState, node: SyntaxNode, from: number, locals: readonly Completion[]): Completion[] {
-  const options = [...locals.map(describeLocal), ...keywords];
-  if (node.parent?.name === 'ExpressionStatement' || ['Script', 'Block', ';', '{', '}'].includes(node.name)) {
-    options.push(...statements);
-    if (!visibleDefinition(state, 'Turtle', from)) options.push(...declarations);
-  } else {
-    options.push(...statements.filter((snippet) => snippet.label === node.name));
+function nameOptions(state: EditorState, from: number, pos: number): Completion[] {
+  const { bindings, words } = sourceNames(state, from, pos);
+  const options = [...keywords, ...statements];
+  if (!bindings.has('Turtle')) options.push(...declarations);
+  for (const [label, { binding }] of bindings) {
+    if (binding.parent?.name === 'FunctionDeclaration') {
+      options.push({ label, type: 'function', detail: 'コード内の関数' });
+    } else if (binding.to <= from) {
+      options.push({ label, type: binding.parent?.name === 'ClassDeclaration' ? 'class' : 'variable' });
+    }
   }
+  for (const option of options) words.delete(option.label);
+  for (const label of words) options.push({ label, type: 'text', detail: 'コード内の単語' });
   return options;
 }
 
-function describeLocal(option: Completion): Completion {
-  switch (option.type) {
-    case 'variable': {
-      return { ...option, detail: '変数' };
-    }
-    case 'function': {
-      return { ...option, detail: '関数' };
-    }
-    case 'class': {
-      return { ...option, detail: 'クラス' };
-    }
-    default: {
-      return option;
-    }
-  }
+function callOptions(options: Completion[], from: number): CompletionResult {
+  return {
+    from,
+    validFor: /^[\p{ID_Continue}$]*$/u,
+    options: options.map((option) => replaceIdentifier(option, true)),
+  };
+}
+
+function replaceIdentifier(option: Completion, call = false): Completion {
+  return {
+    ...option,
+    apply(view, completion, from, to) {
+      const { state } = view;
+      const suffix = /^[\p{ID_Continue}$]*/u.exec(state.sliceDoc(to))![0];
+      const end = to + suffix.length;
+      if (typeof option.apply === 'function') return option.apply(view, completion, from, end);
+      const addParens = call && !hasArgumentList(syntaxTree(state).resolveInner(end, -1));
+      const text = option.label + (addParens ? '()' : '');
+      view.dispatch({ ...insertCompletionText(state, text, from, end), annotations: pickedCompletion.of(completion) });
+    },
+  };
 }
 
 function hasArgumentList(node: SyntaxNode): boolean {
@@ -125,39 +138,48 @@ function hasArgumentList(node: SyntaxNode): boolean {
 }
 
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
-  const binding = visibleDefinition(state, name, pos);
-  const initializer = binding?.nextSibling?.nextSibling;
+  const binding = sourceNames(state, pos).bindings.get(name)?.binding;
+  const assignment = nextCodeNode(binding);
+  if (assignment?.name !== 'Equals') return false;
+  const initializer = nextCodeNode(assignment);
   if (initializer?.name !== 'NewExpression' || initializer.to > pos) return false;
   const type = initializer.getChild('VariableName');
-  return !!type && state.sliceDoc(type.from, type.to) === 'Turtle' && !visibleDefinition(state, 'Turtle', type.from);
+  return (
+    !!type && state.sliceDoc(type.from, type.to) === 'Turtle' && !sourceNames(state, type.from).bindings.has('Turtle')
+  );
 }
 
-function callOptions(options: Completion[], from: number, to: number, existingCall: boolean): CompletionResult {
-  return {
-    from,
-    to,
-    validFor: /^[\p{ID_Continue}$]*$/u,
-    options: options.map((option) => ({ ...option, apply: option.label + (existingCall ? '' : '()') })),
-  };
+function nextCodeNode(node: SyntaxNode | undefined): SyntaxNode | undefined {
+  let next = node?.nextSibling;
+  while (next?.name === 'BlockComment' || next?.name === 'LineComment') next = next.nextSibling;
+  return next ?? undefined;
 }
 
-function visibleDefinition(state: EditorState, name: string, pos: number): SyntaxNode | undefined {
-  let found: SyntaxNode | undefined;
-  let scopeSize = Infinity;
+interface SourceNames {
+  bindings: Map<string, { binding: SyntaxNode; scopeSize: number }>;
+  words: Set<string>;
+}
+
+function sourceNames(state: EditorState, from: number, pos = from): SourceNames {
+  const bindings: SourceNames['bindings'] = new Map();
+  const words = new Set<string>();
   syntaxTree(state).iterate({
     enter(ref) {
-      if (ref.name !== 'VariableDefinition' || state.sliceDoc(ref.from, ref.to) !== name) return;
+      if (!['VariableDefinition', 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
+      const name = state.sliceDoc(ref.from, ref.to);
+      if (from < pos && (ref.from > from || ref.to < pos)) words.add(name);
+      if (ref.name !== 'VariableDefinition') return;
       const binding = ref.node;
       const scope = bindingScope(binding);
-      if (!scope || pos < scope.from || pos > scope.to) return;
-      const size = scope.to - scope.from;
-      if (size < scopeSize || (size === scopeSize && ref.from <= pos)) {
-        found = binding;
-        scopeSize = size;
+      if (!scope || from < scope.from || from > scope.to) return;
+      const scopeSize = scope.to - scope.from;
+      const prior = bindings.get(name);
+      if (!prior || scopeSize < prior.scopeSize || (scopeSize === prior.scopeSize && ref.from <= from)) {
+        bindings.set(name, { binding, scopeSize });
       }
     },
   });
-  return found;
+  return { bindings, words };
 }
 
 function bindingScope(binding: SyntaxNode): SyntaxNode | undefined {
