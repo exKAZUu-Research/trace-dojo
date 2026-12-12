@@ -1,0 +1,16 @@
+import { type CourseManifest, defineCourse } from '../../../courses/manifest';
+import { movement } from './01-movement/manifest';
+import { variables } from './02-variables/manifest';
+
+export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
+  defineCourse({
+    id: 'javascriptBasics',
+    title: 'JavaScript 基礎',
+    language: 'javascript',
+    problemIdPrefix: 'javascriptBasics-',
+    mainDefaults: { title: 'withFormat', seed: 'exerciseId' },
+    linkAvailability: 'always',
+    challengeAccess: 'currentList',
+    regularChallengeResume: 'currentList',
+    lectures: [movement, variables],
+  });
