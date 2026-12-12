@@ -91,13 +91,10 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
 function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): void {
   let start = 0;
   const parts: string[] = [];
-  for (const name of root.descendantsOfType(['identifier', 'type_identifier'])) {
+  for (const name of root.descendantsOfType(['identifier', 'type_identifier', 'typedef'])) {
     if (name.text !== 'typedef') continue;
-    const declaration = name.parent?.parent;
-    if (!declaration || (declaration.type !== 'declaration' && !declaration.isError)) continue;
-    const type = declaration.childForFieldName('type') ?? declaration.firstNamedChild;
+    const type = typeBeforeTypedef(name);
     if (!type || type.startIndex < start || type.startIndex >= name.startIndex) continue;
-    if (!adjacentTypedef(text, type, name)) continue;
     parts.push(text.slice(start, type.startIndex), 'typedef ', text.slice(type.startIndex, name.startIndex));
     start = name.endIndex;
   }
@@ -106,9 +103,19 @@ function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): v
   throw new ReparseRequired(parts.join('') + text.slice(start));
 }
 
-function adjacentTypedef(text: string, type: Node, name: Node): boolean {
-  if (type.endIndex > name.startIndex) return type.type === 'sized_type_specifier';
-  return text.slice(type.endIndex, name.startIndex).trim() === '';
+function typeBeforeTypedef(name: Node): Node | undefined {
+  if (name.parent?.type === 'sized_type_specifier') return name.parent;
+  let specifier = name;
+  while (specifier.parent?.startIndex === name.startIndex) specifier = specifier.parent;
+  const declaration = specifier.parent;
+  if (!declaration || !['declaration', 'type_definition', 'ERROR'].includes(declaration.type)) return undefined;
+  let before = specifier.previousSibling;
+  while (before?.type === 'type_qualifier' || before?.type === 'comment') before = before.previousSibling;
+  if (!before) return undefined;
+  if (before.id === declaration.childForFieldName('type')?.id) return before;
+  if (before.id === declaration.firstNamedChild?.id && (declaration.isError || before.type === 'macro_specifier'))
+    return before;
+  return undefined;
 }
 
 function resolveValueTypes(
