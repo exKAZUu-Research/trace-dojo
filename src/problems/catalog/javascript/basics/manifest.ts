@@ -1,6 +1,8 @@
 import { type CourseManifest, defineCourse } from '../../../courses/manifest';
 import { movement } from './01-movement/manifest';
 import { variables } from './02-variables/manifest';
+import { branches } from './03-branches/manifest';
+import { loops } from './04-loops/manifest';
 
 export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
   defineCourse({
@@ -12,5 +14,5 @@ export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
     linkAvailability: 'always',
     challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
-    lectures: [movement, variables],
+    lectures: [movement, variables, branches, loops],
   });

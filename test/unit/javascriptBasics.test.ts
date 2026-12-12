@@ -15,17 +15,19 @@ import { getCourseLanguage, getLecture, getMainEntry } from '../../src/problems/
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const courseId = 'javascriptBasics';
+const chapters = ['movement', 'variables', 'branches', 'loops'];
 const formats = ['regular', 'fillInBlank', 'bugFix'] as const;
 const seed = 'catalog-coverage';
 
-test.each(['movement', 'variables'])('%s teaches each skill before asking for edits', async (lectureId) => {
+test.each(chapters)('%s teaches each skill before asking for edits', async (lectureId) => {
   const lecture = getLecture(courseId, lectureId);
   assert.isDefined(lecture);
   const language = getCourseLanguage(courseId);
   expect(language).toBe('javascript');
   const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
+  const regularCount = lectureId === 'loops' ? 6 : 5;
   expect(main.map(({ format }) => format)).toEqual(
-    formats.flatMap((format) => Array.from({ length: 5 }, () => format))
+    formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : 5 }, () => format))
   );
   for (const entry of main) {
     const { program, selectors, format, id } = entry;
@@ -45,8 +47,28 @@ test.each(['movement', 'variables'])('%s teaches each skill before asking for ed
       expect(exercise.displayProgram).toBe(model.replace('let y', '【1】 y'));
     const repairDeclaration = entry.sourceId === 'javascriptBasics-decrease';
     if (repairDeclaration) expect(exercise.displayProgram.replace('const ', 'let ')).toBe(model);
-    await checkEdit(exercise, model, format, lectureId, repairDeclaration);
+    await checkEdit(exercise, model, format, lectureId, 'main', repairDeclaration);
   }
+});
+
+test('short circuiting skips a visible update that would change the turtle path', async () => {
+  const lecture = getLecture(courseId, 'branches');
+  assert.isDefined(lecture);
+  const entry = getMainEntry(courseId, 'branches', lecture.main[4]!);
+  assert.isDefined(entry);
+  const skipped = await instantiateTemplate(nodeRunner, entry.program, seed, entry.language);
+  const shorter = entry.program.replace('steps = 2', 'steps = 1');
+  const evaluated = await instantiateTemplate(nodeRunner, shorter, seed, entry.language);
+  expect(skipped.uncaughtException).toBeUndefined();
+  expect(evaluated.uncaughtException).toBeUndefined();
+  expect(skipped.finalVars.checked).toBe(false);
+  expect(evaluated.finalVars.checked).toBe(true);
+  expect(
+    isSameTurtleState(
+      { board: skipped.finalBoard, turtles: skipped.finalTurtles },
+      { board: evaluated.finalBoard, turtles: evaluated.finalTurtles }
+    )
+  ).toBe(false);
 });
 
 test('a compound assignment can turn a let declaration into a repair', async () => {
@@ -103,7 +125,7 @@ test.each([
   }
 );
 
-test.each(['movement', 'variables'])('%s offers playable extra challenges in every format', async (lectureId) => {
+test.each(chapters)('%s offers playable extra challenges in every format', async (lectureId) => {
   const lecture = getLecture(courseId, lectureId);
   assert.isDefined(lecture);
   const assigned = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!.program);
@@ -128,7 +150,7 @@ test.each(['movement', 'variables'])('%s offers playable extra challenges in eve
       if (format === 'regular') continue;
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, id);
-      await checkEdit(exercise, model, format, lectureId, id === 'javascriptBasics-savedValue');
+      await checkEdit(exercise, model, format, lectureId, 'challenge', id === 'javascriptBasics-savedValue');
     }
     expect(programs).toEqual(bank);
   }
@@ -152,8 +174,10 @@ async function checkTrace(
     for (const turtle of turtles) expect(turtle.color, program).toBe('#');
   }
   expect(steps.length, program).toBeGreaterThan(1);
-  expect(new Set(steps.map(({ line }) => line)).size, program).toBe(steps.length);
-  if (lectureId === 'movement') {
+  const lines = new Set(steps.map(({ line }) => line));
+  if (lectureId === 'loops') expect(lines.size, program).toBeLessThan(steps.length);
+  else expect(lines.size, program).toBe(steps.length);
+  if (lectureId !== 'variables') {
     const final = { board: model.finalBoard, turtles: model.finalTurtles };
     expect(
       steps.some((step) => !isSameTurtleState(step, final)),
@@ -172,6 +196,7 @@ async function checkEdit(
   model: string,
   format: ChallengeFormat,
   lectureId: string,
+  mode: 'main' | 'challenge',
   repairDeclaration = false
 ): Promise<void> {
   const { displayProgram } = exercise;
@@ -182,12 +207,14 @@ async function checkEdit(
   const changes = displayProgram.split('\n').filter((line, index) => line !== lines[index]);
   expect(changes, displayProgram).toHaveLength(1);
   if (lectureId === 'movement') expect(changes[0]).toMatch(/\.(?:前に進む|後に戻る|右を向く|左を向く|【1】)\(\);$/);
-  else expect(changes[0]).not.toMatch(/new Turtle|\.\S+\(\)/);
+  else if (lectureId === 'variables') expect(changes[0]).not.toMatch(/new Turtle|\.\S+\(\)/);
+  else expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(/);
   if (format === 'fillInBlank') {
     expect(displayProgram.split('【1】')).toHaveLength(2);
     expect(await grade(displayProgram.replace('【1】', ''))).toMatchObject({ status: 'incorrect' });
   } else {
     const starter = await nodeRunner.traceProgram('javascript', displayProgram, displayProgram);
+    if (mode === 'challenge') expect(starter.traceItems.slice(1).length, displayProgram).toBeLessThanOrEqual(15);
     expect(starter.uncaughtException, displayProgram).toBe(
       repairDeclaration ? 'TypeError: Assignment to constant variable.' : undefined
     );
