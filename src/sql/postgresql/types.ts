@@ -1,5 +1,5 @@
 import type { TypeName } from '../ast';
-import { SqlRuntimeError } from '../errors';
+import { SqlRuntimeError, unsupported } from '../errors';
 import { booleanType, decimalType, floatType, type SqlType, standardColumnType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
 import { INTERVAL_KIND, intervalText, parseDate, parseInterval, parseTimestamp } from './dates';
@@ -177,6 +177,7 @@ function intervalType(name: string): SqlType {
     name,
     kind: INTERVAL_KIND,
     coerce: (value) => {
+      if (typeof value === 'string' && /\.\d{7}/.test(value)) throw unsupported('マイクロ秒より細かい秒');
       const parsed = typeof value === 'string' ? parseInterval(value) : undefined;
       if (!parsed) throw invalidInput(value, name);
       return intervalText(parsed);
