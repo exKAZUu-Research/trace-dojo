@@ -376,7 +376,9 @@ export class Converter extends ExpressionConverter {
     const header = children.find((child) => child.type === 'enum_header');
     if (!header) throw new CompileError([{ row: node.startPosition.row, message: 'CS1001: 識別子がありません' }]);
     const tokens = childrenOf(header);
-    const directive = [...children, ...tokens].find((child) => child.type.startsWith('preproc_'));
+    const directive = children
+      .flatMap((child) => (child === header ? tokens : [child]))
+      .find((child) => child.type.startsWith('preproc_'));
     if (directive) unsupported(directive, 'プリプロセッサ ディレクティブ（`#if` など）');
     const [name, ...base] = tokens;
     const trailing = node.children.filter((child) => child.type === ':');
