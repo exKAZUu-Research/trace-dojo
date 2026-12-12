@@ -1,7 +1,7 @@
 import { extractBlanks } from '../fillInBlank/blanks';
 import type { CourseManifest, ExerciseFormat, ExerciseMode, LectureManifest, Problem } from './manifest';
 
-const formatNames = { regular: '通常', fillInBlank: '穴埋め', bugFix: 'バグ修正' };
+export const formatNames = { regular: '通常', fillInBlank: '穴埋め', bugFix: 'バグ修正' };
 
 export interface Source extends Problem {
   sourceId: string;
