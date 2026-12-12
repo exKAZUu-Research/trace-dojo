@@ -24,7 +24,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
       return new Converter(isLibrary, source).convertCompilationUnit(root);
     },
     {
-      locateErrors: roslynSyntaxErrors,
+      locateErrors: (root, errors) => roslynSyntaxErrors(root, errors, source),
       isBenignError: (node) =>
         node.isMissing && node.type === '!' && node.parent?.parent?.type === 'expression_statement',
     }
@@ -72,7 +72,7 @@ const MISSING_TOKENS: Record<string, string> = {
  * shows as a missing node or as an error spanning the next line, an unclosed parenthesis or brace, and an operator
  * without its operand.
  */
-function roslynSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function roslynSyntaxErrors(root: Node, errors: SourceDiagnostic[], source: string): SourceDiagnostic[] {
   const strayElse = strayElseErrors(root);
   if (strayElse) return strayElse;
   const misplaced = misplacedKeywordError(root);
@@ -86,7 +86,7 @@ function roslynSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
       diagnostics.push({ row: diagnostic.row, message });
     }
   }
-  for (const error of outermostErrors(root)) diagnostics.push(...roslynErrorsOf(root, error));
+  for (const error of outermostErrors(root)) diagnostics.push(...roslynErrorsOf(root, error, source));
   return diagnostics.toSorted((a, b) => a.row - b.row);
 }
 
@@ -184,7 +184,7 @@ function hasErrorAncestor(node: Node): boolean {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-function roslynErrorsOf(root: Node, error: Node): SourceDiagnostic[] {
+function roslynErrorsOf(root: Node, error: Node, source: string): SourceDiagnostic[] {
   const tokens = leavesOf(error);
   // Roslyn reads on into a top-level declaration, expecting another declarator, where in a method it expects `;`.
   const inDeclaration =
@@ -219,13 +219,13 @@ function roslynErrorsOf(root: Node, error: Node): SourceDiagnostic[] {
     charOpening &&
     charClosing &&
     charClosing.startIndex - charOpening.endIndex > 1 &&
-    !root.text.slice(charOpening.endIndex, charClosing.startIndex).startsWith('\\')
+    !source.slice(charOpening.endIndex, charClosing.startIndex).startsWith('\\')
   )
     return [{ row: charOpening.startPosition.row, message: 'CS1012: 文字リテラルに文字が多すぎます' }];
   if (error.parent?.type === 'compilation_unit' && tokens.every((token) => token.type === '}')) {
     return [{ row: error.startPosition.row, message: 'CS1022: 型、名前空間の定義、またはファイルの終わりが必要です' }];
   }
-  return [roslynErrorOf(root, error, tokens)];
+  return [roslynErrorOf(root, error, tokens, source)];
 }
 
 /** The opening quote of a string that its line does not close, which the grammar leaves in an error. */
@@ -242,7 +242,7 @@ function unterminatedQuote(tokens: Node[]): Node | undefined {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-function roslynErrorOf(root: Node, error: Node, tokens: Node[]): SourceDiagnostic {
+function roslynErrorOf(root: Node, error: Node, tokens: Node[], source: string): SourceDiagnostic {
   const count = (text: string): number => tokens.filter((token) => token.type === text).length;
   // A `for` header with a comma for its second `;`, as `for (int i = 0; i < 3, i++)`.
   if (tokens[0]?.type === 'for' && count(';') < 2) {
@@ -274,12 +274,11 @@ function roslynErrorOf(root: Node, error: Node, tokens: Node[]): SourceDiagnosti
   // A whole declaration whose `;` is missing, as the field `int x` that tree-sitter wraps in an ERROR node of its own.
   if (children.length === 1 && children[0].endIndex === error.endIndex && children[0].type === 'variable_declaration')
     return { row: error.endPosition.row, message: MISSING_TOKENS[';'] };
-  const first = tokens[0] ?? error;
   const next = nextLeafOf(root, error);
-  if (tokens.length > 0 && tokens.every((token) => OPERATORS.has(token.type)) && next) {
-    return { row: next.startPosition.row, message: `CS1525: '${next.text}' は無効です` };
-  }
-  return { row: first.startPosition.row, message: `CS1525: '${first.text.split(/\s/)[0]}' は無効です` };
+  const invalid =
+    next && tokens.length > 0 && tokens.every((token) => OPERATORS.has(token.type)) ? next : (tokens[0] ?? error);
+  const text = source.slice(invalid.startIndex, invalid.endIndex).split(/\s/)[0];
+  return { row: invalid.startPosition.row, message: `CS1525: '${text}' は無効です` };
 }
 
 const OPERATORS = new Set([
