@@ -381,8 +381,13 @@ export class Converter extends ExpressionConverter {
     if (!field(node, 'body') && !hasToken(node, ';'))
       throw new CompileError([{ row: header.endPosition.row, message: 'CS1514: { が必要です' }]);
     const [name, colon, type, ...path] = tokens;
-    if (hasToken(node, ':') || (colon && (colon.type !== ':' || !type || type.type === ':')))
-      throw new CompileError([{ row: header.endPosition.row, message: 'CS1031: 型が必要です' }]);
+    const unexpected =
+      tokens.find((token, index) => (index === 1 ? token.type !== ':' : token.type === ':')) ??
+      node.children.find((child) => child.type === ':');
+    if (unexpected || (colon && !type))
+      throw new CompileError([
+        { row: unexpected?.startPosition.row ?? header.endPosition.row, message: 'CS1031: 型が必要です' },
+      ]);
     return { name, enumUnderlyingType: type ? this.convertEnumUnderlyingType(type, path) : undefined };
   }
 
