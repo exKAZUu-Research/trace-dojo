@@ -78,7 +78,7 @@
     "@willbooster/shared-lib-react": "6.3.0",
     "@willbooster/tree-sitter-bash": "19.2.2",
     "@willbooster/tree-sitter-c": "45.0.3",
-    "@willbooster/tree-sitter-c-sharp": "23.0.1",
+    "@willbooster/tree-sitter-c-sharp": "40.1.0",
     "@willbooster/tree-sitter-cpp": "44.0.2",
     "@willbooster/tree-sitter-dart": "23.0.1",
     "@willbooster/tree-sitter-go": "19.0.3",
