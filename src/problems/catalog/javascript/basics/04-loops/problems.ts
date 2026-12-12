@@ -237,11 +237,11 @@ for (let i = 0; i < 4; i += 1) {
     generation: guardsChallenge,
     title: 'カウンタと向きを追おう',
     program: `const 亀 = new Turtle(2, 2);
-let n = 3;
-while (n > 0) {
+let remaining = 3;
+while (remaining > 0) {
   亀.前に進む();
-  n -= 1;
-  if (n === 1) {
+  remaining -= 1;
+  if (remaining === 1) {
     亀.右を向く();
   }
 }`,
@@ -261,10 +261,10 @@ for (let i = 1; i <= 2; i += 1) {
     generation: guardsChallenge,
     title: '二つの値の変化を追おう',
     program: `const 亀 = new Turtle(3, 3);
-let n = 0;
+let sum = 0;
 for (let i = 1; i <= 3; i += 1) {
-  n += i;
-  if (n >= 3) {
+  sum += i;
+  if (sum >= 3) {
     亀.左を向く();
   }
   亀.前に進む();

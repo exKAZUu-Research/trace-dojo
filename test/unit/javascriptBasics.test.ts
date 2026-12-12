@@ -61,8 +61,8 @@ test('the second branch exercise stores a comparison that controls movement', as
   const changed = await instantiateTemplate(nodeRunner, fewerSteps, seed, entry.language);
   expect(original.uncaughtException).toBeUndefined();
   expect(changed.uncaughtException).toBeUndefined();
-  expect(original.finalVars.move).toBe(true);
-  expect(changed.finalVars.move).toBe(false);
+  expect(original.finalVars.shouldMove).toBe(true);
+  expect(changed.finalVars.shouldMove).toBe(false);
   expect(original.finalTurtles).toMatchObject([{ x: 0, y: 1 }]);
   expect(changed.finalTurtles).toMatchObject([{ x: 0, y: 0 }]);
 });

@@ -8,12 +8,12 @@ export const problems = {
   firstIf: {
     title: '真偽値とif文を使おう',
     program: `const 亀 = new Turtle();
-const move = true;
-const turn = false;
-if (move) {
+const shouldMove = true;
+const shouldTurnRight = false;
+if (shouldMove) {
   亀.前に進む();
 }
-if (turn) {
+if (shouldTurnRight) {
   亀.右を向く();
 }`,
   },
@@ -21,8 +21,8 @@ if (turn) {
     title: '値を比較しよう',
     program: `const 亀 = new Turtle();
 const steps = 3;
-const move = steps > 0;
-if (move) {
+const shouldMove = steps > 0;
+if (shouldMove) {
   亀.前に進む();
 }`,
   },
@@ -41,12 +41,12 @@ if (steps === 2) {
     title: '複数の条件を組み合わせよう',
     program: `const 亀 = new Turtle(2, 2);
 const steps = 1;
-const blocked = false;
-const shortcut = false;
-if (steps !== 0 && !blocked) {
+const isPathBlocked = false;
+const mustTurnRight = false;
+if (steps !== 0 && !isPathBlocked) {
   亀.前に進む();
 }
-if (steps < 2 || shortcut) {
+if (steps < 2 || mustTurnRight) {
   亀.右を向く();
 }
 亀.前に進む();`,
@@ -91,8 +91,8 @@ if (n % 2 === 0) {
     title: '条件を組み合わせよう',
     program: `const 亀 = new Turtle(2, 2);
 const steps = 3;
-const blocked = true;
-if (steps > 0 && !blocked) {
+const isPathBlocked = true;
+if (steps > 0 && !isPathBlocked) {
   亀.前に進む();
 } else {
   亀.後に戻る();
@@ -115,8 +115,8 @@ if (n > 2) {
     title: '条件式を順にたどろう',
     program: `const 亀 = new Turtle(2, 2);
 const steps = 1;
-const shortcut = true;
-if (steps >= 2 || shortcut) {
+const mustTurnRight = true;
+if (steps >= 2 || mustTurnRight) {
   亀.右を向く();
 }
 亀.前に進む();`,
@@ -172,8 +172,8 @@ if (n < 3) {
     title: '条件式を順にたどろう',
     program: `const 亀 = new Turtle(2, 2);
 const n = 4;
-const blocked = false;
-if (!blocked && n < 4) {
+const isLeftBlocked = false;
+if (!isLeftBlocked && n < 4) {
   亀.左を向く();
 }
 亀.前に進む();`,
@@ -204,9 +204,9 @@ if (n < 3) {
     generation: logicChallenge,
     title: '真偽値を組み合わせよう',
     program: `const 亀 = new Turtle(3, 3);
-const ready = true;
-const open = false;
-if (ready && open) {
+const isReady = true;
+const isPathOpen = false;
+if (isReady && isPathOpen) {
   亀.前に進む();
 } else {
   亀.後に戻る();
@@ -254,9 +254,9 @@ if (n !== 3) {
     title: '真偽値で動きを選ぼう',
     program: `const 亀 = new Turtle(3, 3);
 const n = 6;
-const even = n % 2 === 0;
-const blocked = false;
-if (!(even && blocked)) {
+const isEven = n % 2 === 0;
+const shouldSkipEven = false;
+if (!(isEven && shouldSkipEven)) {
   亀.前に進む();
 }
 亀.右を向く();
@@ -281,8 +281,8 @@ if (steps >= 3) {
     title: '複数の条件と更新を追おう',
     program: `const 亀 = new Turtle(3, 3);
 let n = 2;
-const shortcut = true;
-if (n > 2 || shortcut) {
+const mustTurnRight = true;
+if (n > 2 || mustTurnRight) {
   亀.右を向く();
   n += 1;
 }

@@ -127,9 +127,9 @@ const 亀 = new Turtle(x, y);`,
     title: '変数を使おう',
     program: `let x = 2;
 let y = 5;
-let n = y;
+let temp = y;
 y = x;
-x = n;
+x = temp;
 const 亀 = new Turtle(x, y);`,
   },
   combine: {
@@ -170,9 +170,9 @@ const 亀 = new Turtle(x, y);`,
     title: '変数の値を追おう（1）',
     program: `let x = 2;
 const n = 3;
-const before = x;
+const savedX = x;
 x += n;
-const y = n - before;
+const y = n - savedX;
 const 亀 = new Turtle(x, y);`,
   },
   linkedUpdates: {
