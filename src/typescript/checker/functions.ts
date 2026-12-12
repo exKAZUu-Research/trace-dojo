@@ -1186,13 +1186,7 @@ export class FunctionChecker {
 
   checkOverloadImplementation(node: TreeNode): void {
     if (this.c.isLibrary(node)) return;
-    this.c.signatures.signatureOf(node);
-    checkVarianceAnnotations(this.c, node);
-    this.checkSignatureAnnotations(node);
-    if (hasToken(node, 'async')) {
-      const annotation = this.declaredReturnType(node);
-      if (annotation) this.checkAsyncReturn(node, annotation);
-    }
+    this.checkOverloadSignature(node);
     const ownName = node.type === 'function_signature' ? node.childForFieldName('name') : undefined;
     const symbol = ownName ? this.c.scopeOf(node).lookupValue(ownName.text) : undefined;
     if (symbol) this.checkAmbientOverloadConsistency(symbol);
@@ -1217,6 +1211,16 @@ export class FunctionChecker {
       }
     }
     this.c.error(node.childForFieldName('name') ?? node, '関数の実装がないか、宣言の直後にありません。');
+  }
+
+  private checkOverloadSignature(node: TreeNode): void {
+    this.c.signatures.signatureOf(node);
+    checkVarianceAnnotations(this.c, node);
+    this.checkSignatureAnnotations(node);
+    if (hasToken(node, 'async')) {
+      const annotation = this.declaredReturnType(node);
+      if (annotation) this.checkAsyncReturn(node, annotation);
+    }
   }
 
   private checkAmbientOverloadConsistency(symbol: Sym): void {
