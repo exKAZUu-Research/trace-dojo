@@ -23,8 +23,7 @@ export type CType =
   | ({ kind: 'void' } & Qualified)
   | ({ kind: 'int'; name: IntName; enumInfo?: EnumInfo } & Qualified)
   | ({ kind: 'float'; name: FloatName } & Qualified)
-  | ({ kind: 'pointer'; to: CType } & Qualified)
-  /** An array, whose length is undefined while it is incomplete (`int a[]` before its initializer). */
+  | ({ kind: 'pointer'; to: CType; nullability?: string } & Qualified)
   /**
    * An array, whose length is undefined while it is incomplete (`int a[]` before its initializer); a variable-length
    * array has instead the index of the frame's slot holding its length (`vla`), or -1 in a prototype (`int a[*]`).

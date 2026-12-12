@@ -261,12 +261,18 @@ export abstract class CompilerBase {
     return this.qualify(this.typeSpecifier(specifiers.type), specifiers.qualifiers);
   }
 
-  private qualify(type: CType, { isConst, isVolatile, restrictRow }: Qualifiers): CType {
+  private qualify(type: CType, { isConst, isVolatile, restrictRow, nullability }: Qualifiers): CType {
     if (restrictRow !== undefined) {
       let element = type;
       while (element.kind === 'array') element = element.of;
       if (element.kind !== 'pointer' || element.to.kind === 'function')
         this.error(restrictRow, 'restrict はオブジェクトへのポインタにだけ指定できます。');
+    }
+    for (const { word, row } of nullability ?? []) {
+      if (type.kind !== 'pointer') this.error(row, `${word} はポインタにだけ指定できます。`);
+      if (type.nullability && type.nullability !== word)
+        this.error(row, `${type.nullability} と ${word} は同時に指定できません。`);
+      type = { ...type, nullability: word };
     }
     return withQualifiers(type, isConst, isVolatile);
   }

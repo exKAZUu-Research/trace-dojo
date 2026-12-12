@@ -1523,6 +1523,19 @@ test('a nullability qualifier on a scalar alias cannot silently enable execution
   });
 });
 
+test('pointer nullability follows the resolved typedef through aliases', () => {
+  const source = 'typedef int *A;\ntypedef A _Nullable B;\ntypedef B C;\nint main(void){C p=0;}';
+  expect(executeProgram('c', source).kind).toBe('executed');
+  expect(executeProgram('c', source.replace('*A', 'A'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1 })],
+  });
+  expect(executeProgram('c', source.replace('B C', 'B _Nonnull C'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2 })],
+  });
+});
+
 test('typedef specifiers retain every type word across storage-class specifiers', () => {
   expect(
     executeProgram(

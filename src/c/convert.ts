@@ -362,10 +362,8 @@ export class Converter {
           storage = word;
         }
       } else if (child.type === 'type_qualifier') {
-        {
-          const requested = this.qualifier(child, qualifiers);
-          if (requested) alignas.push(requested);
-        }
+        const requested = this.qualifier(child, qualifiers);
+        if (requested) alignas.push(requested);
       } else if (child.type === 'attribute_specifier' || child.type === 'attribute_declaration') {
         this.attributes(child);
       }
@@ -425,13 +423,8 @@ export class Converter {
     if (word === 'const') qualifiers.isConst = true;
     else if (word === 'volatile') qualifiers.isVolatile = true;
     else if (RESTRICT_QUALIFIERS.has(word)) qualifiers.restrictRow ??= row;
-    else if (
-      NULLABILITY_QUALIFIERS.has(word) ||
-      word === '_Noreturn' ||
-      word === 'noreturn' ||
-      word === '__extension__'
-    )
-      return undefined;
+    else if (NULLABILITY_QUALIFIERS.has(word)) (qualifiers.nullability ??= []).push({ word, row });
+    else if (word === '_Noreturn' || word === 'noreturn' || word === '__extension__') return undefined;
     else if (word === '_Atomic') unsupported(row, '_Atomic');
     else unsupported(row, /^\w+/.exec(word)?.[0] ?? word);
     return undefined;

@@ -11,6 +11,7 @@ export interface Qualifiers {
   isConst: boolean;
   isVolatile: boolean;
   restrictRow?: number;
+  nullability?: { word: string; row: number }[];
 }
 
 export interface Specifiers extends Span {
