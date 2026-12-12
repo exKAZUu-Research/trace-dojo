@@ -62,7 +62,7 @@ export interface FunctionContext {
   generator?: GeneratorContext;
   returnYieldTracker?: ReturnYieldTracker;
   /** For an async function, its return type annotation, which must be a `Promise` of what its body returns. */
-  asyncAnnotation?: { type: Type; isPromise: boolean };
+  asyncAnnotation?: Type;
   isAsync: boolean;
 }
 
@@ -643,13 +643,8 @@ export class FunctionChecker {
   }
 
   private checkBodyReturns(context: FunctionContext): void {
-    const { node, declaredReturn, generator, asyncAnnotation } = context;
+    const { node, declaredReturn, generator } = context;
     if (generator?.annotation) this.checkGeneratorAnnotation(node, context, generator);
-    if (asyncAnnotation && !asyncAnnotation.isPromise)
-      this.c.error(
-        node.childForFieldName('return_type') ?? node,
-        `async 関数やメソッドの戻り値の型は、グローバルな Promise<T> 型でなければいけません。'Promise<${this.c.print(asyncAnnotation.type)}>' と書くつもりでしたか？`
-      );
     if (declaredReturn) this.checkMissingReturn(node, context, declaredReturn);
     if (hasToken(node, 'get') && context.endReachable && !context.returnStates.some((state) => state && !state.dead))
       this.c.error(node.childForFieldName('name') ?? node, 'get アクセサーは値を返さなければいけません。');
@@ -795,13 +790,24 @@ export class FunctionChecker {
   ): Pick<FunctionContext, 'asyncAnnotation' | 'declaredReturn' | 'contextualReturn'> {
     const contextual = contextualReturn && awaitedType(this.c, contextualReturn);
     if (!declaredReturn) return { contextualReturn: contextual };
-    const isPromise = declaredReturn === errorType || this.c.isLibraryType(declaredReturn, 'Promise');
+    const isPromise = this.checkAsyncReturn(node, declaredReturn);
     const errorNode = node.childForFieldName('name') ?? node;
     return {
-      asyncAnnotation: { type: declaredReturn, isPromise },
+      asyncAnnotation: declaredReturn,
       declaredReturn: isPromise ? awaitedType(this.c, declaredReturn, { node: errorNode, kind: 'return' }) : anyType,
       contextualReturn: contextual,
     };
+  }
+
+  private checkAsyncReturn(node: TreeNode, type: Type): boolean {
+    if (type === errorType || this.c.isLibraryType(type, 'Promise')) return true;
+    const annotation = node.childForFieldName('return_type');
+    const writtenType = annotation?.type.endsWith('_annotation') ? named(annotation)[0] : annotation;
+    this.c.error(
+      writtenType ?? node,
+      'async 関数やメソッドの戻り値の型は、グローバルな Promise<T> 型でなければいけません。'
+    );
+    return false;
   }
 
   awaitedReturnExpression(returnSite: TreeNode, checked: Type, context: FunctionContext): Type {
@@ -853,7 +859,7 @@ export class FunctionChecker {
   private returnTypeOf(context: FunctionContext): Type {
     const { generator } = context;
     if (generator?.annotation) return generator.annotation;
-    if (context.asyncAnnotation) return context.asyncAnnotation.type;
+    if (context.asyncAnnotation) return context.asyncAnnotation;
     if (generator) {
       const inferredNext =
         generator.inferredNextTypes.length > 0 ? intersectionOf(generator.inferredNextTypes, this.c) : unknownType;
@@ -1172,9 +1178,7 @@ export class FunctionChecker {
   functionDeclaration(node: TreeNode): void {
     const body = node.childForFieldName('body');
     if (body && isAmbient(node)) this.c.error(body, '実装は環境コンテキストでは宣言できません。');
-    const name = node.childForFieldName('name');
-    const symbol = name ? this.c.scopeOf(node).lookupValue(name.text) : undefined;
-    if (symbol) this.checkAmbientOverloadConsistency(symbol);
+    const symbol = this.checkFunctionOverloadGroup(node);
     const signature = this.c.signatures.signatureOf(node);
     this.checkFunctionLike(node, signature, undefined);
     if (symbol) this.checkOverloads(symbol, node, signature);
@@ -1182,13 +1186,9 @@ export class FunctionChecker {
 
   checkOverloadImplementation(node: TreeNode): void {
     if (this.c.isLibrary(node)) return;
-    this.c.signatures.signatureOf(node);
-    checkVarianceAnnotations(this.c, node);
-    this.checkSignatureAnnotations(node);
-    const ownName = node.type === 'function_signature' ? node.childForFieldName('name') : undefined;
-    const symbol = ownName ? this.c.scopeOf(node).lookupValue(ownName.text) : undefined;
-    if (symbol) this.checkAmbientOverloadConsistency(symbol);
-    if (isAmbient(node)) return;
+    this.checkOverloadSignature(node);
+    if (node.type === 'function_signature') this.checkFunctionOverloadGroup(node);
+    if (isAmbient(node) || hasToken(node, 'abstract')) return;
     const { later, next } = followingDeclarations(node);
     // An optional method needs no implementation, unless a later declaration of the method follows.
     if (hasToken(node, '?') && !later.some((sibling) => this.declaresSameMethod(node, sibling))) return;
@@ -1209,6 +1209,31 @@ export class FunctionChecker {
       }
     }
     this.c.error(node.childForFieldName('name') ?? node, '関数の実装がないか、宣言の直後にありません。');
+  }
+
+  private checkOverloadSignature(node: TreeNode): void {
+    this.c.signatures.signatureOf(node);
+    checkVarianceAnnotations(this.c, node);
+    this.checkSignatureAnnotations(node);
+    const star = node.children.find((child) => child.type === '*');
+    if (star) {
+      this.c.error(
+        star,
+        isAmbient(node)
+          ? 'ジェネレーターは環境コンテキストでは使用できません。'
+          : 'オーバーロード シグネチャをジェネレーターとして宣言することはできません。'
+      );
+    } else if (hasToken(node, 'async')) {
+      const annotation = this.declaredReturnType(node);
+      if (annotation) this.checkAsyncReturn(node, annotation);
+    }
+  }
+
+  private checkFunctionOverloadGroup(node: TreeNode): Sym | undefined {
+    const name = node.childForFieldName('name');
+    const symbol = name ? this.c.scopeOf(node).lookupValue(name.text) : undefined;
+    if (symbol) this.checkAmbientOverloadConsistency(symbol);
+    return symbol;
   }
 
   private checkAmbientOverloadConsistency(symbol: Sym): void {

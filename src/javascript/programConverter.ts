@@ -22,6 +22,7 @@ import {
   firstUndecoratedChild,
   hasChild,
   hasUseStrictDirective,
+  isForAwait,
   isOptionalChain,
   iterationSource,
   keyName,
@@ -228,7 +229,7 @@ export class ProgramConverter extends ExpressionConverter {
   }
 
   private forStatement(node: Node): Statement {
-    const header = field(node, 'header');
+    const header = node.childForFieldName('header') ?? node;
     return this.withScope((scope) => {
       const initNode = header.childForFieldName('initializer');
       const incrementNode = namedField(header, 'increment');
@@ -261,8 +262,8 @@ export class ProgramConverter extends ExpressionConverter {
   }
 
   private forInStatement(node: Node): Statement {
-    const header = field(node, 'header');
-    const isAwait = hasChild(node, 'await');
+    const header = node.childForFieldName('header') ?? node;
+    const isAwait = isForAwait(node);
     const isOf = field(header, 'operator').text === 'of';
     if (isAwait && !isOf) fail(field(header, 'operator'), 'for await には in ではなく of を書きます。');
     if (header.childForFieldName('value')) fail(node, 'for-in 文の変数には初期値を書けません。');
@@ -585,8 +586,8 @@ function rejectUsingIn(statements: Node[], message: string): void {
 /** The kind of a declaration, or of the declaration in a `for...of` header. */
 function declarationKindOf(node: Node): DeclarationKind {
   if (node.type === 'variable_declaration') return 'var';
-  if (hasChild(node, 'using')) return hasChild(node, 'await') ? 'await using' : 'using';
-  return field(node, 'kind').text as DeclarationKind;
+  const kind = field(node, 'kind').text;
+  return kind === 'await' ? 'await using' : (kind as DeclarationKind);
 }
 
 /** Whether a `for` header assigns something, which its step shows: an init with a value or an update. */

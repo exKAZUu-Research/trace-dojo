@@ -143,10 +143,20 @@ static int Twice(int x) { if (x > 0) return x * 2; }
   ]);
 });
 
-// tree-sitter recovers from these mistakes differently from Roslyn, so each is translated to Roslyn's error.
+test.each([
+  'Console.WriteLine("x")\nConsole.WriteLine("y");',
+  'int x = 1, y = 2;\nx + y;',
+  'int x = 1;\nx > 1 ? 1 : 2;',
+  'int x = 1;\nif (x > 0) x * 2;',
+])('reports a syntax error where parsing stops: %s', (program) => {
+  const result = executeProgram('csharp', program);
+  expect(result.kind).toBe('compileError');
+  if (result.kind === 'compileError') expect(result.diagnostics[0]?.row).toBe(1);
+});
+
 test.each([
   {
-    program: 'Console.WriteLine("x")\nConsole.WriteLine("y");\n',
+    program: 'Console.WriteLine("x")',
     expected: { row: 0, message: 'CS1002: ; が必要です' },
   },
   { program: 'int x = 5\nint y = 6;\n', expected: { row: 0, message: "CS1003: 構文エラーです。',' が必要です" } },
@@ -156,7 +166,7 @@ test.each([
     expected: { row: 2, message: 'CS1513: } が必要です' },
   },
   { program: 'int x = 3 +;\n', expected: { row: 0, message: "CS1525: ';' は無効です" } },
-  ...['x + y;', 'x > 1 ? 1 : 2;', 'x switch { _ => 1 };', 'if (x > 0) x * 2;', 'x.ToString;'].map((statement) => ({
+  ...['x switch { _ => 1 };', 'x.ToString;'].map((statement) => ({
     program: `int x = 1, y = 2;\n${statement}\n`,
     expected: {
       row: 1,
@@ -204,4 +214,49 @@ test('syntax and library members beyond the grader are rejected as unavailable',
     kind: 'compileError',
     diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません。') }],
   });
+});
+
+test.each(['break', 'continue'])('a label on %s cannot silently change the loop target', (jump) => {
+  const program = `for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 2; j++) { ${jump} outer; }
+    Console.WriteLine(i);
+  }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+});
+
+test('a C# 14 collection preserves calls named with and their source text', () => {
+  const program = `System.Func<int> with(int n) => () => n + 1;
+int[] values = [with(4)(), with(2)() + 1];
+Console.WriteLine(string.Join(",", values));
+string Make(int[] inputs) => inputs[0] == 3 ? "" : "ok";
+try { ArgumentException.ThrowIfNullOrEmpty(Make([with(2)()])); }
+catch (ArgumentException ex) { Console.WriteLine(ex.ParamName); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '5,4\nMake([with(2)()])\n',
+  });
+});
+
+test('enum storage preserves wide values and rejects competing underlying types', () => {
+  const program = 'Console.WriteLine((long)E.High);\nenum E : long { High = 1L << 40 }';
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '1099511627776\n' });
+  expect(executeProgram('csharp', program.replace(': long', ': long : int')).kind).toBe('compileError');
+});
+
+test('an unfinished conditional inside a collection reports its source line while editing', () => {
+  expect(executeProgram('csharp', 'int[] a = [1,\n#if DEBUG\n2\n];')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1 })],
+  });
+});
+
+test('a conditional assignment used as an operand skips the value for a null receiver', () => {
+  const program = `int n = 40;
+C? c = new();
+Console.WriteLine(1 + c?.N = ++n);
+c = null;
+Console.WriteLine(1 + c?.N = ++n);
+Console.WriteLine(n);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '42\n\n41\n' });
 });

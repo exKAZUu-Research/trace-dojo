@@ -3,7 +3,7 @@ import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 import { isAmbient } from '../namespaceInstantiation';
 import { checkAmbientInitializer } from './ambientDeclarations';
 import type { Checker } from './checker';
-import { checkDuplicateMembers, checkOverloadOptionality, memberName } from './declarations';
+import { checkDuplicateMembers, checkMethodOverloadConsistency, memberName } from './declarations';
 import { checkDecorators } from './decoratorChecks';
 import { FlowState, propertyReferenceKey, type State } from './flow';
 import { checkIndexConformance } from './indexConformance';
@@ -45,7 +45,7 @@ export class ClassDeclarationChecker {
     const members = body ? named(body) : [];
     if (body) {
       checkDuplicateMembers(this.c, body);
-      checkOverloadOptionality(this.c, body);
+      checkMethodOverloadConsistency(this.c, body);
     }
     this.resolveMemberTypes(node, info);
     const ctor = this.c.classes.constructorNode(node);
@@ -217,11 +217,6 @@ export class ClassDeclarationChecker {
         this.c.functions.checkOverloadImplementation(member);
         break;
       }
-      case 'abstract_method_signature': {
-        this.c.signatures.signatureOf(member);
-        this.c.functions.checkSignatureAnnotations(member);
-        break;
-      }
       case 'method_definition': {
         this.checkMethodDefinition(member, ctor);
         break;
@@ -275,6 +270,8 @@ export class ClassDeclarationChecker {
   }
 
   private checkFieldInitializer(member: TreeNode): void {
+    if (hasToken(member, '!') && !constructorFieldType(member))
+      this.c.error(member.childForFieldName('name') ?? member, "この宣言では、確実な代入を示す '!' は使えません。");
     const value = member.childForFieldName('value');
     if (!value) return;
     if (isAmbient(member) || hasToken(member, 'declare'))
@@ -567,16 +564,8 @@ export class ClassDeclarationChecker {
 
   /** The name of a field the constructor must assign: one without initializer whose type lacks `undefined`. */
   private uninitializedFieldName(member: TreeNode): TreeNode | undefined {
-    if (member.type !== 'field_definition' || hasToken(member, 'static')) return undefined;
-    if (
-      member.childForFieldName('value') ||
-      hasToken(member, '!') ||
-      hasToken(member, '?') ||
-      hasToken(member, 'declare') ||
-      hasToken(member, 'abstract')
-    )
-      return undefined;
-    const typeNode = member.childForFieldName('type');
+    if (hasToken(member, '!')) return undefined;
+    const typeNode = constructorFieldType(member);
     const nameNode = member.childForFieldName('name');
     if (!typeNode || !nameNode) return undefined;
     const type = this.c.typeNodes.annotationType(typeNode) ?? anyType;
@@ -594,10 +583,7 @@ function memberKind(property: Property): 'method' | 'accessor' | 'field' {
   // `accessor x = 1` declares a getter and a setter, as tsc compares it.
   const isAutoAccessor =
     declarationType === 'field_definition' && hasToken(property.declaration as TreeNode, 'accessor');
-  return isAutoAccessor ||
-    ['method_definition', 'method_signature', 'abstract_method_signature'].includes(declarationType)
-    ? 'accessor'
-    : 'field';
+  return isAutoAccessor || ['method_definition', 'method_signature'].includes(declarationType) ? 'accessor' : 'field';
 }
 
 /**
@@ -625,3 +611,9 @@ function memberNameNode(property: Property): TreeNode | undefined {
 
 /** How narrowly each visibility exposes a member, which a derived class may not narrow further. */
 const visibilityRank = { public: 0, protected: 1, private: 2 } as const;
+
+function constructorFieldType(member: TreeNode): TreeNode | undefined {
+  if (member.type !== 'field_definition' || member.childForFieldName('value') || isAmbient(member)) return undefined;
+  if (['static', '?', 'declare', 'abstract'].some((token) => hasToken(member, token))) return undefined;
+  return member.childForFieldName('type') ?? undefined;
+}

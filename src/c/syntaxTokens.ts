@@ -34,7 +34,9 @@ const TYPE_WORDS = new Set([
   'union',
   'enum',
 ]);
-const QUALIFIERS = new Set(['const', 'volatile', 'restrict', '_Atomic']);
+export const RESTRICT_QUALIFIERS = new Set(['restrict', '__restrict', '__restrict__']);
+export const NULLABILITY_QUALIFIERS = new Set(['_Nonnull', '_Nullable', '_Null_unspecified']);
+const QUALIFIERS = new Set(['const', 'volatile', '_Atomic', ...RESTRICT_QUALIFIERS, ...NULLABILITY_QUALIFIERS]);
 const CONTINUATIONS = new Set([
   '+',
   '-',

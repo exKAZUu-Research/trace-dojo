@@ -774,28 +774,31 @@ export function checkTypeMemberDuplicates(c: Checker, body: TreeNode): void {
   }
 }
 
-/**
- * Reports the declarations of one method that differ from the others in being optional, at each one that differs from
- * the implementation, or from the first declaration when there is none.
- */
-export function checkOverloadOptionality(c: Checker, body: TreeNode): void {
+export function checkMethodOverloadConsistency(c: Checker, body: TreeNode): void {
   const groups = classMemberGroups();
   for (const member of named(body)) {
-    if (!overloadableMethodTypes.has(member.type) || isAccessor(member)) continue;
+    if (!isMethodMember(member)) continue;
     const name = memberName(c, member);
     if (name === undefined) continue;
     addClassMember(groups, member, name);
   }
   for (const declarations of [...groups.instance.values(), ...groups.static.values(), ...groups.private.values()]) {
+    if (declarations.length < 2) continue;
     const canonical = declarations.find((declaration) => declaration.childForFieldName('body')) ?? declarations[0];
     for (const declaration of declarations) {
-      if (hasToken(declaration, '?') !== hasToken(canonical, '?'))
-        c.error(
-          memberNameNode(declaration),
-          'オーバーロードは、すべて省略可能にするか、すべて省略不可にしてください。'
-        );
+      if (declaration !== canonical) checkMethodOverload(c, declaration, canonical);
     }
   }
+}
+
+function checkMethodOverload(c: Checker, declaration: TreeNode, canonical: TreeNode): void {
+  const name = memberNameNode(declaration);
+  if (hasToken(declaration, '?') !== hasToken(canonical, '?'))
+    c.error(name, 'オーバーロードは、すべて省略可能にするか、すべて省略不可にしてください。');
+  if (hasToken(declaration, 'abstract') !== hasToken(canonical, 'abstract'))
+    c.error(name, 'オーバーロードの abstract 修飾子は一致しなければいけません。');
+  if (c.classes.visibilityOf(declaration) !== c.classes.visibilityOf(canonical))
+    c.error(name, 'オーバーロードのアクセス修飾子は一致しなければいけません。');
 }
 
 function classMemberGroups(): Record<'instance' | 'static' | 'private', Map<string, TreeNode[]>> {

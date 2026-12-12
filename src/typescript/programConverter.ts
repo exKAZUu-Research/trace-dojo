@@ -484,10 +484,9 @@ function ownScopeEntries(node: Node, fnScope: Node): { scope: Node; names: strin
 }
 
 function forInScopeEntry(node: Node, fnScope: Node): { scope: Node; names: string[] } | undefined {
-  const header = node.childForFieldName('header') ?? node;
-  const kind = header.childForFieldName('kind')?.text;
-  const hasUsing = header.children.some((child) => child?.type === 'using');
-  const left = header.childForFieldName('left');
+  const kind = node.childForFieldName('kind')?.text;
+  const hasUsing = node.children.some((child) => child?.type === 'using');
+  const left = node.childForFieldName('left');
   if (!left || (!kind && !hasUsing)) return undefined;
   return { scope: kind === 'var' ? fnScope : node, names: patternIdentifierNames(left) };
 }

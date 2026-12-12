@@ -700,15 +700,14 @@ export abstract class ExpressionConverter {
       }
       case 'pair':
       case 'null_aware_pair': {
-        const valueNode = requireNode(fieldOf(node, 'value'), node);
-        const nullAwareValue = valueNode.type === 'null_aware_element';
-        const nullAwareKey = node.type === 'null_aware_pair' && childrenOf(node)[0]?.type === '?';
+        const children = syntaxChildrenOf(node);
+        const colon = children.findIndex((child) => child.type === ':');
         return {
           kind: 'mapEntry',
           key: this.fieldExpression(node, 'key'),
-          value: nullAwareValue ? this.soleExpression(valueNode) : this.fieldExpression(node, 'value'),
-          nullAwareKey,
-          nullAwareValue,
+          value: this.fieldExpression(node, 'value'),
+          nullAwareKey: children[0].type === '?',
+          nullAwareValue: children[colon + 1]?.type === '?',
           ...span,
         };
       }

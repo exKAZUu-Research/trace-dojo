@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { assignmentExpressionError } from './assignmentExpressions';
+import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
   BinaryOperator,
@@ -19,6 +19,8 @@ import type {
 } from './ast';
 import { comprehensionsByScope } from './codeNames';
 import {
+  argumentContainerError,
+  ArgumentOrder,
   children,
   decodeBytesEscapes,
   decodeEscapes,
@@ -28,9 +30,11 @@ import {
   rowOf,
   unsupported,
 } from './convertNodes';
-import { hasUnbracketedLambda, isOperatorOperand } from './lambdaPositions';
+import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
+import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
 import { parseNumber } from './numberLiterals';
-import { fail, ScopeBuilder } from './scopes';
+import { convertParameters } from './parameterSyntax';
+import { fail, GrammarError, ScopeBuilder } from './scopes';
 import { markSuspendingExpression } from './suspension';
 import type { SyntaxStorage } from './syntaxStorage';
 import { unparseAnnotation } from './unparse';
@@ -52,18 +56,6 @@ export interface Context {
 }
 
 const BINARY_OPERATORS = new Set(['+', '-', '*', '/', '//', '%', '**', '@', '<<', '>>', '&', '|', '^']);
-
-/** What the parameters converted so far allow next, as CPython checks their order. */
-interface ParameterOrder {
-  kind: Parameter['kind'];
-  sawDefault: boolean;
-  sawStar: boolean;
-}
-
-/** Converts expressions, targets, and parameters, registering the names they use and bind in their scopes. */
-
-/** The string prefixes CPython 3.14 accepts, in lowercase. */
-const STRING_PREFIXES = new Set(['', 'r', 'u', 'b', 'f', 't', 'br', 'rb', 'fr', 'rf', 'tr', 'rt']);
 
 export abstract class ExpressionConverter {
   syntaxStorage?: SyntaxStorage;
@@ -287,10 +279,14 @@ export abstract class ExpressionConverter {
     let operators = node.childrenForFieldName('operators').map((operator) => operator.type);
     if (this.futureFeatures.has('barry_as_FLUFL')) {
       if (operators.includes('!='))
-        fail(rowOf(node), 'from __future__ import barry_as_FLUFL の後では、!= の代わりに <> を使ってください。');
+        GrammarError.at(
+          rowOf(node),
+          'from __future__ import barry_as_FLUFL の後では、!= の代わりに <> を使ってください。'
+        );
       operators = operators.map((operator) => (operator === '<>' ? '!=' : operator));
     }
-    if (operators.includes('<>')) fail(rowOf(node), '演算子 <> は Python 3 では使えません。!= を使ってください。');
+    if (operators.includes('<>'))
+      GrammarError.at(rowOf(node), '演算子 <> は Python 3 では使えません。!= を使ってください。');
     return {
       kind: 'compare',
       operands: node.childrenForFieldName('operands').map((operand) => this.expression(operand)),
@@ -336,12 +332,9 @@ export abstract class ExpressionConverter {
   private call(node: Node): Expression {
     const callee = this.expression(field(node, 'function'));
     const argumentsNode = field(node, 'arguments');
+    const message = argumentContainerError(argumentsNode);
+    if (message) fail(rowOf(argumentsNode), message);
     if (argumentsNode.type === 'generator_expression') {
-      // The parser folds a trailing comma into the generator's last clause, which only ( ) around it would allow.
-      const lastClause = namedChildren(argumentsNode).at(-1);
-      if (lastClause && hasToken(lastClause, ',')) {
-        fail(rowOf(argumentsNode), 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。');
-      }
       return {
         kind: 'call',
         callee,
@@ -349,39 +342,29 @@ export abstract class ExpressionConverter {
         row: rowOf(node),
       };
     }
-    if (children(argumentsNode)[1]?.type === ',') fail(rowOf(argumentsNode), '引数の前に「,」は書けません。');
     return { kind: 'call', callee, args: this.argumentList(argumentsNode), row: rowOf(node) };
   }
 
-  // code-gauge-allow functionNcss -- Checks the order rules CPython applies to call arguments.
-  // code-gauge-allow functionCognitiveComplexity -- Checks the order rules CPython applies to call arguments.
   protected argumentList(node: Node): Argument[] {
     const nodes = namedChildren(node);
     const positionals: Argument[] = [];
     const named: Argument[] = [];
     const keywords = new Set<string>();
-    let seenKeyword = false;
-    let seenDoubleStar = false;
+    const order = new ArgumentOrder();
     for (const argument of nodes) {
       const row = rowOf(argument);
-      if (argument.type === 'generator_expression' && nodes.length > 1 && argument.child(0)?.type !== '(') {
-        fail(row, 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。');
-      }
+      const orderError = order.accept(argument, nodes.length);
+      if (orderError) fail(row, orderError);
       if (argument.type === 'keyword_argument') {
         const name = field(argument, 'name').text;
         if (keywords.has(name)) fail(row, `キーワード引数 ${name} を2回書いています。`);
         keywords.add(name);
-        seenKeyword = true;
         named.push({ kind: 'keyword', name, value: this.expression(field(argument, 'value')) });
       } else if (argument.type === 'dictionary_splat') {
-        seenDoubleStar = true;
         named.push({ kind: 'doubleStar', value: this.expression(namedChildren(argument)[0]) });
       } else if (argument.type === 'list_splat') {
-        if (seenDoubleStar) fail(row, '* を付けた引数は、** を付けた引数より前に書いてください。');
         positionals.push({ kind: 'star', value: this.expression(namedChildren(argument)[0]) });
       } else {
-        if (seenDoubleStar) fail(row, '位置引数は、** を付けた引数より前に書いてください。');
-        if (seenKeyword) fail(row, '位置引数は、キーワード引数より前に書いてください。');
         positionals.push({ kind: 'positional', value: this.expression(argument) });
       }
     }
@@ -390,12 +373,14 @@ export abstract class ExpressionConverter {
   }
 
   private lambdaExpression(node: Node, row: number): Expression {
-    if (isOperatorOperand(node)) fail(row, '演算子の前後に lambda を書くときは、( ) で囲んでください。');
+    const error = lambdaOperandError(node);
+    if (error) fail(row, error);
     return { kind: 'lambda', fn: this.lambda(node), row };
   }
 
   private dictionary(node: Node, row: number): Expression {
-    if (children(node)[1]?.type === ',') fail(row, '辞書の { の直後に「,」は書けません。');
+    const error = dictionarySyntaxError(node);
+    if (error) fail(row, error);
     return { kind: 'dict', items: namedChildren(node).map((child) => this.dictItem(child)), row };
   }
 
@@ -475,33 +460,27 @@ export abstract class ExpressionConverter {
 
   // Strings ---------------------------------------------------------------------------------------------------------
 
-  // code-gauge-allow functionCognitiveComplexity -- One case per string prefix a literal can have.
-  // code-gauge-allow functionNcss -- One check per prefix and part of a string literal.
   private stringLiteral(node: Node): Expression {
     const strings = node.type === 'concatenated_string' ? namedChildren(node) : [node];
     for (const string of strings) {
       if (children(string)[0].text.endsWith('`')) {
-        fail(rowOf(string), 'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。');
+        GrammarError.at(
+          rowOf(string),
+          'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。'
+        );
       }
     }
-    const prefixes = strings.map((string) =>
-      children(string)[0]
-        .text.replace(/['"]+$/, '')
-        .toLowerCase()
-    );
+    const prefixes = strings.map(stringPrefix);
     if (prefixes.some((prefix) => prefix.includes('b'))) return this.bytesLiteral(node, strings, prefixes);
     const parts: (string | FormattedValue)[] = [];
     let isFormatted = false;
     const isTemplate = prefixes.some((prefix) => prefix.includes('t'));
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
-      if (prefix.includes('u') && prefix !== 'u') {
-        fail(rowOf(string), '接頭辞 u は、ほかの接頭辞と組み合わせられません。');
-      }
-      if (prefix.includes('t') && prefix.includes('f')) fail(rowOf(string), '接頭辞 t と f は、組み合わせられません。');
-      if (!STRING_PREFIXES.has(prefix)) fail(rowOf(string), `文字列の接頭辞「${prefix}」は使えません。`);
+      const error = stringPrefixError(prefix);
+      if (error) GrammarError.at(rowOf(string), error);
       if (prefix.includes('t') !== isTemplate) {
-        fail(rowOf(string), "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
+        GrammarError.at(rowOf(string), "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
       }
       const isRaw = prefix.includes('r');
       if (prefix.includes('f')) isFormatted = true;
@@ -520,19 +499,22 @@ export abstract class ExpressionConverter {
   private bytesLiteral(node: Node, strings: Node[], prefixes: string[]): Expression {
     const isBytes = prefixes.map((prefix) => prefix.includes('b'));
     const mixed = strings.find((_, index) => isBytes[index] !== isBytes[0]);
-    if (mixed) fail(rowOf(mixed), 'bytes のリテラルと str のリテラルは、続けて書けません。');
+    if (mixed) GrammarError.at(rowOf(mixed), 'bytes のリテラルと str のリテラルは、続けて書けません。');
     const incompatible = strings.find((_, index) => /[fut]/.test(prefixes[index]));
-    if (incompatible) fail(rowOf(incompatible), 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
+    if (incompatible)
+      GrammarError.at(rowOf(incompatible), 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
-      if (!STRING_PREFIXES.has(prefix)) fail(rowOf(string), `文字列の接頭辞「${prefix}」は使えません。`);
+      const error = stringPrefixError(prefix);
+      if (error) GrammarError.at(rowOf(string), error);
     }
     const parts: Uint8Array[] = [];
     for (const [index, string] of strings.entries()) {
       const nodes = children(string);
       const text = this.source.slice(nodes[0].endIndex, (nodes.at(-1) as Node).startIndex);
       // oxlint-disable-next-line eslint/no-control-regex -- Bytes literals may contain any ASCII character.
-      if (!/^[\u0000-\u007F]*$/.test(text)) fail(rowOf(string), 'bytes のリテラルには、ASCII の文字しか書けません。');
+      if (!/^[\u0000-\u007F]*$/.test(text))
+        GrammarError.at(rowOf(string), 'bytes のリテラルには、ASCII の文字しか書けません。');
       parts.push(decodeBytesEscapes(text, rowOf(string), prefixes[index].includes('r')));
     }
     const value = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
@@ -570,7 +552,8 @@ export abstract class ExpressionConverter {
   private interpolation(node: Node): FormattedValue {
     const expressionNode = field(node, 'expression');
     const row = rowOf(node);
-    if (hasUnbracketedLambda(expressionNode)) fail(row, 'f-string の { } の中の lambda は、( ) で囲んでください。');
+    if (hasUnbracketedLambda(expressionNode))
+      GrammarError.at(row, 'f-string の { } の中の lambda は、( ) で囲んでください。');
     const expression =
       expressionNode.type === 'expression_list' || expressionNode.type === 'pattern_list'
         ? { kind: 'tuple' as const, elements: namedChildren(expressionNode).map((child) => this.element(child)), row }
@@ -580,7 +563,7 @@ export abstract class ExpressionConverter {
     const equals = children(node).find((child) => child.type === '=');
     const conversionText = conversionNode?.text.slice(1);
     if (conversionText !== undefined && !['r', 's', 'a'].includes(conversionText)) {
-      fail(row, `f-string の変換 !${conversionText} は使えません。!r・!s・!a のどれかを書いてください。`);
+      GrammarError.at(row, `f-string の変換 !${conversionText} は使えません。!r・!s・!a のどれかを書いてください。`);
     }
     const expressionEnd = (equals ?? conversionNode ?? specNode ?? (children(node).at(-1) as Node)).startIndex;
     const value: FormattedValue = {
@@ -646,7 +629,7 @@ export abstract class ExpressionConverter {
       }
       const rights = clause.childrenForFieldName('right');
       if (rights.length > 1 || hasToken(clause, ',')) {
-        fail(rowOf(clause), '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。');
+        GrammarError.at(rowOf(clause), '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。');
       }
       // The first iterable is evaluated in the enclosing scope, before the comprehension starts.
       this.context = index === 0 ? outer : inner;
@@ -756,53 +739,18 @@ export abstract class ExpressionConverter {
 
   /** Converts parameters, whose defaults and annotations belong to the enclosing scope. */
   protected parameters(node: Node): Parameter[] {
-    const params: Parameter[] = [];
-    const order: ParameterOrder = { kind: 'positional', sawDefault: false, sawStar: false };
     const names = new Set<string>();
-    for (const child of namedChildren(node)) {
+    return convertParameters(node, ({ node: child, name: target, kind }) => {
       const row = rowOf(child);
-      if (child.type === 'positional_separator') {
-        makePositionalOnly(params, order, row);
-        continue;
-      }
-      if (child.type === 'keyword_separator') {
-        startKeywordOnly(order, row);
-        continue;
-      }
-      if (child.type === 'tuple_pattern') fail(row, 'Python 3 では、引数を ( ) で分解して受け取ることはできません。');
-      if (params.some((param) => param.kind === 'varKeywords'))
-        fail(row, '** を付けた引数の後には、引数を書けません。');
-      const parameter = this.parameter(child, order.kind);
-      if (names.has(parameter.name)) fail(row, `引数 ${parameter.name} が重複しています。`);
-      names.add(parameter.name);
-      checkParameterOrder(parameter, params, order, row);
-      params.push(parameter);
-    }
-    const hasNamedAfterStar = params.some((param) => param.kind === 'keywordOnly' || param.kind === 'varArgs');
-    if (order.sawStar && !hasNamedAfterStar) {
-      fail(rowOf(node), '* の後には、名前で渡す引数が必要です。');
-    }
-    return params;
-  }
-
-  private parameter(node: Node, kind: Parameter['kind']): Parameter {
-    const row = rowOf(node);
-    const valueNode = node.childForFieldName('value');
-    const typeNode = node.childForFieldName('type');
-    const annotation = typeNode ? this.inContext(this.annotationContext, () => this.annotation(typeNode)) : undefined;
-    const value = valueNode ? this.expression(valueNode) : undefined;
-    const base = { default: value, annotation, row };
-    const target =
-      node.type === 'identifier' || node.type === 'list_splat_pattern' || node.type === 'dictionary_splat_pattern'
-        ? node
-        : (node.childForFieldName('name') ?? namedChildren(node)[0]);
-    if (target.type === 'list_splat_pattern') {
-      return { name: this.mangle(namedChildren(target)[0].text), kind: 'varArgs', ...base };
-    }
-    if (target.type === 'dictionary_splat_pattern') {
-      return { name: this.mangle(namedChildren(target)[0].text), kind: 'varKeywords', ...base };
-    }
-    return { name: this.mangle(target.text), kind, ...base };
+      const valueNode = child.childForFieldName('value');
+      const typeNode = child.childForFieldName('type');
+      const annotation = typeNode ? this.inContext(this.annotationContext, () => this.annotation(typeNode)) : undefined;
+      const value = valueNode ? this.expression(valueNode) : undefined;
+      const name = this.mangle(target.text);
+      if (names.has(name)) fail(row, `引数 ${name} が重複しています。`);
+      names.add(name);
+      return { name, kind, default: value, annotation, row };
+    });
   }
 
   /** Converts a type annotation, which runs only when a program reads `__annotations__`. */
@@ -931,7 +879,7 @@ export abstract class ExpressionConverter {
       }
       case 'list_splat_pattern':
       case 'list_splat': {
-        return fail(row, '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。');
+        return fail(row, STARRED_TARGET_ERROR);
       }
       case 'true':
       case 'false':
@@ -956,33 +904,6 @@ export abstract class ExpressionConverter {
 
 function isStarred(node: Node): boolean {
   return node.type === 'list_splat_pattern' || node.type === 'list_splat';
-}
-
-function makePositionalOnly(params: Parameter[], order: ParameterOrder, row: number): void {
-  if (params.length === 0) fail(row, '/ の前には引数が1つ以上必要です。');
-  if (order.sawStar || params.some((param) => param.kind === 'positionalOnly'))
-    fail(row, '/ は * より前に1回だけ書けます。');
-  for (const param of params) param.kind = 'positionalOnly';
-}
-
-function startKeywordOnly(order: ParameterOrder, row: number): void {
-  if (order.sawStar) fail(row, '* は1回しか書けません。');
-  order.sawStar = true;
-  order.kind = 'keywordOnly';
-}
-
-function checkParameterOrder(parameter: Parameter, params: Parameter[], order: ParameterOrder, row: number): void {
-  if (parameter.kind === 'varArgs') {
-    startKeywordOnly(order, row);
-  } else if (parameter.kind === 'varKeywords') {
-    order.kind = 'varKeywords';
-  } else if (params.some((param) => param.kind === 'varKeywords')) {
-    fail(row, '** を付けた引数の後には、引数を書けません。');
-  } else if (parameter.default) {
-    order.sawDefault = true;
-  } else if (order.sawDefault && order.kind === 'positional') {
-    fail(row, 'デフォルト値のない引数は、デフォルト値のある引数より前に書いてください。');
-  }
 }
 
 /** Rejects a node that is no expression this grader converts, saying why. */

@@ -9,13 +9,12 @@ import { nameOf } from '../javascript/convertNodes';
 import { unparsedAwaitMessage } from './checker/awaited';
 import { checkTypeScript } from './checker/checker';
 import { hasInvalidCharacterEscape, isRawTypeTemplateFragment } from './checker/syntax';
-import { repairDecoratedSignatures } from './decoratedSignatures';
 import { javaScriptViewOf } from './jsView';
 import { TypeScriptProgramConverter } from './programConverter';
 import { rejectUnsupportedSyntax } from './unsupported';
 
 /** The members that may be a get or set accessor: in a class, an object literal, an interface, or an object type. */
-const accessorTypes = new Set(['method_definition', 'method_signature', 'abstract_method_signature']);
+const accessorTypes = new Set(['method_definition', 'method_signature']);
 
 const assignmentOperandParentTypes = new Set([
   'binary_expression',
@@ -61,10 +60,9 @@ const parser = await loadParser('@willbooster/tree-sitter-typescript/tree-sitter
  */
 export function parseTypeScript(source: string, trace?: TraceOptions): Program {
   const budget = new ExecutionBudget();
-  const repaired = repairDecoratedSignatures(parser, source, budget);
   return parseSource(
     parser,
-    repaired.source,
+    source,
     MISSING_TOKEN_NAMES,
     (root) => {
       rejectUnsupportedSyntax(root);
@@ -76,7 +74,7 @@ export function parseTypeScript(source: string, trace?: TraceOptions): Program {
         if (!(error instanceof CompileError)) throw error;
         converterErrors = error.diagnostics;
       }
-      const diagnostics = [...repaired.diagnostics, ...checkWithDecodedNames(root, repaired.source, budget)];
+      const diagnostics = checkWithDecodedNames(root, source, budget);
       const described = new Set(diagnostics.map(diagnosticIndex).filter((index) => index !== undefined));
       const all = [
         ...diagnostics,
@@ -85,7 +83,7 @@ export function parseTypeScript(source: string, trace?: TraceOptions): Program {
       if (all.length > 0 || !program) throw new CompileError(all);
       return program;
     },
-    { locateErrors: (root, errors) => typeScriptSyntaxErrors(root, repaired.source, errors) }
+    { locateErrors: (root, errors) => typeScriptSyntaxErrors(root, source, errors) }
   );
 }
 
@@ -153,13 +151,12 @@ function decodedName(node: Node): string {
 
 /** The syntax errors tsc's parser reports where the tree-sitter grammar accepts the program. */
 function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const errors = withUnterminatedStrings(root, source, parseErrors);
+  const errors = withUnterminatedStrings(root, source, parseErrors).map((error) =>
+    error.message === '「unique symbol」が足りません。' ? { row: error.row, message: "'symbol' が必要です。" } : error
+  );
   const visit = (node: Node): void => {
     const message =
-      (node.type === 'jsdoc_unknown_type' ? '型が必要です。' : undefined) ??
-      // tsc reads `unique` only before `symbol`, which the grammar's `unique_type` lacks.
-      (node.type === 'unique_type' ? "'symbol' が必要です。" : undefined) ??
-      htmlCommentError(node) ??
+      inferPlacementError(node) ??
       numericEscapeError(node, source) ??
       characterEscapeError(node) ??
       methodModifierError(node) ??
@@ -175,32 +172,43 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
     for (const child of node.children) if (child) visit(child);
   };
   visit(root);
-  return withNamedSyntaxErrors(root, errors).toSorted((left, right) => left.row - right.row);
+  return withNamedSyntaxErrors(root, source, errors).toSorted((left, right) => left.row - right.row);
 }
 
-/**
- * Replaces the syntax error the parser gives where tsc names the mistake: `let a: string?`, which the parser cannot
- * read past the `?`, with the `?` written after a type and the union it suggests in its place; and an `await` in a
- * function that is not async, which the parser leaves out of the tree, with where `await` is allowed.
- */
-function withNamedSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const named = root.descendantsOfType('ERROR').flatMap((node): SourceDiagnostic[] => {
-    if (!node) return [];
-    if (node.text === 'await') {
-      const message = unparsedAwaitMessage(node);
-      return message ? [{ row: node.startPosition.row, message }] : [];
-    }
-    const type = node.text === '?' ? postfixMarkedType(node) : undefined;
-    if (!type) return [];
-    return [
-      {
-        row: type.startPosition.row,
-        message: `'?' が型の末尾にある書き方は、TypeScript では使えません。'${type.text} | undefined' と書くつもりでしたか？`,
-      },
-    ];
+    const message = namedSyntaxError(node, source);
+    return message ? [{ row: node.startPosition.row, message }] : [];
   });
   const rows = new Set(named.map((error) => error.row));
   return [...errors.filter((error) => !rows.has(error.row) || error.message !== '書き方に誤りがあります。'), ...named];
+}
+
+function namedSyntaxError(node: Node, source: string): string | undefined {
+  if (node.text === 'await') return unparsedAwaitMessage(node);
+  if (source.startsWith('<!--', node.startIndex)) return '型が必要です。';
+  if (
+    source.startsWith('-->', node.startIndex) ||
+    (node.text === '>' && source.slice(node.startIndex - 2, node.endIndex) === '-->')
+  )
+    return '式が必要です。';
+  const last = node.lastChild;
+  if (last?.previousSibling?.type === ':') {
+    if (last.type === '*') return 'JSDoc の型は、ドキュメントコメントの中でしか使えません。';
+    if (last.type === '?') return '型が必要です。';
+    if (last.type === 'unique') return "'symbol' が必要です。";
+  }
+  return markedTypeError(node);
+}
+
+function markedTypeError(node: Node): string | undefined {
+  const mark = node.text;
+  if (mark !== '?' && mark !== '!') return undefined;
+  const prefix = node.parent?.type === 'type_annotation' || node.parent?.type === 'type_alias_declaration';
+  const type = prefix ? node.nextNamedSibling : postfixMarkedType(node);
+  if (!type) return undefined;
+  const suffix = mark === '!' ? '' : prefix ? ' | null | undefined' : ' | undefined';
+  return `'${mark}' が型の${prefix ? '先頭' : '末尾'}にある書き方は、TypeScript では使えません。'${type.text}${suffix}' と書くつもりでしたか？`;
 }
 
 /**
@@ -393,6 +401,15 @@ function rowAt(source: string, index: number): number {
   return row;
 }
 
+/** Reports an `infer` declaration outside the extends type of a conditional type, the only place it declares a type. */
+function inferPlacementError(node: Node): string | undefined {
+  if (node.type !== 'infer_type') return undefined;
+  for (let child = node; child.parent; child = child.parent) {
+    if (child.parent.type === 'conditional_type' && child.parent.childForFieldName('right')?.id === child.id) return;
+  }
+  return 'infer による宣言は、条件型の extends 節の中にしか書けません。';
+}
+
 function strictIdentifierError(node: Node): string | undefined {
   if (!strictIdentifierTypes.has(node.type)) return undefined;
   const name = decodedName(node);
@@ -440,12 +457,6 @@ function superTypeArgumentError(node: Node): SourceDiagnostic | undefined {
   return argumentsNode
     ? { row: argumentsNode.startPosition.row, message: 'super の呼び出しに型引数は指定できません。' }
     : undefined;
-}
-
-/** tsc reads `<!--` as the start of a type assertion and `-->` as an operator, since HTML-like comments are not TypeScript. */
-function htmlCommentError(node: Node): string | undefined {
-  if (node.type !== 'html_comment') return undefined;
-  return node.text.startsWith('<!--') ? '型が必要です。' : '式が必要です。';
 }
 
 /** An unparenthesized unary, `await`, or type assertion expression as the base of `**`, which tsc's parser rejects. */
