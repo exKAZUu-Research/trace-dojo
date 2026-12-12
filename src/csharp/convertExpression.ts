@@ -49,7 +49,6 @@ const UNSUPPORTED_EXPRESSIONS: Record<string, string> = {
   await_expression: '`await`',
   stackalloc_expression: '`stackalloc`',
   implicit_stackalloc_expression: '`stackalloc`',
-  preproc_if: 'プリプロセッサ ディレクティブ（`#if` など）',
 };
 
 const UNSUPPORTED_TYPES: Record<string, string> = {
@@ -514,7 +513,6 @@ export class ExpressionConverter {
 
   protected convertArgument(node: Node): Argument {
     if (node.type !== 'argument') {
-      if (node.type === 'preproc_if') unsupported(node, 'プリプロセッサ ディレクティブ（`#if` など）');
       return {
         name: undefined,
         modifier: undefined,
@@ -657,8 +655,9 @@ export class ExpressionConverter {
       return { spread: false, value, ...positionOf(node) };
     }
     const [element] = namedChildren(node);
-    if (!element) unsupported(node, 'プリプロセッサ ディレクティブ（`#if` など）');
-    const [value] = namedChildren(element);
+    const value = element && namedChildren(element)[0];
+    if (!value || (element.type !== 'expression_element' && element.type !== 'spread_element'))
+      throw new CompileError([{ row: node.startPosition.row, message: 'CS1733: 式が必要です' }]);
     return { spread: element.type === 'spread_element', value: this.convertExpression(value), ...positionOf(node) };
   }
 

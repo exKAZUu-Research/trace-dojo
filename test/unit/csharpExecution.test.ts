@@ -242,3 +242,10 @@ test('enum storage preserves wide values and rejects competing underlying types'
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '1099511627776\n' });
   expect(executeProgram('csharp', program.replace(': long', ': long : int')).kind).toBe('compileError');
 });
+
+test('an unfinished conditional inside a collection reports its source line while editing', () => {
+  expect(executeProgram('csharp', 'int[] a = [1,\n#if DEBUG\n2\n];')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1 })],
+  });
+});

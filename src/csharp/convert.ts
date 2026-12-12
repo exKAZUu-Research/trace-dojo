@@ -50,15 +50,12 @@ const UNSUPPORTED_STATEMENTS: Record<string, string> = {
   unsafe_statement: '`unsafe` ブロック',
   using_statement: '`using` 文',
   yield_statement: '`yield` 文',
-  preproc_if: 'プリプロセッサ ディレクティブ（`#if` など）',
 };
 
 const UNSUPPORTED_DECLARATIONS: Record<string, string> = {
   conversion_operator_declaration: '変換演算子（`implicit operator`・`explicit operator`）の宣言',
   event_declaration: '`add`・`remove` を書いたイベントの宣言',
   extension_declaration: '拡張ブロック（`extension(...)`）',
-  conditional_method_declaration: 'プリプロセッサ ディレクティブ（`#if` など）',
-  preproc_if: 'プリプロセッサ ディレクティブ（`#if` など）',
 };
 
 const MODIFIERS: ReadonlySet<string> = new Set<Modifier>([
@@ -287,8 +284,6 @@ export class Converter extends ExpressionConverter {
         return unsupported(node, '`#:` ディレクティブ');
       }
       default: {
-        if (node.type.startsWith('preproc_'))
-          unsupported(node, 'プリプロセッサ ディレクティブ（`#region`・`#if` など）');
         if (node.type === 'global_statement') {
           throw new CompileError([
             {
@@ -376,10 +371,6 @@ export class Converter extends ExpressionConverter {
     const header = children.find((child) => child.type === 'enum_header');
     if (!header) throw new CompileError([{ row: node.startPosition.row, message: 'CS1001: 識別子がありません' }]);
     const tokens = childrenOf(header);
-    const directive = children
-      .flatMap((child) => (child === header ? tokens : [child]))
-      .find((child) => child.type.startsWith('preproc_'));
-    if (directive) unsupported(directive, 'プリプロセッサ ディレクティブ（`#if` など）');
     const [name, ...base] = tokens;
     const trailing = node.children.filter((child) => child.type === ':');
     const enumUnderlyingType = this.convertEnumUnderlyingType([...base, ...trailing]);
@@ -426,7 +417,6 @@ export class Converter extends ExpressionConverter {
         declaration.bases.push(this.convertType(requiredField(child, 'type')));
         declaration.baseArguments = this.convertArguments(namedChildren(child)[1]);
       } else if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
-      else if (child.type === 'preproc_if') unsupported(child, 'プリプロセッサ ディレクティブ（`#if` など）');
       else declaration.bases.push(this.convertType(child));
     }
   }
@@ -600,8 +590,6 @@ export class Converter extends ExpressionConverter {
         return [this.convertTypeDeclaration(node)];
       }
       default: {
-        if (node.type.startsWith('preproc_'))
-          unsupported(node, 'プリプロセッサ ディレクティブ（`#region`・`#if` など）');
         if (owner.typeKind === 'interface') unsupported(node, 'この宣言');
         throw new CompileError([
           {
@@ -711,8 +699,6 @@ export class Converter extends ExpressionConverter {
         index += 2;
       } else if (child.type === 'attribute_list') {
         unsupported(child, '属性');
-      } else if (child.isNamed && child.type.startsWith('preproc')) {
-        unsupported(child, 'プリプロセッサ ディレクティブ（`#if` など）');
       }
     }
     return parameters;
@@ -766,9 +752,7 @@ export class Converter extends ExpressionConverter {
   }
 
   private rejectAttributes(node: Node): void {
-    const attributes = namedChildren(node).find(
-      (child) => child.type === 'attribute_list' || child.type === 'preproc_if_in_attribute_list'
-    );
+    const attributes = namedChildren(node).find((child) => child.type === 'attribute_list');
     if (attributes) unsupported(attributes, '属性');
   }
 
@@ -864,8 +848,6 @@ export class Converter extends ExpressionConverter {
       default: {
         const what = UNSUPPORTED_STATEMENTS[node.type];
         if (what) unsupported(node, what);
-        if (node.type.startsWith('preproc_'))
-          unsupported(node, 'プリプロセッサ ディレクティブ（`#region`・`#if` など）');
         throw new CompileError([
           { row: node.startPosition.row, message: `CS1525: '${node.text.split(/\s/)[0]}' は無効です` },
         ]);

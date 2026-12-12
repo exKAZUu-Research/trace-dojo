@@ -5,6 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter } from './convert';
+import { unsupported } from './convertBase';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
 
@@ -14,7 +15,14 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     parser,
     maskWithCalls(source),
     MISSING_TOKEN_NAMES,
-    (root) => new Converter(isLibrary, source).convertCompilationUnit(root),
+    (root) => {
+      if (source.includes('#')) {
+        const directives = root.tree.language.types.filter((type) => type?.startsWith('preproc_'));
+        const [first] = root.descendantsOfType(directives);
+        if (first) unsupported(first, 'プリプロセッサ ディレクティブ（`#region`・`#if` など）');
+      }
+      return new Converter(isLibrary, source).convertCompilationUnit(root);
+    },
     {
       locateErrors: roslynSyntaxErrors,
       isBenignError: (node) =>
