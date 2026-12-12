@@ -9,7 +9,6 @@ import { nameOf } from '../javascript/convertNodes';
 import { unparsedAwaitMessage } from './checker/awaited';
 import { checkTypeScript } from './checker/checker';
 import { hasInvalidCharacterEscape, isRawTypeTemplateFragment } from './checker/syntax';
-import { repairDecoratedSignatures } from './decoratedSignatures';
 import { javaScriptViewOf } from './jsView';
 import { TypeScriptProgramConverter } from './programConverter';
 import { rejectUnsupportedSyntax } from './unsupported';
@@ -61,10 +60,9 @@ const parser = await loadParser('@willbooster/tree-sitter-typescript/tree-sitter
  */
 export function parseTypeScript(source: string, trace?: TraceOptions): Program {
   const budget = new ExecutionBudget();
-  const repaired = repairDecoratedSignatures(parser, source, budget);
   return parseSource(
     parser,
-    repaired.source,
+    source,
     MISSING_TOKEN_NAMES,
     (root) => {
       rejectUnsupportedSyntax(root);
@@ -76,7 +74,7 @@ export function parseTypeScript(source: string, trace?: TraceOptions): Program {
         if (!(error instanceof CompileError)) throw error;
         converterErrors = error.diagnostics;
       }
-      const diagnostics = [...repaired.diagnostics, ...checkWithDecodedNames(root, repaired.source, budget)];
+      const diagnostics = checkWithDecodedNames(root, source, budget);
       const described = new Set(diagnostics.map(diagnosticIndex).filter((index) => index !== undefined));
       const all = [
         ...diagnostics,
@@ -85,7 +83,7 @@ export function parseTypeScript(source: string, trace?: TraceOptions): Program {
       if (all.length > 0 || !program) throw new CompileError(all);
       return program;
     },
-    { locateErrors: (root, errors) => typeScriptSyntaxErrors(root, repaired.source, errors) }
+    { locateErrors: (root, errors) => typeScriptSyntaxErrors(root, source, errors) }
   );
 }
 

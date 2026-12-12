@@ -88,8 +88,22 @@ const decoratedDeclarations = new Set(['class_declaration', 'class', 'abstract_c
  * rejects because standard decorators do not apply there.
  */
 export function checkDecoratorPlacements(c: Checker, root: TreeNode): void {
-  for (const decorator of root.descendantsOfType('decorator'))
-    if (decorator && !isDecoratable(decorator.parent)) c.error(decorator, 'デコレーターはここでは無効です。');
+  for (const decorator of root.descendantsOfType('decorator')) {
+    const member = decorator.parent;
+    if (isDecoratable(member)) continue;
+    const overload =
+      member?.type === 'method_signature' &&
+      member.parent?.type === 'class_body' &&
+      !hasToken(member, 'get') &&
+      !hasToken(member, 'set') &&
+      !isConstructorName(member.childForFieldName('name'));
+    c.error(
+      decorator,
+      overload
+        ? 'デコレーターが装飾できるのは、オーバーロードではなく、メソッドの実装のみです。'
+        : 'デコレーターはここでは無効です。'
+    );
+  }
 }
 
 function isDecoratable(node: TreeNode | null): boolean {

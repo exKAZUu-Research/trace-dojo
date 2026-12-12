@@ -2,13 +2,14 @@ import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 
 import type { Checker } from './checker';
 import { memberName } from './declarations';
-import { hasToken, isClassConstructor, isConstructorName, named } from './syntax';
+import { hasToken, isConstructorName, named } from './syntax';
 import { errorType, permissiveAnyType } from './types';
 
 const invalidTypeMemberModifiers = new Set(['override_modifier', 'accessibility_modifier', 'static']);
 
 export function checkClassMemberModifiers(c: Checker, member: TreeNode, isAbstractClass: boolean): void {
   const name = member.childForFieldName('name');
+  if (name) checkModifierSequence(c, member, name);
   if (hasToken(member, 'abstract') && !isAbstractClass)
     c.error(name ?? member, '抽象メンバーは抽象クラスの中でのみ宣言できます。');
   if (hasToken(member, 'accessor')) {
@@ -19,8 +20,46 @@ export function checkClassMemberModifiers(c: Checker, member: TreeNode, isAbstra
     }
     if (hasToken(member, '?')) c.error(name ?? member, "'accessor' プロパティはオプションとして宣言できません。");
   }
-  if (isClassConstructor(member) && hasToken(member, 'static'))
+  if (isConstructorDeclaration(member) && hasToken(member, 'static'))
     c.error(member, "'static' 修飾子はコンストラクタの宣言には付けられません。");
+}
+
+const modifierKinds = new Set([
+  'accessibility_modifier',
+  'abstract',
+  'accessor',
+  'async',
+  'declare',
+  'override_modifier',
+  'readonly',
+  'static',
+]);
+
+function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): void {
+  const seen = new Map<string, string>();
+  for (const token of member.children) {
+    if (token.id === name.id) break;
+    if (!modifierKinds.has(token.type)) continue;
+    if (seen.has(token.type)) c.error(token, `修飾子 '${token.text}' が重複しています。`);
+    seen.set(token.type, token.text);
+    if (!allowsModifier(member, token.type)) c.error(token, `'${token.text}' 修飾子はここでは使用できません。`);
+  }
+  if (!seen.has('abstract')) return;
+  if (member.type === 'method_definition')
+    c.error(name, `メソッド '${name.text}' は abstract に指定されているため、実装を含めることができません。`);
+  for (const modifier of ['static', 'async', 'declare', 'private']) {
+    if (seen.has(modifier) || seen.get('accessibility_modifier') === modifier)
+      c.error(name, `'${modifier}' 修飾子と 'abstract' 修飾子は同時に使用できません。`);
+  }
+}
+
+function allowsModifier(member: TreeNode, modifier: string): boolean {
+  if (isConstructorDeclaration(member))
+    return modifier === 'accessibility_modifier' || modifier === 'override_modifier' || modifier === 'static';
+  if (member.type === 'field_definition') return modifier !== 'async';
+  if (modifier === 'async')
+    return member.type === 'method_definition' && !hasToken(member, 'get') && !hasToken(member, 'set');
+  return modifier !== 'accessor' && modifier !== 'declare';
 }
 
 /** Reports class-only member modifiers (`override`, accessibility, `static`) written on interface or object-type members. */
