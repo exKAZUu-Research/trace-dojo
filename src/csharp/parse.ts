@@ -246,7 +246,11 @@ function roslynErrorOf(root: Node, error: Node, tokens: Node[], inDeclaration: b
     return { row: error.endPosition.row, message: MISSING_TOKENS[';'] };
   const previous = previousLeafOf(root, error);
   const first = tokens[0] ?? error;
-  if (previous && first.startPosition.row > previous.endPosition.row) {
+  if (
+    previous &&
+    first.startPosition.row > previous.endPosition.row &&
+    (error.parent?.type.endsWith('_expression') || ancestorOfType(error, 'variable_declarator'))
+  ) {
     return { row: previous.endPosition.row, message: inDeclaration ? MISSING_TOKENS[','] : MISSING_TOKENS[';'] };
   }
   if (previous && ancestorOfType(error, 'variable_declarator') && /^[\p{L}_]/u.test(first.text)) {
@@ -335,16 +339,10 @@ function parenthesizedErrors(root: Node): Edit[] {
   for (const error of root.descendantsOfType('ERROR')) {
     if (!isStatementHolder(error.parent)) continue;
     const next = statementAfter(error);
-    if (
-      next?.type !== 'empty_statement' &&
-      (next?.type !== 'expression_statement' || next.startPosition.row !== error.endPosition.row)
-    )
-      continue;
+    if (next?.type !== 'expression_statement' || next.startPosition.row !== error.endPosition.row) continue;
     const semicolon = next.lastChild;
     if (semicolon?.type !== ';' || semicolon.isMissing) continue;
-    // A parenthesized name alone can still be read as a cast. The null-forgiving operator preserves the operand.
-    const closing = next.type === 'empty_statement' ? ')!' : ')';
-    edits.push({ index: error.startIndex, text: '(' }, { index: semicolon.startIndex, text: closing });
+    edits.push({ index: error.startIndex, text: '(' }, { index: semicolon.startIndex, text: ')' });
   }
   return edits;
 }
@@ -383,6 +381,7 @@ function parenthesizedStatements(root: Node, source: string, edits: Edit[]): Edi
   const added: Edit[] = [];
   let covered = -1;
   for (const statement of root.descendantsOfType([
+    'ERROR',
     'expression_statement',
     'local_declaration_statement',
     'labeled_statement',
