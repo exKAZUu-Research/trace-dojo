@@ -371,13 +371,13 @@ export class ExpressionConverter {
         };
       }
       case 'assignment_expression': {
-        return {
+        return this.extendAccess(requiredField(node, 'left'), (target) => ({
           kind: 'assign',
           operator: requiredField(node, 'operator').type,
-          target: this.convertExpression(requiredField(node, 'left')),
+          target,
           value: this.convertExpression(requiredField(node, 'right')),
           ...position,
-        };
+        }));
       }
       case 'conditional_expression': {
         return {
