@@ -86,6 +86,7 @@ function parseDateTime(text: string): DateTime | undefined {
 
 /** The seconds since midnight of a matched `hh:mm[:ss]`, up to `24:00:00`. */
 function secondsOfTime(match: RegExpExecArray): number | undefined {
+  if (/\.\d{7}/.test(match[3] ?? '')) throw unsupported('マイクロ秒より細かい秒');
   const [hour, minute, second] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
   if (hour > 24 || minute > 59 || second >= 60 || (hour === 24 && (minute > 0 || second > 0))) return undefined;
   return hour * 3600 + minute * 60 + second;
