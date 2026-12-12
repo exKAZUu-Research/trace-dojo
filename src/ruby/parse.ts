@@ -44,11 +44,13 @@ export function parseRuby(source: string, trace?: TraceOptions): Program {
         if (!error || error.startIndex !== diagnosticIndex(errors[0])) return errors;
         const wordArray =
           /^%[WI]/.test(error.text) || ['string_array', 'symbol_array'].includes(error.parent?.type ?? '');
-        const line = source.slice(source.lastIndexOf('\n', error.endIndex - 1) + 1);
-        if (!wordArray || !/^[^\r\n]*\\(?:c|C-|M-)\\?[\r\n]/.test(line)) return errors;
-        return [
-          { row: error.endPosition.row, message: '単語配列の制御文字の改行エスケープは、この採点環境では使えません。' },
-        ];
+        if (!wordArray) return errors;
+        const start = source.lastIndexOf('\n', error.startIndex - 1) + 1;
+        const text = source.slice(start, error.endIndex + 4);
+        const escape = /\\(?:c|C-|M-)\\?[\r\n]/.exec(text);
+        if (!escape || start + escape.index >= error.endIndex) return errors;
+        const row = error.startPosition.row + text.slice(0, escape.index).split('\n').length - 1;
+        return [{ row, message: '単語配列の制御文字の改行エスケープは、この採点環境では使えません。' }];
       },
     }
   );
