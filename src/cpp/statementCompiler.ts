@@ -406,7 +406,10 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private parameterStartsWithValue(parameter: Syntax): boolean {
-    const type = parameter.type === 'identifier' ? parameter : fieldOf(parameter, 'type');
+    const type =
+      parameter.type === 'identifier'
+        ? parameter
+        : fieldOf(parameter, parameter.type === 'parameter_or_argument' ? 'name' : 'type');
     if (type?.type !== 'type_identifier' && type?.type !== 'identifier' && type?.type !== 'qualified_identifier')
       return false;
     const entity = type.type === 'qualified_identifier' ? this.lookupQualified(type) : this.findName(type.text);

@@ -275,7 +275,7 @@ export abstract class CompilerBase {
 
   plainName(node: Syntax): string {
     if (node.type === 'operator_name') return this.unsupported(node.row, '演算子のオーバーロード（operator）');
-    if (node.type === 'template_function' || node.type === 'template_type') {
+    if (node.type === 'template_function' || node.type === 'template_type' || node.type === 'template_id') {
       return (fieldOf(node, 'name') as Syntax).text;
     }
     return node.text;
