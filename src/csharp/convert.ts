@@ -369,13 +369,16 @@ export class Converter extends ExpressionConverter {
   }
 
   private convertBaseList(node: Node, declaration: TypeDeclaration): void {
-    const underlying = field(node, 'underlying_type');
-    if (underlying) {
-      declaration.enumUnderlyingType = this.convertType(underlying);
+    const bases = namedChildren(node);
+    if (declaration.typeKind === 'enum') {
+      declaration.enumUnderlyingType = this.convertType(bases[0]);
       return;
     }
-    for (const child of namedChildren(node)) {
-      if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
+    for (const child of bases) {
+      if (child.type === 'primary_constructor_base_type') {
+        declaration.bases.push(this.convertType(requiredField(child, 'type')));
+        declaration.baseArguments = this.convertArguments(namedChildren(child)[1]);
+      } else if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
       else if (child.type === 'preproc_if') unsupported(child, 'プリプロセッサ ディレクティブ（`#if` など）');
       else declaration.bases.push(this.convertType(child));
     }
