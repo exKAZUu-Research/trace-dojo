@@ -240,7 +240,7 @@ function position(text: string, search: string): bigint {
 /** A regular expression of PostgreSQL's flavor, whose common forms JavaScript reads alike. */
 function regex(pattern: string, flags: string, global = false): RegExp {
   if (/[^ig]/.test(flags)) throw unsupported(`正規表現のフラグ「${flags}」`);
-  if (/\[\[:|\\(?![dDsSwWnrtfv])[A-Za-z]|\(\?[#:=!]|\[[^\]]*\\[wW]/.test(pattern))
+  if (/\[\[:|\\(?![dDsSwWnrtfv])[A-Za-z]|\(\?[#:=!]|(?<!\\)\[[^\]]*\\[wW]/.test(pattern))
     throw unsupported('この正規表現の書き方');
   try {
     // `s`: PostgreSQL's `.` matches a newline unless newline-sensitive matching is asked for.
