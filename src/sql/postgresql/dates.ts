@@ -546,6 +546,12 @@ function parseByFormat(text: string, format: string): DateTime {
       index += field[0].length;
       continue;
     }
+    if (format[index] === '"') {
+      const literal = /^"[^"]*"?/.exec(format.slice(index))?.[0] ?? '"';
+      position += literal.replaceAll('"', '').length;
+      index += literal.length;
+      continue;
+    }
     if (/[A-Za-z]/.test(format[index])) throw unsupported(`書式「${format}」`);
     position++;
     index++;
