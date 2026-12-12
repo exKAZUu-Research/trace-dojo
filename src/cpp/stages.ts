@@ -119,16 +119,20 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
     if (feature) unsupported(node.row, feature);
     if (node.type === 'preproc_include') return checkInclude(node);
     if (node.type === 'preproc_call') return checkDirective(node);
+    if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list')
+      return checkParameters(node, visit, isCatchParameters);
     checkLocalSyntax(node);
-    for (const child of node.children) {
-      visit(
-        child,
-        (node.type === 'catch_clause' && child.field === 'parameters') ||
-          (isCatchParameters && node.type === 'parameter_list')
-      );
-    }
+    for (const child of node.children) visit(child, node.type === 'catch_clause' && child.field === 'parameters');
   };
   visit(root);
+}
+
+function checkParameters(node: Syntax, visit: (child: Syntax, isCatch: boolean) => void, isCatch: boolean): void {
+  const comma = emptyListItem(node.all);
+  for (const child of node.all) {
+    if (child === comma) compileError(child.row, 'コンマで区切った項目を空にすることはできません。');
+    if (child.isNamed) visit(child, isCatch);
+  }
 }
 
 function checkLocalSyntax(node: Syntax): void {
@@ -137,12 +141,6 @@ function checkLocalSyntax(node: Syntax): void {
     case 'storage_class_specifier':
     case 'type_qualifier': {
       checkSpecifier(node);
-      break;
-    }
-    case 'parameter_list':
-    case 'parameter_or_argument_list': {
-      const comma = emptyListItem(node.all);
-      if (comma) compileError(comma.row, 'コンマで区切った項目を空にすることはできません。');
       break;
     }
     case 'noexcept': {
