@@ -111,6 +111,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
     props.readyProblem
       ? undefined
       : {
+          language: props.mainEntry.language,
           programTemplate: props.mainEntry.program,
           seed: props.initialProblemSession.problemVariablesSeed,
         }
@@ -155,7 +156,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
       incrementalElapsedMilliseconds: getIncrementalElapsedMilliseconds(lastActionTimeRef),
     });
     if (!isCurrentSession.current) return { status: 'ungradable', detail: 'The problem session changed.' };
-    return await gradeInBrowser(problem, code, async (status) => {
+    return await gradeInBrowser(problem, code, props.mainEntry.language, async (status) => {
       if (!isCurrentSession.current) return;
       await createFillInBlankSubmissionMutation.mutateAsync({
         sessionId: problemSession.id,
@@ -217,6 +218,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
         <ProblemPreparation failed={instantiation.status === 'failed'} />
       ) : format !== 'regular' ? (
         <FillInBlankBody
+          language={props.mainEntry.language}
           key={`${problemSession.id}:${problem.displayProgram}`}
           draftContext={{
             userId: props.userId,

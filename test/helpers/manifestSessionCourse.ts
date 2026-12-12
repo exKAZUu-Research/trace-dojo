@@ -27,3 +27,26 @@ export const manifestSessionCourse: CourseManifest = {
     },
   ],
 };
+
+export const javascriptSessionCourse: CourseManifest = {
+  ...manifestSessionCourse,
+  id: 'javascriptFixture',
+  problemIdPrefix: 'javascriptFixture-',
+  language: 'javascript',
+  lectures: [
+    {
+      ...manifestSessionCourse.lectures[0],
+      problems: {
+        corner: {
+          title: 'Turn and step',
+          program: `const t = new Turtle(3, 3);
+t.前に進む();
+t.右を向く();
+t.後に戻る();
+t.左を向く();`,
+        },
+      },
+      challenge: { regular: ['corner'], fillInBlank: ['corner'], bugFix: ['corner'] },
+    },
+  ],
+};

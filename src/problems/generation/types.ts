@@ -1,3 +1,4 @@
+import type { CourseLanguage } from '../courses/manifest';
 import type { TurtleTrace } from '../trace';
 
 export type Selector =
@@ -65,7 +66,7 @@ export interface GenerationAdapter<T> {
 
 export interface MainGenerationInput {
   kind: 'main';
-  language: 'java' | 'javascript';
+  language: CourseLanguage;
   programTemplate: string;
   format: ChallengeFormat;
   selectors: readonly Selector[];

@@ -25,10 +25,14 @@ const infrastructure = vi.hoisted(() => ({
   start: vi.fn(),
 }));
 vi.mock('../../../src/problems/courses/registeredCourses', async (original) => {
-  const { manifestSessionCourse } = await import('../../helpers/manifestSessionCourse');
+  const { javascriptSessionCourse, manifestSessionCourse } = await import('../../helpers/manifestSessionCourse');
   const { bindCourses } = await original<typeof Registry>();
   return {
-    bindCourses: (config: Parameters<typeof bindCourses>[0]) => [...bindCourses(config), manifestSessionCourse],
+    bindCourses: (config: Parameters<typeof bindCourses>[0]) => [
+      ...bindCourses(config),
+      manifestSessionCourse,
+      javascriptSessionCourse,
+    ],
   };
 });
 vi.mock('next/navigation', () => ({
@@ -86,7 +90,7 @@ import { instantiateMainExercise } from '../../../src/problems/generation/instan
 import { generateJavaExercise } from '../../../src/problems/generation/languages/java/generate';
 import { getMainEntry } from '../../../src/problems/problemData';
 import { instantiateProblem } from '../../helpers/blankProblem';
-import { manifestSessionCourse } from '../../helpers/manifestSessionCourse';
+import { javascriptSessionCourse, manifestSessionCourse } from '../../helpers/manifestSessionCourse';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
 const grade = vi.mocked(gradeFillInBlankCode);
@@ -162,14 +166,19 @@ test('an unadmitted Java exercise reopens with its session seed after the author
     selectors: entry.selectors,
     format: 'fillInBlank' as const,
   };
-  const original = instantiateMainExercise(input)!;
-  const laterSeed = Array.from({ length: 32 }, (_, i) => String(i)).find(
-    (seed) => instantiateMainExercise({ ...input, seed })?.displayProgram !== original.displayProgram
-  );
+  const original = (await instantiateMainExercise(input))!;
+  let laterSeed: string | undefined;
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const candidate = await instantiateMainExercise({ ...input, seed: String(attempt) });
+    if (candidate && candidate.displayProgram !== original.displayProgram) {
+      laterSeed = String(attempt);
+      break;
+    }
+  }
   expect(laterSeed).toBeDefined();
   vi.mocked(generateMainInBrowser)
     .mockRejectedValueOnce(new Error('Worker unavailable'))
-    .mockImplementation((request) => Promise.resolve(instantiateMainExercise(request)));
+    .mockImplementation(instantiateMainExercise);
   infrastructure.admit.mockImplementation(({ snapshot }) => Promise.resolve(snapshot));
   const session = {
     id: 51,
@@ -195,11 +204,131 @@ test('an unadmitted Java exercise reopens with its session seed after the author
   expectJavaSource(editor, original.displayProgram);
 });
 
+test.each(['main', 'challenge'])('traces a JavaScript regular %s exercise without Java hints', async (mode) => {
+  infrastructure.courseId = javascriptSessionCourse.id;
+  infrastructure.lectureId = 'movement';
+  infrastructure.problemId = 'javascriptFixture-corner-regular';
+  const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, infrastructure.problemId)!;
+  const session = {
+    id: 53,
+    problemId: entry.id,
+    problemType: 'executionResult',
+    problemVariablesSeed: entry.seed,
+    traceItemIndex: 0,
+  };
+  infrastructure.start.mockResolvedValue({
+    problemFormat: 'regular',
+    problemId: entry.sourceId,
+    sessionId: session.id,
+    programTemplate: entry.program,
+    seed: entry.seed,
+    problemType: session.problemType,
+    traceItemIndex: 0,
+    completed: false,
+  });
+  const { container } = render(
+    <ChakraProvider>
+      {mode === 'main' ? (
+        <ProblemPageOnClient initialProblemSession={session as never} mainEntry={entry} userId="user-1" />
+      ) : (
+        <ChallengePageOnClient initialFormat="regular" />
+      )}
+    </ChakraProvider>
+  );
+  expect(await screen.findByRole('button', { name: /提出/ })).toBeVisible();
+  expect(container.querySelector('code')).toHaveTextContent('前に進む');
+  expect(screen.queryByRole('group', { name: 'Java の構文ヒント' })).not.toBeInTheDocument();
+});
+
+test.each(['fillInBlank', 'bugFix'] as const)('a resumed JavaScript %s accepts a corrected program', async (format) => {
+  const user = userEvent.setup();
+  const { entry } = await renderCodeExercise(undefined, javascriptSessionCourse, format);
+  const editor = await screen.findByRole('textbox', { name: 'JavaScriptコード' });
+  if (format === 'fillInBlank') expect(editor).toHaveTextContent('【1】');
+  else {
+    await user.click(screen.getByRole('button', { name: '提出' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  }
+  const code = entry.program + '\nconst label = `【1】`;';
+  await replaceJavaSource(editor, code);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(infrastructure.save).toHaveBeenLastCalledWith(
+    expect.objectContaining({ problemId: entry.id, code, isCorrect: true })
+  );
+});
+
+test('a resumed JavaScript challenge reports both verdicts for the same repair session', async () => {
+  const user = userEvent.setup();
+  infrastructure.courseId = javascriptSessionCourse.id;
+  infrastructure.lectureId = 'movement';
+  const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, 'javascriptFixture-corner-bugFix')!;
+  const exercise = (await instantiateMainExercise({
+    kind: 'main',
+    language: entry.language,
+    programTemplate: entry.program,
+    format: 'bugFix',
+    selectors: entry.selectors,
+    seed: entry.seed!,
+  }))!;
+  infrastructure.start.mockResolvedValue({
+    problemId: entry.sourceId,
+    problemFormat: 'bugFix',
+    sessionId: 54,
+    completed: false,
+    ...exercise,
+  });
+  render(
+    <ChakraProvider>
+      <ChallengePageOnClient initialFormat="bugFix" />
+    </ChakraProvider>
+  );
+  const editor = await screen.findByRole('textbox', { name: 'JavaScriptコード' });
+  expectJavaSource(editor, exercise.displayProgram);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+  expect(infrastructure.save).toHaveBeenLastCalledWith(
+    expect.objectContaining({ sessionId: 54, code: exercise.displayProgram, status: 'incorrect' })
+  );
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  await replaceJavaSource(editor, entry.program);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(infrastructure.save).toHaveBeenLastCalledWith(
+    expect.objectContaining({ sessionId: 54, code: entry.program, status: 'correct' })
+  );
+});
+
+test('JavaScript completion inserts Japanese Turtle calls and excludes Java keywords and snippets', async () => {
+  const user = userEvent.setup();
+  await renderCodeExercise(undefined, javascriptSessionCourse);
+  const editor = await screen.findByRole('textbox', { name: 'JavaScriptコード' });
+  const prefix = 'const t = new Turtle(3, 3); t.';
+  await replaceJavaSource(editor, prefix + '前');
+  await user.keyboard('{Control>} {/Control}');
+  await user.click(await screen.findByRole('option', { name: /^前に進む/ }));
+  expect(readRenderedJavaSource(editor)).toContain(prefix + '前に進む()');
+  const view = EditorView.findFromDOM(editor);
+  if (!view) throw new Error('Mounted CodeMirror view is unavailable');
+  for (const word of ['pub', 'fo']) {
+    await replaceJavaSource(editor, word);
+    fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
+    fireEvent.keyUp(editor, { key: ' ', code: 'Space', ctrlKey: true });
+    expect(completionStatus(view.state)).toBe('pending');
+    await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
+    expect(screen.queryByRole('option', { name: /Javaキーワード|回数を指定して繰り返す/ })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+  }
+});
+
 const incorrectRepair = 'class Main { public static void main(String[] args) {} }';
 
 test('a resumed repair restores submitted code and grades against the admitted target', async () => {
   vi.mocked(generateMainInBrowser).mockClear();
-  const { entry } = renderRepair(incorrectRepair);
+  const { entry } = await renderCodeExercise(incorrectRepair);
   const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
   expectJavaSource(editor, incorrectRepair);
   await replaceJavaSource(editor, entry.program.trim());
@@ -213,7 +342,7 @@ test('a resumed repair restores submitted code and grades against the admitted t
 
 test('reset after an incorrect repair survives reopening the session with the submitted code', async () => {
   const user = userEvent.setup();
-  const { view } = renderRepair();
+  const { view } = await renderCodeExercise();
   const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
   const starter = readRenderedJavaSource(editor);
   await replaceJavaSource(editor, incorrectRepair);
@@ -227,26 +356,30 @@ test('reset after an incorrect repair survives reopening the session with the su
   await user.click(await screen.findByRole('button', { name: 'リセットする' }));
   await waitFor(() => expectJavaSource(editor, starter));
   view.unmount();
-  renderRepair(incorrectRepair);
+  await renderCodeExercise(incorrectRepair);
   expectJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), starter);
 });
 
-function renderRepair(lastSubmittedCode?: string): {
+async function renderCodeExercise(
+  lastSubmittedCode?: string,
+  course = manifestSessionCourse,
+  format: 'bugFix' | 'fillInBlank' = 'bugFix'
+): Promise<{
   view: ReturnType<typeof render>;
   entry: NonNullable<ReturnType<typeof getMainEntry>>;
-} {
-  infrastructure.courseId = manifestSessionCourse.id;
+}> {
+  infrastructure.courseId = course.id;
   infrastructure.lectureId = 'movement';
-  infrastructure.problemId = 'drawingFixture-corner-bugFix';
+  infrastructure.problemId = course.problemIdPrefix + 'corner-' + format;
   const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, infrastructure.problemId)!;
-  const snapshot = instantiateMainExercise({
+  const snapshot = (await instantiateMainExercise({
     kind: 'main',
     language: entry.language,
     programTemplate: entry.program,
     seed: entry.seed!,
     selectors: entry.selectors,
-    format: 'bugFix',
-  })!;
+    format,
+  }))!;
   const session = {
     id: 52,
     problemId: entry.id,
@@ -349,7 +482,7 @@ test('marker-looking comments, strings, character literals, and text blocks are 
 }`;
   await replaceJavaSource(editor, code);
   await user.click(screen.getByRole('button', { name: '提出' }));
-  await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code));
+  await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code, 'java'));
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('採点できませんでした');
   expect(readRenderedJavaSource(editor)).toBe(code);
   expect(editor).toHaveAttribute('contenteditable', 'false');
@@ -1142,7 +1275,7 @@ test('local draft storage read failures warn but do not block editing or explici
     const code = 'class AvailableEditor {}';
     await replaceJavaSource(editor, code);
     await user.click(screen.getByRole('button', { name: '提出' }));
-    await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code));
+    await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code, 'java'));
     expect(infrastructure.save).not.toHaveBeenCalled();
     expect(readRenderedJavaSource(editor)).toBe(code);
   } finally {

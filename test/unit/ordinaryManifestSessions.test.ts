@@ -12,7 +12,7 @@ import type { CourseManifest } from '../../src/problems/courses/manifest';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '../../src/problems/generation/snapshot';
 import type { ChallengeFormat } from '../../src/problems/generation/types';
-import { manifestSessionCourse } from '../helpers/manifestSessionCourse';
+import { javascriptSessionCourse, manifestSessionCourse } from '../helpers/manifestSessionCourse';
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const auth = vi.hoisted(() => ({ userId: 'learner' }));
@@ -240,6 +240,31 @@ test('the default lecture allocates no practice or challenge sessions', async ()
   expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
 });
 
+test.each(['fillInBlank', 'bugFix'] as const)(
+  'JavaScript %s challenges resume with the same displayed code and target',
+  async (problemFormat) => {
+    const { finishGeneration } = await import('../helpers/finishGeneration');
+    const input = {
+      ...location,
+      courseId: javascriptSessionCourse.id,
+      problemFormat,
+      generatesInBrowser: true as const,
+    };
+    const exercise = await finishGeneration(caller.startExercise, input);
+    if (!('displayProgram' in exercise)) throw new Error('Expected a generated challenge');
+    expect(exercise.finalTurtles).toEqual([{ x: 2, y: 4, dir: 'N', color: '#' }]);
+    if (problemFormat === 'fillInBlank') expect(exercise.displayProgram).toContain('【1】');
+    else {
+      const result = await nodeRunner.executeProgram('javascript', exercise.displayProgram);
+      expect(result).toMatchObject({ kind: 'executed' });
+      if (result.kind !== 'executed') throw new Error('Expected a runnable repair');
+      expect(result.uncaughtException).toBeFalsy();
+      expect([result.finalBoard, result.finalTurtles]).not.toEqual([exercise.finalBoard, exercise.finalTurtles]);
+    }
+    expect(await caller.startExercise(input)).toEqual(exercise);
+  }
+);
+
 test('an offer cannot move from practice to challenge even when both use the same source and format', async () => {
   db.$client.close();
   vi.resetModules();
@@ -253,7 +278,7 @@ test('an offer cannot move from practice to challenge even when both use the sam
   const offer = await caller.startExercise({ ...input, learningMode: 'practice' });
   if (!('status' in offer) || offer.status !== 'generate') throw new Error('Expected a practice offer');
   const { generateConfirmation } = await import('../../src/problems/generation/confirm');
-  const confirmation = generateConfirmation(offer);
+  const confirmation = await generateConfirmation(offer);
   await expect(caller.startExercise({ ...input, learningMode: 'challenge', confirmation })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
@@ -317,7 +342,7 @@ async function expectEmptyBank(
 }
 
 function register(course: CourseManifest): void {
-  vi.doMock(manifestModule, () => ({ bindCourses: () => [course] }));
+  vi.doMock(manifestModule, () => ({ bindCourses: () => [course, javascriptSessionCourse] }));
 }
 
 async function connect(): Promise<void> {
@@ -348,7 +373,7 @@ async function generate(
 ): Promise<GeneratedProblemSnapshot> {
   const { instantiateMainExercise } = await import('../../src/problems/generation/instantiate');
   return generatedProblemSchema.parse(
-    instantiateMainExercise({
+    await instantiateMainExercise({
       kind: 'main',
       programTemplate: page.mainEntry.program,
       language: 'java',

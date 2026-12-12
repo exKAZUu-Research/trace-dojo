@@ -1,5 +1,7 @@
 import type { ChallengeFormat, Selector } from '../generation/types';
 
+export type CourseLanguage = 'java' | 'javascript';
+export const languageNames = { java: 'Java', javascript: 'JavaScript' } as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
 export type ExerciseMode = 'practice' | 'challenge';
 export type ConfiguredLectureIds = Record<string, readonly (string | undefined)[]>;
@@ -34,7 +36,7 @@ export interface LectureManifest<Key extends string = string> {
 export interface CourseManifest<Id extends string = string> {
   id: Id;
   title: string;
-  language: 'java' | 'javascript';
+  language: CourseLanguage;
   problemIdPrefix: string;
   mainDefaults: { title: 'original' | 'withFormat'; seed: 'session' | 'exerciseId' };
   linkAvailability: 'always' | 'afterFirstVisit';

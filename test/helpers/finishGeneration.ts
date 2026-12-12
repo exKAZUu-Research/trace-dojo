@@ -7,6 +7,6 @@ export async function finishGeneration<I extends object, T extends object>(
 ): Promise<Exclude<T, GenerationOffer> | { status: 'noProblems' }> {
   return await requestExercise(
     (confirmation?: Confirmation) => invoke(confirmation ? { ...input, confirmation } : input),
-    (offer: GenerationOffer) => Promise.resolve(generateConfirmation(offer))
+    generateConfirmation
   );
 }

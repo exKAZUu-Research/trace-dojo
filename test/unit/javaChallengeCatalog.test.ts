@@ -56,7 +56,7 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   'every independent source generates playable %s exercises',
   async (format) => {
     for (const base of challengeBases) {
-      const result = instantiateGeneratedChallenge(
+      const result = await instantiateGeneratedChallenge(
         base.id,
         'catalog-coverage',
         format,

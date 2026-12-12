@@ -1,9 +1,11 @@
 import { Random } from '../app/utils/random';
 import type { ProgramTrace } from '../interpreter/interpreter';
+import type { CourseLanguage } from './courses/manifest';
 import { extractBlanks, removeBlankMarkers } from './fillInBlank/blanks';
 import type { ProblemRunner } from './problemRunner';
 
 export interface InstantiatedProblem extends ProgramTrace {
+  language: CourseLanguage;
   /**
    * The model answers of blanks. Empty for problems without blanks.
    */
@@ -21,20 +23,26 @@ const randomNumberRegex = /<(\d+)-(\d+)>/g;
 export async function instantiateTemplate(
   runner: ProblemRunner,
   template: string,
-  variableSeed: string
+  variableSeed: string,
+  language: CourseLanguage = 'java'
 ): Promise<InstantiatedProblem> {
-  const random = new Random(variableSeed);
-  const displayProgramTemplate = template.replaceAll(randomNumberRegex, (_, min: string, max: string) =>
-    random.getInteger(Number(min), Number(max)).toString()
-  );
+  const displayProgramTemplate = instantiateNumbers(template, variableSeed);
   const displayBlanks = extractBlanks(displayProgramTemplate);
   return {
     ...(await runner.traceProgram(
-      'java',
+      language,
       removeBlankMarkers(displayProgramTemplate),
       displayBlanks.programWithPlaceholders
     )),
+    language,
     blankAnswers: displayBlanks.answers,
     displayProgramTemplate,
   };
+}
+
+export function instantiateNumbers(template: string, seed: string): string {
+  const random = new Random(seed);
+  return template.replaceAll(randomNumberRegex, (_, min: string, max: string) =>
+    random.getInteger(Number(min), Number(max)).toString()
+  );
 }

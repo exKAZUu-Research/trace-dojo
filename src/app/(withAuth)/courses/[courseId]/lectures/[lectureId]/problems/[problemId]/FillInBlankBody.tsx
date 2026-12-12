@@ -2,7 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import type React from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import { MdRedo, MdUndo } from 'react-icons/md';
 import { useImmer } from 'use-immer';
 
@@ -23,6 +23,7 @@ import {
   IconButton,
   VStack,
 } from '@/infrastructures/useClient/chakra';
+import { type CourseLanguage, languageNames } from '@/problems/courses/manifest';
 import { type FillInBlankVerdict, INTERPRETER_FAILURE_DETAIL } from '@/problems/fillInBlank/grade';
 import { type JavaDiagnostic, javaFeedbackSummary, readJavaDiagnostics } from '@/problems/fillInBlank/javaDiagnostics';
 import {
@@ -33,16 +34,16 @@ import {
   restoreJavaDraft,
   saveJavaDraft,
 } from '@/problems/fillInBlank/javaDraft';
-import { hasIncompleteJavaPlaceholders } from '@/problems/fillInBlank/javaSource';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { TurtleTrace } from '@/problems/trace';
 
 import { BoardViewer } from './BoardViewer';
-import { type EditorHistoryAvailability, JavaCodeEditor, type JavaCodeEditorHandle } from './JavaCodeEditor';
+import { CodeEditor, type CodeEditorHandle, type EditorHistoryAvailability } from './CodeEditor';
 import { JavaDiagnosticList } from './JavaDiagnosticList';
 import { type CompletionAction, ResultAlertDialog } from './ResultAlertDialog';
 
 interface Props {
+  language: CourseLanguage;
   lastSubmittedCode?: string;
   draftContext: JavaDraftContext;
   problem: {
@@ -62,7 +63,7 @@ export const FillInBlankBody: React.FC<Props> = (props) => {
   const draftKey = javaDraftKey(props.draftContext);
   return (
     <DraftRestoration
-      key={JSON.stringify([draftKey, baseline, Boolean(props.isCompleted)])}
+      key={JSON.stringify([props.language, draftKey, baseline, Boolean(props.isCompleted)])}
       {...props}
       baseline={baseline}
       draftKey={draftKey}
@@ -76,8 +77,13 @@ const DraftRestoration: React.FC<Props & { baseline: string; draftKey: string }>
     // oxlint-disable-next-line react/set-state-in-effect -- Browser storage is read only after hydration, before the editor mounts.
     setRestored(restoreJavaDraft(props.draftKey, props.baseline, Boolean(props.isCompleted), props.lastSubmittedCode));
   }, [props.baseline, props.draftKey, props.isCompleted, props.lastSubmittedCode, setRestored]);
-  if (!restored) return <Box as="output">コードを準備しています</Box>;
-  return <EditingBody {...props} restored={restored} />;
+  const pending = <Box as="output">コードを準備しています</Box>;
+  if (!restored) return pending;
+  return (
+    <Suspense fallback={pending}>
+      <EditingBody {...props} restored={restored} />
+    </Suspense>
+  );
 };
 
 const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restored: JavaDraftRestoration }> = (
@@ -113,7 +119,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
       if (draft) draft.isStale = true;
     });
   };
-  const editor = useRef<JavaCodeEditorHandle>(null);
+  const editor = useRef<CodeEditorHandle>(null);
   const cancelReset = useRef<HTMLButtonElement>(null);
   const resetButton = useRef<HTMLButtonElement>(null);
   const isIncomplete = code.trim() === '';
@@ -124,10 +130,10 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
 
   const handleSubmit = async (): Promise<void> => {
     if (isEditorLocked || isIncomplete) return;
-    if (hasIncompleteJavaPlaceholders(code)) {
+    if (editor.current?.hasIncompletePlaceholders()) {
       setAlert({
         title: 'コードが未完成です',
-        message: '【1】などの空欄をJavaのコードに書き換えてから提出してください。',
+        message: `【1】などの空欄を${languageNames[props.language]}のコードに書き換えてから提出してください。`,
         isCompleted: false,
       });
       return;
@@ -201,7 +207,8 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
             <VStack align="stretch" borderBottomWidth="1px" p={5}>
               <Heading size="md">問題</Heading>
               <Box>
-                プログラムを実行した後の盤面と亀の位置・向きが右側のようになるように、Javaのコードを編集して提出してください。
+                プログラムを実行した後の盤面と亀の位置・向きが右側のようになるように、{languageNames[props.language]}
+                のコードを編集して提出してください。
                 {props.problem.problemFormat === 'bugFix'
                   ? 'プログラムには誤りが1か所あります。授業で学んだ構文や処理を確認して修正してください。プログラム全体を書き換えられます。'
                   : '【1】などの空欄を含め、プログラム全体を書き換えられます。'}
@@ -209,7 +216,8 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
             </VStack>
           </VStack>
 
-          <JavaCodeEditor
+          <CodeEditor
+            language={props.language}
             ref={editor}
             initialValue={props.restored.code}
             disabled={isEditorLocked}

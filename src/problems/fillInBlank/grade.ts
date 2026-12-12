@@ -1,6 +1,7 @@
 import type { ProgramExecution } from '../../interpreter/interpreter';
 import type { ExecutionLimitError } from '../../interpreter/limits';
 import { InterpreterStoppedError } from '../../interpreter/worker/interpreterRunner';
+import type { CourseLanguage } from '../courses/manifest';
 import type { ChallengeTarget } from '../generation/types';
 import type { ProblemRunner } from '../problemRunner';
 import type { JavaDiagnostic } from './javaDiagnostics';
@@ -28,11 +29,12 @@ const MAX_DIAGNOSTIC_LENGTH = 240;
 export async function gradeFillInBlankCode(
   runner: ProblemRunner,
   problem: ChallengeTarget,
-  userProgram: string
+  userProgram: string,
+  language: CourseLanguage = 'java'
 ): Promise<FillInBlankVerdict> {
   let execution: ProgramExecution;
   try {
-    execution = await runner.executeProgram('java', userProgram);
+    execution = await runner.executeProgram(language, userProgram);
   } catch (error) {
     // The runner stops a program that the interpreter's own limits fail to stop, which is as endless to learners.
     if (error instanceof InterpreterStoppedError && error.reason === 'timeout')
