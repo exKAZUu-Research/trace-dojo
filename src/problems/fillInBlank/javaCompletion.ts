@@ -9,6 +9,7 @@ import { ensureSyntaxTree } from '@codemirror/language';
 
 import { isJavaComposing } from './javaEditorDiagnostics';
 import { maskJavaNonCode } from './javaSource';
+import { turtleMethodHints } from './turtleMethodHints';
 
 type SyntaxNode = NonNullable<ReturnType<typeof ensureSyntaxTree>>['topNode'];
 interface VisibleVariable {
@@ -20,14 +21,7 @@ const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
 
 const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
-const methods: Completion[] = [
-  ['前に進む', 'void', '向いている方向に1マス進む'],
-  ['後に戻る', 'void', '向きを変えずに後ろに1マス戻る'],
-  ['右を向く', 'void', '右に90度向きを変える'],
-  ['左を向く', 'void', '左に90度向きを変える'],
-  ['前に進めるか', 'boolean', '盤面の外や別の亀のいるマスでなければtrue'],
-  ['前のマスが塗られているか', 'boolean', '前のマスが塗られていればtrue'],
-].map(([label, result, info]) => ({
+const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
   label,
   type: 'method',
   detail: `${result} ${label}()`,

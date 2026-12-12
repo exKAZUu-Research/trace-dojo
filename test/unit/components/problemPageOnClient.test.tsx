@@ -302,27 +302,90 @@ test('a resumed JavaScript challenge reports both verdicts for the same repair s
   );
 });
 
-test('JavaScript completion inserts Japanese Turtle calls and excludes Java keywords and snippets', async () => {
+test('JavaScript blanks suggest Japanese Turtle methods with help and preserve existing call parentheses', async () => {
   const user = userEvent.setup();
-  await renderCodeExercise(undefined, javascriptSessionCourse);
-  const editor = await screen.findByRole('textbox', { name: 'JavaScriptコード' });
-  const prefix = 'const t = new Turtle(3, 3); t.';
-  await replaceJavaSource(editor, prefix + '前');
+  const editor = await openJavaScriptEditor('fillInBlank');
+  const prefix = 'const 亀 = new Turtle();\n亀.';
+  await replaceJavaSource(editor, prefix + '前();');
+  await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{Control>} {/Control}');
+  const forward = await screen.findByRole('option', { name: /^前に進む/ });
+  expect(screen.getByRole('option', { name: /^前に進めるか/ })).toBeVisible();
+  expect(forward).toHaveTextContent(/向いている方向に1マス進む/);
+  await user.click(forward);
+  expect(readRenderedJavaSource(editor)).toBe(prefix + '前に進む();');
+  await replaceJavaSource(editor, prefix.slice(0, -1));
+  await user.keyboard('.');
+  await user.click(await screen.findByRole('option', { name: /^右を向く/ }));
+  expect(readRenderedJavaSource(editor)).toBe(prefix + '右を向く()');
+});
+
+test('JavaScript repairs highlight a Japanese Turtle method like a standalone function call', async () => {
+  const editor = await openJavaScriptEditor('bugFix');
+  await replaceJavaSource(editor, 'const 亀 = new Turtle();\n亀.前に進む();\n描く();');
+  const code = within(editor);
+  const method = await code.findByText('前に進む');
+  expect(getComputedStyle(method).color).toBe(getComputedStyle(code.getByText('描く')).color);
+  expect(getComputedStyle(method).color).not.toBe(getComputedStyle(editor).color);
+});
+
+test('JavaScript completion offers editable for and if snippets with Japanese explanations', async () => {
+  const user = userEvent.setup();
+  const editor = await openJavaScriptEditor('bugFix');
+  await replaceJavaSource(editor, 'le');
   await user.keyboard('{Control>} {/Control}');
-  await user.click(await screen.findByRole('option', { name: /^前に進む/ }));
-  expect(readRenderedJavaSource(editor)).toContain(prefix + '前に進む()');
+  expect(await screen.findByRole('option', { name: /^let.*変数/ })).toBeVisible();
+  await user.keyboard('{Escape}');
+  await replaceJavaSource(editor, 'fo');
+  await user.keyboard('{Control>} {/Control}');
+  await user.click(await screen.findByRole('option', { name: /^for.*繰り返/ }));
+  await user.paste('step');
+  await user.keyboard('{Tab}');
+  await user.paste('3');
+  expect(readRenderedJavaSource(editor)).toMatch(/for\s*\(let step = 0; step < 3; step\+\+\)/);
+  await user.keyboard('{Escape}');
+  await replaceJavaSource(editor, 'if');
+  await user.keyboard('{Control>} {/Control}');
+  await user.click(await screen.findByRole('option', { name: /^if.*条件/ }));
+  await user.paste('x > 0');
+  expect(readRenderedJavaSource(editor)).toMatch(/if\s*\(x > 0\)\s*\{/);
+  expect(grade).not.toHaveBeenCalled();
+});
+
+test('JavaScript completion updates visible variables after edits and omits out-of-scope names', async () => {
+  const user = userEvent.setup();
+  const editor = await openJavaScriptEditor('fillInBlank');
+  for (const name of ['座標X', '座標Y']) {
+    await replaceJavaSource(editor, `let ${name} = 3;\n{ const 座標外 = 4; }\nconst 亀 = new Turtle(座`);
+    await user.keyboard('{Control>} {/Control}');
+    const variable = await screen.findByRole('option', { name: new RegExp('^' + name) });
+    expect(variable).toHaveTextContent(/変数/);
+    expect(screen.queryByRole('option', { name: /^座標外/ })).not.toBeInTheDocument();
+    if (name === '座標Y') expect(screen.queryByRole('option', { name: /^座標X/ })).not.toBeInTheDocument();
+    await user.click(variable);
+    expect(readRenderedJavaSource(editor).endsWith('new Turtle(' + name)).toBe(true);
+  }
+});
+
+test('JavaScript completion excludes Java keywords and suppresses unrelated Turtle suggestions', async () => {
+  const user = userEvent.setup();
+  const editor = await openJavaScriptEditor('bugFix');
   const view = EditorView.findFromDOM(editor);
   if (!view) throw new Error('Mounted CodeMirror view is unavailable');
-  for (const word of ['pub', 'fo']) {
-    await replaceJavaSource(editor, word);
+  for (const source of ['pub', '// fo', 'const s = "fo', 'const 亀 = new Turtle(); { let 亀 = 0; 亀.前', 'other.前']) {
+    await replaceJavaSource(editor, source);
     fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
     fireEvent.keyUp(editor, { key: ' ', code: 'Space', ctrlKey: true });
     expect(completionStatus(view.state)).toBe('pending');
     await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
-    expect(screen.queryByRole('option', { name: /Javaキーワード|回数を指定して繰り返す/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^(public|for|前に進む)/ })).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
   }
 });
+
+async function openJavaScriptEditor(format: 'fillInBlank' | 'bugFix'): Promise<HTMLElement> {
+  await renderCodeExercise(undefined, javascriptSessionCourse, format);
+  return await screen.findByRole('textbox', { name: 'JavaScriptコード' });
+}
 
 const incorrectRepair = 'class Main { public static void main(String[] args) {} }';
 
