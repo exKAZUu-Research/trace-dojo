@@ -425,6 +425,7 @@ function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], 
     }
     return largest + 1n;
   }
+  if (autoIncrement?.next === 'sequence') return run.database.nextSequenceNumber(schema.key);
   const next = (run.database.lastNumber(schema.key) ?? 0n) + 1n;
   run.database.setLastNumber(schema.key, next);
   return next;
