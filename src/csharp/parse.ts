@@ -5,7 +5,6 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter } from './convert';
-import { namedChildren } from './convertBase';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
 
@@ -13,7 +12,7 @@ const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
   return parseSource(
     parser,
-    parenthesizeExpressionStatements(source),
+    source,
     MISSING_TOKEN_NAMES,
     (root) => new Converter(isLibrary).convertCompilationUnit(root),
     {
@@ -196,7 +195,7 @@ function roslynErrorsOf(root: Node, error: Node): SourceDiagnostic[] {
   if (error.parent?.type === 'compilation_unit' && tokens.every((token) => token.type === '}')) {
     return [{ row: error.startPosition.row, message: 'CS1022: 型、名前空間の定義、またはファイルの終わりが必要です' }];
   }
-  return [roslynErrorOf(root, error, tokens, inDeclaration)];
+  return [roslynErrorOf(root, error, tokens)];
 }
 
 /** The opening quote of a string that its line does not close, which the grammar leaves in an error. */
@@ -213,7 +212,7 @@ function unterminatedQuote(tokens: Node[]): Node | undefined {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-function roslynErrorOf(root: Node, error: Node, tokens: Node[], inDeclaration: boolean): SourceDiagnostic {
+function roslynErrorOf(root: Node, error: Node, tokens: Node[]): SourceDiagnostic {
   const count = (text: string): number => tokens.filter((token) => token.type === text).length;
   // A `for` header with a comma for its second `;`, as `for (int i = 0; i < 3, i++)`.
   if (tokens[0]?.type === 'for' && count(';') < 2) {
@@ -245,14 +244,7 @@ function roslynErrorOf(root: Node, error: Node, tokens: Node[], inDeclaration: b
   // A whole declaration whose `;` is missing, as the field `int x` that tree-sitter wraps in an ERROR node of its own.
   if (children.length === 1 && children[0].endIndex === error.endIndex && children[0].type === 'variable_declaration')
     return { row: error.endPosition.row, message: MISSING_TOKENS[';'] };
-  const previous = previousStatementEnd(root, error);
   const first = tokens[0] ?? error;
-  const declarator = ancestorOfType(error, 'variable_declarator');
-  const crossesLine = previous && first.startPosition.row > previous.endPosition.row;
-  const interrupted = crossesLine && (error.parent?.type.endsWith('_expression') || declarator);
-  if (previous && (interrupted || (declarator && /^[\p{L}_]/u.test(first.text)))) {
-    return { row: previous.endPosition.row, message: inDeclaration ? MISSING_TOKENS[','] : MISSING_TOKENS[';'] };
-  }
   const next = nextLeafOf(root, error);
   if (tokens.length > 0 && tokens.every((token) => OPERATORS.has(token.type)) && next) {
     return { row: next.startPosition.row, message: `CS1525: '${next.text}' は無効です` };
@@ -291,16 +283,6 @@ function lastLeafOf(node: Node): Node {
   return leavesOf(node).at(-1) ?? node;
 }
 
-function previousStatementEnd(root: Node, node: Node): Node | undefined {
-  // A block containing a single unterminated call can become the callee of the following statement.
-  const callee = node.parent?.childForFieldName('function');
-  if (callee?.type === 'initializer_expression' && node.parent?.parent?.type === 'expression_statement') {
-    const calls = namedChildren(callee);
-    if (calls.length === 1 && calls[0].type === 'invocation_expression') return calls[0];
-  }
-  return leavesOf(root).findLast((leaf) => leaf.endIndex <= node.startIndex && leaf.type !== 'comment');
-}
-
 function nextLeafOf(root: Node, node: Node): Node | undefined {
   return leavesOf(root).find(
     (leaf) => leaf.startIndex >= node.endIndex && leaf.id !== node.id && !leaf.isMissing && leaf.type !== 'comment'
@@ -310,140 +292,6 @@ function nextLeafOf(root: Node, node: Node): Node | undefined {
 function ancestorOfType(node: Node, type: string): Node | undefined {
   for (let current = node.parent; current; current = current.parent) if (current.type === type) return current;
   return undefined;
-}
-
-/**
- * Parenthesizes expressions that stand as statements, such as `1 + 2;`, which C#'s grammar accepts (the compiler
- * then rejects them as CS0201) but tree-sitter's cannot parse; a parenthesized expression parses, keeping the rows.
- */
-function parenthesizeExpressionStatements(source: string): string {
-  const tree = parser.parse(source);
-  if (!tree) return source;
-  try {
-    const joined = [...parenthesizedErrors(tree.rootNode), ...parenthesizedSplitStatements(tree.rootNode)];
-    const edits = [...joined, ...parenthesizedStatements(tree.rootNode, source, joined)];
-    let result = source;
-    for (const edit of edits.toSorted((a, b) => b.index - a.index))
-      result = result.slice(0, edit.index) + edit.text + result.slice(edit.index);
-    return result;
-  } finally {
-    tree.delete();
-  }
-}
-
-interface Edit {
-  index: number;
-  text: string;
-}
-
-/** `x + 1;` read as an error `x` and the statement `+ 1;` on the same row, which the edits join as one expression. */
-function parenthesizedErrors(root: Node): Edit[] {
-  const edits: Edit[] = [];
-  for (const error of root.descendantsOfType('ERROR')) {
-    if (!isStatementHolder(error.parent)) continue;
-    const next = statementAfter(error);
-    if (next?.type !== 'expression_statement' || next.startPosition.row !== error.endPosition.row) continue;
-    const semicolon = next.lastChild;
-    if (semicolon?.type !== ';' || semicolon.isMissing) continue;
-    edits.push({ index: error.startIndex, text: '(' }, { index: semicolon.startIndex, text: ')' });
-  }
-  return edits;
-}
-
-/** The statement after one, looking through the global statements that wrap top-level ones. */
-function statementAfter(statement: Node): Node | null {
-  const holder = statement.parent?.type === 'global_statement' ? statement.parent : statement;
-  let next = holder.nextNamedSibling;
-  while (next?.type === 'comment') next = next.nextNamedSibling;
-  return next?.type === 'global_statement' ? next.firstNamedChild : next;
-}
-
-/** `1 + 2;` read as `1` without its `;` and then `+2;`, which the edits join as one expression. */
-function parenthesizedSplitStatements(root: Node): Edit[] {
-  const edits: Edit[] = [];
-  for (const statement of root.descendantsOfType('expression_statement')) {
-    const missing = statement?.lastChild;
-    if (!statement || !missing?.isMissing || missing.type !== ';') continue;
-    const next = statementAfter(statement);
-    const operator = next?.firstChild?.firstChild;
-    if (next?.type !== 'expression_statement' || next.startPosition.row !== statement.endPosition.row) continue;
-    if (!operator || !['+', '-', '*', '/', '%', '==', '!=', '<', '>'].includes(operator.type)) continue;
-    const semicolon = next.lastChild;
-    if (semicolon?.type !== ';' || semicolon.isMissing) continue;
-    edits.push({ index: statement.startIndex, text: '(' }, { index: semicolon.startIndex, text: ')' });
-  }
-  return edits;
-}
-
-/**
- * The edits that parenthesize the other statements with an error inside, such as `x + y;`, `x ? 1 : 2;`, or a `switch`
- * expression, which tree-sitter reads as broken declarations, labels, or blocks: from such a statement to the first
- * `;` of it or of the statements after it whose text parses as an expression once parenthesized.
- */
-function parenthesizedStatements(root: Node, source: string, edits: Edit[]): Edit[] {
-  const added: Edit[] = [];
-  let covered = -1;
-  for (const statement of root.descendantsOfType([
-    'ERROR',
-    'expression_statement',
-    'local_declaration_statement',
-    'labeled_statement',
-  ])) {
-    if (!statement?.hasError || statement.startIndex < covered) continue;
-    const holder = statement.parent?.type === 'global_statement' ? statement.parent : statement;
-    if (holder === statement && !isStatementHolder(statement.parent)) continue;
-    if (edits.some((edit) => edit.index >= statement.startIndex && edit.index < statement.endIndex)) continue;
-    const end = expressionEnd(holder, statement.startIndex, source);
-    if (end === undefined) continue;
-    added.push({ index: statement.startIndex, text: '(' }, { index: end, text: ')' });
-    covered = end;
-  }
-  return added;
-}
-
-/** Whether a node holds statements: a block, the compilation unit, or a statement that embeds one, as `if` does. */
-function isStatementHolder(node: Node | null): boolean {
-  return node !== null && STATEMENT_HOLDERS.has(node.type);
-}
-
-const STATEMENT_HOLDERS = new Set([
-  'block',
-  'compilation_unit',
-  'if_statement',
-  'while_statement',
-  'do_statement',
-  'for_statement',
-  'foreach_statement',
-]);
-
-/** The position of the first `;`, of a statement or of a few after it, up to which the text from `start` parses. */
-function expressionEnd(holder: Node, start: number, source: string): number | undefined {
-  // Roslyn reads `a ? b` as a declaration of a nullable type, so `a ? b : c;` is not an expression to it.
-  if (/^[A-Z_a-z]\w*\s*\?\s*[@A-Z_a-z]/u.test(source.slice(start))) return undefined;
-  let current: Node | null = holder;
-  for (let count = 0; current && count < 8; count++, current = current.nextNamedSibling) {
-    const semicolon = lastToken(current);
-    if (semicolon.type !== ';' || semicolon.isMissing) continue;
-    if (parsesAsExpression(source.slice(start, semicolon.startIndex))) return semicolon.startIndex;
-  }
-  return undefined;
-}
-
-function lastToken(node: Node): Node {
-  let current = node;
-  while (current.lastChild) current = current.lastChild;
-  return current;
-}
-
-/** Whether a text parses without errors as a parenthesized expression statement. */
-function parsesAsExpression(text: string): boolean {
-  const tree = parser.parse(`class C { void M() { (${text}); } }`);
-  if (!tree) return false;
-  try {
-    return !tree.rootNode.hasError;
-  } finally {
-    tree.delete();
-  }
 }
 
 /** The `// atomic` annotations of a source, read from its line comments. */

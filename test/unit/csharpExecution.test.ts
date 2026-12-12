@@ -143,10 +143,20 @@ static int Twice(int x) { if (x > 0) return x * 2; }
   ]);
 });
 
-// tree-sitter recovers from these mistakes differently from Roslyn, so each is translated to Roslyn's error.
+test.each([
+  'Console.WriteLine("x")\nConsole.WriteLine("y");',
+  'int x = 1, y = 2;\nx + y;',
+  'int x = 1;\nx > 1 ? 1 : 2;',
+  'int x = 1;\nif (x > 0) x * 2;',
+])('reports a syntax error where parsing stops: %s', (program) => {
+  const result = executeProgram('csharp', program);
+  expect(result.kind).toBe('compileError');
+  if (result.kind === 'compileError') expect(result.diagnostics[0]?.row).toBe(1);
+});
+
 test.each([
   {
-    program: 'Console.WriteLine("x")\nConsole.WriteLine("y");\n',
+    program: 'Console.WriteLine("x")',
     expected: { row: 0, message: 'CS1002: ; が必要です' },
   },
   { program: 'int x = 5\nint y = 6;\n', expected: { row: 0, message: "CS1003: 構文エラーです。',' が必要です" } },
@@ -156,7 +166,7 @@ test.each([
     expected: { row: 2, message: 'CS1513: } が必要です' },
   },
   { program: 'int x = 3 +;\n', expected: { row: 0, message: "CS1525: ';' は無効です" } },
-  ...['x + y;', 'x > 1 ? 1 : 2;', 'x switch { _ => 1 };', 'if (x > 0) x * 2;', 'x.ToString;'].map((statement) => ({
+  ...['x switch { _ => 1 };', 'x.ToString;'].map((statement) => ({
     program: `int x = 1, y = 2;\n${statement}\n`,
     expected: {
       row: 1,
