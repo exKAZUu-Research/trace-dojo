@@ -332,7 +332,9 @@ export class Converter extends ExpressionConverter {
       endRow: node.endPosition.row,
       ...positionOf(requiredField(node, 'name')),
     };
-    for (const child of namedChildren(node)) {
+    const children = namedChildren(node);
+    this.validateTypeHeader(children);
+    for (const child of children) {
       switch (child.type) {
         case 'type_parameter_list': {
           declaration.typeParameters = this.convertTypeParameters(child);
@@ -366,6 +368,17 @@ export class Converter extends ExpressionConverter {
     }
     if (typeKind === 'delegate') declaration.delegateReturnType = this.convertType(requiredField(node, 'type'));
     return declaration;
+  }
+
+  private validateTypeHeader(children: Node[]): void {
+    const parts = ['type_parameter_list', 'parameter_list', 'base_list', 'type_parameter_constraints_clause'];
+    let next = 0;
+    for (const child of children) {
+      const index = parts.indexOf(child.type);
+      if (index === -1) continue;
+      if (index < next) throw new CompileError([{ row: child.startPosition.row, message: 'CS1514: { が必要です' }]);
+      next = child.type === 'type_parameter_constraints_clause' ? index : index + 1;
+    }
   }
 
   private convertBaseList(node: Node, declaration: TypeDeclaration): void {
