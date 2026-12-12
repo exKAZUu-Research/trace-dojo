@@ -118,34 +118,9 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
     const feature = isCatchParameters && node.type === 'variadic_parameter' ? undefined : UNSUPPORTED_NODES[node.type];
     if (feature) unsupported(node.row, feature);
     if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
-    switch (node.type) {
-      case 'preproc_include': {
-        checkInclude(node);
-        return;
-      }
-      case 'preproc_call': {
-        checkDirective(node);
-        return;
-      }
-      case 'storage_class_specifier':
-      case 'type_qualifier': {
-        checkSpecifier(node);
-        break;
-      }
-      case 'parameter_list':
-      case 'parameter_or_argument_list': {
-        const comma = emptyListItem(node.all);
-        if (comma) compileError(comma.row, 'コンマで区切った項目を空にすることはできません。');
-        break;
-      }
-      case 'noexcept': {
-        if (node.all.some((child) => child.type === '(')) unsupported(node.row, 'noexcept(式)');
-        break;
-      }
-      default: {
-        break;
-      }
-    }
+    if (node.type === 'preproc_include') return checkInclude(node);
+    if (node.type === 'preproc_call') return checkDirective(node);
+    checkLocalSyntax(node);
     for (const child of node.children) {
       visit(
         child,
@@ -155,6 +130,29 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
     }
   };
   visit(root);
+}
+
+function checkLocalSyntax(node: Syntax): void {
+  switch (node.type) {
+    case 'storage_class_specifier':
+    case 'type_qualifier': {
+      checkSpecifier(node);
+      break;
+    }
+    case 'parameter_list':
+    case 'parameter_or_argument_list': {
+      const comma = emptyListItem(node.all);
+      if (comma) compileError(comma.row, 'コンマで区切った項目を空にすることはできません。');
+      break;
+    }
+    case 'noexcept': {
+      if (node.all.some((child) => child.type === '(')) unsupported(node.row, 'noexcept(式)');
+      break;
+    }
+    default: {
+      break;
+    }
+  }
 }
 
 function checkInclude(node: Syntax): void {

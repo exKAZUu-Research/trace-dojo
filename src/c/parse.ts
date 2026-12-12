@@ -93,19 +93,22 @@ function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): v
   const parts: string[] = [];
   for (const name of root.descendantsOfType(['identifier', 'type_identifier'])) {
     if (name.text !== 'typedef') continue;
-    const wrapper = name.parent;
-    const declaration = wrapper?.parent;
+    const declaration = name.parent?.parent;
     if (!declaration || (declaration.type !== 'declaration' && !declaration.isError)) continue;
     const type = declaration.childForFieldName('type') ?? declaration.firstNamedChild;
     if (!type || type.startIndex < start || type.startIndex >= name.startIndex) continue;
-    const prefix = text.slice(type.endIndex, name.startIndex);
-    if (type.endIndex > name.startIndex ? type.type !== 'sized_type_specifier' : prefix.trim()) continue;
+    if (!adjacentTypedef(text, type, name)) continue;
     parts.push(text.slice(start, type.startIndex), 'typedef ', text.slice(type.startIndex, name.startIndex));
     start = name.endIndex;
   }
   if (start === 0) return;
   budget.spend(text.length);
   throw new ReparseRequired(parts.join('') + text.slice(start));
+}
+
+function adjacentTypedef(text: string, type: Node, name: Node): boolean {
+  if (type.endIndex > name.startIndex) return type.type === 'sized_type_specifier';
+  return text.slice(type.endIndex, name.startIndex).trim() === '';
 }
 
 function resolveValueTypes(

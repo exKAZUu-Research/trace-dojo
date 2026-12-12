@@ -28,17 +28,19 @@ export function validateSyntax(root: Node, checkFeature: (node: Node) => void): 
       if (operand?.type === 'assignment_expression')
         throw new CSyntaxError(operand, '代入する左側には、変数や配列の要素などを書いてください。');
     }
-    if (node.type === 'argument_list') {
-      const children = node.children.filter((child) => child?.type !== 'comment');
-      const comma = emptyListItem(children);
-      if (comma)
-        fail(
-          comma,
-          comma === children.at(-2) ? '引数の最後のコンマの後には式が必要です。' : 'コンマの前には引数が必要です。'
-        );
-    }
+    if (node.type === 'argument_list') validateArguments(node);
     pending.push(...node.namedChildren.toReversed());
   }
+}
+
+function validateArguments(node: Node): void {
+  const children = node.children.filter((child) => child?.type !== 'comment');
+  const comma = emptyListItem(children);
+  if (comma)
+    fail(
+      comma,
+      comma === children.at(-2) ? '引数の最後のコンマの後には式が必要です。' : 'コンマの前には引数が必要です。'
+    );
 }
 
 function validateDeclarationType(node: Node): void {

@@ -198,6 +198,10 @@ function namedSyntaxError(node: Node, source: string): string | undefined {
     if (last.type === '?') return '型が必要です。';
     if (last.type === 'unique') return "'symbol' が必要です。";
   }
+  return markedTypeError(node);
+}
+
+function markedTypeError(node: Node): string | undefined {
   const mark = node.text;
   if (mark !== '?' && mark !== '!') return undefined;
   const prefix = node.parent?.type === 'type_annotation' || node.parent?.type === 'type_alias_declaration';

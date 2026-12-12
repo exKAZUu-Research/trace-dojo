@@ -42,6 +42,7 @@ const laterModifiers: Record<string, string[]> = {
   abstract: ['override_modifier', 'accessor'],
 };
 
+// code-gauge-allow functionCognitiveComplexity -- Modifier order and conflicts use the same set of preceding tokens.
 function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): void {
   const seen = new Map<string, string>();
   for (const token of member.children) {

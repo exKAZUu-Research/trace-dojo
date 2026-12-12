@@ -339,6 +339,7 @@ export class ExpressionConverter {
     }
   }
 
+  // code-gauge-allow functionNcss -- Each operator form maps directly to an expression variant.
   private convertOperatorExpression(node: Node): Expression | undefined {
     const position = positionOf(node);
     switch (node.type) {

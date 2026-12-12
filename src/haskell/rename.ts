@@ -3659,6 +3659,7 @@ class Renamer {
     return items;
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Keep the lookup order for user names and built-in type names visible together.
   private renameTypeName(name: QName): RType {
     let builtin: TypeEntity | undefined;
     if (!name.qualifier && name.name === '~') return { k: 'class', entity: EQUALITY_CLASS, span: name.span };

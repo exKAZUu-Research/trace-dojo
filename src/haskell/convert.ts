@@ -1654,10 +1654,7 @@ function convertSigType(features: ConvertContext, node: Node): SigType {
     const typeNode = field(node, 'type');
     if (!typeNode) throw syntaxError(spanOf(node), '書き方に誤りがあります。');
     const inner = convertSigType(features, typeNode);
-    if (inner.context.length > 0) {
-      return { context: [...convertContext(features, node), ...inner.context], type: inner.type, span: spanOf(node) };
-    }
-    return { context: convertContext(features, node), type: inner.type, span: spanOf(node) };
+    return { context: [...convertContext(features, node), ...inner.context], type: inner.type, span: spanOf(node) };
   }
   return { context: [], type: convertQuantifiedType(features, node), span: spanOf(node) };
 }

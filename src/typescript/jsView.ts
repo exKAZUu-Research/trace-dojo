@@ -442,6 +442,7 @@ function unwrappedName(node: TreeNode): TreeNode | undefined {
   return inner.type === 'identifier' ? inner : undefined;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Directive, import and decorator order depend on the same walk of the source children.
 function generic(node: TreeNode, type: string, binder: Binder): ViewNode {
   const directives: Part[] = [];
   // An ECMAScript module's imports bind before its statements run, after any leading directive prologue.
