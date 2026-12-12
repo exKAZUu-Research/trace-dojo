@@ -7,6 +7,7 @@ import { javascriptTurtleCommands } from '../../../javascriptTurtleCommands';
 import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtleExercise';
 import { supportsRule } from '../../rules';
 import type { Candidate, GenerationInput, GenerationRule } from '../../types';
+import { conditionCandidates } from './conditions';
 
 export function generateJavaScriptExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('javascript', rule))) return;
@@ -30,11 +31,13 @@ function collectCandidates(source: string, rules: readonly GenerationRule[]): Ca
     if (selectors.has('assignmentOperator'))
       candidates.push(...operators(root, 'augmented_assignment_expression', ['+=', '-=', '*=', '/=', '%=']));
     if (selectors.has('variableReference')) candidates.push(...copies(root));
+    if (selectors.has('comparisonOperator') || selectors.has('logicalOperator'))
+      candidates.push(...conditionCandidates(root, rules));
     const declarations = rules.filter((rule) => rule.selector === 'declarationKeyword');
     if (declarations.length > 0) {
       const reassignedOnly = declarations.every((rule) => rule.context === 'reassignedVariable');
-      for (const scope of [root, ...root.descendantsOfType('statement_block')])
-        candidates.push(...declarationKeywords(scope, reassignedOnly));
+      const scopes = [root, ...root.descendantsOfType('statement_block')];
+      candidates.push(...scopes.flatMap((scope) => declarationKeywords(scope, reassignedOnly)));
     }
     return candidates;
   });

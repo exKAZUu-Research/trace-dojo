@@ -47,6 +47,10 @@ For the university Java courses, use the cumulative sets in `src/problems/catalo
 
 For JavaScript, `{ selector: 'declarationKeyword', context: 'reassignedVariable' }` selects the `let` keyword of a single initialized variable with a later assignment, compound assignment or update directly in the same block. Omitting the context also allows blanks on other single initialized declarations. A repair changes `let` to `const` and can produce the constant assignment TypeError. Grading still compares the final board and turtles, so another valid declaration such as `var` can also pass.
 
+In JavaScript, use `context: 'branchCondition'` for `if` and `else if` conditions, including guards for `break` and `continue`. The `comparisonOperator` rule swaps `===` with `!==`, `<` with `<=`, or `>` with `>=`. The `logicalOperator` rule swaps `&&` with `||`. Parentheses and `!` stay in place.
+
+Use `{ selector: 'comparisonOperator', context: 'loopCondition' }` for a single ordering comparison in a bounded `while` or `for` loop. Repairs preserve the comparison direction and the counter update. Choose inputs that reach the boundary, keep the counter advancing on every path that repeats, and leave room for one extra iteration on the board. Without a context, each rule covers all its supported conditions.
+
 The same rules apply to main assignments, practice and challenges for the same source and format. Keep fixed seeds on main items or use the course defaults. New challenges use random seeds.
 
 The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`. Selection and resource limits are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
