@@ -5,6 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter } from './convert';
+import { namedChildren } from './convertBase';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
 
@@ -244,16 +245,12 @@ function roslynErrorOf(root: Node, error: Node, tokens: Node[], inDeclaration: b
   // A whole declaration whose `;` is missing, as the field `int x` that tree-sitter wraps in an ERROR node of its own.
   if (children.length === 1 && children[0].endIndex === error.endIndex && children[0].type === 'variable_declaration')
     return { row: error.endPosition.row, message: MISSING_TOKENS[';'] };
-  const previous = previousLeafOf(root, error);
+  const previous = previousStatementEnd(root, error);
   const first = tokens[0] ?? error;
-  if (
-    previous &&
-    first.startPosition.row > previous.endPosition.row &&
-    (error.parent?.type.endsWith('_expression') || ancestorOfType(error, 'variable_declarator'))
-  ) {
-    return { row: previous.endPosition.row, message: inDeclaration ? MISSING_TOKENS[','] : MISSING_TOKENS[';'] };
-  }
-  if (previous && ancestorOfType(error, 'variable_declarator') && /^[\p{L}_]/u.test(first.text)) {
+  const declarator = ancestorOfType(error, 'variable_declarator');
+  const crossesLine = previous && first.startPosition.row > previous.endPosition.row;
+  const interrupted = crossesLine && (error.parent?.type.endsWith('_expression') || declarator);
+  if (previous && (interrupted || (declarator && /^[\p{L}_]/u.test(first.text)))) {
     return { row: previous.endPosition.row, message: inDeclaration ? MISSING_TOKENS[','] : MISSING_TOKENS[';'] };
   }
   const next = nextLeafOf(root, error);
@@ -294,7 +291,13 @@ function lastLeafOf(node: Node): Node {
   return leavesOf(node).at(-1) ?? node;
 }
 
-function previousLeafOf(root: Node, node: Node): Node | undefined {
+function previousStatementEnd(root: Node, node: Node): Node | undefined {
+  // A block containing a single unterminated call can become the callee of the following statement.
+  const callee = node.parent?.childForFieldName('function');
+  if (callee?.type === 'initializer_expression' && node.parent?.parent?.type === 'expression_statement') {
+    const calls = namedChildren(callee);
+    if (calls.length === 1 && calls[0].type === 'invocation_expression') return calls[0];
+  }
   return leavesOf(root).findLast((leaf) => leaf.endIndex <= node.startIndex && leaf.type !== 'comment');
 }
 
