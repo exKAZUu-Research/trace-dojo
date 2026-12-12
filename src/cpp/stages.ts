@@ -82,7 +82,7 @@ const UNSUPPORTED_NODES: Record<string, string> = {
   splice_type_specifier: 'リフレクション',
   co_await_expression: 'コルーチン（co_await・co_yield・co_return）',
   co_return_statement: 'コルーチン（co_await・co_yield・co_return）',
-  co_yield_statement: 'コルーチン（co_await・co_yield・co_return）',
+  co_yield_expression: 'コルーチン（co_await・co_yield・co_return）',
   module_declaration: 'モジュール（module・import・export）',
   export_declaration: 'モジュール（module・import・export）',
   import_declaration: 'モジュール（module・import・export）',
