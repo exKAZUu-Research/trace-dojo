@@ -265,12 +265,8 @@ function isoWeek(value: DateTime): { year: number; week: number } {
   const weekday = (date.getUTCDay() + 6) % 7;
   date.setUTCDate(date.getUTCDate() - weekday + 3);
   const year = date.getUTCFullYear();
-  const firstThursday = new Date(Date.UTC(year, 0, 4));
-  const week =
-    1 +
-    Math.round(
-      (date.getTime() - firstThursday.getTime()) / 86_400_000 / 7 - (((firstThursday.getUTCDay() + 6) % 7) - 3) / 7
-    );
+  // The Thursday of a date's ISO week lies in the ISO year, whose first week holds its first Thursday.
+  const week = Math.floor((date.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 / 7) + 1;
   return { year, week };
 }
 
