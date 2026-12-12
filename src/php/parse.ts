@@ -145,14 +145,25 @@ function locatePhpErrors(
   }
   for (const error of errors) {
     if (diagnostics[0].row !== error.startPosition.row) continue;
-    const reserved = /^(?:<\?php\s+)?const\s+(null|true|false)\s*=/i.exec(error.text);
-    if (reserved) return [{ row: error.startPosition.row, message: `Cannot redeclare constant '${reserved[1]}'` }];
-    const diagnostic = reservedClassSyntax(error) ?? recoveredTraitModifier(root, error) ?? recoveredMatchError(error);
+    const diagnostic =
+      reservedConstantError(error) ??
+      reservedClassSyntax(error) ??
+      recoveredTraitModifier(root, error) ??
+      recoveredMatchError(error);
     if (diagnostic) return [diagnostic];
     const shifted = shiftPhpTagError(error, diagnostics);
     if (shifted) return shifted;
   }
   return diagnostics;
+}
+
+function reservedConstantError(error: Node): SourceDiagnostic | undefined {
+  const [keyword, name] = error.children.filter((child) => child.type !== 'comment' && child.type !== 'php_tag');
+  if (keyword?.type !== 'const' || !name || !/^(null|true|false)$/i.test(name.text)) return undefined;
+  let last = name;
+  while (last.nextSibling?.type === 'comment') last = last.nextSibling;
+  if (!/^\s*=/.test(error.text.slice(last.endIndex - error.startIndex))) return undefined;
+  return { row: name.startPosition.row, message: `Cannot redeclare constant '${name.text}'` };
 }
 
 /** A change to the source that lets the grammar parse valid PHP it does not know, keeping every offset. */
