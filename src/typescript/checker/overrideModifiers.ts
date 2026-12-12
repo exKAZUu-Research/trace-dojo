@@ -35,12 +35,21 @@ const modifierKinds = new Set([
   'static',
 ]);
 
+const laterModifiers: Record<string, string[]> = {
+  accessibility_modifier: ['override_modifier', 'static', 'accessor', 'readonly', 'async', 'abstract'],
+  static: ['readonly', 'async', 'accessor', 'override_modifier'],
+  override_modifier: ['readonly', 'accessor', 'async'],
+  abstract: ['override_modifier', 'accessor'],
+};
+
 function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): void {
   const seen = new Map<string, string>();
   for (const token of member.children) {
     if (token.id === name.id) break;
     if (!modifierKinds.has(token.type)) continue;
     if (seen.has(token.type)) c.error(token, `修飾子 '${token.text}' が重複しています。`);
+    const misplaced = laterModifiers[token.type]?.find((kind) => seen.has(kind));
+    if (misplaced) c.error(token, `'${token.text}' 修飾子は '${seen.get(misplaced)}' 修飾子より前に書いてください。`);
     seen.set(token.type, token.text);
     if (!allowsModifier(member, token.type)) c.error(token, `'${token.text}' 修飾子はここでは使用できません。`);
   }
