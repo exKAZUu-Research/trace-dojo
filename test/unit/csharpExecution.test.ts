@@ -236,3 +236,9 @@ catch (ArgumentException ex) { Console.WriteLine(ex.ParamName); }`;
     stdout: '5,4\nMake([with(2)()])\n',
   });
 });
+
+test('enum storage preserves wide values and rejects competing underlying types', () => {
+  const program = 'Console.WriteLine((long)E.High);\nenum E : long { High = 1L << 40 }';
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '1099511627776\n' });
+  expect(executeProgram('csharp', program.replace(': long', ': long : int')).kind).toBe('compileError');
+});

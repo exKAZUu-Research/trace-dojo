@@ -313,12 +313,14 @@ export class Converter extends ExpressionConverter {
           ? 'struct'
           : 'class'
         : (node.type.replace('_declaration', '') as TypeDeclaration['typeKind']);
+    const children = namedChildren(node);
+    const { name, enumUnderlyingType } = this.typeHeader(node, children);
     const declaration: TypeDeclaration = {
       kind: 'type',
       typeKind,
       isRecord: node.type === 'record_declaration',
       modifiers: this.convertModifiers(node),
-      name: requiredField(node, 'name').text,
+      name: name.text,
       typeParameters: [],
       constraints: [],
       primaryParameters: undefined,
@@ -326,13 +328,12 @@ export class Converter extends ExpressionConverter {
       baseArguments: undefined,
       members: [],
       enumMembers: [],
-      enumUnderlyingType: undefined,
+      enumUnderlyingType,
       delegateReturnType: undefined,
       delegateParameters: [],
       endRow: node.endPosition.row,
-      ...positionOf(requiredField(node, 'name')),
+      ...positionOf(name),
     };
-    const children = namedChildren(node);
     this.validateTypeHeader(children);
     for (const child of children) {
       switch (child.type) {
@@ -370,6 +371,37 @@ export class Converter extends ExpressionConverter {
     return declaration;
   }
 
+  private typeHeader(node: Node, children: Node[]): { name: Node; enumUnderlyingType?: TypeNode } {
+    if (node.type !== 'enum_declaration') return { name: requiredField(node, 'name') };
+    const header = children.find((child) => child.type === 'enum_header');
+    if (!header) throw new CompileError([{ row: node.startPosition.row, message: 'CS1001: 識別子がありません' }]);
+    const tokens = childrenOf(header);
+    const directive = [...children, ...tokens].find((child) => child.type.startsWith('preproc_'));
+    if (directive) unsupported(directive, 'プリプロセッサ ディレクティブ（`#if` など）');
+    const [name, colon, type, ...path] = tokens;
+    if (hasToken(node, ':') || (colon && (colon.type !== ':' || !type || type.type === ':')))
+      throw new CompileError([{ row: header.endPosition.row, message: 'CS1031: 型が必要です' }]);
+    return { name, enumUnderlyingType: type ? this.convertEnumUnderlyingType(type, path) : undefined };
+  }
+
+  private convertEnumUnderlyingType(type: Node, path: Node[]): TypeNode {
+    let enumUnderlyingType = this.convertType(type);
+    for (let i = 0; i < path.length; i += 2) {
+      const separator = path[i];
+      if (separator.type === '::') unsupported(separator, '`global::` などの別名で修飾した名前');
+      if (separator.type !== '.' || path[i + 1]?.type !== 'identifier')
+        throw new CompileError([{ row: separator.startPosition.row, message: 'CS1514: { が必要です' }]);
+      enumUnderlyingType = {
+        kind: 'qualifiedType',
+        left: enumUnderlyingType,
+        name: path[i + 1].text,
+        typeArgs: undefined,
+        ...positionOf(type),
+      };
+    }
+    return enumUnderlyingType;
+  }
+
   private validateTypeHeader(children: Node[]): void {
     const parts = ['type_parameter_list', 'parameter_list', 'base_list', 'type_parameter_constraints_clause'];
     let next = 0;
@@ -382,14 +414,7 @@ export class Converter extends ExpressionConverter {
   }
 
   private convertBaseList(node: Node, declaration: TypeDeclaration): void {
-    const bases = namedChildren(node);
-    if (declaration.typeKind === 'enum') {
-      if (bases.length !== 1)
-        throw new CompileError([{ row: (bases[1] ?? node).startPosition.row, message: 'CS1514: { が必要です' }]);
-      declaration.enumUnderlyingType = this.convertType(bases[0]);
-      return;
-    }
-    for (const child of bases) {
+    for (const child of namedChildren(node)) {
       if (child.type === 'primary_constructor_base_type') {
         declaration.bases.push(this.convertType(requiredField(child, 'type')));
         declaration.baseArguments = this.convertArguments(namedChildren(child)[1]);
