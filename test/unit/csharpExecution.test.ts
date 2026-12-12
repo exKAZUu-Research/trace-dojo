@@ -228,10 +228,11 @@ test('a C# 14 collection preserves calls named with and their source text', () =
   const program = `System.Func<int> with(int n) => () => n + 1;
 int[] values = [with(4)(), with(2)() + 1];
 Console.WriteLine(string.Join(",", values));
-try { ArgumentException.ThrowIfNullOrEmpty(with(2)() == 3 ? "" : "ok"); }
+string Make(int[] inputs) => inputs[0] == 3 ? "" : "ok";
+try { ArgumentException.ThrowIfNullOrEmpty(Make([with(2)()])); }
 catch (ArgumentException ex) { Console.WriteLine(ex.ParamName); }`;
   expect(executeProgram('csharp', program)).toMatchObject({
     kind: 'executed',
-    stdout: '5,4\nwith(2)() == 3 ? "" : "ok"\n',
+    stdout: '5,4\nMake([with(2)()])\n',
   });
 });
