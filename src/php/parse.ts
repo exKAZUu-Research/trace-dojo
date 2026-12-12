@@ -145,36 +145,12 @@ function locatePhpErrors(
   }
   for (const error of errors) {
     if (diagnostics[0].row !== error.startPosition.row) continue;
-    const diagnostic =
-      reservedConstantError(root, error) ??
-      reservedClassSyntax(error) ??
-      recoveredTraitModifier(root, error) ??
-      recoveredMatchError(error);
+    const diagnostic = reservedClassSyntax(error) ?? recoveredTraitModifier(root, error) ?? recoveredMatchError(error);
     if (diagnostic) return [diagnostic];
     const shifted = shiftPhpTagError(error, diagnostics);
     if (shifted) return shifted;
   }
   return diagnostics;
-}
-
-function reservedConstantError(root: Node, error: Node): SourceDiagnostic | undefined {
-  const [keyword, name] = error.children.filter((child) => child.type !== 'comment' && child.type !== 'php_tag');
-  if (keyword?.type !== 'const' || !name || !/^(null|true|false)$/i.test(name.text)) return undefined;
-  const source = root.text;
-  const offset = name.startIndex - root.startIndex;
-  const probe = parser.parse(
-    source.slice(0, offset) + '_'.repeat(name.text.length) + source.slice(offset + name.text.length)
-  );
-  if (!probe) return undefined;
-  try {
-    const declaration = probe.rootNode
-      .descendantsOfType('const_declaration')
-      .find((node) => node.startIndex === keyword.startIndex - root.startIndex);
-    if (!declaration || declaration.hasError) return undefined;
-    return { row: name.startPosition.row, message: `Cannot redeclare constant '${name.text}'` };
-  } finally {
-    probe.delete();
-  }
 }
 
 /** A change to the source that lets the grammar parse valid PHP it does not know, keeping every offset. */
