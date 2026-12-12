@@ -172,12 +172,12 @@ export function parseInterval(text: string): Interval | undefined {
     const unitName = tokens[index + 1]?.replace(/s$/, '');
     const unit = unitName === undefined ? undefined : INTERVAL_UNITS[unitName];
     if (!/^[+-]?\d+(\.\d+)?$/.test(token) || !unit) return undefined;
+    if (!Number.isInteger(amount) && unit.seconds === 0) throw unsupported('日以上の単位の小数を含む期間');
     index++;
     interval.months += amount * unit.months;
     interval.days += amount * unit.days;
     interval.seconds += amount * unit.seconds;
   }
-  if (!Number.isInteger(interval.months) || !Number.isInteger(interval.days)) return undefined;
   return interval;
 }
 
