@@ -175,13 +175,15 @@ function plural(count: number, unit: string, many: string): string {
 /** An interval in PostgreSQL's default output style. */
 export function intervalText({ months, days, seconds }: Interval): string {
   const parts: string[] = [];
+  // A positive field right after a negative one shows its sign, as PostgreSQL writes `-1 days +01:00:00`.
+  const signOf = (value: number): string => (value < 0 ? '-' : value > 0 && parts.at(-1)?.startsWith('-') ? '+' : '');
   const years = Math.trunc(months / 12);
   const restMonths = months % 12;
   if (years !== 0) parts.push(plural(years, 'year', 'years'));
   if (restMonths !== 0) parts.push(plural(restMonths, 'mon', 'mons'));
-  if (days !== 0) parts.push(plural(days, 'day', 'days'));
+  if (days !== 0) parts.push(`${signOf(days) === '+' ? '+' : ''}${plural(days, 'day', 'days')}`);
   if (seconds !== 0 || parts.length === 0) {
-    const sign = seconds < 0 ? '-' : '';
+    const sign = signOf(seconds);
     const total = Math.abs(seconds);
     const whole = Math.floor(total);
     const fraction = total - whole > 0 ? new SqlDecimal(total - whole).toFixed(6).slice(1).replace(/0+$/, '') : '';
