@@ -1501,6 +1501,19 @@ test('a tag definition can typedef its own type without a second base type', () 
   });
 });
 
+test('a nonleading typedef preserves array declarators and respects local name shadowing', () => {
+  const source = `#include <stdio.h>
+typedef int A;
+A typedef B[2];
+int main(void) {
+  const B typedef Pair;
+  Pair p = {7, 8};
+  printf("%d", p[1]);
+}`;
+  expect(executeProgram('c', source)).toMatchObject({ kind: 'executed', stdout: '8' });
+  expect(executeProgram('c', source.replace('const B', 'int B = 0; const B')).kind).toBe('compileError');
+});
+
 test('typedef specifiers retain every type word across storage-class specifiers', () => {
   expect(
     executeProgram(

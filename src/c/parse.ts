@@ -10,7 +10,7 @@ import { tokenize } from './lexer';
 import { lookupHeader, TURTLE_HEADER } from './library/headers';
 import { preprocess } from './preprocessor';
 import { cSyntaxDiagnostics, CSyntaxError } from './syntaxDiagnostics';
-import type { TypeScope } from './syntaxTokens';
+import { normalizeAliasTypedefs, type TypeScope } from './syntaxTokens';
 
 const parser = await loadParser('@willbooster/tree-sitter-c/tree-sitter-c.wasm');
 
@@ -47,7 +47,7 @@ class ReparseRequired extends Error {
 // code-gauge-allow functionCognitiveComplexity -- Conversion and syntax recovery share the same source, scopes, and bounded reparse loop.
 function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: readonly string[]): TranslationUnit {
   const budget = new ExecutionBudget();
-  let current = text;
+  let current = normalizeAliasTypedefs(text, budget);
   for (;;) {
     budget.spend(current.length);
     try {
@@ -73,7 +73,6 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
         },
         {
           locateErrors: (root, errors) => {
-            if (current.includes('typedef')) normalizeTypedefs(current, root, budget);
             if (errors.length === 0) return errors;
             const scopes = resolveValueTypes(current, root, headers, budget);
             return cSyntaxDiagnostics(parser, current, root, errors, { headerTypes: typedefNames, typeScopes: scopes });
@@ -85,32 +84,6 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
       current = error.source;
     }
   }
-}
-
-// Before a nonleading typedef the grammar can mistake an existing type alias for a macro specifier.
-function normalizeTypedefs(text: string, root: Node, budget: ExecutionBudget): void {
-  let start = 0;
-  const parts: string[] = [];
-  for (const name of root.descendantsOfType(['identifier', 'type_identifier', 'typedef'])) {
-    if (name.text !== 'typedef') continue;
-    const type = typeBeforeTypedef(name);
-    if (!type || type.startIndex < start || type.startIndex >= name.startIndex) continue;
-    parts.push(text.slice(start, type.startIndex), 'typedef ', text.slice(type.startIndex, name.startIndex));
-    start = name.endIndex;
-  }
-  if (start === 0) return;
-  budget.spend(text.length);
-  throw new ReparseRequired(parts.join('') + text.slice(start));
-}
-
-function typeBeforeTypedef(name: Node): Node | undefined {
-  let specifier = name;
-  while (specifier.parent?.startIndex === name.startIndex) specifier = specifier.parent;
-  const declaration = specifier.parent;
-  if (declaration?.type !== 'declaration' && declaration?.type !== 'type_definition') return undefined;
-  let before = specifier.previousSibling;
-  while (before?.type === 'type_qualifier' || before?.type === 'comment') before = before.previousSibling;
-  return before?.type === 'type_identifier' || before?.type === 'macro_specifier' ? before : undefined;
 }
 
 function resolveValueTypes(
