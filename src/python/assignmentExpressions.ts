@@ -37,7 +37,7 @@ function augmentedTarget(error: Node, operator: Node): Node | undefined {
     container.children.some((child) => child.type === ',' && child.startIndex < operator.startIndex)
   )
     return container;
-  let target = container;
+  let target = container.type === 'expression_statement' ? (container.firstNamedChild ?? container) : container;
   while (target.endIndex > operator.startIndex && target.firstNamedChild) target = target.firstNamedChild;
   return target.endIndex <= operator.startIndex && INVALID_TARGETS.has(target.type) ? target : undefined;
 }

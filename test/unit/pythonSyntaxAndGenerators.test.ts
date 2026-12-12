@@ -168,3 +168,14 @@ assert b == 6`;
   const trace = traceProgram('python', program, program);
   expect(trace.traceItems.map(({ line }) => line)).toEqual([0, 4, 5, 2, 6]);
 });
+
+test('augmented assignment errors identify the whole invalid target regardless of line endings and RHS', () => {
+  for (const target of ['a, b', '(a, b)', '[a, b]']) {
+    for (const value of ['1', '1\n', '[1]\n']) {
+      expect(executeProgram('python', `def f():\n    ${target} += ${value}`)).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [{ row: 1, message: expect.stringContaining(target) }],
+      });
+    }
+  }
+});
