@@ -3,7 +3,10 @@ import { defineLecture, mainItemsFor } from '../../../../courses/manifest';
 import { problems } from './problems';
 
 const { regular, fillInBlank, bugFix } = mainItemsFor(problems);
-const challenges = ['longLine', 'retrace', 'halfTurn', 'backwardTurn', 'rectangle'] as const;
+const basic = ['longLine', 'retrace', 'halfTurn'] as const;
+const applied = ['backwardTurn', 'reverseCorner', 'offsetPath', 'retraceBranch'] as const;
+const advanced = ['rectangle', 'crossing', 'twoPaths'] as const;
+const challenges = [...basic, ...applied, ...advanced];
 
 export const movement = defineLecture({
   id: 'movement',

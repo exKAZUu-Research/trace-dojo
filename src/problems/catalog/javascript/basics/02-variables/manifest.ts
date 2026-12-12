@@ -3,7 +3,10 @@ import { defineLecture, mainItemsFor } from '../../../../courses/manifest';
 import { problems } from './problems';
 
 const { regular, fillInBlank, bugFix } = mainItemsFor(problems);
-const challenges = ['exchange', 'combine', 'product', 'brackets', 'double'] as const;
+const basic = ['combine', 'product', 'double'] as const;
+const applied = ['brackets', 'exchange', 'savedValue', 'linkedUpdates'] as const;
+const advanced = ['pairedPositions', 'groupedUpdates', 'coordinateSwap'] as const;
+const challenges = [...basic, ...applied, ...advanced];
 
 export const variables = defineLecture({
   id: 'variables',

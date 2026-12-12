@@ -30,7 +30,7 @@ test.each(['movement', 'variables'])('%s teaches each skill before asking for ed
   for (const entry of main) {
     const { program, selectors, format, id } = entry;
     const attempt = entry.seed ?? seed;
-    const model = await checkTrace(program, attempt, lectureId);
+    const model = await checkTrace(program, attempt, lectureId, 'main');
     if (format === 'regular') continue;
     const exercise = await instantiateMainExercise({
       kind: 'main',
@@ -108,32 +108,49 @@ test.each(['movement', 'variables'])('%s offers playable extra challenges in eve
   assert.isDefined(lecture);
   const assigned = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!.program);
   const bank = new Set(lecture.challenge.regular.map((id) => getRegularProgram(id, 'challenge')));
-  expect(bank.size).toBe(5);
+  expect(bank.size).toBe(10);
   for (const format of formats) {
     expect(getExerciseCandidates(courseId, lectureId, 'practice', format)).toEqual([]);
     const ids = getExerciseCandidates(courseId, lectureId, 'challenge', format);
-    expect(ids).toHaveLength(5);
+    expect(ids).toHaveLength(10);
     const programs = new Set<string>();
     for (const id of ids) {
       const program = getRegularProgram(id, 'challenge');
       assert.isDefined(program, id);
       expect(assigned).not.toContain(program);
       programs.add(program);
-      const model = await checkTrace(program, placeholderSeed(seed), lectureId);
+      const model = await checkTrace(
+        program,
+        format === 'regular' ? seed : placeholderSeed(seed),
+        lectureId,
+        'challenge'
+      );
       if (format === 'regular') continue;
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, id);
-      await checkEdit(exercise, model, format, lectureId);
+      await checkEdit(exercise, model, format, lectureId, id === 'javascriptBasics-savedValue');
     }
     expect(programs).toEqual(bank);
   }
 });
 
-async function checkTrace(program: string, attempt: string, lectureId: string): Promise<string> {
+async function checkTrace(
+  program: string,
+  attempt: string,
+  lectureId: string,
+  mode: 'main' | 'challenge'
+): Promise<string> {
   const model = await instantiateTemplate(nodeRunner, program, attempt, getCourseLanguage(courseId));
   expect(model.uncaughtException, program).toBeUndefined();
-  expect(model.finalTurtles, program).toMatchObject([{ color: '#' }]);
   const steps = model.traceItems.slice(1);
+  if (mode === 'main') expect(model.finalTurtles, program).toHaveLength(1);
+  else {
+    expect(model.finalTurtles.length, program).toBeGreaterThan(0);
+    expect(steps.length, program).toBeLessThanOrEqual(15);
+  }
+  for (const { turtles } of steps) {
+    for (const turtle of turtles) expect(turtle.color, program).toBe('#');
+  }
   expect(steps.length, program).toBeGreaterThan(1);
   expect(new Set(steps.map(({ line }) => line)).size, program).toBe(steps.length);
   if (lectureId === 'movement') {
