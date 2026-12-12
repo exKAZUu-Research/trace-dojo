@@ -136,18 +136,14 @@ function checkDocComments(root: Node): void {
 }
 
 function checkDeclarationDoc(node: Node, parent: Node): void {
-  if (
-    parent.type === 'parameter' &&
-    parent.children.some((part) => !isComment(part) && part.endIndex > part.startIndex)
-  )
-    return;
   let next = node.nextNamedSibling;
   while (next && isComment(next)) next = next.nextNamedSibling;
   if (CONTAINER_TYPES.has(parent.type)) {
     const message = docTargetError(next?.type);
     if (message) fail(node, message);
     if (next && DOCUMENTED_TYPES.has(next.type)) return;
-  } else if (parent.type === 'error_set_declaration' && next?.type === 'identifier') return;
+  } else if (parent.type === 'parameters' && next?.type === 'parameter') return;
+  else if (parent.type === 'error_set_declaration' && next?.type === 'identifier') return;
   fail(node, DOC_PLACEMENT_ERROR);
 }
 
@@ -280,8 +276,7 @@ function parameters(node: Node): Parameter[] {
   const result: Parameter[] = [];
   for (const child of node.namedChildren) {
     if (child.type !== 'parameter') continue;
-    const first = child.children.find((part) => !isComment(part)) as Node;
-    const span = { ...spanOf(first), endRow: child.endPosition.row };
+    const span = spanOf(child);
     if (hasToken(child, '...')) {
       result.push({ ...span, name: '_', isComptime: false, isNoalias: false, isVarargs: true });
       continue;
