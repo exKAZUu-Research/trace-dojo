@@ -841,8 +841,11 @@ function derivingStrategy(features: ConvertContext, node: Node): { strategy?: De
   return { strategy };
 }
 
-/** The multiplicity of LinearTypes' arrow: `%1` or `⊸` (no modifier), `%Many`, `%One`, or a variable. */
-function convertMultiplicity(node: Node | null | undefined): Multiplicity {
+function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | undefined {
+  const node = field(fn, 'multiplicity');
+  if (!node && field(fn, 'arrow')?.type !== '⊸') return undefined;
+  if (!features.allows('linearTypes'))
+    throw syntaxError(spanOf(fn), '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
   if (!node) return { kind: 'one' };
   const inner = namedChildren(node)[0];
   const text = inner?.text.trim() ?? '';
@@ -1351,6 +1354,8 @@ function convertConstructor(features: ConvertContext, node: Node): ConDecl {
   };
 }
 
+// code-gauge-allow functionNcss -- Both constructor syntaxes share the existential binders, context and result.
+// code-gauge-allow functionCognitiveComplexity -- Each constructor field contributes to the same ordered type and strictness lists.
 function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[] {
   const forallNode = field(node, 'forall');
   const contextNode = field(node, 'context');
@@ -1377,7 +1382,8 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
   } else {
     let current = typeNode.type === 'prefix' ? required(typeNode, 'type') : typeNode;
     // A constructor's fields are linear, so an arrow of a multiplicity separates them like any other.
-    while (current.type === 'function' || current.type === 'linear_function') {
+    while (current.type === 'function') {
+      arrowMultiplicity(features, current);
       const parameter = required(current, 'parameter');
       bangs.push(fieldBang(parameter));
       fieldTypes.push(convertFieldType(features, parameter));
@@ -1774,26 +1780,14 @@ function convertType(features: ConvertContext, node: Node): TypeExpr {
       return { kind: 'tapp', fn: convertType(features, constructor), arg: convertType(features, argument), span };
     }
     case 'function': {
+      const multiplicity = arrowMultiplicity(features, node);
       const parameter = required(node, 'parameter');
       const result = required(node, 'result');
       return {
         kind: 'tfun',
         from: convertQuantifiedType(features, parameter),
         to: convertQuantifiedType(features, result),
-        span,
-      };
-    }
-    case 'linear_function': {
-      if (!features.allows('linearTypes')) {
-        throw syntaxError(span, '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
-      }
-      const parameter = required(node, 'parameter');
-      const result = required(node, 'result');
-      return {
-        kind: 'tfun',
-        from: convertQuantifiedType(features, parameter),
-        to: convertQuantifiedType(features, result),
-        multiplicity: convertMultiplicity(field(node, 'multiplicity')),
+        multiplicity,
         span,
       };
     }

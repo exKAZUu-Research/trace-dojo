@@ -186,3 +186,11 @@ test('integer-to-Float conversion rounds once at Float precision', () => {
       '[1.8014399e16,1.8014399e16,1.80144e16,-1.80144e16,1.80144e16,1.8014403e16,1.8014403e16,0.0,1.0,Infinity]\n(1.80144e16,-1.80144e16)\n',
   });
 });
+
+test.each(['%1 ->', '⊸'])('a linear argument of %s cannot be duplicated', (arrow) => {
+  const program = `{-# LANGUAGE LinearTypes, UnicodeSyntax #-}
+double :: Int ${arrow} Int
+double n = n + n
+main = print (double 3)`;
+  expect(executeProgram('haskell', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
+});
