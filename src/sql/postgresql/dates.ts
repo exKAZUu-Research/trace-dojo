@@ -553,10 +553,18 @@ function parseByFormat(text: string, format: string): DateTime {
   return value;
 }
 
+function refuseInterval(kind: SqlType['kind'] | undefined, name: string): void {
+  if (kind === INTERVAL_KIND) throw unsupported(`${name} で期間（interval）から値を取り出すこと`);
+}
+
 function strict(
   minArguments: number,
   maxArguments: number,
-  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue,
+  call: (
+    args: Exclude<SqlValue, null>[],
+    context: FunctionContext,
+    kinds: readonly (SqlType['kind'] | undefined)[]
+  ) => SqlValue,
   resultKind?: SqlType['kind']
 ): ScalarFunction {
   return {
@@ -564,9 +572,9 @@ function strict(
     minArguments,
     maxArguments,
     resultKind,
-    call: (thunks, context) => {
+    call: (thunks, context, kinds) => {
       const args = thunks.map((thunk) => thunk());
-      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context) : null;
+      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context, kinds) : null;
     },
   };
 }
@@ -585,11 +593,15 @@ const currentTimestamp = strict(0, 0, (_args, context) => `${context.now}+00`, '
 
 /** PostgreSQL's functions of dates, timestamps and intervals. */
 export const postgresqlDateFunctions: SqlFunctions = {
-  EXTRACT: strict(2, 2, ([field, value]) => {
+  EXTRACT: strict(2, 2, ([field, value], _context, kinds) => {
+    refuseInterval(kinds[1], 'EXTRACT');
     const result = fieldOf(fieldName(field), readDateTime(value), isDateValue(value));
     return new SqlDecimal(result);
   }),
-  DATE_PART: strict(2, 2, ([field, value]) => fieldOf(fieldName(field), readDateTime(value), false)),
+  DATE_PART: strict(2, 2, ([field, value], _context, kinds) => {
+    refuseInterval(kinds[1], 'DATE_PART');
+    return fieldOf(fieldName(field), readDateTime(value), false);
+  }),
   DATE_TRUNC: strict(
     2,
     2,
