@@ -12,15 +12,27 @@ export function recoveredAssignmentError(node: Node): { node: Node; message: str
       return { node, message: STARRED_TARGET_ERROR };
     return undefined;
   }
+  const augmented = /^(?:\*\*|\/\/|<<|>>|[-+*/%@&|^])=$/;
+  const invalidTargets = new Set(['tuple', 'list', 'list_splat_pattern', 'call']);
+  if (augmented.test(node.firstChild?.type ?? '')) {
+    const previous = node.previousSibling;
+    if (
+      previous?.type === 'expression_statement' &&
+      previous.endPosition.row === node.startPosition.row &&
+      (previous.children.some((child) => child.type === ',') ||
+        invalidTargets.has(previous.firstNamedChild?.type ?? ''))
+    )
+      return { node: previous, message: augmentedTargetError(previous.text) };
+  }
   const operator = node.lastChild;
-  if (!operator || !/^(?:\*\*|\/\/|<<|>>|[-+*/%@&|^])=$/.test(operator.type)) return undefined;
+  if (!operator || !augmented.test(operator.type)) return undefined;
   const statement = node.parent;
   if (statement?.type === 'expression_statement' && node.previousSibling?.type === ',') {
     const target = statement.text.slice(0, operator.startIndex - statement.startIndex).trimEnd();
     return { node: statement, message: augmentedTargetError(target) };
   }
   const target = node.firstNamedChild;
-  if (!target || !['tuple', 'list', 'list_splat_pattern', 'call'].includes(target.type)) return undefined;
+  if (!target || !invalidTargets.has(target.type)) return undefined;
   return { node: target, message: augmentedTargetError(target.text) };
 }
 
