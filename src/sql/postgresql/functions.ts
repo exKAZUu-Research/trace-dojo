@@ -229,7 +229,8 @@ function regex(pattern: string, flags: string, global = false): RegExp {
   if (/[^ig]/.test(flags)) throw unsupported(`正規表現のフラグ「${flags}」`);
   if (/\[\[:|\\[mMyY]|\(\?[#:=!]/.test(pattern)) throw unsupported('この正規表現の書き方');
   try {
-    return new RegExp(unicodeEscapes(pattern), `u${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
+    // `s`: PostgreSQL's `.` matches a newline unless newline-sensitive matching is asked for.
+    return new RegExp(unicodeEscapes(pattern), `us${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
   } catch {
     throw new SqlRuntimeError(`正規表現「${pattern}」に誤りがあります。`);
   }
