@@ -196,7 +196,7 @@ main = print (double 3)`;
 });
 
 test('promoted arrow multiplicities distinguish qualified imports from local constructors', () => {
-  const program = `{-# LANGUAGE GADTs, LinearTypes, DataKinds #-}
+  const program = `{-# LANGUAGE GADTs, LinearTypes, NoDataKinds #-}
 import qualified GHC.Exts as Exts
 data Flag = One
 data Box where

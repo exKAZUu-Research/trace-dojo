@@ -855,6 +855,9 @@ function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | u
   let inner = namedChildren(node)[0];
   while (inner?.type === 'parens' && !isUnboxedTuple(inner)) inner = required(inner, 'type');
   if (inner.text === '1') return { kind: 'one' };
+  const promoted = inner.type === 'promoted' && namedChildren(inner)[0];
+  if (promoted && (promoted.type === 'constructor' || promoted.type === 'qualified'))
+    return { kind: 'named', name: qualifiedName(promoted).name, promoted: true };
   const type = convertType(features, inner);
   if (type.kind === 'tvar') return { kind: 'var', name: type.name, span: type.span };
   if (type.kind === 'tcon' || type.kind === 'tpromoted')
