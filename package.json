@@ -93,7 +93,7 @@
     "@willbooster/tree-sitter-typescript": "47.0.0",
     "@willbooster/tree-sitter-zig": "23.0.0",
     "@willbooster/wb": "24.3.5",
-    "@willbooster/web-tree-sitter": "33.4.0",
+    "@willbooster/web-tree-sitter": "34.0.0",
     "at-decorators": "7.1.6",
     "bcryptjs": "3.0.3",
     "codemirror": "6.0.2",
