@@ -294,6 +294,13 @@ export class Database {
     this.tables = new Map(state.tables);
     this.views = new Map(state.views);
     this.indexes = new Map(state.indexes);
-    this.lastNumbers = new Map(state.lastNumbers);
+    const lastNumbers = new Map(state.lastNumbers);
+    // A number that a `sequence` column gave stays used after `ROLLBACK`, as a sequence's numbers do.
+    for (const [key, number] of this.lastNumbers) {
+      if (this.tables.get(key)?.schema.columns.some((column) => column.autoIncrement?.next === 'sequence')) {
+        lastNumbers.set(key, number);
+      }
+    }
+    this.lastNumbers = lastNumbers;
   }
 }
