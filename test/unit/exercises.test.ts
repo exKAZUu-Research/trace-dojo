@@ -16,10 +16,13 @@ import { z } from 'zod';
 import { problemSessions, problemSubmissions, users } from '../../db/schema';
 import type { db as databaseClient } from '../../src/infrastructures/database';
 import type { BackendRouter } from '../../src/infrastructures/trpcBackend/routers';
+import type { ConfiguredLectureIds } from '../../src/problems/courses/manifest';
+import type * as Registry from '../../src/problems/courses/registeredCourses';
 import { fillBlanks } from '../../src/problems/fillInBlank/blanks';
 import type { FillInBlankVerdict } from '../../src/problems/fillInBlank/grade';
 import { placeholderSeed } from '../../src/problems/generation/instantiate';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
+import type { Selector } from '../../src/problems/generation/types';
 import { blankPrograms } from '../fixtures/blankPrograms';
 import type { instantiateProblem as instantiateProblemType } from '../helpers/blankProblem';
 import type { StoredProblem } from '../helpers/browserSide';
@@ -49,7 +52,42 @@ vi.mock('../../src/contexts/AuthContext', () => ({
     selector({ currentUserId: auth.userId }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
-type ChallengeMap = Record<string, string[][]>;
+const testCatalog = vi.hoisted(() => ({ selectors: [] as Selector[] }));
+vi.mock('../../src/problems/courses/registeredCourses', async (original) => {
+  const { bindCourses } = await original<typeof Registry>();
+  const { blankPrograms } = await import('../fixtures/blankPrograms');
+  const extras = Object.fromEntries(
+    Object.entries(blankPrograms).map(([id, source]) => [
+      id,
+      { title: id, program: source.replaceAll(/@\[([\s\S]*?)\]@/g, '$1').trim() },
+    ])
+  );
+  return {
+    bindCourses: (config: ConfiguredLectureIds) =>
+      bindCourses(config).map((course) => {
+        if (course.id !== 'test') return course;
+        const [lecture] = course.lectures;
+        return {
+          ...course,
+          lectures: [
+            {
+              ...lecture,
+              problems: { ...lecture.problems, ...extras },
+              main: lecture.main.slice(0, 1),
+              selectors: testCatalog.selectors,
+            },
+            {
+              id: config.test?.[1],
+              problems: { other: extras.fillInBlank1 },
+              selectors: testCatalog.selectors,
+              main: [],
+              challenge: { fillInBlank: ['other'] },
+            },
+          ],
+        };
+      }),
+  };
+});
 interface Location {
   courseId: string;
   lectureId: string;
@@ -78,10 +116,13 @@ let caller: BrowserSideCaller;
 let serverCaller: Record<string, (input: object) => Promise<unknown>>;
 let runtimeCaller: { mutation: (procedure: string, input: object) => Promise<unknown> };
 let instantiateProblem: typeof instantiateProblemType;
-let challengeMap: ChallengeMap;
-let originalChallengeTestLectures: string[][] | undefined;
-let regularMap: ChallengeMap;
-let originalRegularTestLectures: string[][] | undefined;
+let challenge: { regular: string[]; fillInBlank: string[]; bugFix: string[] };
+let regularMap: Record<string, string[][]>;
+
+function offerGenerated(...ids: string[]): void {
+  challenge.fillInBlank = ids;
+  challenge.bugFix = ids;
+}
 
 beforeAll(async () => {
   mkdirSync('.tmp', { recursive: true });
@@ -91,12 +132,9 @@ beforeAll(async () => {
   vi.stubEnv('DATABASE_URL', `file:${path}`);
   vi.stubEnv(
     'NEXT_PUBLIC_COURSE_ID_TO_LECTURE_IDS_JSON',
-    JSON.stringify({ test: ['test', 'other'], other: ['test'], tuBeginner1: ['lecture1'], tuBeginner2: ['lecture1'] })
+    JSON.stringify({ test: ['test', 'other'], tuBeginner1: ['lecture1', 'test'], tuBeginner2: ['lecture1'] })
   );
   ({ instantiateProblem } = await import('../helpers/blankProblem'));
-  const { problemIdToProgram } = await import('../../src/problems/problemData');
-  for (const [id, source] of Object.entries(blankPrograms))
-    problemIdToProgram[id] = source.replaceAll(/@\[([\s\S]*?)\]@/g, '$1').trim();
   const { withBrowserSide } = await import('../helpers/browserSide');
   ({ db } = await import('../../src/infrastructures/database'));
   migrate(db, { migrationsFolder: 'drizzle' });
@@ -130,17 +168,12 @@ beforeAll(async () => {
     {},
     { get: (_, procedure: string) => (input: Record<string, unknown>) => invoke(procedure, input) }
   ) as BrowserSideCaller;
-  const problemData = (await import('../../src/problems/problemData')) as unknown as {
-    courseIdToLectureIndexToExerciseProblemIds?: ChallengeMap;
-    courseIdToLectureIndexToProblemIds: ChallengeMap;
-  };
-  challengeMap = problemData.courseIdToLectureIndexToExerciseProblemIds ?? {};
-  originalChallengeTestLectures = challengeMap.test;
+  const problemData = await import('../../src/problems/problemData');
+  challenge = problemData.getLecture('test', 'test')!.challenge;
   regularMap = problemData.courseIdToLectureIndexToProblemIds;
-  originalRegularTestLectures = regularMap.test;
 });
 
-beforeEach(async () => {
+beforeEach(() => {
   // Learning-period visibility is evaluated per request, so a test must not straddle a period boundary.
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
   auth.userId = 'student';
@@ -153,21 +186,13 @@ beforeEach(async () => {
       { id: 'other', displayName: 'Other' },
     ])
     .run();
-  const { generationPolicies } = await import('../../src/problems/courses/generationPolicies');
-  generationPolicies.test = [
-    ['for', 'call', 'literal', 'variableDeclaration'],
-    ['for', 'call', 'literal', 'variableDeclaration'],
-  ];
-  challengeMap.test = [['fillInBlank2'], ['fillInBlank1']];
-  regularMap.test = [['test1'], ['test2']];
+  testCatalog.selectors.splice(0, testCatalog.selectors.length, 'for', 'call', 'literal', 'variableDeclaration');
+  offerGenerated('fillInBlank2');
+  challenge.regular = ['test1'];
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  if (originalChallengeTestLectures) challengeMap.test = originalChallengeTestLectures;
-  else delete challengeMap.test;
-  if (originalRegularTestLectures) regularMap.test = originalRegularTestLectures;
-  else delete regularMap.test;
 });
 
 afterAll(() => {
@@ -255,7 +280,7 @@ test('uses explicit challenge membership and distinguishes empty and invalid con
   const exercise = await start();
   expect(exercise.problemId).toBe('fillInBlank2');
   sqlite.exec('DELETE FROM ExerciseSession');
-  challengeMap.test = [[]];
+  offerGenerated();
   await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
   await expect(caller.startExercise({ courseId: 'missing', lectureId: 'test' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -263,15 +288,15 @@ test('uses explicit challenge membership and distinguishes empty and invalid con
   await expect(caller.startExercise({ courseId: 'test', lectureId: 'missing' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
-  challengeMap.test = [['notRegistered']];
+  offerGenerated('notRegistered');
   await expect(caller.startExercise(locationOnly())).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
-  challengeMap.test = [['test1']];
+  offerGenerated('test1');
   await expect(caller.startExercise(locationOnly())).resolves.toMatchObject({ problemId: 'test1' });
   sqlite.exec('DELETE FROM ExerciseSession');
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(0);
-  challengeMap.test = [['fillInBlank2']];
+  offerGenerated('fillInBlank2');
   expect(await start()).toMatchObject({ problemId: 'fillInBlank2', completed: false });
 });
 
@@ -411,14 +436,14 @@ test('keeps a completed session visible when Next configuration fails and create
   expect(completed).toMatchObject({ sessionId: exercise.sessionId, completed: true });
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(1);
 
-  challengeMap.test = [['fillInBlank2', 'notRegistered'], ['fillInBlank1']];
+  offerGenerated('fillInBlank2', 'notRegistered');
   await expect(caller.nextExercise({ ...locationOnly(), sessionId: exercise.sessionId })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
   expect(await start()).toEqual(completed);
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(1);
 
-  challengeMap.test = [['fillInBlank2'], ['fillInBlank1']];
+  offerGenerated('fillInBlank2');
   const successor = await caller.nextExercise({
     ...locationOnly(),
     sessionId: exercise.sessionId,
@@ -428,7 +453,7 @@ test('keeps a completed session visible when Next configuration fails and create
 });
 
 test('avoids the immediately previous candidate but keeps completed candidates eligible', async () => {
-  challengeMap.test = [['fillInBlank1', 'fillInBlank2']];
+  offerGenerated('fillInBlank1', 'fillInBlank2');
   const first = await start();
   expect(
     await caller.submitExercise(await submission(first.sessionId, await modelAnswers(first.sessionId)))
@@ -490,12 +515,12 @@ test('creates and resumes regular and blank sessions independently', async () =>
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(2);
 });
 
-test('derives regular candidates from normal membership without blank fallback', async () => {
-  regularMap.test = [[]];
+test('uses only the regular challenge selection without blank fallback', async () => {
+  challenge.regular = [];
   await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'regular' })).resolves.toEqual({
     status: 'noProblems',
   });
-  regularMap.test = [['notRegistered']];
+  challenge.regular = ['notRegistered'];
   await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'regular' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
@@ -710,7 +735,7 @@ test('authorizes regular format and location and keeps Next in regular execution
   expect(exerciseRows()).toEqual(before);
 
   const completed = await submitRegular(regular, 'complete', true);
-  regularMap.test = [['test1', 'test2']];
+  challenge.regular = ['test1', 'test2'];
   const next = await regularCaller().nextExercise({
     ...locationOnly(),
     sessionId: completed.sessionId,
@@ -937,6 +962,48 @@ test('practice resumes independently, repeats through step mode, and leaves over
     ...Array.from({ length: current.traceItemIndex }, () => ({ status: 'correct' })),
   ]);
   expect(normalRows()).toEqual(gradedBefore);
+});
+
+test('reopening an assignment resumes its saved step and seed until completion', async () => {
+  const { default: problemPage } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/page');
+  const route = problemPage as unknown as (props: {
+    params: Promise<Location & { problemId: string }>;
+  }) => Promise<ReactNode>;
+  const page = z.object({
+    props: z.object({
+      initialProblemSession: z.object({
+        id: z.number(),
+        problemVariablesSeed: z.string().min(1),
+        problemType: z.string(),
+        traceItemIndex: z.number(),
+      }),
+    }),
+  });
+  const open = async (courseId: string): Promise<z.infer<typeof page>['props']['initialProblemSession']> => {
+    const result = await route({ params: Promise.resolve({ courseId, lectureId: 'lecture1', problemId: 'straight' }) });
+    return page.parse(result).props.initialProblemSession;
+  };
+  const first = await open('tuBeginner1');
+  await caller.updateProblemSession({ id: first.id, problemType: 'step', traceItemIndex: 1 });
+  const before = normalRows();
+  await expect(open('tuBeginner2')).rejects.toThrow('NEXT_NOT_FOUND');
+  expect(await open('tuBeginner1')).toEqual({ ...first, problemType: 'step', traceItemIndex: 1 });
+  expect(normalRows()).toEqual(before);
+  await caller.createProblemSubmission({
+    sessionId: first.id,
+    problemType: 'step',
+    traceItemIndex: 1,
+    isCorrect: true,
+    isCompleted: true,
+    incrementalElapsedMilliseconds: 100,
+  });
+  vi.setSystemTime(Date.now() + 1);
+  const fresh = await open('tuBeginner1');
+  expect(fresh).toMatchObject({ problemType: 'executionResult', traceItemIndex: 0 });
+  expect(fresh.id).not.toBe(first.id);
+  expect(fresh.problemVariablesSeed).not.toBe(first.problemVariablesSeed);
+  expect(normalRows().sessions).toHaveLength(2);
 });
 
 test('normal URLs reject practice and foreign membership before inserting, and rendered graded progress survives practice completion', async () => {
@@ -1516,7 +1583,7 @@ test('explicit End validates ownership and unfinished state without changing his
 test('explicit End succeeds without candidate generation after failed Next and refresh recovery', async () => {
   const first = await start();
   await completeFormat(first, 'fillInBlank');
-  challengeMap.test = [['notRegistered']];
+  offerGenerated('notRegistered');
   await expect(nextFormat(first, 'fillInBlank')).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
@@ -1525,7 +1592,7 @@ test('explicit End succeeds without candidate generation after failed Next and r
   const ended = exerciseRows();
   await expect(start()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
   expect(exerciseRows()).toEqual(ended);
-  challengeMap.test = [['fillInBlank2']];
+  offerGenerated('fillInBlank2');
   const fresh = await start();
   expect(fresh.sessionId).not.toBe(first.sessionId);
 });
@@ -1580,7 +1647,7 @@ test('explicit End refuses expired sessions and preserves unfinished step resume
 });
 
 test('explicit End reentry avoids the preceding candidate when alternatives exist', async () => {
-  challengeMap.test = [['fillInBlank1', 'fillInBlank2']];
+  offerGenerated('fillInBlank1', 'fillInBlank2');
   const first = await start();
   await completeFormat(first, 'fillInBlank');
   await endExercise(first.sessionId, 'fillInBlank');
@@ -1590,7 +1657,7 @@ test('explicit End reentry avoids the preceding candidate when alternatives exis
 });
 
 test('bugFix API accepts the format and reports an empty configuration', async () => {
-  challengeMap.test = [[]];
+  offerGenerated();
   await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'bugFix' })).resolves.toEqual({
     status: 'noProblems',
   });
@@ -1606,11 +1673,8 @@ const catalogEntrySchema = z.object({
   finalTurtles: z.array(z.object({ x: z.number(), y: z.number(), color: z.string(), dir: z.string() })),
 });
 
-const selectBugFixture = async (
-  kind: 'logical' | 'syntax'
-): Promise<z.infer<typeof catalogEntrySchema> & { id: string }> => {
-  const { generationPolicies } = await import('../../src/problems/courses/generationPolicies');
-  generationPolicies.test = kind === 'syntax' ? [['construction'], ['construction']] : [['literal'], ['literal']];
+const selectBugFixture = (kind: 'logical' | 'syntax'): z.infer<typeof catalogEntrySchema> & { id: string } => {
+  testCatalog.selectors.splice(0, testCatalog.selectors.length, kind === 'syntax' ? 'construction' : 'literal');
   const id = kind === 'syntax' ? 'multiObject1Blank' : 'fillInBlank1';
   const correctProgram = blankPrograms[id].replaceAll(/@\[([\s\S]*?)\]@/g, '$1').trim();
   const generated = generateJavaExercise({
@@ -1620,7 +1684,7 @@ const selectBugFixture = async (
     bugKind: kind,
     seed: 'fixture',
   })!;
-  challengeMap.test = [[id], ['fillInBlank2']];
+  offerGenerated(id);
   return { id, ...generated, starterProgram: generated.displayProgram, problemFormat: 'bugFix' };
 };
 const startBug = async (): Promise<Exercise> =>
@@ -1638,7 +1702,7 @@ test.each(['logical', 'syntax'] as const)(
   'bugFix generated with %s fixture policy is retryable and exact full-source repair completes only its own session',
 
   async (kind) => {
-    const fixture = await selectBugFixture(kind);
+    const fixture = selectBugFixture(kind);
     const normal = db
       .insert(problemSessions)
       .values({
@@ -1715,7 +1779,7 @@ test.each(['logical', 'syntax'] as const)(
 );
 
 test('bugFix rejects wrong ownership, location, format and expired attempts without changing history', async () => {
-  const fixture = await selectBugFixture('logical');
+  const fixture = selectBugFixture('logical');
   const bug = await startBug();
   const blank = await start();
   const before = exerciseRows();
@@ -1724,7 +1788,7 @@ test('bugFix rejects wrong ownership, location, format and expired attempts with
     code: 'UNAUTHORIZED',
   });
   auth.userId = 'student';
-  for (const extra of [{ lectureId: 'other' }, { courseId: 'other' }, { problemFormat: 'fillInBlank' }]) {
+  for (const extra of [{ lectureId: 'other' }, { courseId: 'tuBeginner1' }, { problemFormat: 'fillInBlank' }]) {
     await expect(submitBug(bug.sessionId, fixture.correctProgram, extra)).rejects.toMatchObject({
       code: 'UNAUTHORIZED',
     });

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
 import { Heading, HStack, Link, Text, VStack } from '@/infrastructures/useClient/chakra';
 import type { CourseId, ProblemId } from '@/problems/problemData';
-import { courseIdToLectureIds, courseIdToName, problemIdToName } from '@/problems/problemData';
+import { courseIdToName, getLectureTitle, problemIdToName } from '@/problems/problemData';
 
 type Props = {
   courseId: CourseId;
@@ -14,7 +14,6 @@ type Props = {
 } & ({ problemId: ProblemId; title?: never } | { title: string; problemId?: never });
 
 export const ProblemPageHeader: React.FC<Props> = ({ courseId, lectureId, problemId, title, actions }) => {
-  const lectureIndex = courseIdToLectureIds[courseId].indexOf(lectureId);
   return (
     <VStack align="stretch" spacing={1}>
       <HStack spacing={2}>
@@ -28,7 +27,7 @@ export const ProblemPageHeader: React.FC<Props> = ({ courseId, lectureId, proble
           fontWeight="bold"
           href={`/courses/${courseId}/lectures/${lectureId}`}
         >
-          第{lectureIndex + 1}回
+          {getLectureTitle(courseId, lectureId)}
         </Link>
       </HStack>
       <HStack justify="space-between" spacing={2}>

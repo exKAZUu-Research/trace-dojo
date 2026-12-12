@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { problemSessions, users } from '../../db/schema';
 import type { db as databaseClient } from '../../src/infrastructures/database';
 import type { BackendRouter } from '../../src/infrastructures/trpcBackend/routers';
+import type { sourcesById } from '../../src/problems/courses/mainEntries';
 import type { finishGeneration as FinishGeneration } from '../helpers/finishGeneration';
 let finishGeneration: typeof FinishGeneration;
 import type { instantiateProblem as InstantiateProblem } from '../helpers/nodeProblems';
@@ -45,10 +46,21 @@ const generating = { generatesInBrowser: true } as const;
 let directory: string;
 let db: typeof databaseClient;
 let caller: ReturnType<BackendRouter['createCaller']>;
-let configured: Record<string, string[][]>;
-let saved: string[][];
-let sources: Record<string, string>;
-let originalSource: string;
+let candidates: { fillInBlank: string[]; bugFix: string[] };
+let sources: typeof sourcesById;
+let originalSource: ReturnType<typeof sources.get>;
+
+function offerGenerated(...ids: string[]): void {
+  candidates.fillInBlank = ids;
+  candidates.bugFix = ids;
+}
+
+async function loadCatalog(): Promise<void> {
+  const catalog = await import('../../src/problems/courses/mainEntries');
+  candidates = catalog.getLecture(location.courseId, location.lectureId)!.challenge;
+  sources = catalog.sourcesById;
+  originalSource = sources.get('test1');
+}
 
 async function start(input: Parameters<typeof caller.startExercise>[0]): Promise<unknown> {
   return await finishGeneration(caller.startExercise, { ...generating, ...input });
@@ -76,11 +88,7 @@ beforeAll(async () => {
     resHeaders: new Headers(),
     info: {} as never,
   });
-  const data = await import('../../src/problems/problemData');
-  configured = data.courseIdToLectureIndexToExerciseProblemIds;
-  saved = configured.tuBeginner1;
-  sources = data.problemIdToProgram;
-  originalSource = sources.test1;
+  await loadCatalog();
 }, 60_000);
 beforeEach(() => {
   db.$client.exec(
@@ -93,13 +101,12 @@ beforeEach(() => {
     ])
     .run();
   auth.userId = 'generated-student';
-  configured.tuBeginner1 = [['test1']];
+  offerGenerated('test1');
 });
 afterEach(() => {
-  sources.test1 = originalSource;
+  if (originalSource) sources.set('test1', originalSource);
 });
 afterAll(() => {
-  if (configured) configured.tuBeginner1 = saved;
   db?.$client.close();
   if (directory) rmSync(directory, { recursive: true, force: true });
   vi.unstubAllEnvs();
@@ -120,11 +127,9 @@ test.each(['fillInBlank', 'bugFix'] as const)(
     vi.resetModules();
     ({ db } = await import('../../src/infrastructures/database'));
     ({ finishGeneration } = await import('../helpers/finishGeneration'));
-    const catalog = await import('../../src/problems/problemData');
-    configured = catalog.courseIdToLectureIndexToExerciseProblemIds;
-    sources = catalog.problemIdToProgram;
-    configured.tuBeginner1 = [[]];
-    delete sources.test1;
+    await loadCatalog();
+    offerGenerated();
+    sources.delete('test1');
     const { backendRouter } = await import('../../src/infrastructures/trpcBackend/routers');
     caller = backendRouter.createCaller({
       req: new Request('http://localhost', { headers: { Cookie: 'sAccessToken=test' } }),
@@ -191,10 +196,10 @@ test('retired fixed sessions are retained as history but never regenerated or su
 });
 
 test('unsuccessful source is skipped and complete exhaustion inserts no session', async () => {
-  configured.tuBeginner1 = [['exception2']];
+  offerGenerated('exception2');
   expect(await start({ ...location, problemFormat: 'fillInBlank' })).toEqual({ status: 'noProblems' });
   expect(db.$client.prepare('SELECT * FROM ExerciseSession').all()).toHaveLength(0);
-  configured.tuBeginner1 = [['exception2', 'test1']];
+  offerGenerated('exception2', 'test1');
   expect(await start({ ...location, problemFormat: 'fillInBlank' })).toMatchObject({
     problemId: 'test1',
   });
@@ -246,8 +251,8 @@ test('Next replays a saved successor after its source is no longer selectable', 
     code: model.displayProgramTemplate,
   });
   const second = displaySchema.parse(await next({ ...format, sessionId: first.sessionId }));
-  configured.tuBeginner1 = [[]];
-  delete sources.test1;
+  offerGenerated();
+  sources.delete('test1');
   expect(await next({ ...format, sessionId: first.sessionId })).toEqual(second);
 });
 

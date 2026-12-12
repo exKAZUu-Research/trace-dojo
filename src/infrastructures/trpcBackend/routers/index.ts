@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
-import { getProblemProgram } from '@/problems/problemData';
+import { getMainEntry } from '@/problems/problemData';
 import { isTraceProblemType } from '@/types';
 
 import { problemSessions, problemSubmissions } from '../../../../db/schema';
@@ -39,7 +39,10 @@ export const backendRouter = router({
         where: { id, userId: ctx.session.superTokensUserId, ...getLearningPeriodFilter() },
       });
       if (!ownedSession) throw new TRPCError({ code: 'NOT_FOUND' });
-      if (!getProblemProgram(ownedSession.problemId) || !isTraceProblemType(ownedSession.problemType))
+      if (
+        !getMainEntry(ownedSession.courseId, ownedSession.lectureId, ownedSession.problemId) ||
+        !isTraceProblemType(ownedSession.problemType)
+      )
         throw new TRPCError({ code: 'BAD_REQUEST' });
       const start = getLearningPeriodFilter().createdAt?.gte;
       const problemSession = db
@@ -89,7 +92,10 @@ export const backendRouter = router({
         if (!session) throw new TRPCError({ code: 'NOT_FOUND' });
         if (session.userId !== ctx.session.superTokensUserId) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
-        if (!getProblemProgram(session.problemId) || !isTraceProblemType(session.problemType))
+        if (
+          !getMainEntry(session.courseId, session.lectureId, session.problemId) ||
+          !isTraceProblemType(session.problemType)
+        )
           throw new TRPCError({ code: 'BAD_REQUEST' });
 
         const updatedSession = tx

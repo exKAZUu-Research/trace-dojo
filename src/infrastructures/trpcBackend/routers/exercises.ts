@@ -5,8 +5,8 @@ import { and, asc, desc, eq, gt, gte, isNotNull, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
-import { challengeBases } from '@/problems/catalog/java/definitions';
 import { getExerciseCandidates } from '@/problems/courses/exerciseCandidates';
+import { coursesById, getLecture, getRegularProgram } from '@/problems/courses/mainEntries';
 import { extractBlanks } from '@/problems/fillInBlank/blanks';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
@@ -14,8 +14,6 @@ import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
 import { type Confirmation, confirmationSchema, type GenerationOffer } from '@/problems/generation/offer';
 import { generatedProblemSchema } from '@/problems/generation/snapshot';
 import type { ChallengeFormat as JavaChallengeFormat } from '@/problems/generation/types';
-import { practiceIdToDefinition } from '@/problems/practice/definitions';
-import { type CourseId, courseIdToLectureIds, getProblemProgram, isManifestCourse } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
 
 import { type ExerciseSession, exerciseSessions, exerciseSubmissions } from '../../../../db/schema';
@@ -295,12 +293,10 @@ const serialize = async <T>(key: string, action: () => T | Promise<T>): Promise<
     if (queues.get(key) === queued) queues.delete(key);
   }
 };
-const checkedLecture = (courseId: string, lectureId: string): void => {
-  if (
-    !Object.hasOwn(courseIdToLectureIds, courseId) ||
-    !courseIdToLectureIds[courseId as CourseId]?.includes(lectureId)
-  )
-    throw new TRPCError({ code: 'NOT_FOUND' });
+const checkedLecture = (courseId: string, lectureId: string): number => {
+  const lecture = getLecture(courseId, lectureId);
+  if (!lecture) throw new TRPCError({ code: 'NOT_FOUND' });
+  return lecture.index;
 };
 const periodStart = (at = new Date()): Date | undefined => getLearningPeriodFilter(at).createdAt?.gte;
 const validateRegularState = (session: ExerciseSession): void => {
@@ -335,14 +331,14 @@ const ownedSession = (
     throw new TRPCError({ code: 'UNAUTHORIZED' });
   // CONFLICT makes an open page reload, and Start then replaces the session with a current problem.
   if (
-    (mode === 'practice' || isManifestCourse(courseId)) &&
+    (mode === 'practice' || coursesById.get(courseId)?.challengeAccess === 'currentList') &&
     !getExerciseCandidates(courseId, lectureId, mode, format).includes(session.problemId)
   )
     throw new TRPCError({ code: 'CONFLICT', message: 'Session problem is outside its configured bank' });
   if (format === 'regular') {
     validateRegularState(session);
     // Fails closed when the stored problem does not belong to the session's mode, e.g. a practice ID in a challenge.
-    regularProgramTemplate(session.problemId, mode, courseId);
+    regularProgramTemplate(session.problemId, mode);
   }
   return session;
 };
@@ -352,9 +348,11 @@ const resumableProblem = (
   format: ProblemFormat,
   mode: LearningMode
 ): ((row: ExerciseSession) => boolean) => {
-  if (format !== 'regular' && !isManifestCourse(courseId)) return (row) => row.generatedProblem !== null;
-  // Regular exercise banks resume only their current problems, except for the checking course.
-  if (courseId === 'test' && mode === 'challenge') return () => true;
+  const course = coursesById.get(courseId);
+  if (mode === 'challenge' && course?.challengeAccess === 'savedProgramOrSnapshot') {
+    if (format !== 'regular') return (row) => row.generatedProblem !== null;
+    if (course.regularChallengeResume === 'availableProgram') return () => true;
+  }
   const candidates = new Set(getExerciseCandidates(courseId, lectureId, mode, format));
   return (row) => candidates.has(row.problemId) && (format === 'regular' || row.generatedProblem !== null);
 };
@@ -404,7 +402,7 @@ const createFromCandidates = (
       ticket,
       predecessor,
       courseId,
-      lectureIndex: courseIdToLectureIds[courseId as CourseId].indexOf(lectureId),
+      lectureIndex: checkedLecture(courseId, lectureId),
       format,
     };
   }
@@ -417,7 +415,7 @@ const createFromCandidates = (
     throw new TRPCError({ code: 'CONFLICT' });
   const problemId = confirmation?.problemId ?? candidates[Math.floor(Math.random() * candidates.length)];
   // Look up before inserting: a session whose problem does not exist would be resumed and fail forever.
-  if (format === 'regular') regularProgramTemplate(problemId, mode, courseId);
+  if (format === 'regular') regularProgramTemplate(problemId, mode);
 
   const row = db
     .insert(exerciseSessions)
@@ -437,13 +435,8 @@ const createFromCandidates = (
     .get();
   return toDisplay(row, format);
 };
-const regularProgramTemplate = (problemId: string, mode: LearningMode, courseId: string): string => {
-  const template =
-    mode === 'practice' && !isManifestCourse(courseId)
-      ? Object.hasOwn(practiceIdToDefinition, problemId)
-        ? practiceIdToDefinition[problemId].program
-        : undefined
-      : (challengeBases.find(({ id }) => id === problemId)?.java ?? getProblemProgram(problemId));
+const regularProgramTemplate = (problemId: string, mode: LearningMode): string => {
+  const template = getRegularProgram(problemId, mode);
   if (!template || extractBlanks(template).answers.length > 0)
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `Invalid regular problem: ${problemId}` });
   return template;
@@ -470,7 +463,7 @@ const toDisplay = (row: ExerciseSession, format: ProblemFormat): ExerciseDisplay
     validateRegularState(row);
     return {
       ...toRegularState(row),
-      programTemplate: regularProgramTemplate(row.problemId, row.learningMode as LearningMode, row.courseId),
+      programTemplate: regularProgramTemplate(row.problemId, row.learningMode as LearningMode),
     };
   }
   return {

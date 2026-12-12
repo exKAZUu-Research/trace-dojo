@@ -1,14 +1,25 @@
-## Correct programs
+## Course and lecture manifests
 
-Define ordinary Java source templates in `src/problems/catalog/java/regular.ts`. Register each name and its lecture membership in `src/problems/courses/definitions.ts`.
+Each course under `src/problems/catalog/java/` has a `manifest.ts` that imports lectures in teaching order. Keep the configured lecture ID at its original array index. The slot also determines deadlines, generation selectors and visit history. A missing ID leaves the slot visible in the course with no handout link. Course and lecture together identify a route because courses can share lecture IDs.
 
-A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed; the upper bound is exclusive. The Java interpreter under `src/java/` executes the instantiated source to produce its trace. Source programs do not need a trailing `.trim()` call.
+Each numbered lecture directory has two files.
 
-The challenge bank for the two Java beginner courses lives in `src/problems/catalog/java/tuBeginner1/` and `tuBeginner2/`. Each lecture file defines correct programs with an ID, title, course, lecture index, and Java source. All three challenge formats draw exclusively from the corresponding lecture's bank.
+- In `problems.ts`, give each problem a local key, title and program. Preserve the exact program text, including whitespace. A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed.
+- In `manifest.ts`, use `defineLecture` to select problems by local key. Declare `main` in display order and choose ordered `practice` and `challenge` lists independently for each format. Omitted lists are empty. Set `selectors` to the concepts taught so far.
+
+The resolver prefixes each key with the course's `problemIdPrefix` to produce a globally unique source ID. The main item helpers from `mainItemsFor(problems)` accept a key and optional `{ id, seed }`. An explicit ID is the full public exercise ID. Otherwise the resolver appends a hyphen and the format to the source ID. Only a regular item may reuse its own source ID. Preserve public IDs because existing URLs, sessions and grades depend on them.
+
+The Java courses use `publishedRegularFor(problems)` to publish each ordinary assignment under its key and show its original title. A new assignment attempt gets its own seed. Reopening an unfinished attempt keeps its seed and trace position. An explicit item seed is fixed across attempts.
+
+## Practice and challenges
+
+The universities share the same dedicated challenge list across all three formats within each lecture. The checking course uses its main sources for challenges. Practice has a separate list of ordinary tracing problems.
+
+For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Practice-only sources and templates with blanks cannot supply a regular challenge. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
 
 ## Generated exercises
 
-Configure candidate selectors per course and lecture in `src/problems/courses/generationPolicies.ts`. The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`; selection and resource-limit contracts are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
+The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`. Selection and resource limits are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
 
 Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs without a turtle at the end cannot serve as generated exercises, because grading compares only the final board and turtles. Neither can programs that fail compilation, exceed execution limits, or terminate with an uncaught exception. Of the latter, only programs that intentionally end with an uncaught exception can still serve as ordinary tracing problems; compilation failures and execution-limit failures cannot be traced.
 
