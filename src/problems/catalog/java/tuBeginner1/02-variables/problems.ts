@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   square1: {
@@ -229,6 +230,7 @@ public class Main {
   ),
 
   challengeI2SnapshotCoordinates: {
+    generation: generation.variables,
     title: '写してから変える座標',
     program: `public class Main {
     public static void main(String[] args) {
@@ -246,6 +248,7 @@ public class Main {
 }`,
   },
   challengeI2CoordinateExchange: {
+    generation: generation.variables,
     title: '座標を入れ替える',
     program: `public class Main {
     public static void main(String[] args) {
@@ -263,6 +266,7 @@ public class Main {
 }`,
   },
   challengeI2OverwrittenCandidate: {
+    generation: generation.variables,
     title: '残された候補',
     program: `public class Main {
     public static void main(String[] args) {
@@ -280,6 +284,7 @@ public class Main {
 }`,
   },
   challengeI2RemainderSplit: {
+    generation: generation.variables,
     title: '商と余りの座標',
     program: `public class Main {
     public static void main(String[] args) {
@@ -297,6 +302,7 @@ public class Main {
 }`,
   },
   challengeI2ConstructionSnapshot: {
+    generation: generation.variables,
     title: '作った後の座標',
     program: `public class Main {
     public static void main(String[] args) {
@@ -314,6 +320,7 @@ public class Main {
 }`,
   },
   challengeI2DependencyDiamond: {
+    generation: generation.variables,
     title: '合流する計算',
     program: `public class Main {
     public static void main(String[] args) {
@@ -331,6 +338,7 @@ public class Main {
 }`,
   },
   challengeI2SequentialAssignment: {
+    generation: generation.variables,
     title: '順に代入する座標',
     program: `public class Main {
     public static void main(String[] args) {
@@ -348,6 +356,7 @@ public class Main {
 }`,
   },
   challengeI2DivisionTiming: {
+    generation: generation.variables,
     title: '割る順番',
     program: `public class Main {
     public static void main(String[] args) {
@@ -365,6 +374,7 @@ public class Main {
 }`,
   },
   challengeI2CompoundDependency: {
+    generation: generation.variables,
     title: '更新した値を使う',
     program: `public class Main {
     public static void main(String[] args) {
@@ -382,6 +392,7 @@ public class Main {
 }`,
   },
   challengeI2RetainedHistory: {
+    generation: generation.variables,
     title: '戻した値と保存した値',
     program: `public class Main {
     public static void main(String[] args) {

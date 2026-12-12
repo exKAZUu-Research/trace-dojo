@@ -1,19 +1,16 @@
 import { Random } from '../../app/utils/random';
-import { getGenerationTemplate, selectorsFor } from '../courses/generationPolicies';
+import { getGenerationTemplate } from '../courses/generationPolicies';
 import { generateJavaExercise } from './languages/java/generate';
 import { type GeneratedProblemSnapshot, snapshotOf } from './snapshot';
-import type { ChallengeFormat, MainGenerationInput, Selector } from './types';
+import type { ChallengeFormat, GenerationRule, MainGenerationInput } from './types';
 
 export function instantiateGeneratedChallenge(
   problemId: string,
   seed: string,
-  format: ChallengeFormat,
-  courseId: string,
-  lectureIndex: number
+  format: ChallengeFormat
 ): ReturnType<typeof generateJavaExercise> {
-  const template = getGenerationTemplate(problemId);
-  if (!template) throw new Error(`Unknown source problem: ${problemId}`);
-  return generateJavaTemplate(template, seed, format, selectorsFor(courseId, lectureIndex), placeholderSeed(seed));
+  const { program, selectors } = getGenerationTemplate(problemId, format);
+  return generateJavaTemplate(program, seed, format, selectors, placeholderSeed(seed));
 }
 
 export function instantiateMainExercise(input: MainGenerationInput): GeneratedProblemSnapshot | undefined {
@@ -26,7 +23,7 @@ function generateJavaTemplate(
   template: string,
   seed: string,
   format: ChallengeFormat,
-  selectors: readonly Selector[],
+  selectors: readonly GenerationRule[],
   numberSeed = seed
 ): ReturnType<typeof generateJavaExercise> {
   const random = new Random(numberSeed);

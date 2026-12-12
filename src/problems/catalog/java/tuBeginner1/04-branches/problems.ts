@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   doubleLoop1: {
@@ -210,6 +211,7 @@ public class Main {
   ),
 
   challengeI4InnerCountdown: {
+    generation: generation.branches,
     title: '内側で数え直す',
     program: `public class Main {
     public static void main(String[] args) {
@@ -225,6 +227,7 @@ public class Main {
 }`,
   },
   challengeI4EmptyInnerPass: {
+    generation: generation.branches,
     title: '空の内側ループ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -240,6 +243,7 @@ public class Main {
 }`,
   },
   challengeI4GridAccumulator: {
+    generation: generation.branches,
     title: '二重ループの合計',
     program: `public class Main {
     public static void main(String[] args) {
@@ -257,6 +261,7 @@ public class Main {
 }`,
   },
   challengeI4InnerAlternation: {
+    generation: generation.branches,
     title: '内側の番号で分ける',
     program: `public class Main {
     public static void main(String[] args) {
@@ -275,6 +280,7 @@ public class Main {
 }`,
   },
   challengeI4DependentStart: {
+    generation: generation.branches,
     title: '外側から始まる番号',
     program: `public class Main {
     public static void main(String[] args) {
@@ -290,6 +296,7 @@ public class Main {
 }`,
   },
   challengeI4UpdatedCondition: {
+    generation: generation.branches,
     title: '更新してから判定',
     program: `public class Main {
     public static void main(String[] args) {
@@ -307,6 +314,7 @@ public class Main {
 }`,
   },
   challengeI4IndependentConditions: {
+    generation: generation.branches,
     title: '二つの判定',
     program: `public class Main {
     public static void main(String[] args) {
@@ -325,6 +333,7 @@ public class Main {
 }`,
   },
   challengeI4NestedConditions: {
+    generation: generation.branches,
     title: '内側まで進む判定',
     program: `public class Main {
     public static void main(String[] args) {
@@ -343,6 +352,7 @@ public class Main {
 }`,
   },
   challengeI4BranchAssignment: {
+    generation: generation.branches,
     title: '分岐で変わる値',
     program: `public class Main {
     public static void main(String[] args) {
@@ -362,6 +372,7 @@ public class Main {
 }`,
   },
   challengeI4LaggedState: {
+    generation: generation.branches,
     title: '一つ前の値で判定',
     program: `public class Main {
     public static void main(String[] args) {

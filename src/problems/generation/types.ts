@@ -24,7 +24,11 @@ export type Selector =
   | 'continue'
   | 'modifier';
 export type ChallengeFormat = 'fillInBlank' | 'bugFix';
-export type BugKind = 'logical' | 'syntax';
+export interface GenerationRule {
+  selector: Selector;
+  context?: 'reassignedVariable';
+}
+export type GenerationRules = readonly [GenerationRule, ...GenerationRule[]];
 export interface ChallengeTarget {
   finalBoard: string;
   finalTurtles: TurtleTrace[];
@@ -38,26 +42,28 @@ export interface Candidate {
 }
 export interface GenerationInput {
   source: string;
-  selectors: readonly Selector[];
+  selectors: readonly GenerationRule[];
   format: ChallengeFormat;
   seed: string;
-  bugKind?: BugKind;
 }
 export interface GeneratedExercise<T> {
   correctProgram: string;
   displayProgram: string;
   answer?: string;
   range: { start: number; end: number };
-  bugKind?: BugKind;
   target: T;
 }
-export type Evaluation<T> = { kind: 'success'; target: T } | { kind: 'compileError' | 'invalid' | 'timeout' };
+export interface EvaluationFailure {
+  kind: 'compileError' | 'invalid' | 'timeout';
+}
+export type Evaluation<T> = { kind: 'success'; target: T } | EvaluationFailure;
 
 /** Adapters own syntax and execution. Shared generation never receives parser nodes or language-specific types. */
 export interface GenerationAdapter<T> {
   canonicalize: (source: string) => string;
-  collect: (source: string, selectors: readonly Selector[]) => Candidate[];
+  collect: (source: string, selectors: readonly GenerationRule[]) => Candidate[];
   evaluate: (source: string) => Evaluation<T>;
+  acceptsRepairFailure: (failure: EvaluationFailure, original: string, replacement: string) => boolean;
   equals: (left: T, right: T) => boolean;
   /** Whether some edit of a source could change this final state, so that grading against it tests the learner. */
   isJudgeable: (target: T) => boolean;
@@ -68,6 +74,6 @@ export interface MainGenerationInput {
   language: 'java' | 'javascript';
   programTemplate: string;
   format: ChallengeFormat;
-  selectors: readonly Selector[];
+  selectors: readonly GenerationRule[];
   seed: string;
 }

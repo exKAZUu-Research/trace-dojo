@@ -12,7 +12,7 @@ import { type ProblemJob, runProblemJob } from '../helpers/problemJobs';
 const JOBS_PER_MESSAGE = 100;
 
 describe.each(browserEngines)('%s', (engine) => {
-  test('ordinary Java entries use their template, seed and lecture selectors in the generation worker', async () => {
+  test('ordinary Java entries use their template, seed and source selectors in the generation worker', async () => {
     const programTemplate = `public class Main {
     public static void main(String[] args) {
         Turtle t = new Turtle(<1-3>, 2);
@@ -34,7 +34,7 @@ describe.each(browserEngines)('%s', (engine) => {
           language: 'java',
           programTemplate,
           seed: `fixture-${format}`,
-          selectors: ['call'],
+          selectors: [{ selector: 'call' }],
           format,
         };
         const canonical = await instantiateTemplate(nodeRunner, programTemplate, request.seed);

@@ -77,13 +77,10 @@ vi.mock(import('../../../src/problems/fillInBlank/grade'), async (importOriginal
 
 import { ChallengePageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/pageOnClient';
 import { ProblemPageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/pageOnClient';
-import { challengeBases } from '../../../src/problems/catalog/java/definitions';
-import { selectorsFor } from '../../../src/problems/courses/generationPolicies';
 import type * as Registry from '../../../src/problems/courses/registeredCourses';
 import { gradeFillInBlankCode } from '../../../src/problems/fillInBlank/grade';
 import { generateMainInBrowser } from '../../../src/problems/generation/generateInBrowser';
-import { instantiateMainExercise } from '../../../src/problems/generation/instantiate';
-import { generateJavaExercise } from '../../../src/problems/generation/languages/java/generate';
+import { instantiateGeneratedChallenge, instantiateMainExercise } from '../../../src/problems/generation/instantiate';
 import { getMainEntry } from '../../../src/problems/problemData';
 import { instantiateProblem } from '../../helpers/blankProblem';
 import { manifestSessionCourse } from '../../helpers/manifestSessionCourse';
@@ -1257,13 +1254,7 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   '%s editor restores a draft saved while the shown program kept blanks at the ends of its rows',
   async (format) => {
     const id = 'challengeI7ValueSnapshot';
-    const base = challengeBases.find((base) => base.id === id)!;
-    const problem = generateJavaExercise({
-      source: base.java,
-      selectors: selectorsFor(base.courseId, base.lectureIndex),
-      format,
-      seed: 'draft',
-    });
+    const problem = instantiateGeneratedChallenge(id, 'draft', format);
     expect(problem).toBeDefined();
     if (!problem) throw new Error('Missing draft exercise');
     infrastructure.start.mockResolvedValue({

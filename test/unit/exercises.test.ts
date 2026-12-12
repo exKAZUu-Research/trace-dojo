@@ -18,11 +18,9 @@ import type { db as databaseClient } from '../../src/infrastructures/database';
 import type { BackendRouter } from '../../src/infrastructures/trpcBackend/routers';
 import type { ConfiguredLectureIds } from '../../src/problems/courses/manifest';
 import type * as Registry from '../../src/problems/courses/registeredCourses';
-import { fillBlanks } from '../../src/problems/fillInBlank/blanks';
+import { fillBlanks, removeBlankMarkers } from '../../src/problems/fillInBlank/blanks';
 import type { FillInBlankVerdict } from '../../src/problems/fillInBlank/grade';
 import { placeholderSeed } from '../../src/problems/generation/instantiate';
-import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
-import type { Selector } from '../../src/problems/generation/types';
 import { blankPrograms } from '../fixtures/blankPrograms';
 import type { instantiateProblem as instantiateProblemType } from '../helpers/blankProblem';
 import type { StoredProblem } from '../helpers/browserSide';
@@ -52,14 +50,25 @@ vi.mock('../../src/contexts/AuthContext', () => ({
     selector({ currentUserId: auth.userId }),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }));
-const testCatalog = vi.hoisted(() => ({ selectors: [] as Selector[] }));
 vi.mock('../../src/problems/courses/registeredCourses', async (original) => {
   const { bindCourses } = await original<typeof Registry>();
   const { blankPrograms } = await import('../fixtures/blankPrograms');
   const extras = Object.fromEntries(
     Object.entries(blankPrograms).map(([id, source]) => [
       id,
-      { title: id, program: source.replaceAll(/@\[([\s\S]*?)\]@/g, '$1').trim() },
+      {
+        title: id,
+        program: removeBlankMarkers(source).trim(),
+        generation: {
+          fillInBlank: [
+            { selector: 'for' },
+            { selector: 'call' },
+            { selector: 'literal' },
+            { selector: 'variableDeclaration' },
+          ],
+          bugFix: [{ selector: id === 'multiObject1Blank' ? 'construction' : 'literal' }],
+        },
+      },
     ])
   );
   return {
@@ -74,12 +83,10 @@ vi.mock('../../src/problems/courses/registeredCourses', async (original) => {
               ...lecture,
               problems: { ...lecture.problems, ...extras },
               main: lecture.main.slice(0, 1),
-              selectors: testCatalog.selectors,
             },
             {
               id: config.test?.[1],
               problems: { other: extras.fillInBlank1 },
-              selectors: testCatalog.selectors,
               main: [],
               challenge: { fillInBlank: ['other'] },
             },
@@ -186,7 +193,6 @@ beforeEach(() => {
       { id: 'other', displayName: 'Other' },
     ])
     .run();
-  testCatalog.selectors.splice(0, testCatalog.selectors.length, 'for', 'call', 'literal', 'variableDeclaration');
   offerGenerated('fillInBlank2');
   challenge.regular = ['test1'];
 });
@@ -1664,29 +1670,11 @@ test('bugFix API accepts the format and reports an empty configuration', async (
   expect(exerciseRows()).toEqual({ sessions: [], submissions: [] });
 });
 
-const catalogEntrySchema = z.object({
-  problemFormat: z.enum(['fillInBlank', 'bugFix']),
-  bugKind: z.enum(['logical', 'syntax']).optional(),
-  correctProgram: z.string(),
-  starterProgram: z.string(),
-  finalBoard: z.string(),
-  finalTurtles: z.array(z.object({ x: z.number(), y: z.number(), color: z.string(), dir: z.string() })),
-});
-
-const selectBugFixture = (kind: 'logical' | 'syntax'): z.infer<typeof catalogEntrySchema> & { id: string } => {
-  testCatalog.selectors.splice(0, testCatalog.selectors.length, kind === 'syntax' ? 'construction' : 'literal');
-  const id = kind === 'syntax' ? 'multiObject1Blank' : 'fillInBlank1';
-  const correctProgram = blankPrograms[id].replaceAll(/@\[([\s\S]*?)\]@/g, '$1').trim();
-  const generated = generateJavaExercise({
-    source: correctProgram,
-    selectors: kind === 'syntax' ? ['construction'] : ['literal'],
-    format: 'bugFix',
-    bugKind: kind,
-    seed: 'fixture',
-  })!;
+function selectBugFixture(id: 'fillInBlank1' | 'multiObject1Blank'): string {
   offerGenerated(id);
-  return { id, ...generated, starterProgram: generated.displayProgram, problemFormat: 'bugFix' };
-};
+  return removeBlankMarkers(blankPrograms[id]).trim();
+}
+
 const startBug = async (): Promise<Exercise> =>
   asExercise(await regularCaller().startExercise({ ...locationOnly(), problemFormat: 'bugFix' }));
 const submitBug = async (sessionId: number, code: string, extra: Record<string, unknown> = {}): Promise<unknown> =>
@@ -1698,11 +1686,11 @@ const submitBug = async (sessionId: number, code: string, extra: Record<string, 
     ...extra,
   });
 
-test.each(['logical', 'syntax'] as const)(
-  'bugFix generated with %s fixture policy is retryable and exact full-source repair completes only its own session',
-
-  async (kind) => {
-    const fixture = selectBugFixture(kind);
+test.each(['fillInBlank1', 'multiObject1Blank'] as const)(
+  'bugFix for %s is retryable and exact full-source repair completes only its own session',
+  async (id) => {
+    const correctProgram = selectBugFixture(id);
+    const model = await instantiateProblem(id, 'fixture');
     const normal = db
       .insert(problemSessions)
       .values({
@@ -1733,10 +1721,10 @@ test.each(['logical', 'syntax'] as const)(
     expect(new Set([blank.sessionId, regular.sessionId, bug.sessionId]).size).toBe(3);
     expect(bug).toMatchObject({
       problemFormat: 'bugFix',
-      problemId: fixture.id,
+      problemId: id,
       displayProgram: expect.any(String),
-      finalBoard: fixture.finalBoard,
-      finalTurtles: fixture.finalTurtles,
+      finalBoard: model.finalBoard,
+      finalTurtles: model.finalTurtles,
     });
     expect(Object.keys(bug).toSorted()).toEqual(
       [
@@ -1753,7 +1741,7 @@ test.each(['logical', 'syntax'] as const)(
     expect(wrong).toMatchObject({ status: 'incorrect' });
     expect(completion(bug.sessionId)).toBeNull();
     expect(await startBug()).toEqual(bug);
-    const code = `  \n${fixture.correctProgram}\n  `;
+    const code = `  \n${correctProgram}\n  `;
     expect(await submitBug(bug.sessionId, code)).toMatchObject({ status: 'correct' });
     const history = sqlite.prepare('SELECT code, status, answers FROM ExerciseSubmission ORDER BY id').all();
     expect(history).toEqual([
@@ -1779,17 +1767,17 @@ test.each(['logical', 'syntax'] as const)(
 );
 
 test('bugFix rejects wrong ownership, location, format and expired attempts without changing history', async () => {
-  const fixture = selectBugFixture('logical');
+  const correctProgram = selectBugFixture('fillInBlank1');
   const bug = await startBug();
   const blank = await start();
   const before = exerciseRows();
   auth.userId = 'other';
-  await expect(submitBug(bug.sessionId, fixture.correctProgram)).rejects.toMatchObject({
+  await expect(submitBug(bug.sessionId, correctProgram)).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
   auth.userId = 'student';
   for (const extra of [{ lectureId: 'other' }, { courseId: 'tuBeginner1' }, { problemFormat: 'fillInBlank' }]) {
-    await expect(submitBug(bug.sessionId, fixture.correctProgram, extra)).rejects.toMatchObject({
+    await expect(submitBug(bug.sessionId, correctProgram, extra)).rejects.toMatchObject({
       code: 'UNAUTHORIZED',
     });
   }
@@ -1797,14 +1785,14 @@ test('bugFix rejects wrong ownership, location, format and expired attempts with
     caller.submitExercise({
       ...locationOnly(),
       sessionId: bug.sessionId,
-      code: fixture.correctProgram,
+      code: correctProgram,
     })
   ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-  await expect(submitBug(blank.sessionId, fixture.correctProgram)).rejects.toMatchObject({
+  await expect(submitBug(blank.sessionId, correctProgram)).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
   for (const extra of [{ courseId: 'missing' }, { lectureId: 'missing' }]) {
-    await expect(submitBug(bug.sessionId, fixture.correctProgram, extra)).rejects.toMatchObject({
+    await expect(submitBug(bug.sessionId, correctProgram, extra)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
   }
@@ -1828,7 +1816,7 @@ test('bugFix rejects wrong ownership, location, format and expired attempts with
   sqlite.prepare('UPDATE ExerciseSession SET createdAt = 0 WHERE id = ?').run(bug.sessionId);
   vi.setSystemTime(new Date('2026-07-15T12:00:00+09:00'));
   const expired = exerciseRows();
-  await expect(submitBug(bug.sessionId, fixture.correctProgram)).rejects.toMatchObject({
+  await expect(submitBug(bug.sessionId, correctProgram)).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
   expect(exerciseRows()).toEqual(expired);

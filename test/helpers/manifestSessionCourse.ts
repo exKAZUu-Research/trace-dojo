@@ -1,6 +1,11 @@
 import { problems } from '../../src/problems/catalog/java/tuBeginner1/01-movement/problems';
 import type { CourseManifest } from '../../src/problems/courses/manifest';
 
+const generation = {
+  fillInBlank: [{ selector: 'call' }],
+  bugFix: [{ selector: 'call' }],
+} as const;
+
 export const manifestSessionCourse: CourseManifest = {
   id: 'drawingFixture',
   title: 'Drawing',
@@ -14,10 +19,9 @@ export const manifestSessionCourse: CourseManifest = {
     {
       id: 'movement',
       title: 'Movement',
-      selectors: ['call'],
       problems: {
-        corner: { title: 'Corner', program: problems.turnRight.program },
-        straight: { title: 'Straight', program: problems.straight.program },
+        corner: { title: 'Corner', program: problems.turnRight.program, generation },
+        straight: { title: 'Straight', program: problems.straight.program, generation },
       },
       main: [
         { key: 'corner', format: 'regular' },

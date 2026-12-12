@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   method1: {
@@ -248,6 +249,7 @@ public class Main {
   ),
 
   challengeI7ValueSnapshot: {
+    generation: generation.methods,
     title: '引数に渡した値',
     program: `public class Main {
     public static void main(String[] args) {
@@ -269,6 +271,7 @@ public class Main {
 }`,
   },
   challengeI7ObjectMutation: {
+    generation: generation.methods,
     title: '渡した亀の向き',
     program: `public class Main {
     public static void main(String[] args) {
@@ -287,6 +290,7 @@ public class Main {
 }`,
   },
   challengeI7ReturnedBudget: {
+    generation: generation.methods,
     title: '返された残り',
     program: `public class Main {
     public static void main(String[] args) {
@@ -305,6 +309,7 @@ public class Main {
 }`,
   },
   challengeI7EarlyReturnGuard: {
+    generation: generation.methods,
     title: 'すぐ戻る呼び出し',
     program: `public class Main {
     public static void main(String[] args) {
@@ -327,6 +332,7 @@ public class Main {
 }`,
   },
   challengeI7ArgumentOrder: {
+    generation: generation.methods,
     title: '二つの引数の順番',
     program: `public class Main {
     public static void main(String[] args) {
@@ -346,6 +352,7 @@ public class Main {
 }`,
   },
   challengeI7NestedComposition: {
+    generation: generation.methods,
     title: '戻り値を次の呼び出しへ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -368,6 +375,7 @@ public class Main {
 }`,
   },
   challengeI7ReturnSkipsSuffix: {
+    generation: generation.methods,
     title: '途中で戻るメソッド',
     program: `public class Main {
     public static void main(String[] args) {
@@ -390,6 +398,7 @@ public class Main {
 }`,
   },
   challengeI7LocalShadow: {
+    generation: generation.methods,
     title: '同じ名前の別の変数',
     program: `public class Main {
     public static void main(String[] args) {
@@ -411,6 +420,7 @@ public class Main {
 }`,
   },
   challengeI7PredicateAction: {
+    generation: generation.methods,
     title: '判定を返すメソッド',
     program: `public class Main {
     public static void main(String[] args) {
@@ -431,6 +441,7 @@ public class Main {
 }`,
   },
   challengeI7CarriedReturn: {
+    generation: generation.methods,
     title: '戻り値をもう一度渡す',
     program: `public class Main {
     public static void main(String[] args) {

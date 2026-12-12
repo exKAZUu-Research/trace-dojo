@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   array1: {
@@ -250,6 +251,7 @@ public class Main {
   ),
 
   challengeI8ReverseArray: {
+    generation: generation.arrays,
     title: '後ろから読む配列',
     program: `public class Main {
     public static void main(String[] args) {
@@ -266,6 +268,7 @@ public class Main {
 }`,
   },
   challengeI8MutateBeforeRead: {
+    generation: generation.arrays,
     title: '書き換えてから読む',
     program: `public class Main {
     public static void main(String[] args) {
@@ -283,6 +286,7 @@ public class Main {
 }`,
   },
   challengeI8AdjacentComparison: {
+    generation: generation.arrays,
     title: '隣の値を比べる',
     program: `public class Main {
     public static void main(String[] args) {
@@ -300,6 +304,7 @@ public class Main {
 }`,
   },
   challengeI8FirstMatch: {
+    generation: generation.arrays,
     title: '最初の一致を探す',
     program: `public class Main {
     public static void main(String[] args) {
@@ -319,6 +324,7 @@ public class Main {
 }`,
   },
   challengeI8CopiedElement: {
+    generation: generation.arrays,
     title: '要素のコピー',
     program: `public class Main {
     public static void main(String[] args) {
@@ -336,6 +342,7 @@ public class Main {
 }`,
   },
   challengeI8CharacterCount: {
+    generation: generation.arrays,
     title: '文字を数える',
     program: `public class Main {
     public static void main(String[] args) {
@@ -354,6 +361,7 @@ public class Main {
 }`,
   },
   challengeI8ReverseCharacters: {
+    generation: generation.arrays,
     title: '文字列を逆に読む',
     program: `public class Main {
     public static void main(String[] args) {
@@ -371,6 +379,7 @@ public class Main {
 }`,
   },
   challengeI8StringEquality: {
+    generation: generation.arrays,
     title: '文字列の一致で選ぶ',
     program: `public class Main {
     public static void main(String[] args) {
@@ -389,6 +398,7 @@ public class Main {
 }`,
   },
   challengeI8WordLengths: {
+    generation: generation.arrays,
     title: '単語の長さの合計',
     program: `public class Main {
     public static void main(String[] args) {
@@ -405,6 +415,7 @@ public class Main {
 }`,
   },
   challengeI8DelimiterStop: {
+    generation: generation.arrays,
     title: '区切りで止める',
     program: `public class Main {
     public static void main(String[] args) {

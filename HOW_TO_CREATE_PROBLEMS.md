@@ -1,17 +1,17 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` has a `manifest.ts` that imports lectures in teaching order. Keep the configured lecture ID at its original array index. The slot also determines deadlines, generation selectors and visit history. A missing ID leaves the slot visible in the course with no handout link. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/java/` has a `manifest.ts` that imports lectures in teaching order. Keep the configured lecture ID at its original array index. The slot also determines deadlines and visit history. A missing ID leaves the slot visible in the course with no handout link. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
 - In `problems.ts`, give each problem a local key, title and program. Preserve the exact program text, including whitespace. A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed.
-- In `manifest.ts`, use `defineLecture` to select problems by local key. Declare `main` in display order and choose ordered `practice` and `challenge` lists independently for each format. Omitted lists are empty. Set `selectors` to the concepts taught so far.
+- In `manifest.ts`, use `defineLecture` to select problems by local key. Declare `main` in display order and choose ordered `practice` and `challenge` lists independently for each format. Omitted lists are empty.
 
 The resolver prefixes each key with the course's `problemIdPrefix` to produce a globally unique source ID. The main item helpers from `mainItemsFor(problems)` accept a key and optional `{ id, seed }`. An explicit ID is the full public exercise ID. Otherwise the resolver appends a hyphen and the format to the source ID. Only a regular item may reuse its own source ID. Preserve public IDs because existing URLs, sessions and grades depend on them.
 
 The Java courses use `publishedRegularFor(problems)` to publish each ordinary assignment under its key and show its original title. A new assignment attempt gets its own seed. Reopening an unfinished attempt keeps its seed and trace position. An explicit item seed is fixed across attempts.
 
-To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` from `mainItemsFor(problems)` in the lecture's `main` list. The browser worker uses the source, the session seed and the lecture selectors to prepare the exercise. The first accepted result saves the program and judging target in `ProblemSession.generatedProblem`. Reopening the assignment restores that snapshot even after the source changes. The editor restores a matching local draft or the last submitted code. Submissions count toward ordinary progress in `ProblemSubmission`.
+To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` from `mainItemsFor(problems)` in the lecture's `main` list. The browser worker uses the source, the session seed and the source’s rules for that format to prepare the exercise. The first accepted result saves the program and judging target in `ProblemSession.generatedProblem`. Reopening the assignment restores that snapshot even after the source changes. The editor restores a matching local draft or the last submitted code. Submissions count toward ordinary progress in `ProblemSubmission`.
 
 ## Practice and challenges
 
@@ -20,6 +20,32 @@ The universities share the same dedicated challenge list across all three format
 For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Practice-only sources and templates with blanks cannot supply a regular challenge. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
 
 ## Generated exercises
+
+In `problems.ts`, add `generation` to each source published as a blank or a repair. Give every generated format you offer a nonempty list of rules. A regular-only source may omit `generation`. For example, this source asks the learner to fill in an arithmetic operator or repair a logical operator.
+
+```ts
+export const problems = {
+  step: {
+    title: 'A conditional step',
+    program: `class Main {
+  public static void main(String[] args) {
+    Turtle t = new Turtle(2 + 1, 0);
+    if (true && false) t.forward();
+  }
+}`,
+    generation: {
+      fillInBlank: [{ selector: 'arithmeticOperator' }],
+      bugFix: [{ selector: 'logicalOperator' }],
+    },
+  },
+} as const;
+```
+
+Each rule selects eligible source ranges. The generator combines their matches, merges duplicate ranges and samples the distinct ranges without giving earlier rules priority. A language can narrow a selector with an optional `context`. Java accepts only rules without a context.
+
+For the university Java courses, use the cumulative sets in `src/problems/catalog/java/selectors.ts`, such as `generation: generation.variables`. The Java generator also uses the entire selected set to check the prerequisites of replacement edits. Narrowing this set can change both the eligible ranges and the replacements available at each one.
+
+The same rules apply to main assignments, practice and challenges for the same source and format. Keep fixed seeds on main items or use the course defaults. New challenges use random seeds.
 
 The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`. Selection and resource limits are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
 

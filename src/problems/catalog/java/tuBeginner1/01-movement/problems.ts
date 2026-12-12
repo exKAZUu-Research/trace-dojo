@@ -1,4 +1,5 @@
 import { practiceVariants } from '../../practiceVariants';
+import { generation } from '../../selectors';
 
 export const problems = {
   straight: {
@@ -168,6 +169,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
   ),
 
   challengeI1ForkReturn: {
+    generation: generation.basics,
     title: '枝から戻る道',
     program: `public class Main {
     public static void main(String[] args) {
@@ -186,6 +188,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1BackwardEast: {
+    generation: generation.basics,
     title: '後ろ向きの横道',
     program: `public class Main {
     public static void main(String[] args) {
@@ -204,6 +207,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1OpenArch: {
+    generation: generation.basics,
     title: 'アーチを横切る道',
     program: `public class Main {
     public static void main(String[] args) {
@@ -227,6 +231,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1OffsetNotch: {
+    generation: generation.basics,
     title: 'くぼみのある道',
     program: `public class Main {
     public static void main(String[] args) {
@@ -246,6 +251,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1CrossbarRetreat: {
+    generation: generation.basics,
     title: '横棒と帰り道',
     program: `public class Main {
     public static void main(String[] args) {
@@ -268,6 +274,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1ReverseHook: {
+    generation: generation.basics,
     title: '逆向きに出るフック',
     program: `public class Main {
     public static void main(String[] args) {
@@ -287,6 +294,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1StairRollback: {
+    generation: generation.basics,
     title: '階段を一歩戻る',
     program: `public class Main {
     public static void main(String[] args) {
@@ -306,6 +314,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1BracketBranch: {
+    generation: generation.basics,
     title: '折り返して分かれる道',
     program: `public class Main {
     public static void main(String[] args) {
@@ -329,6 +338,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1OpposedArms: {
+    generation: generation.basics,
     title: '反対向きの枝',
     program: `public class Main {
     public static void main(String[] args) {
@@ -348,6 +358,7 @@ ${'        t.後に戻る();\n'.repeat(variant).trimEnd()}
 }`,
   },
   challengeI1BackwardCorner: {
+    generation: generation.basics,
     title: '後ろ歩きの角',
     program: `public class Main {
     public static void main(String[] args) {

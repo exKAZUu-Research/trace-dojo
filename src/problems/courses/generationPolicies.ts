@@ -1,13 +1,14 @@
-import type { Selector } from '../generation/types';
+import type { ChallengeFormat, GenerationRules } from '../generation/types';
 import { bindCourses } from './registeredCourses';
-import { resolveCourses } from './resolveCourses';
+import { generationRulesFor, resolveCourses } from './resolveCourses';
 
-const { coursesById, sourcesById } = resolveCourses(bindCourses({}));
+const { sourcesById } = resolveCourses(bindCourses({}));
 
-export function selectorsFor(courseId: string, lectureIndex: number): readonly Selector[] {
-  return coursesById.get(courseId)?.lectures[lectureIndex]?.selectors ?? [];
-}
-
-export function getGenerationTemplate(sourceId: string): string | undefined {
-  return sourcesById.get(sourceId)?.program;
+export function getGenerationTemplate(
+  sourceId: string,
+  format: ChallengeFormat
+): { program: string; selectors: GenerationRules } {
+  const source = sourcesById.get(sourceId);
+  if (!source) throw new Error(`Unknown source problem: ${sourceId}`);
+  return { program: source.program, selectors: generationRulesFor(source, format) };
 }
