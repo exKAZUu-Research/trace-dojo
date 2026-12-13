@@ -149,7 +149,7 @@ export function passEnumeratorToken(call: NativeCall, state: IteratorState, toke
 
 const LIST_ASYNC = 'System.Linq.Internal.ListAsyncEnumerable';
 
-/** A ListAsyncEnumerable: how each enumeration gets its values, as reading a file anew, and the token that cancels it. */
+/** A ListAsyncEnumerable: how each enumeration gets its values, and the token that cancels it. */
 class ListAsyncStream {
   constructor(
     readonly read: () => Iterable<Value>,
@@ -193,10 +193,7 @@ class ListAsyncEnumerator {
   }
 }
 
-/**
- * An async stream of values that each enumeration reads anew, as the library's async counterparts of synchronous
- * readers return.
- */
+/** An async stream whose enumerations each get their values from `read`, as `File.ReadLinesAsync` returns. */
 export function listAsyncEnumerable(
   call: NativeCall,
   elementType: Type,
@@ -230,7 +227,6 @@ function doneValueTask(call: NativeCall, result: Value, resultType?: Type, cance
 }
 
 defineNatives({
-  // Each enumeration reads the values from the start, independently of the others.
   [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver, [token]) => {
     const stream = receiver as CsObject;
     const { read, token: own } = stream.native as ListAsyncStream;
