@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { expect, test } from 'vitest';
@@ -6,8 +7,6 @@ import { z } from 'zod';
 
 const OssDir = path.join(import.meta.dirname, '..', 'fixtures', 'oss');
 const ManifestName = 'manifest.json';
-// Holds the license texts and notices of the fixtures, which no check here reads.
-const LicenseDir = 'LICENSES';
 
 const manifest = z
   .array(
@@ -16,20 +15,26 @@ const manifest = z
       repository: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/),
       // A commit ID, unlike a tag or a branch, always names the same content.
       commit: z.string().regex(/^[\da-f]{40}$/),
-      path: z.string(),
+      // A `..` segment would let the URL leave the commit.
+      path: z.string().refine((value) => value.split('/').every((segment) => !['', '.', '..'].includes(segment))),
       license: z.string(),
+      // The license text and the notices that the license requires a copy to keep.
+      licenseFiles: z.array(z.string()).min(1),
     })
   )
   .parse(JSON.parse(readFileSync(path.join(OssDir, ManifestName), 'utf8')));
 
-test('the manifest lists every OSS fixture', () => {
-  const files = readdirSync(OssDir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && !entry.name.startsWith('.'))
-    .map((entry) => path.relative(OssDir, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/'))
-    .filter((name) => !name.startsWith(`${LicenseDir}/`) && name !== ManifestName);
+test('the manifest lists every file kept with the OSS fixtures', () => {
+  // Git decides what a commit would hold: tracked files and new ones it does not ignore.
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
+    cwd: OssDir,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter((name) => name !== '' && name !== ManifestName);
   // Beside each program, `<file>.out` holds what the reference implementation prints for it.
-  const listed = manifest.flatMap((entry) => [entry.file, `${entry.file}.out`]);
-  expect(listed.toSorted()).toEqual(files.toSorted());
+  const listed = manifest.flatMap((entry) => [entry.file, `${entry.file}.out`, ...entry.licenseFiles]);
+  expect([...new Set(listed)].toSorted()).toEqual(files.toSorted());
 });
 
 test.each(manifest)('$file is what its origin publishes', { timeout: 180_000 }, async (entry) => {
