@@ -2099,10 +2099,14 @@ const liveObjectProgram = (liveCount: number): string =>
   `<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<${liveCount};$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);`;
 
 test('temporary releases stay bounded with a large live object collection', () => {
-  vi.restoreAllMocks();
-  // The same releases without live objects set the deadline, as a fixed one fails on a busy host: the live objects
+  // The interpreter's clock counts this process's CPU time, which time spent descheduled on a busy host does not
+  // advance, and the same releases without live objects set the deadline, as runners differ in speed: the live objects
   // make the run at most about twice as slow, while scanning them on each release, even by a set lookup apiece, makes
   // it over 16 times as slow.
+  vi.spyOn(performance, 'now').mockImplementation(() => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  });
   const { maxMilliseconds } = LIMITS;
   try {
     LIMITS.maxMilliseconds = 25_000;
