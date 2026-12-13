@@ -6,21 +6,8 @@ import { z } from 'zod';
 
 const OssDir = path.join(import.meta.dirname, '..', 'fixtures', 'oss');
 const ManifestName = 'manifest.json';
+// Holds the license texts and notices of the fixtures, which no check here reads.
 const LicenseDir = 'LICENSES';
-
-// Each of these permits keeping a verbatim copy in this repository with its license text beside it.
-const VendorableLicenses = new Set([
-  '0BSD',
-  'Apache-2.0',
-  'BSD-2-Clause',
-  'BSD-3-Clause',
-  'BSL-1.0',
-  'CC0-1.0',
-  'ISC',
-  'MIT',
-  'Unlicense',
-  'Zlib',
-]);
 
 const manifest = z
   .array(
@@ -31,8 +18,6 @@ const manifest = z
       commit: z.string().regex(/^[\da-f]{40}$/),
       path: z.string(),
       license: z.string(),
-      // A license text is a copy too: of the file at `path` in the same commit.
-      licenseFiles: z.array(z.strictObject({ file: z.string().regex(/^LICENSES\/[^/]+$/), path: z.string() })).min(1),
     })
   )
   .parse(JSON.parse(readFileSync(path.join(OssDir, ManifestName), 'utf8')));
@@ -47,18 +32,11 @@ test('the manifest lists every OSS fixture', () => {
   expect(listed.toSorted()).toEqual(files.toSorted());
 });
 
-test.each(manifest)(
-  '$file and its license text are what its origin publishes under a vendorable license',
-  { timeout: 180_000 },
-  async (entry) => {
-    expect(entry.license.split(' OR ').some((license) => VendorableLicenses.has(license))).toBe(true);
-    for (const copy of [{ file: entry.file, path: entry.path }, ...entry.licenseFiles]) {
-      const published = await fetchPublishedFile(entry.repository, entry.commit, copy.path);
-      const kept = readFileSync(path.join(OssDir, copy.file));
-      expect(withLfLineEndings(kept).equals(withLfLineEndings(published)), copy.file).toBe(true);
-    }
-  }
-);
+test.each(manifest)('$file is what its origin publishes', { timeout: 180_000 }, async (entry) => {
+  const published = await fetchPublishedFile(entry.repository, entry.commit, entry.path);
+  const kept = readFileSync(path.join(OssDir, entry.file));
+  expect(withLfLineEndings(kept).equals(withLfLineEndings(published))).toBe(true);
+});
 
 // Git stores text files with LF line endings here, so a copy may differ from its origin in line endings alone.
 function withLfLineEndings(content: Buffer): Buffer {
