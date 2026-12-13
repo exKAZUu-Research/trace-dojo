@@ -321,7 +321,8 @@ export type BoundExpression =
   | ({ kind: 'sequence'; locals: LocalSymbol[]; sideEffects: BoundExpression[]; value: BoundExpression } & Base)
   /**
    * `x[^i]` or `x[a..b]` through a type's Length or Count: `setup` stores the receiver and the index in hidden `locals`,
-   * then `access` reads them; an access that is a variable stays one, so `x[^1] = v` and `x[^1] += v` store through it.
+   * then `access` reads them. Assigning the element or taking a reference to it is refused, but a struct element's
+   * fields stay variables, so `x[^1].F = v` stores through it.
    */
   | ({ kind: 'implicitIndex'; setup: BoundExpression[]; access: BoundExpression; locals: LocalSymbol[] } & Base)
   /**
