@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { LIMITS } from '../../src/interpreter/limits';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
@@ -2094,14 +2095,29 @@ test('typed property constraints stay bounded under repeated reference binding',
   ).toMatchObject({ kind: 'executed', stdout: '12001' });
 });
 
+const liveObjectProgram = (liveCount: number): string =>
+  `<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<${liveCount};$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);`;
+
 test('temporary releases stay bounded with a large live object collection', () => {
-  vi.restoreAllMocks();
-  expect(
-    run(
-      '<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<10000;$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);'
-    )
-  ).toMatchObject({ kind: 'executed', stdout: '10000' });
-});
+  // The interpreter's clock counts this process's CPU time, which time spent descheduled on a busy host does not
+  // advance, and the same releases without live objects set the deadline, as runners differ in speed: the live objects
+  // make the run up to 1.5 times as slow, while scanning them on each release, even by an array lookup apiece, makes it
+  // over 5 times as slow. The test's own timeout is in wall time, so it allows for both runs on a busy host.
+  vi.spyOn(performance, 'now').mockImplementation(() => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  });
+  const { maxMilliseconds } = LIMITS;
+  try {
+    LIMITS.maxMilliseconds = 25_000;
+    const start = performance.now();
+    expect(run(liveObjectProgram(0))).toMatchObject({ kind: 'executed', stdout: '0' });
+    LIMITS.maxMilliseconds = 3 * (performance.now() - start);
+    expect(run(liveObjectProgram(10_000))).toMatchObject({ kind: 'executed', stdout: '10000' });
+  } finally {
+    LIMITS.maxMilliseconds = maxMilliseconds;
+  }
+}, 120_000);
 
 test('destructor-created temporaries do not rescan the remaining object chain', () => {
   vi.restoreAllMocks();
