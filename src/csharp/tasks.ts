@@ -194,8 +194,8 @@ export function blockingFailures(runtime: Runtime, state: TaskState): CsThrow[] 
 export interface Timer {
   due: number;
   order: number;
-  run: () => void;
-  isCanceled?: true;
+  /** What the timer runs when it fires, which canceling it drops along with what it holds. */
+  run: (() => void) | undefined;
 }
 
 /**
@@ -240,7 +240,7 @@ export class TaskScheduler {
 
   /** Cancels a timer that has not fired, so that it neither runs nor moves the clock. */
   cancelTimer(timer: Timer): void {
-    timer.isCanceled = true;
+    timer.run = undefined;
   }
 
   /**
@@ -277,8 +277,8 @@ export class TaskScheduler {
       if (this.waits.slice(0, -1).some((outer) => outer())) throw new BuriedWaitError();
       if (this.isAfterMain) throw new MainEndedError();
       let timer = this.timers.pop();
-      while (timer?.isCanceled) timer = this.timers.pop();
-      if (!timer) throw new DeadlockError();
+      while (timer && !timer.run) timer = this.timers.pop();
+      if (!timer?.run) throw new DeadlockError();
       this.now = Math.max(this.now, timer.due);
       timer.run();
     }
