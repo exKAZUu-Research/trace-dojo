@@ -1233,3 +1233,16 @@ test('a block with more using declarations than the nesting limit is refused ins
     diagnostics: [{ row: 301, message: '括弧やブロックなどの入れ子が深すぎます。' }],
   });
 });
+
+test('an await inside a ref field initializer is refused instead of crashing', () => {
+  const program = String.raw`int[] a = { 2 };
+Use(new R { F = ref a[await V()] });
+static void Use(R r) => Console.WriteLine(r.F);
+static async Task<int> V() { await Task.Yield(); return 0; }
+ref struct R { public ref int F; }
+`;
+  expect(executeProgram('csharp', program)).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: 'この位置の `await`は、この採点環境では使えません。' }],
+  });
+});

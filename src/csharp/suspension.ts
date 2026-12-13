@@ -35,7 +35,7 @@ export function markSuspends(node: unknown, seen = new Set<object>()): boolean {
 /**
  * The row of an `await` that a marked body has where the suspending executor keeps no variable across it: in an
  * initializer's indexer target, in a call on a struct reached through a field or an element, which the call would
- * change after the await, or in a variable passed or assigned by reference; undefined when there is none.
+ * change after the await, or in a variable passed, assigned, or initialized by reference; undefined when there is none.
  */
 // code-gauge-allow functionCognitiveComplexity -- A depth-first walk over a bound tree's arrays and plain objects, which awaitRow repeats with a different test at each node.
 export function unspilledAwaitRow(node: unknown, seen = new Set<object>()): number | undefined {
@@ -67,6 +67,8 @@ function heldAcrossAwait(record: Record<string, unknown> & { kind?: string }): u
     const target = record.target as BoundLValue;
     if ((target.kind === 'property' || target.kind === 'element') && variableOperands(target).some(hasSuspension))
       return target;
+    const refTarget = record.refTarget as BoundLValue | undefined;
+    if (refTarget && hasSuspension(refTarget)) return refTarget;
   }
   if ((record.kind === 'call' || record.kind === 'property') && hasSuspension(record)) {
     const receiver = record.receiver as BoundExpression | undefined;
