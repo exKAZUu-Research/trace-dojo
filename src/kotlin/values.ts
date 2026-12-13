@@ -1,8 +1,9 @@
 import { type HashEntry as SharedHashEntry, HashStore } from '../interpreter/hashStore';
 import type { TurtleState } from '../interpreter/turtleWorld';
-import type { Frame } from './runtime';
+import type { ArrayComponent } from './arrayTypes';
+import type { Frame, Suspension } from './runtime';
 import type { StringBuilderStorage } from './stringBuilderStorage';
-import type { ClassSymbol } from './symbols';
+import type { ClassSymbol, FunctionSymbol, PropertySymbol } from './symbols';
 
 /**
  * A Kotlin value. Values of the primitive types (`Int`, `Double`, `Char`, ...) are numbers, except `Long` and `ULong`,
@@ -10,6 +11,13 @@ import type { ClassSymbol } from './symbols';
  * JVM, so that their type survives. `Boolean`s are booleans either way, strings are strings, and `null` is `undefined`.
  */
 export type Value = number | bigint | boolean | string | Boxed | KObject | UnitValue | undefined;
+
+export interface CallableReference {
+  declaration: FunctionSymbol | PropertySymbol;
+  owner: ClassSymbol | undefined;
+  binding: { receiver: Value } | undefined;
+  adaptation: string | undefined;
+}
 
 /** Kotlin's `Unit`, an object that prints as `kotlin.Unit`. */
 export const UNIT: unique symbol = Symbol('Unit');
@@ -135,6 +143,7 @@ export class KObject {
   readonly fields: Value[];
   /** The elements of a list or an array. */
   items?: Value[];
+  arrayComponent?: ArrayComponent;
   arrayList?: { size: number; capacity: number | undefined };
   listBuilderCapacity?: number;
   /** The entries of a map or a set. */
@@ -147,12 +156,20 @@ export class KObject {
   readOnlyCollection?: boolean;
   /** What a function value runs, with the arguments its type lists (a receiver first). */
   function?: KFunction;
+  callableReference?: CallableReference;
+  /** What a suspend function value runs, as a coroutine's step. */
+  suspendFunction?: KSuspendFunction;
   /** Set by the Turtle constructor. */
   turtle?: TurtleState;
   /** Values a native object holds, such as an iterator's position or a lazy value's initializer. */
   native?: Record<string, unknown>;
   /** What a lambda captured when it was created. */
   env?: readonly unknown[];
+  /**
+   * For an instance of a class declared in a function body or by an object expression, the frame of what each such
+   * class captured when it was declared, by the class, whose members run with it.
+   */
+  localFrames?: Map<unknown, unknown>;
 
   constructor(
     public cls: ClassSymbol,
@@ -183,6 +200,11 @@ export class Cell {
 export interface KFunction {
   arity: number;
   call: (caller: Frame, args: Value[]) => Value;
+}
+
+export interface KSuspendFunction {
+  arity: number;
+  call: (caller: Frame, args: Value[]) => Suspension;
 }
 
 export function isReference(value: Value): value is KObject {

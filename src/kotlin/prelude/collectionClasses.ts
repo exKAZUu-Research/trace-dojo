@@ -39,6 +39,8 @@ abstract external class NativeList<E> : MutableList<E> {
 abstract external class RandomAccessList<E> : NativeList<E>, RandomAccess
 
 open external class ArrayList<E> : RandomAccessList<E> {
+    @PositionalArgumentsOnly
+    external override fun replaceAll(operator: (E) -> E)
     external constructor()
     external constructor(initialCapacity: Int)
     external constructor(elements: Collection<E>)
@@ -115,6 +117,23 @@ abstract external class NativeMap<K, V> : MutableMap<K, V> {
 }
 
 open external class HashMap<K, V> : NativeMap<K, V> {
+    @PositionalArgumentsOnly
+    external override fun putIfAbsent(key: K, value: V): V?
+    @PositionalArgumentsOnly
+    external override fun replace(key: K, value: V): V?
+    @PositionalArgumentsOnly
+    external override fun replace(key: K, oldValue: V, newValue: V): Boolean
+    external override fun remove(key: K, value: V): Boolean
+    @PositionalArgumentsOnly
+    override fun merge(key: K, value: V & Any, remappingFunction: (V & Any, V & Any) -> V?): V? =
+        computeValue(key) { _, old -> if (old == null) value else remappingFunction(old, value) }
+    internal external fun computeValue(key: K, remap: (K, V?) -> V?): V?
+    @PositionalArgumentsOnly
+    external override fun compute(key: K, remappingFunction: (K, V?) -> V?): V?
+    @PositionalArgumentsOnly
+    external override fun computeIfAbsent(key: K, mappingFunction: (K) -> V): V
+    @PositionalArgumentsOnly
+    external override fun computeIfPresent(key: K, remappingFunction: (K, V & Any) -> V?): V?
     external constructor()
     external constructor(initialCapacity: Int)
     external constructor(original: Map<out K, V>)

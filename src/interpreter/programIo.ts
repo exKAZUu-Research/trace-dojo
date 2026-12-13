@@ -3,6 +3,8 @@ import { type ExecutionBudget, ExecutionLimitError, LIMITS } from './limits';
 
 export interface ProgramInput {
   stdin?: string;
+  /** Additional common and JVM Kotlin source files for a multiplatform program. */
+  kotlinSources?: { common: readonly string[]; jvm?: readonly string[] };
   /** The contents of the files that exist when the program starts, by path; their directories exist as well. */
   files?: Readonly<Record<string, string>>;
 }
@@ -91,6 +93,10 @@ export class StandardInput {
     private readonly budget: ExecutionBudget
   ) {}
 
+  get hasUnreadBytes(): boolean {
+    return this.bytes ? this.bytePosition < this.bytes.length : this.reader.text.length > 0;
+  }
+
   readBytes(count: number): Uint8Array {
     if (!this.bytes) {
       const { text } = this.reader;
@@ -120,21 +126,37 @@ export class OutputChannel {
 
   write(text: string, transform?: (text: string) => string): void {
     if (this.isClosed) return;
-    this.written.length += text.length;
-    if (this.written.length > LIMITS.maxOutputLength) throw new ExecutionLimitError('output');
+    this.charge(text.length);
     const transformed = transform ? transform(text) : text;
-    this.text += this.encoding === 'jvm-utf8' ? this.encodeJvmChunk(transformed) : transformed;
+    const encoded = this.encoding === 'jvm-utf8' ? this.encodeJvmChunk(transformed) : transformed;
+    if (this.decoder && this.encoding === 'jvm-utf8') {
+      const decoded = this.decoder.decode(UTF8_ENCODER.encode(encoded), { stream: true });
+      this.charge(decoded.length - encoded.length);
+      this.text += decoded;
+    } else this.text += encoded;
   }
 
   /** Writes UTF-8 bytes as the text they decode to, keeping a partly written character for the next write. */
   writeBytes(bytes: Uint8Array): void {
+    if (this.isClosed) return;
     this.decoder ??= new TextDecoder('utf-8', { ignoreBOM: true });
-    this.write(this.decoder.decode(bytes, { stream: true }));
+    const decoded = this.decoder.decode(bytes, { stream: true });
+    this.charge(decoded.length);
+    this.text += decoded;
   }
 
   /** Writes what a partly written character left, at close or when the program ends. */
   finishBytes(): void {
-    if (this.decoder) this.write(this.decoder.decode());
+    if (!this.decoder || this.isClosed) return;
+    const decoded = this.decoder.decode();
+    this.decoder = undefined;
+    this.charge(decoded.length);
+    this.text += decoded;
+  }
+
+  private charge(length: number): void {
+    this.written.length += length;
+    if (this.written.length > LIMITS.maxOutputLength) throw new ExecutionLimitError('output');
   }
 
   private encodeJvmChunk(text: string): string {
@@ -156,6 +178,7 @@ export function encodeJvmText(text: string): string {
 /** Reads a text from its start, one UTF-16 code unit or one line at a time. */
 export class TextReader {
   position = 0;
+  private pendingLineFeed = false;
 
   /**
    * @param source The text as it is now, which a file's writes may change while it is read.
@@ -221,31 +244,40 @@ export class TextReader {
 
   read(): string | undefined {
     this.budget.spend();
+    this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
     return this.text[this.position++];
   }
 
-  /** The text up to the next line terminator (`\n`, `\r\n`, or `\r`), consuming the terminator too. */
-  readLine(): string | undefined {
+  readLine(lineEnding: 'any' | 'buffered' = 'any'): string | undefined {
+    this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
+    let searched = 0;
     for (;;) {
-      const { text } = this;
-      const match = /\r\n?|\n/g;
-      match.lastIndex = this.position;
+      const { text, position } = this;
+      const match = lineEnding === 'buffered' ? /[\r\n]/g : /\r\n?|\n/g;
+      match.lastIndex = position + searched;
       const terminator = match.exec(text);
       // A line, or a `\r` that a `\n` may follow, that reaches the end of the text may continue in the next part.
-      const isComplete = terminator && (terminator[0] !== '\r' || terminator.index + 1 < text.length);
-      if (isComplete || !this.refill?.()) {
-        const end = terminator ? terminator.index : text.length;
-        const line = text.slice(this.position, end);
-        this.position = terminator ? end + terminator[0].length : end;
-        this.budget.spend(Math.ceil((line.length + 1) / 64));
-        return line;
-      }
+      const isComplete =
+        terminator && (lineEnding === 'buffered' || terminator[0] !== '\r' || terminator.index + 1 < text.length);
+      if (isComplete || !this.refill?.()) return this.consumeLine(text, terminator, lineEnding === 'buffered');
+      searched = Math.max(0, text.length - position - 1);
     }
   }
 
+  private consumeLine(text: string, terminator: RegExpExecArray | null, buffered: boolean): string {
+    const end = terminator?.index ?? text.length;
+    const line = text.slice(this.position, end);
+    this.position = end + (terminator?.[0].length ?? 0);
+    // BufferedReader checks for LF after CR when it is read or polled again.
+    this.pendingLineFeed = buffered && terminator?.[0] === '\r';
+    this.budget.spend(Math.ceil((line.length + 1) / 64));
+    return line;
+  }
+
   readRest(): string {
+    this.skipPendingLineFeed();
     while (this.refill?.()) {
       // Each refill adds a part until none remains.
     }
@@ -255,6 +287,58 @@ export class TextReader {
     this.position = text.length;
     this.budget.spend(Math.ceil((rest.length + 1) / 64));
     return rest;
+  }
+
+  readyAfterLine(sourceReady: () => boolean): boolean {
+    this.skipPendingLineFeed(sourceReady);
+    return this.position < this.text.length || sourceReady();
+  }
+
+  private skipPendingLineFeed(mayRefill?: () => boolean): void {
+    if (!this.pendingLineFeed) return;
+    if (this.position >= this.text.length && (mayRefill?.() === false || this.isAtEnd)) return;
+    this.pendingLineFeed = false;
+    if (this.text[this.position] === '\n') this.position++;
+  }
+}
+
+export class ReadAheadBuffer {
+  readonly reader: TextReader;
+  private buffered = '';
+
+  constructor(
+    io: ProgramIO,
+    refill: () => boolean,
+    private readonly capacity = 8192,
+    private readonly stopsAtLine = false
+  ) {
+    this.reader = io.partReader(() => this.buffered, refill);
+  }
+
+  get hasUnreadText(): boolean {
+    return this.reader.position < this.buffered.length;
+  }
+
+  readMore(source: TextReader, reserve: (length: number, added: number) => void): boolean {
+    if (source.isAtEnd) return false;
+    const { text, position } = source;
+    let end = Math.min(position + this.capacity, text.length);
+    if (this.stopsAtLine) {
+      const terminator = /\r\n|[\n\r]/g;
+      terminator.lastIndex = position;
+      if (terminator.test(text)) end = Math.min(end, terminator.lastIndex);
+    }
+    source.position = end;
+    return this.append(text.slice(position, end), reserve);
+  }
+
+  append(part: string, reserve?: (length: number, added: number) => void): boolean {
+    if (part === '') return false;
+    const kept = this.buffered.slice(this.reader.position);
+    reserve?.(kept.length + part.length, part.length);
+    this.buffered = kept + part;
+    this.reader.position = 0;
+    return true;
   }
 }
 
@@ -342,6 +426,10 @@ export class FileHandle {
     return this.files.ensureByteLength(this.node);
   }
 
+  get hasUnreadBytes(): boolean {
+    return this.bytePosition !== undefined && this.bytePosition < this.byteLength;
+  }
+
   read(): string {
     return this.files.readNode(this.node);
   }
@@ -354,7 +442,8 @@ export class FileHandle {
 
   /** The file's text as it is now, for a language that keeps its own position in the file. */
   get content(): string {
-    this.node.rejectPendingByteWrite?.();
+    this.requireCompleteByteWrite();
+    this.files.syncRawBytes(this.node);
     return this.node.content;
   }
 
@@ -648,14 +737,18 @@ export class VirtualFileSystem {
     try {
       beforeOpen?.();
     } catch (error) {
-      // An operation that cannot proceed leaves the file as it was.
-      if (existing) {
-        Object.assign(node, saved);
-        this.storedLength += mode.truncate ? node.content.length : 0;
-      } else parent.children.delete(name);
+      if (existing) this.restoreFileAfterOpen(node, saved, mode.truncate);
+      else parent.children.delete(name);
       throw error;
     }
     return new FileHandle(this, node, mode.append, true, read);
+  }
+
+  private restoreFileAfterOpen(node: FileNode, saved: Omit<FileNode, 'storedLength'>, truncated: boolean): void {
+    Object.assign(node, saved);
+    if (!truncated) return;
+    this.storedLength += node.storedLength;
+    if (node.rejectInvalidRawBytes) this.dirtyByteFiles.add(node);
   }
 
   /**
@@ -701,9 +794,10 @@ export class VirtualFileSystem {
   replace(node: FileNode, text: string): void {
     node.rejectPendingByteWrite?.();
     this.budget.spend(Math.ceil((text.length + 1) / 64));
-    const length = this.storedLength + (node.isLinked ? text.length - node.content.length : text.length);
+    const length = this.storedLength + (node.isLinked ? text.length - node.storedLength : text.length);
     if (length > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
     resetByteBuffer(node);
+    this.dirtyByteFiles.delete(node);
     this.storedLength = length;
     node.content = text;
   }

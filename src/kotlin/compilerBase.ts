@@ -6,11 +6,22 @@ import {
   ClassSymbol,
   type FunctionSymbol,
   type PropertySymbol,
+  type TypeAliasSymbol,
   type TypeParameterSymbol,
   VariableSymbol,
+  type Visibility,
 } from './symbols';
 import { anyType, commonSupertype, isSubtype } from './typeRelations';
-import { type ClassType, type KType, nonNull, NOTHING, resolved, type TypeArgument, typeToString } from './types';
+import {
+  type ClassType,
+  isNullable,
+  type KType,
+  nonNull,
+  NOTHING,
+  resolved,
+  type TypeArgument,
+  typeToString,
+} from './types';
 import { box, Boxed, Cell, NULL, type PrimitiveKind, type Value } from './values';
 
 export type Eval = (frame: Frame) => Value;
@@ -18,9 +29,23 @@ export type Eval = (frame: Frame) => Value;
 /** How a compiled expression's value is held at run time: unboxed as a primitive, or as a reference. */
 export type Repr = 'ref' | PrimitiveKind;
 
-export type EnumFunctionName = 'values' | 'valueOf' | 'enumValues' | 'enumValueOf';
+export type EnumFunctionName = 'values' | 'valueOf';
 
-export type ExpressionUse = boolean | 'inferUnit';
+export type ExpressionUse = boolean | 'inferUnit' | 'discardValue';
+export type InlineParameterUse = 'invoke' | 'argument';
+
+export interface ReferenceArgumentBinding {
+  key: string;
+  direct: boolean;
+  types: KType[];
+}
+
+export interface CallArguments {
+  types: readonly KType[];
+  spreads: readonly number[];
+  /** Mixed primitive spreads read their arrays after the last vararg operand. */
+  packAfter?: number;
+}
 
 export interface Compiled {
   /** The static type, which a smart cast may have narrowed. */
@@ -28,14 +53,29 @@ export interface Compiled {
   repr: Repr;
   eval: Eval;
   inferredUnit?: true;
+  exhaustiveWhen?: true;
   /** Whether the expression only calls a function or creates an object, which the step rules read. */
   isCall?: boolean;
+  calledFunction?: FunctionSymbol;
+  readProperty?: PropertySymbol;
+  referenceArguments?: ReferenceArgumentBinding;
+  inlineArgument?: VariableSymbol;
+  callArguments?: CallArguments;
+  functionInvocation?: {
+    capture: Eval;
+    invoke: (frame: Frame, target: Value) => Value;
+    precedesReceiver?: true;
+  };
+  invocationSuspends?: boolean;
   isCreation?: boolean;
   floatRangeBounds?: (frame: Frame) => readonly [number, number];
   /** The value of an integer literal, which may also stand for a `Long`, `Short`, `Byte`, or unsigned value. */
   integerLiteral?: IntegerLiteral;
   /** The value of an expression made only of literals, which never changes. */
   constant?: Value;
+  isEnumEntry?: true;
+  isObjectQualifier?: true;
+  isClassLiteral?: true;
   /** The key of the variable or property the expression reads, which smart casts narrow. */
   stableKey?: string;
   /** The receiver an implicit or explicit `this` reads, which in its initializer is the instance being built. */
@@ -46,6 +86,11 @@ export interface Compiled {
   whenNonNull?: Map<string, KType>;
   /** For a condition, the smart casts that hold when it is true and when it is false. */
   narrowing?: { whenTrue: Map<string, KType>; whenFalse: Map<string, KType> };
+  /**
+   * Whether the value is a function whose calls suspend: a lambda passed to an inline function that makes suspend
+   * calls, or a function parameter of an inline function's suspend version.
+   */
+  suspending?: boolean;
 }
 
 /** The classes of the standard library that the compiler gives meaning to. */
@@ -69,6 +114,8 @@ export interface Core {
   map: ClassSymbol;
   mutableMap: ClassSymbol;
   function: ClassSymbol;
+  /** `kotlin.jvm.functions.Function0` and the others, by their number of parameters. */
+  functionInterfaces: ClassSymbol[];
   enum: ClassSymbol;
   intRange: ClassSymbol;
   longRange: ClassSymbol;
@@ -82,6 +129,7 @@ export interface Core {
 
 export class PackageScope {
   readonly classes = new Map<string, ClassSymbol>();
+  readonly typeAliases = new Map<string, TypeAliasSymbol>();
   readonly functions = new Map<string, FunctionSymbol[]>();
   readonly properties = new Map<string, PropertySymbol[]>();
 
@@ -106,12 +154,26 @@ export class ReceiverSymbol {
     /** The class whose `this` the receiver is, for a class's members. */
     readonly cls: ClassSymbol | undefined,
     /** The name `this@name` refers to it by: its class's, or its extension function's. */
-    readonly label?: string
+    readonly label?: string,
+    /**
+     * For the instance of a class around an inner class, the inner classes whose outer instances lead to it from the
+     * owning instance, innermost first. A member extension's owning instance has its own receiver slot.
+     */
+    readonly outerPath?: { classes: readonly ClassSymbol[]; owner: ReceiverSymbol | undefined }
   ) {}
+
+  /** For the dispatch receiver of an extension declared in a class, the slot of the frame that holds it. */
+  slot: number | undefined;
+
+  /** The original binding when a library scope function passes it as a lambda's receiver. */
+  origin: ReceiverSymbol | undefined;
 }
 
 export interface LoopContext {
+  conditionWritesOnly?: boolean;
   identity: object;
+  /** The label of `label@ for (...)`, which `break@label` and `continue@label` name. */
+  label: string | undefined;
   breaks: Flow[];
   continues: Flow[];
   valWrites: Map<VariableSymbol | PropertySymbol, number>;
@@ -134,14 +196,46 @@ export class FunctionContext {
   loops: LoopContext[] = [];
   /** Whether the context is a class or file initializer, which no `return` may leave. */
   forbidsReturn = false;
+  isAnnotationValue = false;
+  allowsPrimitiveAnnotationArrayLiterals = true;
   /** Whether a `return` written directly in the context, not in a lambda, leaves it. */
   hasDirectReturn = false;
+  constructorReturns?: Flow[];
   /** Gives the returns compiled before an inferred result type the representation that type settles on. */
   readonly inferredReturns: ((to: Repr) => void)[] = [];
+  isClassCapture = false;
   inlineLambda = false;
+  inlineDeclaration: { symbol: FunctionSymbol; visibility: Visibility } | undefined;
+  /** The name `return@label` leaves the context by: a function's name, or a lambda's label. */
+  label: string | undefined;
+  /** Whether the context is a suspend function's or lambda's, which may call suspend functions. */
+  isSuspend = false;
+  restrictedScope: { cls: ClassSymbol; receiver: ReceiverSymbol } | undefined;
+  /** For a `tailrec` function, the function and the calls in tail position of its body. */
+  tailrec:
+    | {
+        symbol: FunctionSymbol;
+        calls: ReadonlySet<Expression>;
+        receiver: ReceiverSymbol | undefined;
+        dispatch: ReceiverSymbol | undefined;
+        owner?: FunctionContext;
+      }
+    | undefined;
+  /** For a lambda, what its `return@label` must give and has given, which its result type joins. */
+  lambdaResult:
+    | {
+        expected: KType | undefined;
+        hint: KType | undefined;
+        returnsUnit: boolean;
+        returned: Compiled[];
+        exits: Flow[];
+      }
+    | undefined;
   /** A discarded probe may retain open types until the enclosing argument reveals their positions. */
   allowOpenCallTypes: boolean;
   invokesExactlyOnce = false;
+  /** Whether the context is a probe's own, which stands in the place of the code it compiles only for its types. */
+  isProbeRoot = false;
   readonly inlineWrites = new Set<VariableSymbol>();
 
   constructor(
@@ -197,7 +291,7 @@ export class FunctionContext {
 
   canInitializeIn(owner: FunctionContext | undefined): boolean {
     if (this === owner) return true;
-    return this.invokesExactlyOnce && this.parent?.canInitializeIn(owner) === true;
+    return (this.isProbeRoot || this.invokesExactlyOnce) && this.parent?.canInitializeIn(owner) === true;
   }
 
   /** Whether `context` is this function or a function around it. */
@@ -213,7 +307,11 @@ export class Scope {
   pendingWrites: ReadonlyMap<string, number> | undefined;
   readonly classes = new Map<string, ClassSymbol>();
   readonly typeParameters = new Map<string, TypeParameterSymbol>();
+  /** The local functions contributing candidates at this scope's overload-resolution level. */
+  readonly functions = new Map<string, FunctionSymbol[]>();
   receiver: ReceiverSymbol | undefined;
+  isConstructorHeader = false;
+  hidesOuterTypeParameters = false;
   /** A class whose companion object's members and nested classes the scope's names reach. */
   staticClass: ClassSymbol | undefined;
 
@@ -241,21 +339,54 @@ export class Flow {
     /** The `val`s that may be assigned at this point, which cannot be assigned again. */
     readonly maybeAssigned = new Set<VariableSymbol | PropertySymbol>(),
     /** Whether the point cannot be reached, after a `return`, `throw`, `break`, or `continue`. */
-    public isDead = false
+    public isDead = false,
+    private readonly boundSubjects = new Map<string, string>()
   ) {}
+
+  bindSubject(subject: string, source: string): void {
+    this.boundSubjects.set(subject, source);
+    for (const [key, type] of this.narrowed) {
+      if (isKeyOf(key, source)) this.narrowed.set(subject + key.slice(source.length), type);
+    }
+  }
+
+  narrow(key: string, type: KType): void {
+    const related = new Set([key]);
+    for (const current of related) {
+      this.narrowed.set(current, type);
+      for (const [subject, source] of this.boundSubjects) {
+        if (isKeyOf(current, subject)) related.add(source + current.slice(subject.length));
+        if (isKeyOf(current, source)) related.add(subject + current.slice(source.length));
+      }
+    }
+  }
 
   /** Forgets the smart casts of a stable value, with the cases it was known not to be and those of its properties. */
   forget(key: string): void {
+    this.boundSubjects.delete(key);
+    const detached = [...this.boundSubjects].filter(([, source]) => isKeyOf(source, key));
+    detached.sort((a, b) => a[1].length - b[1].length);
+    const snapshots = new Map<string, string>();
+    for (const [subject, source] of detached) {
+      const parent = [...snapshots].find(([path]) => isKeyOf(source, path));
+      if (parent) this.boundSubjects.set(subject, parent[1] + source.slice(parent[0].length));
+      else {
+        this.boundSubjects.delete(subject);
+        snapshots.set(source, subject);
+      }
+    }
     for (const narrowedKey of this.narrowed.keys()) if (isKeyOf(narrowedKey, key)) this.narrowed.delete(narrowedKey);
   }
 
   /** Records what a non-null result of the expression shows: it and the receivers of its safe calls are not null. */
   assumeNonNull(compiled: Compiled): void {
-    for (const [key, type] of nonNullFacts(compiled)) this.narrowed.set(key, type);
+    for (const [key, type] of nonNullFacts(compiled)) this.narrow(key, type);
   }
 
   /** Takes the smart casts of another flow in place of this one's, keeping what this one knows is assigned. */
   replaceNarrowing(other: Flow): void {
+    this.boundSubjects.clear();
+    for (const [subject, source] of other.boundSubjects) this.boundSubjects.set(subject, source);
     this.narrowed.clear();
     for (const [key, type] of other.narrowed) this.narrowed.set(key, type);
   }
@@ -267,7 +398,13 @@ export class Flow {
   }
 
   copy(): Flow {
-    return new Flow(new Map(this.narrowed), new Set(this.assigned), new Set(this.maybeAssigned), this.isDead);
+    return new Flow(
+      new Map(this.narrowed),
+      new Set(this.assigned),
+      new Set(this.maybeAssigned),
+      this.isDead,
+      new Map(this.boundSubjects)
+    );
   }
 
   /** The state where two branches meet. */
@@ -286,7 +423,11 @@ export class Flow {
       [...first.assigned].filter((variable) => rest.every((flow) => flow.assigned.has(variable)))
     );
     const maybeAssigned = new Set(live.flatMap((flow) => [...flow.maybeAssigned]));
-    return new Flow(narrowed, assigned, maybeAssigned, false);
+    const bindings = new Map(first.boundSubjects);
+    for (const [key, source] of bindings) {
+      if (!rest.every((flow) => flow.boundSubjects.get(key) === source)) bindings.delete(key);
+    }
+    return new Flow(narrowed, assigned, maybeAssigned, false, bindings);
   }
 }
 
@@ -302,7 +443,7 @@ export function isKeyOf(narrowedKey: string, key: string): boolean {
  */
 export function nonNullFacts(compiled: Compiled): Map<string, KType> {
   const facts = new Map(compiled.whenNonNull);
-  if (compiled.stableKey && resolved(compiled.type).nullable) facts.set(compiled.stableKey, nonNull(compiled.type));
+  if (compiled.stableKey && isNullable(resolved(compiled.type))) facts.set(compiled.stableKey, nonNull(compiled.type));
   return facts;
 }
 
@@ -342,6 +483,12 @@ export class Handoff<T> {
       frame.temporaries.pop();
       this.current = previous;
     }
+  }
+}
+
+export class OverloadAmbiguity extends CompileError {
+  constructor(row: number, message: string) {
+    super([{ row, message }]);
   }
 }
 
@@ -404,31 +551,17 @@ export interface TypeResolver {
   resolveType(scope: Scope, ref: TypeRef): KType;
 }
 
-/** The class a name in a scope stands for, looking in enclosing classes' nested classes too. */
-export function findClassInScope(scope: Scope | undefined, name: string): ClassSymbol | undefined {
-  for (let current = scope; current; current = current.parent) {
-    const found = current.classes.get(name);
-    if (found) return found;
-    for (let cls = current.staticClass; cls; cls = cls.outer) {
-      const nested = findNestedInClassHierarchy(cls, name);
-      if (nested) return nested;
-    }
-  }
-  return undefined;
-}
-
-function findNestedInClassHierarchy(cls: ClassSymbol, name: string): ClassSymbol | undefined {
+export function* nestedClassifiersInHierarchy(cls: ClassSymbol, name: string): Iterable<ClassSymbol> {
   const visited = new Set<ClassSymbol>();
   for (
     let current: ClassSymbol | undefined = cls;
     current && !visited.has(current);
-    current = current.superclass?.cls
+    current = current.superclassSymbol
   ) {
     const nested = current.nested.get(name);
-    if (nested) return nested;
+    if (nested) yield nested;
     visited.add(current);
   }
-  return undefined;
 }
 
 export { ClassSymbol };

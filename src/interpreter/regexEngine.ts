@@ -1,9 +1,11 @@
+// code-gauge-allow-file fileNcss -- The matcher and its instruction compiler share the pattern representation and budget.
 import { type AST, RegExpParser } from '@eslint-community/regexpp';
 
+import { JVM_I_CASE_VARIANTS } from './jvmRegexCase';
+
 /**
- * A backtracking matcher of ECMAScript regular expressions, which the C# library's .NET patterns are rewritten to,
- * charging every step to the run's budget: the host's RegExp cannot be interrupted, so a pattern that backtracks
- * exponentially would hold the server's process past every limit.
+ * Matches translated ECMAScript patterns with a budget shared by all backtracking steps. A host RegExp runs
+ * synchronously and cannot be interrupted when the budget expires.
  *
  * The pattern compiles to instructions whose choice points live on an explicit stack, so long inputs need no host
  * recursion; registers (captures and loop counters) change through an undo trail that backtracking unwinds. Each
@@ -14,6 +16,12 @@ export interface RegExpFlags {
   multiLine: boolean;
   ignoreCase: boolean;
   unicode: boolean;
+  unicodeSets?: boolean;
+  javaPattern?: boolean;
+  asciiBackreferences?: ReadonlySet<number>;
+  lookbehindCodePoints?: ReadonlyMap<number, boolean>;
+  /** Whether failed search attempts advance by code point independent of how atoms read the input. */
+  searchCodePoints?: boolean;
   dotAll: boolean;
   /**
    * Whether the matcher reads the input by UTF-16 code units, as .NET does, while the pattern reads as in Unicode
@@ -27,6 +35,8 @@ export interface CompiledRegExp {
   /** The group numbers of each name, in the order the names first appear. */
   readonly names: ReadonlyMap<string, readonly number[]>;
   readonly unicode: boolean;
+  readonly searchCodePoints: boolean;
+  readonly javaPattern: boolean;
   readonly program: readonly Instruction[];
   readonly registerCount: number;
 }
@@ -39,11 +49,12 @@ export interface RegExpMatchResult {
 /** Parses a pattern the host has already accepted. */
 export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegExp {
   const pattern = new RegExpParser({ ecmaVersion: 2025 }).parsePattern(source, 0, source.length, {
-    unicode: flags.unicode,
+    unicode: flags.unicode && !flags.unicodeSets,
+    unicodeSets: flags.unicodeSets,
   });
   const groups: AST.CapturingGroup[] = [];
   collectGroups(pattern, groups);
-  const compiler = new Compiler(groups, flags.unicode, flags.codeUnits === true);
+  const compiler = new Compiler(groups, flags);
   compiler.alternatives(pattern.alternatives, { ...flags, backward: false });
   compiler.emit({ op: 'succeed' });
   const names = new Map<string, number[]>();
@@ -57,8 +68,10 @@ export function compileRegExp(source: string, flags: RegExpFlags): CompiledRegEx
     groupCount: groups.length,
     names,
     unicode: flags.unicode && !flags.codeUnits,
+    searchCodePoints: flags.searchCodePoints ?? (flags.unicode && !flags.codeUnits),
+    javaPattern: flags.javaPattern === true,
     program: compiler.program,
-    registerCount: 2 * (groups.length + 1) + 2 * compiler.loops,
+    registerCount: compiler.captureRegisterCount + 2 * compiler.loops,
   };
 }
 
@@ -75,7 +88,7 @@ export function execRegExp(
     const end = machine.attempt(position);
     if (end >= 0) return { spans: [[position, end], ...machine.groupSpans()] };
     if (sticky) return undefined;
-    position += compiled.unicode && isSurrogatePairAt(input, position) ? 2 : 1;
+    position += compiled.searchCodePoints && isSurrogatePairAt(input, position) ? 2 : 1;
   }
   return undefined;
 }
@@ -88,30 +101,45 @@ type Instruction =
   | { op: 'split'; first: number; second: number }
   | { op: 'jump'; to: number }
   | { op: 'save'; register: number }
+  | { op: 'saveCapture'; pendingStart: number; start: number; end: number }
   | { op: 'assert'; test: (input: string, position: number) => boolean }
   | { op: 'backref'; groups: readonly number[]; backward: boolean; equal: (a: number, b: number) => boolean }
   /** A lookaround whose body follows it and ends with `succeed`; matching continues at `next`. */
-  | { op: 'look'; negative: boolean; next: number }
+  | { op: 'look'; negative: boolean; next: number; forward?: LookbehindSearch }
   | { op: 'loopInit'; count: number }
   | { op: 'loop'; count: number; min: number; max: number; greedy: boolean; enter: number; exit: number }
   | { op: 'loopEnter'; start: number; firstRegister: number; endRegister: number }
-  | { op: 'loopEnd'; count: number; start: number; min: number; decide: number }
+  | { op: 'loopEnd'; count: number; start: number; min: number; decide: number; emptyExit: number }
   | { op: 'succeed' };
 
 interface Context extends RegExpFlags {
   backward: boolean;
 }
 
+interface MatchWidth {
+  min: number;
+  max: number;
+}
+
+interface LookbehindSearch extends MatchWidth {
+  byCodePoint: boolean;
+}
+
 class Compiler {
   readonly program: Instruction[] = [];
+  readonly captureRegisterCount: number;
   loops = 0;
   private readonly testCache = new Map<string, CharTest>();
+  private readonly groupNumbers: Map<AST.CapturingGroup, number>;
+  private readonly unicode: boolean;
+  private readonly codeUnits: boolean;
 
-  constructor(
-    private readonly groups: readonly AST.CapturingGroup[],
-    private readonly unicode: boolean,
-    private readonly codeUnits: boolean
-  ) {}
+  constructor(groups: readonly AST.CapturingGroup[], flags: RegExpFlags) {
+    this.groupNumbers = new Map(groups.map((group, index) => [group, index + 1]));
+    this.unicode = flags.unicode;
+    this.codeUnits = flags.codeUnits === true;
+    this.captureRegisterCount = 2 * (groups.length + 1) + (flags.javaPattern ? groups.length : 0);
+  }
 
   emit(instruction: Instruction): number {
     this.program.push(instruction);
@@ -157,10 +185,7 @@ class Compiler {
         return;
       }
       case 'CapturingGroup': {
-        const group = this.groups.indexOf(element) + 1;
-        this.emit({ op: 'save', register: 2 * group + (context.backward ? 1 : 0) });
-        this.alternatives(element.alternatives, context);
-        this.emit({ op: 'save', register: 2 * group + (context.backward ? 0 : 1) });
+        this.capture(element, context);
         return;
       }
       case 'Quantifier': {
@@ -172,16 +197,35 @@ class Compiler {
         return;
       }
       case 'Backreference': {
-        const resolved = element.ambiguous ? element.resolved : [element.resolved];
-        this.emit({
-          op: 'backref',
-          groups: resolved.map((group) => this.groups.indexOf(group) + 1),
-          backward: context.backward,
-          equal: context.ignoreCase ? caseInsensitiveEqual(context.unicode) : (a, b) => a === b,
-        });
+        this.backreference(element, context);
         return;
       }
     }
+  }
+
+  private capture(element: AST.CapturingGroup, context: Context): void {
+    const group = this.groupNumbers.get(element) as number;
+    const start = 2 * group + (context.backward ? 1 : 0);
+    const end = 2 * group + (context.backward ? 0 : 1);
+    const pendingStart = context.javaPattern ? 2 * (this.groupNumbers.size + 1) + group - 1 : start;
+    this.emit({ op: 'save', register: pendingStart });
+    this.alternatives(element.alternatives, context);
+    this.emit(context.javaPattern ? { op: 'saveCapture', pendingStart, start, end } : { op: 'save', register: end });
+  }
+
+  private backreference(element: AST.Backreference, context: Context): void {
+    const groups = element.ambiguous ? element.resolved : [element.resolved];
+    const equal = context.asciiBackreferences?.has(element.start)
+      ? asciiCaseInsensitiveEqual
+      : context.ignoreCase
+        ? caseInsensitiveEqual(context.unicode, context.javaPattern === true)
+        : (a: number, b: number): boolean => a === b;
+    this.emit({
+      op: 'backref',
+      groups: groups.map((group) => this.groupNumbers.get(group) as number),
+      backward: context.backward,
+      equal,
+    });
   }
 
   /** A character beyond the BMP, read by code units: its two, which match one by one and have no case. */
@@ -191,7 +235,7 @@ class Compiler {
       this.emit({ op: 'char', test: literalTest(codeUnitAt(unit, 0), false, context.backward) });
   }
 
-  /** ECMAScript's RepeatMatcher: a counted loop that clears its groups each iteration and stops on an empty one. */
+  /** A counted loop with a choice to exit once it has met the minimum. */
   private quantifier(element: AST.Quantifier, context: Context): void {
     if (element.max === 0) return;
     // Reading code units, a quantifier after a character beyond the BMP repeats its last code unit, as in .NET.
@@ -199,10 +243,10 @@ class Compiler {
     const [high, low] = astral ? String.fromCodePoint((element.element as AST.Character).value).split('') : [];
     if (astral && !context.backward) this.emit({ op: 'char', test: literalTest(codeUnitAt(high, 0), false, false) });
     const loop = this.loops++;
-    const count = 2 * (this.groups.length + 1) + 2 * loop;
+    const count = this.captureRegisterCount + 2 * loop;
     const inner: AST.CapturingGroup[] = [];
-    collectGroups(element.element, inner);
-    const numbers = inner.map((group) => this.groups.indexOf(group) + 1);
+    if (!context.javaPattern) collectGroups(element.element, inner);
+    const numbers = inner.map((group) => this.groupNumbers.get(group) as number);
     this.emit({ op: 'loopInit', count });
     const decide: Extract<Instruction, { op: 'loop' }> = {
       op: 'loop',
@@ -222,7 +266,14 @@ class Compiler {
     });
     if (astral) this.emit({ op: 'char', test: literalTest(codeUnitAt(low, 0), false, context.backward) });
     else this.element(element.element, context);
-    this.emit({ op: 'loopEnd', count, start: count + 1, min: element.min, decide: decideAt });
+    this.emit({
+      op: 'loopEnd',
+      count,
+      start: count + 1,
+      min: context.javaPattern && hasVariablePaths(element.element) ? 0 : element.min,
+      decide: decideAt,
+      emptyExit: context.javaPattern ? this.program.length + 1 : -1,
+    });
     decide.exit = this.program.length;
     if (astral && context.backward) this.emit({ op: 'char', test: literalTest(codeUnitAt(high, 0), false, true) });
   }
@@ -261,9 +312,12 @@ class Compiler {
       }
       case 'lookahead':
       case 'lookbehind': {
+        const behind = element.kind === 'lookbehind';
+        const byCodePoint = behind ? context.lookbehindCodePoints?.get(element.start) : undefined;
         const look: Extract<Instruction, { op: 'look' }> = { op: 'look', negative: element.negate, next: 0 };
+        if (byCodePoint !== undefined) look.forward = { ...alternativesWidth(element.alternatives), byCodePoint };
         this.emit(look);
-        this.alternatives(element.alternatives, { ...context, backward: element.kind === 'lookbehind' });
+        this.alternatives(element.alternatives, { ...context, backward: behind && !look.forward });
         this.emit({ op: 'succeed' });
         look.next = this.program.length;
         return;
@@ -275,7 +329,7 @@ class Compiler {
     element: AST.Character | AST.CharacterClass | AST.CharacterSet | AST.ExpressionCharacterClass,
     context: Context
   ): CharTest {
-    if (element.type === 'Character' && !context.ignoreCase) {
+    if (element.type === 'Character' && !context.ignoreCase && !isTrailingSurrogateLiteral(element.value, context)) {
       return literalTest(element.value, this.unicode && !this.codeUnits, context.backward);
     }
     // A character stands alone by its code point, since its escape may read differently out of its context.
@@ -292,6 +346,53 @@ class Compiler {
       this.testCache.set(key, test);
     }
     return test;
+  }
+}
+
+// OpenJDK's Loop and LazyLoop exit on an empty iteration even below their minimum.
+// Pattern uses these for groups with alternatives or variable repetition counts.
+function hasVariablePaths(element: AST.Element): boolean {
+  if (element.type === 'Quantifier') return element.min !== element.max || hasVariablePaths(element.element);
+  if (element.type !== 'Group' && element.type !== 'CapturingGroup') return false;
+  return element.alternatives.length > 1 || element.alternatives[0].elements.some(hasVariablePaths);
+}
+
+function alternativesWidth(alternatives: readonly AST.Alternative[]): MatchWidth {
+  const result = { min: Infinity, max: 0 };
+  for (const { elements } of alternatives) {
+    let min = 0;
+    let max = 0;
+    for (const item of elements) {
+      const width = elementWidth(item);
+      min += width.min;
+      max += width.max;
+    }
+    result.min = Math.min(result.min, min);
+    result.max = Math.max(result.max, max);
+  }
+  return result;
+}
+
+function elementWidth(element: AST.Element): MatchWidth {
+  switch (element.type) {
+    case 'Group':
+    case 'CapturingGroup': {
+      return alternativesWidth(element.alternatives);
+    }
+    case 'Assertion': {
+      return { min: 0, max: 0 };
+    }
+    case 'Backreference': {
+      return { min: 0, max: Infinity };
+    }
+    case 'Quantifier': {
+      if (element.max === 0) return { min: 0, max: 0 };
+      const width = elementWidth(element.element);
+      return { min: width.min * element.min, max: width.max === 0 ? 0 : width.max * element.max };
+    }
+    default: {
+      return { min: 1, max: 1 };
+    }
   }
 }
 
@@ -336,15 +437,26 @@ function childrenOf(node: AST.Node): readonly AST.Node[] {
   }
 }
 
+function isTrailingSurrogateLiteral(codePoint: number, flags: RegExpFlags): boolean {
+  return flags.unicodeSets === true && codePoint >= 0xdc_00 && codePoint <= 0xdf_ff;
+}
+
 function flagsOf(context: RegExpFlags): string {
-  return `${context.ignoreCase ? 'i' : ''}${context.multiLine ? 'm' : ''}${context.unicode ? 'u' : ''}${context.dotAll ? 's' : ''}`;
+  const unicode = context.unicodeSets ? 'v' : context.unicode ? 'u' : '';
+  return `${context.ignoreCase ? 'i' : ''}${context.multiLine ? 'm' : ''}${unicode}${context.dotAll ? 's' : ''}`;
 }
 
 /** A test of one atom by a sticky host RegExp of that atom alone, which matches at most one character. */
+// code-gauge-allow functionCognitiveComplexity -- Bilateral character matching keeps anchors and UTF-16 cursor movement in the same place.
 function hostTest(source: string, flags: RegExpFlags, backward: boolean, codeUnits = false): CharTest {
   if (codeUnits) return codeUnitTest(source, flags, backward);
   const regex = new RegExp(source, `${flagsOf(flags)}y`);
   const forward = (input: string, position: number): number => {
+    // Java starts at the requested UTF-16 offset. A Unicode sticky RegExp otherwise rewinds inside a pair.
+    if (flags.unicodeSets && isSurrogatePairAt(input, position - 1)) {
+      regex.lastIndex = 0;
+      return regex.test(input.charAt(position)) ? position + 1 : -1;
+    }
     regex.lastIndex = position;
     return regex.test(input) ? regex.lastIndex : -1;
   };
@@ -386,10 +498,11 @@ function literalTest(codePoint: number, unicode: boolean, backward: boolean): Ch
 }
 
 /** Whether two code units (code points, in Unicode mode) canonicalize alike, as `/a/i` matching `b` tells. */
-function caseInsensitiveEqual(unicode: boolean): (a: number, b: number) => boolean {
+function caseInsensitiveEqual(unicode: boolean, javaPattern: boolean): (a: number, b: number) => boolean {
   const cache = new Map<number, RegExp>();
   return (a, b) => {
     if (a === b) return true;
+    if (javaPattern && unicode && JVM_I_CASE_VARIANTS.includes(a) && JVM_I_CASE_VARIANTS.includes(b)) return true;
     let regex = cache.get(a);
     if (!regex) {
       regex = unicode
@@ -399,6 +512,11 @@ function caseInsensitiveEqual(unicode: boolean): (a: number, b: number) => boole
     }
     return regex.test(String.fromCodePoint(b));
   };
+}
+
+function asciiCaseInsensitiveEqual(a: number, b: number): boolean {
+  const lower = a | 0x20;
+  return a === b || (lower >= 0x61 && lower <= 0x7a && lower === (b | 0x20));
 }
 
 /** A UTF-16 code unit, which non-Unicode patterns and line terminators read. */
@@ -467,7 +585,7 @@ class Machine {
     return this.run(0, start);
   }
 
-  private run(startPc: number, startPosition: number): number {
+  private run(startPc: number, startPosition: number, requiredEnd?: number): number {
     const { program } = this.compiled;
     const base = this.trail.length;
     /** Triples of the pc, the position, and the trail's length to resume from. */
@@ -477,8 +595,12 @@ class Machine {
     for (;;) {
       this.charge();
       const instruction = program[pc];
-      if (instruction.op === 'succeed') return this.position;
-      pc = this.step(instruction, pc, choices);
+      if (instruction.op === 'succeed') {
+        if (requiredEnd === undefined || this.position === requiredEnd) return this.position;
+        pc = -1;
+      } else {
+        pc = this.step(instruction, pc, choices);
+      }
       if (pc >= 0) continue;
       if (choices.length === 0) {
         this.undo(base);
@@ -513,12 +635,18 @@ class Machine {
         this.set(instruction.register, position);
         return pc + 1;
       }
+      case 'saveCapture': {
+        this.set(instruction.start, registers[instruction.pendingStart]);
+        this.set(instruction.end, position);
+        return pc + 1;
+      }
       case 'assert': {
         return instruction.test(this.input, position) ? pc + 1 : -1;
       }
       case 'look': {
         const mark = this.trail.length;
-        const matched = this.run(pc + 1, position) >= 0;
+        const { forward } = instruction;
+        const matched = forward ? this.lookBehind(pc + 1, position, forward) : this.run(pc + 1, position) >= 0;
         this.position = position;
         if (matched !== instruction.negative) return instruction.next;
         this.undo(mark);
@@ -540,12 +668,22 @@ class Machine {
       }
       case 'loopEnd': {
         const count = registers[instruction.count];
-        // An iteration past the minimum that matched nothing fails, which ends loops over empty matches.
-        if (count >= instruction.min && position === registers[instruction.start]) return -1;
+        if (count >= instruction.min && position === registers[instruction.start]) return instruction.emptyExit;
         this.set(instruction.count, count + 1);
         return instruction.decide;
       }
     }
+  }
+
+  private lookBehind(pc: number, end: number, { min, max, byCodePoint }: LookbehindSearch): boolean {
+    const first = byCodePoint ? 0 : min;
+    let start = end - first;
+    for (let distance = first; start >= 0 && distance <= max; distance++) {
+      this.charge();
+      if (distance >= min && this.run(pc, start, end) >= 0) return true;
+      start -= byCodePoint && isSurrogatePairAt(this.input, start - 2) ? 2 : 1;
+    }
+    return false;
   }
 
   private advanceTo(next: number, pc: number): number {
@@ -569,7 +707,7 @@ class Machine {
   private backreference(instruction: Extract<Instruction, { op: 'backref' }>, position: number): number {
     const { registers, input } = this;
     const group = instruction.groups.find((number) => registers[2 * number] >= 0 && registers[2 * number + 1] >= 0);
-    if (group === undefined) return position;
+    if (group === undefined) return this.compiled.javaPattern ? -1 : position;
     const from = registers[2 * group];
     const length = registers[2 * group + 1] - from;
     const start = instruction.backward ? position - length : position;

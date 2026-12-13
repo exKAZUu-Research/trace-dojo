@@ -744,7 +744,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    * declaration: its "parameters" are names of variables, not types, so C++ reads it as a variable.
    */
   asDirectInitialization(declarator: Syntax, functionDeclarator: Syntax): Syntax | undefined {
-    const parameters = fieldOf(functionDeclarator, 'parameters');
+    const parameters =
+      fieldOf(functionDeclarator, 'parameters') ??
+      functionDeclarator.children.find((child) => child.type === 'parameter_or_argument_list');
     const name = fieldOf(functionDeclarator, 'declarator');
     if (!parameters || !name || functionDeclarator.all.some((child) => child !== parameters && child !== name))
       return undefined;
@@ -761,9 +763,13 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   }
 
   private parameterStartsWithValue(parameter: Syntax): boolean {
-    const type = fieldOf(parameter, 'type');
+    const type =
+      parameter.type === 'identifier'
+        ? parameter
+        : fieldOf(parameter, parameter.type === 'parameter_or_argument' ? 'name' : 'type');
     const named = type?.type === 'template_type' ? fieldOf(type, 'name') : type;
-    if (named?.type !== 'type_identifier' && named?.type !== 'qualified_identifier') return false;
+    if (named?.type !== 'type_identifier' && named?.type !== 'identifier' && named?.type !== 'qualified_identifier')
+      return false;
     const entity = named.type === 'qualified_identifier' ? this.lookupQualified(named) : this.findName(named.text);
     if (entity?.kind === 'template') return entity.template.program?.kind === 'variable';
     return entity !== undefined && entity.kind !== 'class' && entity.kind !== 'hiddenClass' && entity.kind !== 'type';

@@ -1,3 +1,4 @@
+import { emptyListItem } from '../interpreter/emptyListItem';
 import { compileError, unsupported } from './errors';
 import { headerFeature } from './library/headers';
 import { fieldOf, type Syntax } from './syntax';
@@ -61,38 +62,39 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
         node.row,
         'モジュール（module・import・export）は、1つのファイルのプログラムでは使えません（clang++ -std=c++20 は .cpp のファイルをモジュールとして読みません）。'
       );
-    if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
-    switch (node.type) {
-      case 'preproc_include': {
-        checkInclude(node);
-        return;
-      }
-      case 'preproc_call': {
-        checkDirective(node);
-        return;
-      }
-      // The preprocessor expands every macro it knows, so the name here is undefined.
-      case 'macro_specifier': {
-        return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
-      }
-      case 'storage_class_specifier':
-      case 'type_qualifier': {
-        checkSpecifier(node);
-        break;
-      }
-      default: {
-        break;
-      }
-    }
-    for (const child of node.children) {
-      visit(
-        child,
-        (node.type === 'catch_clause' && child.field === 'parameters') ||
-          (isCatchParameters && node.type === 'parameter_list')
-      );
-    }
+    if (node.type === 'preproc_include') return checkInclude(node);
+    if (node.type === 'preproc_call') return checkDirective(node);
+    // The preprocessor expands every macro it knows, so the name here is undefined.
+    if (node.type === 'macro_specifier')
+      return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
+    if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list')
+      return checkParameters(node, visit, isCatchParameters);
+    checkLocalSyntax(node);
+    for (const child of node.children) visit(child, node.type === 'catch_clause' && child.field === 'parameters');
   };
   visit(root);
+}
+
+function checkParameters(node: Syntax, visit: (child: Syntax, isCatch: boolean) => void, isCatch: boolean): void {
+  const comma = emptyListItem(node.all);
+  for (const child of node.all) {
+    if (child === comma) compileError(child.row, 'コンマで区切った項目を空にすることはできません。');
+    if (child.isNamed) visit(child, isCatch);
+  }
+}
+
+function checkLocalSyntax(node: Syntax): void {
+  if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
+  switch (node.type) {
+    case 'storage_class_specifier':
+    case 'type_qualifier': {
+      checkSpecifier(node);
+      break;
+    }
+    default: {
+      break;
+    }
+  }
 }
 
 function checkInclude(node: Syntax): void {

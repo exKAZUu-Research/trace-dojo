@@ -1,8 +1,8 @@
 import type { MemberRef } from './compilerCore';
 import { overriddenMembers } from './jvmSignatures';
-import type { ClassSymbol, MemberSymbol, PropertySymbol } from './symbols';
-import { isSameType, isSubtype } from './typeRelations';
-import { type ClassType, type KType, substitute } from './types';
+import type { ClassSymbol, MemberSymbol, ParameterSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
+import { anyType, isSameType, isSubtype } from './typeRelations';
+import { type ClassType, type KType, substitute, type Substitution } from './types';
 
 export interface InheritedBridge {
   cls: ClassSymbol;
@@ -10,9 +10,12 @@ export interface InheritedBridge {
   contract: MemberRef;
 }
 
+type SameSignature = (first: MemberRef, second: MemberRef) => boolean;
+
 export function linkInheritedMembers(
   cls: ClassSymbol,
   lookup: (parent: ClassType, name: string, kind: MemberSymbol['kind']) => MemberRef[],
+  sameSignature: SameSignature,
   reportConflict: (name: string) => never
 ): InheritedBridge[] {
   const parents = cls.supertypes;
@@ -24,26 +27,42 @@ export function linkInheritedMembers(
     if (checked.has(key)) continue;
     checked.add(key);
     const inherited = parents.flatMap((parent) => lookup(parent, name, kind));
-    const defaults = inherited.filter(
-      ({ symbol }) => !symbol.isAbstract && symbol.visibility !== 'private' && cls.dispatch(symbol).owner !== cls
+    const candidates = inherited.filter(
+      ({ symbol }) => symbol.visibility !== 'private' && cls.dispatch(symbol).owner !== cls
     );
-    if (hasConflictingDefaults(defaults)) reportConflict(name);
-    bridges.push(...linkInheritedBridges(cls, inherited, defaults));
+    if (hasConflictingDefaults(candidates, sameSignature)) reportConflict(name);
+    const implementations = candidates.filter(
+      ({ symbol }) => !symbol.isAbstract || (symbol.kind === 'property' && symbol.isVar && !symbol.owner?.isInterface)
+    );
+    bridges.push(...linkInheritedBridges(cls, inherited, implementations, sameSignature));
   }
   return bridges;
 }
 
-function linkInheritedBridges(cls: ClassSymbol, inherited: MemberRef[], defaults: MemberRef[]): InheritedBridge[] {
-  const superclassMembers = defaults.filter(({ symbol }) => symbol.owner && !symbol.owner.isInterface);
-  if (superclassMembers.length === 0) return [];
+function linkInheritedBridges(
+  cls: ClassSymbol,
+  inherited: MemberRef[],
+  implementations: MemberRef[],
+  sameSignature: SameSignature
+): InheritedBridge[] {
+  if (implementations.length === 0) return [];
   const bridges: InheritedBridge[] = [];
   for (const contract of inherited) {
     const base = contract.symbol;
     const current = cls.dispatch(base);
-    if (!base.owner?.isInterface || !current.isAbstract || current.owner === cls) continue;
-    const implementation = superclassMembers.find((member) => sameInheritedSignature(member, contract));
+    if (!base.owner || !current.isAbstract || current.owner === cls) continue;
+    const implementation = implementations.find(
+      (member) =>
+        member.symbol.owner?.isInterface !== base.owner?.isInterface &&
+        !overriddenMembers(base).has(member.symbol) &&
+        sameSignature(member, contract)
+    );
     if (!implementation) continue;
-    cls.vtable.set(base.root, implementation.symbol);
+    const target = implementation.symbol;
+    if (base.owner.isInterface && (!target.isAbstract || (base.kind === 'property' && !base.isVar)))
+      cls.vtable.set(base.root, target);
+    else if (base.kind === 'property' && base.isVar && target.kind === 'property' && !target.isVar)
+      cls.vtable.set(target.root, base);
     bridges.push({ cls, implementation, contract });
   }
   return bridges;
@@ -72,34 +91,52 @@ export function aliasedOverrides(cls: ClassSymbol, bases: MemberSymbol[]): Membe
 
 export function prefersImplementation(implementation: MemberSymbol, inherited: MemberSymbol | undefined): boolean {
   if (!inherited || overriddenMembers(implementation).has(inherited)) return true;
-  return inherited.isAbstract && !implementation.isAbstract && !overriddenMembers(inherited).has(implementation);
+  if (overriddenMembers(inherited).has(implementation)) return false;
+  if (implementation.owner && inherited.owner && implementation.owner.isInterface !== inherited.owner.isInterface)
+    return !implementation.owner.isInterface;
+  return inherited.isAbstract && !implementation.isAbstract;
 }
 
-function hasConflictingDefaults(defaults: MemberRef[]): boolean {
-  const overrides = new Map(defaults.map(({ symbol }) => [symbol, overriddenMembers(symbol)]));
-  for (const [index, first] of defaults.entries()) {
-    for (const second of defaults.slice(index + 1)) {
+function hasConflictingDefaults(candidates: MemberRef[], sameSignature: SameSignature): boolean {
+  const overrides = new Map(candidates.map(({ symbol }) => [symbol, overriddenMembers(symbol)]));
+  for (const [index, first] of candidates.entries()) {
+    for (const second of candidates.slice(index + 1)) {
+      if (first.symbol.isAbstract && second.symbol.isAbstract) continue;
+      if (
+        (first.symbol.isAbstract || second.symbol.isAbstract) &&
+        !(first.symbol.owner?.isInterface && second.symbol.owner?.isInterface)
+      )
+        continue;
       if (first.symbol === second.symbol) continue;
       if (overrides.get(first.symbol)?.has(second.symbol) || overrides.get(second.symbol)?.has(first.symbol)) continue;
-      if (sameInheritedSignature(first, second)) return true;
+      if (sameSignature(first, second)) return true;
     }
   }
   return false;
 }
 
-function sameInheritedSignature(first: MemberRef, second: MemberRef): boolean {
+export function sameInheritedSignature(
+  first: MemberRef,
+  second: MemberRef,
+  parameterType: (parameter: ParameterSymbol) => KType
+): boolean {
   const left = first.symbol;
   const right = second.symbol;
-  if (left.kind !== right.kind) return false;
-  const rightTypes = new Map(second.substitution);
+  if (left.kind !== right.kind || left.name !== right.name) return false;
+  const rightTypes = alignedTypes(second, first);
   if (left.kind === 'function' && right.kind === 'function') {
-    if (left.typeParameters.length !== right.typeParameters.length || left.params.length !== right.params.length)
+    if (
+      left.isSuspend !== right.isSuspend ||
+      left.typeParameters.length !== right.typeParameters.length ||
+      left.params.length !== right.params.length ||
+      !sameTypeParameterBounds(left.typeParameters, first.substitution, right.typeParameters, rightTypes)
+    )
       return false;
-    for (const [index, param] of right.typeParameters.entries()) {
-      rightTypes.set(param, { kind: 'param', param: left.typeParameters[index], nullable: false });
-    }
     const sameParameters = left.params.every((param, index) =>
-      isSameType(substitute(param.type, first.substitution), substitute(right.params[index].type, rightTypes))
+      isSameType(
+        substitute(parameterType(param), first.substitution),
+        substitute(parameterType(right.params[index]), rightTypes)
+      )
     );
     if (!sameParameters) return false;
   }
@@ -114,14 +151,57 @@ export function fitsInheritedContract(implementation: MemberRef, contract: Membe
   const target = implementation.symbol;
   const base = contract.symbol;
   const actual = resultType(implementation);
-  const expected = resultType(contract);
+  const expected = resultType(contract, implementation);
   if (base.kind === 'property' && base.isVar) {
-    return target.kind === 'property' && target.isVar && (!actual || !expected || isSameType(actual, expected));
+    const needsSetter = base.owner?.isInterface;
+    return (
+      target.kind === 'property' &&
+      (!needsSetter || target.isVar) &&
+      (!actual || !expected || isSameType(actual, expected))
+    );
   }
   return !actual || !expected || isSubtype(actual, expected);
 }
 
-export function resultType({ symbol, substitution }: MemberRef): KType | undefined {
+export function resultType(member: MemberRef, relativeTo?: MemberRef): KType | undefined {
+  const { symbol } = member;
+  const substitution = relativeTo ? alignedTypes(member, relativeTo) : member.substitution;
   const declared = symbol.kind === 'function' ? symbol.returnType : symbol.type;
   return declared && substitute(declared, substitution);
+}
+
+function alignedTypes(member: MemberRef, relativeTo: MemberRef): Substitution {
+  const source = member.symbol;
+  const target = relativeTo.symbol;
+  if (
+    source.kind !== 'function' ||
+    target.kind !== 'function' ||
+    source.typeParameters.length === 0 ||
+    source.typeParameters.length !== target.typeParameters.length
+  )
+    return member.substitution;
+  const types = new Map(member.substitution);
+  for (const [index, parameter] of source.typeParameters.entries()) {
+    types.set(parameter, { kind: 'param', param: target.typeParameters[index], nullable: false });
+  }
+  return types;
+}
+
+export function sameTypeParameterBounds(
+  first: TypeParameterSymbol[],
+  firstTypes: Substitution,
+  second: TypeParameterSymbol[],
+  secondTypes?: Substitution
+): boolean {
+  return first.every(({ bounds }, index) => {
+    const expected = second[index].bounds;
+    const left = bounds.length > 0 ? bounds.map((bound) => substitute(bound, firstTypes)) : [anyType(true)];
+    const right = expected.length > 0 ? expected : [anyType(true)];
+    return (
+      left.length === right.length &&
+      right.every((bound) =>
+        left.some((actual) => isSameType(actual, secondTypes ? substitute(bound, secondTypes) : bound))
+      )
+    );
+  });
 }

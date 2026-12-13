@@ -2,15 +2,14 @@ import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf }
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { stringOf } from './format';
-import { compileKotlin, libraryExceptions } from './library';
+import { compileKotlinSource, libraryExceptions } from './library';
 import { libraryClass } from './natives/registry';
-import { parseKotlin } from './parse';
 import { Frame, type FunctionInfo, KotlinThrow, ProgramExit, Runtime } from './runtime';
 import { KObject, startRunIdentities, type Value } from './values';
 
 export function executeKotlinProgram(source: string, input?: ProgramInput): ProgramExecution {
   return executeCompiled(
-    () => compileKotlin(parseKotlin(source)),
+    () => compileKotlinSource(source, input?.kotlinSources),
     (compiled) => runProgram(new Runtime(libraryExceptions(), input), compiled)
   );
 }
@@ -31,6 +30,7 @@ const ROOT_INFO: FunctionInfo = {
  *
  * @param onMainExit Receives `main`'s frame when it returns or throws, while the frame still holds its variables.
  */
+// code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
 export function runProgram(
   runtime: Runtime,
   program: CompiledProgram,
@@ -54,16 +54,24 @@ export function runProgram(
     if (program.mainTakesArgs) {
       const array = new KObject(libraryClass('kotlin.Array'), 0);
       array.items = [];
+      array.arrayComponent = libraryClass('kotlin.String');
       args.push(array);
     }
     const isMainFrame = runtime.onExit;
     runtime.onExit = (frame) => {
       if (frame.info.name === program.main.name && runtime.frames.length === 1) isMainFrame(frame);
     };
-    (program.main.invoke as NonNullable<typeof program.main.invoke>)(root, undefined, args, undefined);
+    const { main } = program;
+    if (main.invokeSuspend) {
+      // `suspend fun main` runs as a coroutine that nothing can suspend without a library of coroutines.
+      const step = main.invokeSuspend(root, undefined, args, undefined).next();
+      if (!step.done) throw new Error('suspend fun main suspended');
+    } else (main.invoke as NonNullable<typeof main.invoke>)(root, undefined, args, undefined);
   } catch (error) {
     uncaughtException = describeUncaught(root, error);
   }
+  runtime.io.stdout.finishBytes();
+  runtime.io.stderr.finishBytes();
   return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 

@@ -1,8 +1,18 @@
 import type { PackageScope } from './compilerBase';
 import type { MemberRef } from './compilerCore';
 import type { FunctionSymbol, MemberSymbol, PropertySymbol, TypeParameterSymbol } from './symbols';
-import { anyType, commonSupertype, isSubtype } from './typeRelations';
-import { type KType, resolved, substitute } from './types';
+import { anyType, fixVariable, isSubtype } from './typeRelations';
+import {
+  childTypes,
+  hasOpenVariables,
+  type InferenceVariable,
+  isNullable,
+  type KType,
+  nonNull,
+  resolved,
+  substitute,
+  withTemporaryInference,
+} from './types';
 
 export interface ReceiverSpecificity {
   type: KType;
@@ -36,7 +46,32 @@ function isMoreSpecific(left: ReceiverSpecificity, right: ReceiverSpecificity): 
 export function matchExtensionReceiver(
   typeParameters: TypeParameterSymbol[],
   declared: KType,
-  receiverType: KType
+  receiverType: KType,
+  boundsInSource: (param: TypeParameterSymbol) => KType[]
+): Map<TypeParameterSymbol, KType> | undefined {
+  const receiverVariables = new Set<InferenceVariable>();
+  const collect = (type: KType): void => {
+    if (type.kind === 'variable') {
+      const { variable } = type;
+      if (receiverVariables.has(variable)) return;
+      receiverVariables.add(variable);
+      for (const bound of [...variable.lower, ...variable.upper]) collect(bound);
+      if (variable.fixed) collect(variable.fixed);
+    } else {
+      for (const child of childTypes(type)) collect(child);
+    }
+  };
+  collect(receiverType);
+  return withTemporaryInference(receiverVariables, () =>
+    inferExtensionReceiver(typeParameters, declared, receiverType, boundsInSource)
+  );
+}
+
+function inferExtensionReceiver(
+  typeParameters: TypeParameterSymbol[],
+  declared: KType,
+  receiverType: KType,
+  boundsInSource: (param: TypeParameterSymbol) => KType[]
 ): Map<TypeParameterSymbol, KType> | undefined {
   const variables = typeParameters.map((param) => ({
     param,
@@ -47,18 +82,53 @@ export function matchExtensionReceiver(
   const substitution = new Map<TypeParameterSymbol, KType>();
   for (const variable of variables) substitution.set(variable.param, { kind: 'variable', variable, nullable: false });
   if (!isSubtype(receiverType, substitute(declared, substitution))) return undefined;
-  for (const variable of variables) {
-    const lower = variable.lower.map(resolved);
-    variable.fixed = lower.length > 0 ? commonSupertype(lower) : (variable.upper[0] ?? anyType(true));
-    substitution.set(variable.param, variable.fixed);
+  const propagated = new Set<TypeParameterSymbol>();
+  for (;;) {
+    const next = variables.find(
+      ({ param, lower, upper }) =>
+        !propagated.has(param) && (lower.length > 0 ? lower : upper).some((type) => !hasOpenVariables(type))
+    );
+    if (!next) break;
+    propagated.add(next.param);
+    const declaredBounds = boundsInSource(next.param);
+    if (next.lower.length === 0 && declaredBounds.some((bound) => !isNullable(bound))) {
+      next.upper = next.upper.map(nonNull);
+    }
+    const candidate = fixVariable({
+      ...next,
+      lower: next.lower.filter((type) => !hasOpenVariables(type)),
+      upper: next.upper.filter((type) => !hasOpenVariables(type)),
+    });
+    if (!candidate) continue;
+    for (const bound of declaredBounds) {
+      const target = substitute(bound, substitution);
+      if (hasOpenVariables(target) && (next.lower.length > 0 || target.kind !== 'variable'))
+        isSubtype(candidate, target);
+    }
   }
+  const constrained = variables.filter((variable) => variable.lower.length > 0 || variable.upper.length > 0);
+  const pending = new Map(variables.map((variable) => [variable.param, variable]));
+  const fixDependencies = (type: KType): void => {
+    if (type.kind === 'param') fix(type.param);
+    else for (const child of childTypes(type)) fixDependencies(child);
+  };
+  const fix = (param: TypeParameterSymbol): void => {
+    const variable = pending.get(param);
+    if (!variable) return;
+    pending.delete(param);
+    if (variable.upper.length > 0 && variable.lower.length === 0) {
+      for (const bound of boundsInSource(param)) fixDependencies(bound);
+      const bounds = boundsInSource(variable.param).map((type) => substitute(type, substitution));
+      variable.upper.push(...bounds.filter((bound) => !hasOpenVariables(bound)));
+    }
+    variable.fixed = fixVariable(variable) ?? anyType(true);
+    substitution.set(variable.param, variable.fixed);
+  };
+  for (const param of typeParameters) fix(param);
   // A receiver must meet the bounds of the type parameter it gives, as `C : Collection<*>` of a collection's ifEmpty.
-  for (const variable of variables) {
+  for (const variable of constrained) {
     const fixed = variable.fixed as KType;
-    if (
-      variable.lower.length > 0 &&
-      variable.param.bounds.some((bound) => !isSubtype(fixed, substitute(bound, substitution)))
-    )
+    if (boundsInSource(variable.param).some((bound) => !isSubtype(fixed, substitute(bound, substitution))))
       return undefined;
   }
   return substitution;

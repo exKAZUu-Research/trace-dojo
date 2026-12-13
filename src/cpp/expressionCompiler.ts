@@ -231,9 +231,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       case 'fold_expression': {
         return this.foldExpression(node);
       }
-      case 'pack_index_expression': {
-        return this.entityExpr(this.packElement(node), fieldOf(node, 'pack') as Syntax, false);
-      }
       case 'dependent_name': {
         return this.compileExpression({ ...node.children[0], field: node.field });
       }
@@ -3713,8 +3710,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   abstract defaultInitializer(type: Type, row: number): Initializer;
 
+  // code-gauge-allow functionCognitiveComplexity -- Allocation checks and destructor selection depend on the same pointer state.
+  // code-gauge-allow functionNcss -- The execution closure captures the statically resolved destructor and allocation form.
   private deleteExpression(node: Syntax): Expr {
-    const isArray = node.all.some((child) => child.type === '[');
+    const isArray = node.all.some((child) => child.type === '[' || child.type === '[]');
     const operand = this.rvalue(this.compileExpression(node.children[0]));
     if (operand.type.kind !== 'pointer')
       return this.error(node.row, `delete にはポインタを書いてください（${typeName(operand.type)}）。`);

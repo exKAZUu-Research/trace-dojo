@@ -1031,6 +1031,8 @@ export class Compiler extends CoroutineCompiler {
       this.resolveTypeSpecifier(type);
       return;
     }
+    if (declarators.length === 0 && node.children.some((child) => child.type === 'bitfield_clause'))
+      return this.unsupported(node.row, '名前のないビットフィールド');
     if (declarators.length === 0) return this.error(node.row, 'メンバの名前を書いてください。');
     const isStatic = this.hasSpecifier(node, 'static');
     const isConstexpr = this.isConstexpr(node);
@@ -1050,7 +1052,6 @@ export class Compiler extends CoroutineCompiler {
       this.rejectFunctionTypedName(declared, declarator.row);
       const name = declared.name as string;
       const bitWidth = clause?.type === 'bitfield_clause' ? this.bitFieldWidth(declared.type, clause, name) : undefined;
-      if (!name && bitWidth !== undefined) return this.unsupported(declarator.row, '名前のないビットフィールド');
       if (bitWidth === 0) this.error(declarator.row, `名前のあるビットフィールド ${name} の幅を 0 にはできません。`);
       if (this.memberEntity(cls, name)) this.error(declarator.row, `メンバ ${name} はすでに宣言されています。`);
       const initializer = this.defaultValueOf(node, declarator);
@@ -1639,7 +1640,9 @@ export class Compiler extends CoroutineCompiler {
       .filter((child) => child.type === 'virtual_specifier')
       .map((child) => child.text);
     if (ret.kind === 'array') this.error(node.row, '関数は配列を返せません。');
-    const params = this.parameters(fieldOf(declarator, 'parameters') as Syntax);
+    const parameters = fieldOf(declarator, 'parameters');
+    if (!parameters) return this.unsupported(declarator.row, '関数宣言と直接初期化を区別できない宣言');
+    const params = this.parameters(parameters);
     const displayName = owner
       ? `${owner.name}::${name}`
       : this.namespace

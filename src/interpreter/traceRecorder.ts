@@ -26,6 +26,7 @@ export interface TracedFrame {
 export interface FrameReader<F extends TracedFrame> {
   isAtomic(frame: F): boolean;
   hidesCallRow?(frame: F): boolean;
+  currentFrame?(frames: readonly F[]): F | undefined;
   variablesOf(frame: F): TraceVariables;
   stateVariables?(variables: TraceVariables): Record<string, unknown>;
   ignoreStateVariable?: IgnoreStateVariable;
@@ -123,7 +124,7 @@ export class TraceRecorder<F extends TracedFrame> implements StepRecorder {
     if (frames.some((frame) => this.frames.isAtomic(frame))) return false;
     if (this.traceItems.length >= MAX_TRACE_ITEMS) throw new ExecutionLimitError('trace');
     this.runtime.collectGarbage();
-    const current = frames.at(-1) as F;
+    const current = this.currentFrame();
     const variables = this.frames.variablesOf(current);
     const item: TraceItem = {
       line: row + 1,
@@ -152,12 +153,35 @@ export class TraceRecorder<F extends TracedFrame> implements StepRecorder {
   showsState(): boolean {
     this.runtime.collectGarbage();
     const last = this.traceItems.at(-1) as TraceItem;
+    const frame = this.currentFrame();
+    return this.matchesState(last, frame, this.varsAtLastStep.get(frame));
+  }
+
+  captureState(): () => boolean {
     const { frames, world } = this.runtime;
-    const frame = frames.at(-1) as F;
-    const shownVars = this.varsAtLastStep.get(frame);
+    const expected = { board: world.boardText(), turtles: world.turtleTraces() };
+    const variables = new WeakMap<F, Record<string, unknown>>();
+    for (const frame of frames) variables.set(frame, this.stateOf(frame));
+    return () => {
+      const frame = this.currentFrame();
+      return this.matchesState(expected, frame, variables.get(frame));
+    };
+  }
+
+  private currentFrame(): F {
+    const { frames } = this.runtime;
+    return (this.frames.currentFrame?.(frames) ?? frames.at(-1)) as F;
+  }
+
+  private matchesState(
+    expected: Pick<TraceItem, 'board' | 'turtles'>,
+    frame: F,
+    shownVars: Record<string, unknown> | undefined
+  ): boolean {
+    const { world } = this.runtime;
     return (
-      last.board === world.boardText() &&
-      isEqual(last.turtles, world.turtleTraces()) &&
+      expected.board === world.boardText() &&
+      isEqual(expected.turtles, world.turtleTraces()) &&
       (shownVars === undefined || sameVariables(shownVars, this.stateOf(frame), this.frames.ignoreStateVariable))
     );
   }

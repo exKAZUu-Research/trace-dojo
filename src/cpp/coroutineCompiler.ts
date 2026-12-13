@@ -42,7 +42,7 @@ const CONSTANT_LITERALS = new Set([
 ]);
 
 /** The nodes that make a function a coroutine (C++20 [dcl.fct.def.coroutine]p1). */
-const SUSPENDING_NODES = new Set(['co_await_expression', 'co_yield_statement']);
+const SUSPENDING_NODES = new Set(['co_await_expression', 'co_yield_expression']);
 const COROUTINE_NODES = new Set([...SUSPENDING_NODES, 'co_return_statement']);
 
 /** The expressions whose operands are evaluated in the order they are written, before the expression itself. */
@@ -304,7 +304,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       }
       case 'expression_statement':
       case 'declaration':
-      case 'co_yield_statement':
       case 'co_return_statement': {
         return this.loweredStatement(node);
       }
@@ -664,6 +663,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         if (awaited.type === 'co_await_expression') {
           const operand = this.lowerExpression(pieces, awaited.children[0] as Syntax);
           this.awaitPieces(pieces, operand, { transforms: true, row: node.row, keepsResult: false });
+        } else if (awaited.type === 'co_yield_expression') {
+          this.awaitYield(pieces, awaited, false);
         } else {
           const lowered = this.resultInPlace(pieces, this.lowerExpression(pieces, expression));
           pieces.push(synchronous(this.compileStatement(replaceChild(node, expression, lowered))));
@@ -683,14 +684,6 @@ export abstract class CoroutineCompiler extends StatementCompiler {
           this.resultInPlace(pieces, this.lowerExpression(pieces, value))
         );
         pieces.push(synchronous(this.compileStatement(replaceChild(node, declarator, lowered))));
-        break;
-      }
-      case 'co_yield_statement': {
-        const operand = this.lowerExpression(pieces, node.children[0] as Syntax);
-        const yielded = this.hiddenExpressionSyntax(`${HIDDEN_PREFIX}promise.yield_value(${HIDDEN_PREFIX}operand)`, {
-          operand,
-        });
-        this.awaitPieces(pieces, yielded, { transforms: false, row: node.row, keepsResult: false });
         break;
       }
       case 'co_return_statement': {
@@ -740,6 +733,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const operand = this.lowerExpression(pieces, node.children[0] as Syntax);
       return this.awaitPieces(pieces, operand, { transforms: true, row: node.row, keepsResult: true }) as Syntax;
     }
+    if (node.type === 'co_yield_expression') return this.awaitYield(pieces, node, true) as Syntax;
     if (node.type === 'assignment_expression') {
       const left = fieldOf(node, 'left') as Syntax;
       const right = fieldOf(node, 'right') as Syntax;
@@ -786,6 +780,15 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       );
     }
     return replaceChildren(node, replacements);
+  }
+
+  /** `co_yield e` awaits `promise.yield_value(e)` (C++20 [expr.yield]p1). */
+  private awaitYield(pieces: Resumable[], node: Syntax, keepsResult: boolean): Syntax | undefined {
+    const operand = this.lowerExpression(pieces, node.children[0] as Syntax);
+    const yielded = this.hiddenExpressionSyntax(`${HIDDEN_PREFIX}promise.yield_value(${HIDDEN_PREFIX}operand)`, {
+      operand,
+    });
+    return this.awaitPieces(pieces, yielded, { transforms: false, row: node.row, keepsResult });
   }
 
   private evaluatedBeforeAwait(pieces: Resumable[], operand: Syntax): Syntax {

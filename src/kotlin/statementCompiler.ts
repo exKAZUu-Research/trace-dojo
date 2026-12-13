@@ -1,11 +1,14 @@
+import { annotationSite } from './annotationSites';
 // code-gauge-allow-file fileNcss -- One method per kind of Kotlin statement and control structure.
 import type {
   AssignmentStatement,
   Block,
+  ClassDecl,
   DestructuringDecl,
   DoWhileStatement,
   Expression,
   ForStatement,
+  FunctionDecl,
   PropertyDecl,
   Statement,
   WhenCondition,
@@ -30,19 +33,20 @@ import {
   Scope,
   typeMismatchMessage,
 } from './compilerBase';
+import type { ClassBinding } from './compilerCore';
 import { discardResult, ifEval, tryEval, whenEval } from './controlEvaluation';
-import { getPropertyValue, receiverRepr, setPropertyValue } from './dispatch';
-import { type BoundPlace, type Place } from './expressionCompiler';
+import { getPropertyValue, setPropertyValue } from './dispatch';
+import { type BoundPlace, type Place, type PlaceUse } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
 import { caseOf, keyOf } from './flowKeys';
-import { assignedNames, localRefinement, refineLocalType, remainingWrites } from './flowWrites';
+import { assignedNames, forEachWithPendingWrites } from './flowWrites';
 import { valueEquals } from './format';
 import { isExclusion, OperatorCompiler } from './operatorCompiler';
 import { NUMBER_OPERATOR_NAMES } from './operators';
+import { framedInstanceTest } from './reified';
 import { needsSiblingHint, siblingResultType } from './resultInference';
 import { type Frame, LoopSignal, UNASSIGNED } from './runtime';
 import { type ClassSymbol, type PropertySymbol, type TypeParameterSymbol, VariableSymbol } from './symbols';
-import { checkedRead, instanceTest } from './typeChecks';
 import { commonSupertype, isSubtype } from './typeRelations';
 import {
   type ClassType,
@@ -57,7 +61,7 @@ import {
 import { Boxed, Cell, type KObject, NULL, type PrimitiveKind, UNIT, type Value } from './values';
 import { WhenCoverage } from './whenCoverage';
 
-type Exec = (frame: Frame) => void;
+export type Exec = (frame: Frame) => void;
 
 /** Learners answer the values of primitive types and strings, so a loop variable of those records a step. */
 const ANSWERED_CLASSES = new Set([
@@ -76,10 +80,27 @@ const ANSWERED_CLASSES = new Set([
   'UByte',
 ]);
 
+interface CatchBinding {
+  scope: Scope;
+  test: (frame: Frame, value: Value) => boolean;
+  write: (frame: Frame, value: Value) => void;
+  slot: number;
+}
+
+interface PendingFinallyExit {
+  exits: Flow[];
+  pending: Flow[];
+}
+
+interface CompiledCompoundAssignment {
+  assign: Exec;
+  operandType: KType | undefined;
+}
+
 export abstract class StatementCompiler extends OperatorCompiler {
   /** Records the step of a statement after it runs, as `StepTracker.runStatement` says. */
-  protected withStep(row: number, exec: Exec, onlyCalls: boolean): Exec {
-    if (!this.recordsSteps || this.file.isLibrary) return exec;
+  protected withStep<T>(row: number | undefined, exec: (frame: Frame) => T, onlyCalls: boolean): (frame: Frame) => T {
+    if (row === undefined || !this.recordsSteps || this.file.isLibrary) return exec;
     return (frame) => frame.runtime.steps.runStatement(row, onlyCalls, () => exec(frame));
   }
 
@@ -104,7 +125,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
    *
    * @param clearsLocals Function bodies keep their locals so that a trace can report `main`'s final variables.
    */
-  // code-gauge-allow functionCognitiveComplexity -- statement compilation and execution both restore the block state when an exit interrupts them.
   protected compileStatementsValue(
     scope: Scope,
     context: FunctionContext,
@@ -116,23 +136,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const firstSlot = context.info.slotCount;
     const execs: Exec[] = [];
     let last: Compiled | undefined;
-    const writes = scope.context?.info.isLibrary ? undefined : remainingWrites(statements);
-    const prior = scope.pendingWrites;
-    scope.pendingWrites = writes?.pending;
-    try {
-      for (const [index, statement] of statements.entries()) {
-        writes?.advance(index);
-        const isLast = index === statements.length - 1;
-        if (isLast && use !== true && statement.kind === 'expressionStatement') {
-          this.recordExceptionEntry(scope, context, statement);
-          last = this.compileAny(scope, context, statement.expression, expected, use);
-        } else {
-          execs.push(this.compileStatement(scope, context, statement));
-        }
+    forEachWithPendingWrites(scope, statements, (statement, index) => {
+      if (index === statements.length - 1 && use !== true && statement.kind === 'expressionStatement') {
+        last = this.compileResultStatement(scope, context, statement, expected, use);
+      } else {
+        execs.push(this.compileStatement(scope, context, statement));
       }
-    } finally {
-      scope.pendingWrites = prior;
-    }
+    });
     const lastSlot = context.info.slotCount;
     const value = last ?? { type: this.unitType, repr: 'ref' as const, eval: () => UNIT };
     const lastEval = value.eval;
@@ -145,7 +155,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
               for (const exec of execs) exec(frame);
               return lastEval(frame);
             } finally {
-              if (clears) for (let slot = firstSlot; slot < lastSlot; slot++) frame.locals[slot] = UNASSIGNED;
+              if (clears) frame.locals.fill(UNASSIGNED, firstSlot, lastSlot);
             }
           };
     return {
@@ -159,18 +169,45 @@ export abstract class StatementCompiler extends OperatorCompiler {
     };
   }
 
+  private compileResultStatement(
+    scope: Scope,
+    context: FunctionContext,
+    statement: Extract<Statement, { kind: 'expressionStatement' }>,
+    expected: KType | undefined,
+    use: Exclude<ExpressionUse, true>
+  ): Compiled {
+    this.recordExceptionEntry(scope, context, statement);
+    const value = this.compileAny(scope, context, statement.expression, expected, use);
+    if (use !== 'discardValue' || !this.recordsExpressionStep(statement)) return value;
+    const onlyCalls = value.isCall === true || value.isCreation === true;
+    return { ...value, eval: this.withStep(statement.row, value.eval, onlyCalls) };
+  }
+
   /** Whether an expression statement records a step: `if`, `when`, `try`, and jumps record none, as Java's do not. */
-  private recordsStepOf(expression: Expression): boolean {
+  protected recordsExpressionStep(statement: Extract<Statement, { kind: 'expressionStatement' }>): boolean {
+    if (statement.isSynthetic) return false;
+    let { expression } = statement;
+    while (expression.kind === 'parenthesized') expression = expression.expression;
     return !['if', 'when', 'try', 'return', 'throw', 'break', 'continue', 'lambda'].includes(expression.kind);
   }
 
   protected compileStatement(scope: Scope, context: FunctionContext, statement: Statement): Exec {
     this.recordExceptionEntry(scope, context, statement);
-    const exec = this.compileStatementBody(scope, context, statement);
+    const exec = this.withLoopAnnotations(scope, statement, () => this.compileStatementBody(scope, context, statement));
     return (frame) => {
       frame.runtime.spend();
       exec(frame);
     };
+  }
+
+  protected withLoopAnnotations<T>(scope: Scope, statement: Statement, compile: () => T): T {
+    if (
+      (statement.kind === 'for' || statement.kind === 'while' || statement.kind === 'doWhile') &&
+      statement.annotations?.length
+    ) {
+      return this.withExpressionAnnotations(scope, statement, compile);
+    }
+    return compile();
   }
 
   private compileStatementBody(scope: Scope, context: FunctionContext, statement: Statement): Exec {
@@ -179,7 +216,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
         return this.compileLocalProperty(scope, context, statement);
       }
       case 'destructuring': {
-        return this.compileDestructuring(scope, context, statement);
+        return this.withLocalDeclarationOptIns(scope, statement, () =>
+          this.compileDestructuring(scope, context, statement)
+        );
       }
       case 'assignment': {
         return this.compileAssignment(scope, context, statement);
@@ -199,54 +238,105 @@ export abstract class StatementCompiler extends OperatorCompiler {
         const exec: Exec = (frame) => {
           evaluate(frame);
         };
-        if (!this.recordsStepOf(statement.expression)) return exec;
+        if (!this.recordsExpressionStep(statement)) return exec;
         return this.withStep(statement.row, exec, compiled.isCall === true || compiled.isCreation === true);
       }
-      case 'function':
+      case 'function': {
+        return this.compileLocalFunction(scope, context, statement);
+      }
       case 'class': {
-        return this.unavailable(
-          statement.row,
-          statement.kind === 'function' ? '関数の中での関数の宣言' : '関数の中でのクラスの宣言'
-        );
+        return this.compileLocalClass(scope, context, statement);
+      }
+      case 'typeAlias': {
+        return this.error(statement.row, '型の別名（typealias）は、関数の中には書けません。');
       }
     }
   }
 
   // Declarations.
 
+  protected abstract checkLateinitType(type: KType | undefined, row: number): void;
+
+  /** Declares a function in a function body, whose body sees the variables declared before it. */
+  protected abstract compileLocalFunction(scope: Scope, context: FunctionContext, decl: FunctionDecl): Exec;
+
+  /** Declares a class in a function body, whose members see the variables declared before it. */
+  protected abstract compileLocalClass(scope: Scope, context: FunctionContext, decl: ClassDecl): Exec;
+
+  protected readonly hoistedTypes = new WeakMap<Statement, KType>();
+
   private compileLocalProperty(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
-    this.validateAnnotations(scope, statement.modifiers);
+    return this.withLocalDeclarationOptIns(scope, statement, () =>
+      this.compileLocalPropertyOpted(scope, context, statement)
+    );
+  }
+
+  protected withLocalDeclarationOptIns<T>(
+    scope: Scope,
+    statement: PropertyDecl | DestructuringDecl,
+    compile: () => T
+  ): T {
+    const { annotations } = statement.modifiers;
+    if (annotations.length === 0) return compile();
+    return this.withOptIns(this.optInsOf(scope, annotations), compile);
+  }
+
+  private compileLocalPropertyOpted(scope: Scope, context: FunctionContext, statement: PropertyDecl): Exec {
     const { row, name } = statement;
-    if (statement.getter || statement.setter) this.error(row, 'ローカル変数には get・set を書けません。');
-    const declared = statement.type ? this.resolveType(scope, statement.type) : undefined;
+    const declared = this.validateLocalProperty(scope, statement);
     if (statement.delegate) return this.compileLocalDelegate(scope, context, statement, declared);
     if (!statement.initializer) {
       if (!declared) this.error(row, `変数 ${name} の型を書くか、初期値を書いてください。`);
       const variable = this.newVariable(scope, context, name, declared, statement.isVar, row);
       variable.awaitsValue = !statement.isVar;
+      variable.isLateinit = statement.modifiers.keywords.has('lateinit');
       return (frame) => {
         if (variable.isCell) frame.locals[variable.slot] = new Cell(undefined, false);
       };
     }
     const initializer = this.compileExpression(scope, context, statement.initializer, declared);
+    const initialize = this.initializeLocalProperty(scope, context, statement, declared, initializer);
+    return statement.isSynthetic ? initialize : this.withStep(row, initialize, initializer.isCreation === true);
+  }
+
+  protected validateLocalProperty(scope: Scope, statement: PropertyDecl): KType | undefined {
+    this.validateAnnotations(scope, statement.modifiers, annotationSite(['LOCAL_VARIABLE']));
+    const { row } = statement;
+    if (statement.getter || statement.setter) this.error(row, 'ローカル変数には get・set を書けません。');
+    const misplaced = [...statement.modifiers.keywords].find((keyword) => keyword !== 'lateinit');
+    if (misplaced) this.error(row, `ローカル変数には ${misplaced} 修飾子を付けられません。`);
+    const isLateinit = statement.modifiers.keywords.has('lateinit');
+    const declared = statement.type ? this.resolveType(scope, statement.type) : this.hoistedTypes.get(statement);
+    if (isLateinit) {
+      if (!statement.isVar) this.error(row, 'lateinit は var にだけ付けられます。');
+      if (statement.initializer || statement.delegate) this.error(row, 'lateinit の変数には初期値を書けません。');
+      this.checkLateinitType(declared, row);
+    }
+    return declared;
+  }
+
+  protected initializeLocalProperty(
+    scope: Scope,
+    context: FunctionContext,
+    statement: PropertyDecl,
+    declared: KType | undefined,
+    initializer: Compiled
+  ): Exec {
+    const { row, name } = statement;
     // A `var` that a smart-cast value initializes takes the value's declared type, starting smart-cast, as kotlinc infers
     // it, so that `var c = head` may later hold `c.next`.
     const unnarrowed = statement.isVar && !declared ? initializer.unnarrowedType : undefined;
     const type = declared ?? this.inferredVariableType(unnarrowed ? { ...initializer, type: unnarrowed } : initializer);
-    const value = this.expectType(initializer, type, statement.initializer.row);
+    const value = this.expectType(initializer, type, statement.initializer?.row ?? row);
     const variable = this.newVariable(scope, context, name, type, statement.isVar, row);
     this.flow.assigned.add(variable);
     this.flow.maybeAssigned.add(variable);
     if (unnarrowed) this.flow.narrowed.set(keyOf(variable), initializer.type);
     if (!declared) this.narrowToCase(keyOf(variable), initializer);
+    if (statement.isWhenSubject && !declared && initializer.stableKey)
+      this.flow.bindSubject(keyOf(variable), initializer.stableKey);
     const write = this.variableAccess(context, variable).write;
-    return this.withStep(
-      row,
-      (frame) => {
-        write(frame, value(frame));
-      },
-      initializer.isCreation === true
-    );
+    return (frame) => write(frame, value(frame));
   }
 
   /** The type of a variable declared without one, which `null` alone cannot give. */
@@ -263,23 +353,24 @@ export abstract class StatementCompiler extends OperatorCompiler {
     declared: KType | undefined
   ): Exec {
     const { row, name } = statement;
-    const delegate = this.compileDelegateExpression(
+    const args = [this.nullArgument(row), this.propertyReference(scope, name, row)];
+    const source = this.compileDelegateExpression(
       scope,
       context,
       statement.delegate as Expression,
       declared,
       statement.isVar
     );
+    const delegate = this.providedDelegate(scope, context, source, args, row);
     const holder = this.newVariable(scope, context, `\0${name}`, delegate.type, false, row, false);
     scope.variables.delete(`\0${name}`);
     this.flow.assigned.add(holder);
     const held = new Handoff<{ delegate: Value; value?: Value }>();
     const delegateCompiled: Compiled = { type: delegate.type, repr: delegate.repr, eval: () => held.get().delegate };
-    const args = [this.nullArgument(row), this.propertyReference(scope, name, row)];
-    const getter = this.compileDelegateCall(scope, context, delegateCompiled, 'getValue', args, row);
+    const getter = this.compileDelegateCall(scope, context, delegateCompiled, 'getValue', args, row, declared);
     const type = declared ?? getter.type;
     if (declared && !isSubtype(getter.type, declared)) this.error(row, typeMismatchMessage(declared, getter.type));
-    const evaluateGet = convertRepr(getter.eval, getter.repr, reprOf(this.core, type));
+    const evaluateGet = this.convertTo(getter, type, row);
     const setter = statement.isVar
       ? this.compileLocalDelegateSetter(scope, context, delegateCompiled, args, type, row, held)
       : undefined;
@@ -325,19 +416,46 @@ export abstract class StatementCompiler extends OperatorCompiler {
   /** The `KProperty` argument of a delegate's `getValue` and `setValue`, as a name the compiler understands. */
   protected abstract propertyReference(scope: Scope, name: string, row: number): ArgumentSyntax;
 
+  protected providedDelegate(
+    scope: Scope,
+    context: FunctionContext,
+    source: Compiled,
+    args: ArgumentSyntax[],
+    row: number
+  ): Compiled {
+    const name = 'provideDelegate';
+    const levels = this.syntaxCandidateLevels(scope, source, name, row, undefined, 'isOperator');
+    const syntax = { args, row, name, hasTrailingLambda: false, explicitTypeArgs: [] };
+    if (
+      !this.hasApplicableLevel(
+        scope,
+        context,
+        levels.map((candidates) => ({ candidates, receiver: source })),
+        syntax,
+        undefined
+      )
+    )
+      return source;
+    return this.compileDelegateCall(scope, context, source, name, args, row);
+  }
+
+  // code-gauge-allow functionParameterCount -- The delegate, synthetic arguments, call kind, and lexical and function scopes are independently needed.
   protected compileDelegateCall(
     scope: Scope,
     context: FunctionContext,
     delegate: Compiled,
     name: string,
     args: ArgumentSyntax[],
-    row: number
+    row: number,
+    expected?: KType
   ): Compiled {
-    return this.compileOperatorCall(scope, context, delegate, name, args, row, `by（${name}）`);
+    // A getValue gives the property's declared type, which may infer its type arguments, as a map's V1 does.
+    return this.compileOperatorCall(scope, context, delegate, name, args, row, `by（${name}）`, expected);
   }
 
   private compileDestructuring(scope: Scope, context: FunctionContext, statement: DestructuringDecl): Exec {
-    const { row } = statement;
+    const { row, modifiers } = statement;
+    this.validateAnnotations(scope, modifiers, annotationSite(['LOCAL_VARIABLE']));
     const initializer = this.compileExpression(scope, context, statement.initializer);
     const holder = this.newVariable(scope, context, '\0destructured', initializer.type, false, row, false);
     scope.variables.delete('\0destructured');
@@ -353,62 +471,99 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const variable = this.newVariable(scope, context, part.name, part.type, statement.isVar, part.row);
       this.flow.assigned.add(variable);
       const { write } = this.variableAccess(context, variable);
-      const { value } = part;
-      return (frame: Frame) => write(frame, value(frame));
+      return (frame: Frame) => write(frame, part.value(frame));
     });
     const holderWrite = this.variableAccess(context, holder).write;
     const evaluate = initializer.eval;
     // Releasing the initializer lets the collector remove what no component keeps, such as a skipped `_` turtle.
     const releasesHolder = initializer.repr === 'ref';
-    return this.withStep(
-      row,
-      (frame) => {
-        holderWrite(frame, evaluate(frame));
-        try {
-          for (const write of writes) write?.(frame);
-        } finally {
-          if (releasesHolder) holderWrite(frame, NULL);
-        }
-      },
-      false
-    );
+    const exec: Exec = (frame) => {
+      holderWrite(frame, evaluate(frame));
+      try {
+        for (const write of writes) write?.(frame);
+      } finally {
+        if (releasesHolder) holderWrite(frame, NULL);
+      }
+    };
+    if (statement.isParameter) return exec;
+    return this.withStep(row, exec, false);
   }
 
   // Assignments.
 
   private compileAssignment(scope: Scope, context: FunctionContext, statement: AssignmentStatement): Exec {
     const { operator, row, target } = statement;
+    const traceRow = statement.isSynthetic ? undefined : row;
     if (operator === '=') {
-      const place = this.compilePlace(scope, context, target, row, false);
+      if (target.kind === 'index') {
+        const value = this.compileExpression(scope, context, this.indexedWrite(target, statement.value, row));
+        return this.withStep(traceRow, value.eval, value.isCreation === true);
+      }
+      const place = this.compilePlace(scope, context, target, row, 'assignment');
       const skipped = place.canSkip ? this.flow.copy() : undefined;
       const value = this.compileExpression(scope, context, statement.value, place.type);
-      const converted = this.expectType(value, place.type, statement.value.row);
-      const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
-      place.recordAssignment?.(value.type);
-      this.narrowAfterAssignment(scope, target, value, place.type);
+      const assign = this.assignToPlace(statement, place, value);
       if (skipped) this.flow = Flow.merge([skipped, this.flow]);
-      return this.withStep(
-        row,
-        (frame) =>
-          place.withBound(frame, (bound) => {
-            if (!bound.isSkipped) bound.set(toPlace(frame));
-          }),
-        value.isCreation === true
-      );
+      return this.withStep(traceRow, assign, value.isCreation === true);
     }
-    return this.withStep(row, this.compileCompoundAssignment(scope, context, statement), false);
+    return this.withStep(traceRow, this.compileCompoundAssignment(scope, context, statement).assign, false);
   }
 
-  private compileCompoundAssignment(scope: Scope, context: FunctionContext, statement: AssignmentStatement): Exec {
+  protected indexedWrite(
+    target: Extract<Expression, { kind: 'index' }>,
+    value: Expression,
+    row: number
+  ): Extract<Expression, { kind: 'call' }> {
+    return {
+      kind: 'call',
+      row,
+      operatorSyntax: 'indexedWrite',
+      callee: { kind: 'member', row, receiver: target.receiver, name: 'set', isSafe: false },
+      args: [...target.indices, value].map((argument) => ({
+        row: argument.row,
+        name: undefined,
+        value: argument,
+        isSpread: false,
+      })),
+      typeArgs: [],
+      trailingLambda: undefined,
+    };
+  }
+
+  protected assignToPlace(statement: AssignmentStatement, place: Place, value: Compiled): Exec {
+    if (!statement.isReferenceSetter) place.checkSetterOptIn?.();
+    const converted = this.expectType(value, place.type, statement.value.row);
+    const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
+    place.recordAssignment?.(value);
+    return (frame) =>
+      place.withBound(frame, (bound) => {
+        if (!bound.isSkipped) bound.set(toPlace(frame));
+      });
+  }
+
+  protected compileCompoundAssignment(
+    scope: Scope,
+    context: FunctionContext,
+    statement: AssignmentStatement,
+    savedTarget?: Expression
+  ): CompiledCompoundAssignment {
     const { operator, row } = statement;
     const operation = operator.slice(0, -1) as keyof typeof ASSIGN_OPERATORS;
     const assignName = ASSIGN_OPERATORS[operation];
-    const mutating = (owner: FunctionContext): Exec =>
-      this.compileMutatingCompoundAssignment(scope, owner, statement, assignName);
-    const storing = (owner: FunctionContext): Exec =>
-      this.compileStoredCompoundAssignment(scope, owner, statement, operation);
-    if (!this.isApplicableAssignment(context, mutating)) return storing(context);
-    if (this.isApplicableAssignment(context, storing)) {
+    const mutating = (owner: FunctionContext): CompiledCompoundAssignment =>
+      this.compileMutatingCompoundAssignment(
+        scope,
+        owner,
+        savedTarget ? { ...statement, target: savedTarget } : statement,
+        assignName
+      );
+    if (!this.isApplicableAssignment(context, mutating))
+      return this.compileStoredCompoundAssignment(scope, context, statement, operation, savedTarget);
+    if (
+      this.isApplicableAssignment(context, (owner) =>
+        this.compileStoredCompoundAssignment(scope, owner, statement, operation, savedTarget)
+      )
+    ) {
       this.error(
         row,
         `${operator} が ${assignName} と ${NUMBER_OPERATOR_NAMES[operation]} のどちらのことか決められません。val にするか、x = x ${operation} y と書いてください。`
@@ -422,7 +577,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     context: FunctionContext,
     statement: AssignmentStatement,
     name: string
-  ): Exec {
+  ): CompiledCompoundAssignment {
     const { operator, row, value } = statement;
     const { target } = statement;
     const args: ArgumentSyntax[] = [{ row: value.row, name: undefined, value }];
@@ -431,55 +586,69 @@ export abstract class StatementCompiler extends OperatorCompiler {
       if (!isNonNullClass(result.type, this.core.unit)) this.error(row, `${name} の戻り値の型は Unit にしてください。`);
       return result;
     };
-    const { eval: evaluate } =
+    const compiled =
       target.kind === 'member' && target.isSafe
         ? this.compileMemberAccess(scope, context, target, call)
         : call(this.compileExpression(scope, context, target));
-    return (frame) => {
-      evaluate(frame);
+    return {
+      assign: (frame) => {
+        compiled.eval(frame);
+      },
+      operandType: compiled.callArguments?.types[0],
     };
   }
 
-  private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => Exec): boolean {
-    return this.probeApplicability(context, compile, true) === undefined;
+  private isApplicableAssignment(context: FunctionContext, compile: (probe: FunctionContext) => void): boolean {
+    return this.withUseSiteChecksDeferred(true, () => this.probeApplicability(context, compile, true) === undefined);
   }
 
   private compileStoredCompoundAssignment(
     scope: Scope,
     context: FunctionContext,
     statement: AssignmentStatement,
-    operation: keyof typeof ASSIGN_OPERATORS
-  ): Exec {
+    operation: keyof typeof ASSIGN_OPERATORS,
+    savedTarget: Expression | undefined
+  ): CompiledCompoundAssignment {
     const { row, target } = statement;
-    const place = this.compilePlace(scope, context, target, row, true);
+    const place = this.compilePlace(scope, context, target, row, 'compound');
+    place.checkSetterOptIn?.();
     const skipped = place.canSkip ? this.flow.copy() : undefined;
     const current = new Handoff<BoundPlace>();
-    const currentHolder: Compiled = {
-      type: place.readType ?? place.type,
-      repr: place.repr,
-      eval: () => current.get().get(),
-    };
+    const currentHolder: Compiled = savedTarget
+      ? this.compileExpression(scope, context, savedTarget)
+      : {
+          type: place.readType ?? place.type,
+          repr: place.repr,
+          eval: () => current.get().get(),
+        };
     const combined = this.compileArithmeticWith(scope, context, operation, currentHolder, statement.value, row);
-    const converted = this.expectType(combined, place.type, row);
-    const toPlace = convertRepr(converted, reprOf(this.core, place.type), place.repr);
-    place.recordAssignment?.(combined.type);
-    this.narrowAfterAssignment(scope, target, combined, place.type);
+    const toPlace = this.compoundWriteValue(place, combined, row);
+    place.recordAssignment?.(combined);
     if (skipped) this.flow = Flow.merge([skipped, this.flow]);
-    return (frame) =>
-      place.withBound(frame, (bound) => {
-        if (bound.isSkipped) return;
-        const value = current.run(frame, bound, () => toPlace(frame));
-        bound.set(value);
-      });
+    return {
+      assign: (frame) =>
+        place.withBound(frame, (bound) => {
+          if (bound.isSkipped) return;
+          const value = current.run(frame, bound, () => toPlace(frame));
+          bound.set(value);
+        }),
+      operandType: combined.callArguments?.types[0],
+    };
+  }
+
+  private compoundWriteValue(place: Place, combined: Compiled, row: number): Eval {
+    if (place.selectSetterFor) {
+      place.selectSetterFor(combined.type, combined.repr);
+      return combined.eval;
+    }
+    return convertRepr(this.expectType(combined, place.type, row), reprOf(this.core, place.type), place.repr);
   }
 
   /** After `x = value`, a stable `x` has the value's type, which may be narrower than its declared one. */
-  private narrowAfterAssignment(scope: Scope, target: Expression, value: Compiled, declared: KType): void {
-    if (target.kind !== 'name') return;
-    const variable = this.findVariable(scope, target.name);
-    if (!variable) return;
+  private narrowAfterAssignment(variable: VariableSymbol, value: Pick<Compiled, 'type' | 'stableKey'>): void {
     const key = keyOf(variable);
     const valueType = value.type;
+    const declared = variable.type;
     this.flow.forget(key);
     if (isSubtype(valueType, declared) && !isSubtype(declared, valueType) && resolved(valueType).kind !== 'nothing')
       this.flow.narrowed.set(key, valueType);
@@ -487,19 +656,21 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   /** After a stable value takes an enum entry, a `when` on it need not cover the other entries, as in Kotlin 2.4. */
-  private narrowToCase(key: string, value: Compiled): void {
+  private narrowToCase(key: string, value: Pick<Compiled, 'type' | 'stableKey'>): void {
     const found = caseOf(value);
     if (found) this.applyNarrowing(excludingCases(key, found.others));
   }
 
-  compilePlace(scope: Scope, context: FunctionContext, target: Expression, row: number, isCompound: boolean): Place {
+  compilePlace(scope: Scope, context: FunctionContext, target: Expression, row: number, use: PlaceUse): Place {
+    const isCompound = use !== 'assignment';
     if (target.kind === 'name') return this.namePlace(scope, context, target, row, isCompound);
     if (target.kind === 'member') return this.memberPlace(scope, context, target, row, isCompound);
-    if (target.kind === 'index') return this.indexPlace(scope, context, target, row, isCompound);
+    if (target.kind === 'index') return this.indexPlace(scope, context, target, row);
     return this.error(row, 'ここには代入できません。');
   }
 
   /** A name as a place: a variable, a property of an implicit receiver or a companion object, or a top-level property. */
+  // code-gauge-allow functionCognitiveComplexity -- Each resolved declaration supplies the receiver and assignment checks for the same target.
   private namePlace(
     scope: Scope,
     context: FunctionContext,
@@ -507,10 +678,17 @@ export abstract class StatementCompiler extends OperatorCompiler {
     row: number,
     isCompound: boolean
   ): Place {
+    const referenced = this.referenceProperties.get(target);
+    if (referenced) {
+      const receiver = this.freePropertyReceiver(referenced, context);
+      return receiver
+        ? this.propertyPlace(referenced, receiver, row, scope)
+        : this.topLevelPlace(scope, context, referenced.symbol, row, isCompound);
+    }
     const variable = this.findVariable(scope, target.name);
     if (variable) return this.variablePlace(scope, context, variable, row, isCompound);
     for (const receiver of this.receiversOf(scope)) {
-      const property = this.findProperty(this.receiverTypeOf(receiver), target.name, row);
+      const property = this.findProperty(this.receiverTypeOf(receiver), target.name, row, scope);
       if (property) {
         if (isCompound) this.checkInitialized(context, property.symbol, property.symbol.name, row);
         return this.propertyPlace(
@@ -519,6 +697,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
             type: receiver.type,
             repr: reprOf(this.core, receiver.type),
             eval: this.receiverAccess(context, receiver),
+            thisOf: receiver,
           },
           row,
           scope,
@@ -527,15 +706,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
       }
     }
     const companion = this.findCompanionProperty(scope, target.name, row);
-    if (companion) {
-      const holder: Compiled = {
-        type: companion.holder.type,
-        repr: 'ref',
-        eval: this.objectInstance(companion.holder),
-      };
-      return this.propertyPlace(companion.property, holder, row, scope);
-    }
-    const property = this.topLevelPlainProperty(target.name);
+    if (companion) return this.propertyPlace(companion.property, this.singletonValue(companion.holder), row, scope);
+    const property = this.topLevelPlainProperty(target.name, row);
     if (property) return this.topLevelPlace(scope, context, property, row, isCompound);
     return this.error(row, `${target.name} が見つかりません。`);
   }
@@ -550,24 +722,31 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): Place {
     if (target.receiver.kind === 'super') {
       if (target.isSafe) this.error(row, 'super には ?. を使えません。');
-      const { property, receiver } = this.resolveSuperProperty(scope, context, target.name, row);
+      const { property, receiver } = this.resolveSuperProperty(scope, context, target.name, row, target.receiver);
       return this.propertyPlace(property, receiver, row, scope);
     }
-    const qualified = this.compileQualifier(scope, target.receiver);
+    const qualified = target.isSafe ? undefined : this.compileQualifier(scope, target.receiver);
     if (qualified?.kind === 'class')
-      return this.classPropertyPlace(scope, context, qualified.cls, target.name, row, isCompound);
+      return this.classPropertyPlace(scope, context, qualified, target.name, row, isCompound);
     if (qualified) {
-      const property = qualified.scope?.properties.get(target.name)?.find((candidate) => !candidate.extensionReceiver);
+      const property = qualified.scope?.properties
+        .get(target.name)
+        ?.find((candidate) => !candidate.extensionReceiver && !this.isHidden(candidate));
       if (!property) this.error(row, `${qualified.path}.${target.name} が見つかりません。`);
-      return this.topLevelPlace(scope, context, property, row, isCompound);
+      return this.topLevelPlace(scope, context, this.memberInSource(property), row, isCompound);
     }
     const receiver = this.compileExpression(scope, context, target.receiver);
-    const property = this.findProperty(target.isSafe ? nonNull(receiver.type) : receiver.type, target.name, row);
+    const property = this.findQualifiedProperty(
+      target.isSafe ? nonNull(receiver.type) : receiver.type,
+      target.name,
+      row,
+      scope
+    );
     if (!target.isSafe) this.requirePropertyReceiver(receiver, property?.symbol, row);
     if (!property)
       return this.error(row, `${typeToString(resolved(receiver.type))} には ${target.name} がありません。`);
     if (target.isSafe) return this.safePlace(receiver, (holder) => this.propertyPlace(property, holder, row, scope));
-    const isOwnReceiver = target.receiver.kind === 'this' && !target.receiver.label;
+    const isOwnReceiver = this.isCurrentClassInstance(receiver, context);
     if (isOwnReceiver && isCompound) this.checkInitialized(context, property.symbol, target.name, row);
     return this.propertyPlace(property, receiver, row, scope, isOwnReceiver && !isCompound ? context : undefined);
   }
@@ -575,22 +754,17 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private classPropertyPlace(
     scope: Scope,
     context: FunctionContext,
-    cls: ClassSymbol,
+    { cls, contract }: ClassBinding,
     name: string,
     row: number,
     isCompound: boolean
   ): Place {
-    const holder = cls.isObject ? cls : cls.companion;
-    const property = holder && this.findProperty(holder.type, name, row);
+    const holder = this.singletonType(cls, contract);
+    const property = holder && this.findQualifiedProperty(holder, name, row, scope);
     if (!property || !holder) this.error(row, `${cls.name}.${name} が見つかりません。`);
     // A compound write reads the property first, which the object's own initializer may not do before it is set.
     if (isCompound) this.checkInitialized(context, property.symbol, name, row);
-    return this.propertyPlace(
-      property,
-      { type: holder.type, repr: 'ref', eval: this.objectInstance(holder) },
-      row,
-      scope
-    );
+    return this.propertyPlace(property, this.singletonValue(holder), row, scope);
   }
 
   private topLevelPlace(
@@ -620,8 +794,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (localDelegate) return this.localDelegatePlace(context, variable, localDelegate, row);
     if (backingField) return this.backingFieldPlace(context, variable, backingField, row);
     if (delegateRead) return this.unavailable(row, '委譲したローカル変数への代入');
-    const isAssigned = this.flow.assigned.has(variable);
-    if (isCompound && !isAssigned) this.error(row, `変数 ${variable.name} に値が入っていません。`);
     if (!variable.isVar) {
       // Parameters, loop variables, and the other variables a declaration gives a value are read-only as well.
       if (!variable.awaitsValue || isCompound)
@@ -631,32 +803,19 @@ export abstract class StatementCompiler extends OperatorCompiler {
       if (variable.owner !== context && !context.isProbe) variable.isCell = true;
     }
     const access = this.variableAccess(context, variable);
-    const { readType, read } = isCompound
-      ? this.narrowedRead(scope, context, variable, access.read)
-      : { readType: undefined, read: access.read };
+    const valueRead = isCompound ? this.readVariableValue(scope, context, variable, row) : undefined;
+    const read = valueRead?.eval ?? access.read;
     return {
       type: variable.type,
-      readType,
+      readType: valueRead?.type,
       repr: reprOf(this.core, variable.type),
-      recordAssignment: (type) => {
-        this.recordLocalWrite(context, variable, type);
+      recordAssignment: (value) => {
+        this.recordLocalWrite(context, variable, value.type);
         this.recordAssignment(context, variable, row);
+        this.narrowAfterAssignment(variable, value);
       },
       withBound: (frame, use) => use({ get: () => read(frame), set: (value) => access.write(frame, value) }),
     };
-  }
-
-  /** A compound assignment reads the value as an expression does, through the same check of its smart cast. */
-  private narrowedRead(
-    scope: Scope,
-    context: FunctionContext,
-    variable: VariableSymbol,
-    read: (frame: Frame) => Value
-  ): { readType: KType | undefined; read: (frame: Frame) => Value } {
-    const key = keyOf(variable);
-    const readType = refineLocalType(localRefinement(scope, context, variable), variable, this.flow.narrowed.get(key));
-    const isReference = reprOf(this.core, variable.type) === 'ref';
-    return { readType, read: readType && isReference ? checkedRead(this.core, read, readType) : read };
   }
 
   private backingFieldPlace(
@@ -701,6 +860,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return {
       type: variable.type,
       repr: reprOf(this.core, variable.type),
+      readsBackAfterUpdate: true,
       withBound: (frame, use) => {
         const instance = read(frame);
         return frame.runtime.withNativeRoots([instance], () =>
@@ -725,15 +885,24 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const type = resolved(substitute(this.ensurePropertyType(symbol, row), member.substitution));
     const initializes = initializer !== undefined && this.mayInitializeVal(initializer, symbol);
     if (!symbol.isVar && !initializes) this.error(row, `val で宣言した ${symbol.name} には、再び代入できません。`);
-    this.checkAccessible(scope, symbol, row, member.isSuper ? undefined : receiver?.type);
-    if (symbol.isVar && symbol.setterVisibility === 'private' && !this.isInsideClass(scope, symbol.owner)) {
-      this.error(row, `${symbol.name} の set は private なので、クラスの外からは代入できません。`);
+    const receiverType = member.isSuper ? undefined : receiver?.type;
+    this.checkAccessible(scope, symbol, row, receiverType);
+    this.checkPrivateVarianceReceiver(symbol, receiver, row);
+    if (symbol.isVar && !this.isVisible(scope, symbol, receiverType, symbol.setterVisibility)) {
+      this.error(row, `${symbol.name} の set は ${symbol.setterVisibility} なので、ここからは代入できません。`);
     }
-    const receiverEval: Eval = receiver ? convertRepr(receiver.eval, receiver.repr, receiverRepr(symbol)) : () => NULL;
+    if (symbol.isVar && symbol.setterVisibility !== symbol.visibility)
+      this.checkInlineVisibility(scope.context, symbol, row, symbol.setterVisibility);
+    const receiverEval: Eval = receiver ? this.memberReceiverEval(receiver, symbol) : () => NULL;
     const repr = this.propertyReprOf(symbol);
     return {
       type,
       repr,
+      readsBackAfterUpdate: true,
+      checkSetterOptIn:
+        symbol.setterOptInMarkers.length > 0
+          ? () => this.requireOptIn(symbol.setterOptInMarkers, symbol.name, row)
+          : undefined,
       recordAssignment: initializes ? () => this.recordAssignment(initializer, symbol, row) : undefined,
       withBound: (frame, use) => {
         const target = receiverEval(frame);
@@ -749,26 +918,21 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   protected abstract propertyReprOf(symbol: PropertySymbol): Repr;
 
-  protected abstract nothing(): KType;
-
-  protected isInsideClass(scope: Scope, cls: ClassSymbol | undefined): boolean {
-    return this.receiversOf(scope).some((receiver) => receiver.cls !== undefined && receiver.cls === cls);
-  }
-
   /**
-   * `a[i]` as a place: `set` stores into it, and for a compound assignment `get` reads it. The receiver and indexes
-   * are evaluated once and stay rooted while assignment operands and accessors run.
+   * Keeps the receiver and indexes of `a[i]` rooted across its getter, operator, and setter.
    */
   // code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   private indexPlace(
     scope: Scope,
     context: FunctionContext,
     target: Extract<Expression, { kind: 'index' }>,
-    row: number,
-    isCompound: boolean
+    row: number
   ): Place {
+    const indexTypes = this.probeIndexArgumentTypes(scope, context, target);
     const receiver = this.compileExpression(scope, context, target.receiver);
-    const indexValues = target.indices.map((index) => this.compileExpression(scope, context, index));
+    const indexValues = target.indices.map((index, position) =>
+      this.compileExpression(scope, context, index, indexTypes[position])
+    );
     const handoff = new Handoff<HeldIndex>();
     const held = (): HeldIndex => handoff.get();
     const receiverHolder: Compiled = { type: receiver.type, repr: receiver.repr, eval: () => held().receiver };
@@ -784,43 +948,30 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const indexArgs = indexValues.map((compiled, index) =>
       heldName(`\0index${index}`, compiled.type, () => held().indexes[index])
     );
-    // A value of type Nothing fits any `set`, whose parameter then gives the type the place stores.
-    const valueArg = heldName('\0assigned', this.nothing(), () => held().value);
-    // Reading that placeholder would mark the code after the assignment unreachable, which the real value is not.
-    const wasDead = this.flow.isDead;
-    const setter = this.resolveOperator(
-      indexScope,
-      context,
-      receiverHolder,
-      'set',
-      [...indexArgs, valueArg],
-      row,
-      '[]='
-    );
-    this.flow.isDead = wasDead;
-    const valueParam = setter.call.symbol.params.at(-1);
-    if (!valueParam) return this.error(row, 'ここには代入できません。');
-    const substitution = new Map([...setter.call.candidate.substitution, ...setter.call.typeArguments]);
-    const type = resolved(substitute(valueParam.type, substitution));
+    const heldValue: Eval = () => held().value;
+    const getter = this.resolveOperator(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]');
+    const { type } = getter.compiled;
     const repr = reprOf(this.core, type);
-    const setEval = setter.compiled.eval;
-    let getEval: Eval | undefined;
-    if (isCompound) {
-      const getter = this.compileOperatorCall(indexScope, context, receiverHolder, 'get', indexArgs, row, '[]');
-      if (!isSubtype(getter.type, type)) this.error(row, typeMismatchMessage(type, getter.type));
-      getEval = convertRepr(getter.eval, getter.repr, repr);
-    }
-    const receiverEval = receiver.eval;
+    let setEval: Eval;
+    const getEval = convertRepr(getter.compiled.eval, getter.compiled.repr, repr);
+    const receiverEval = this.checkedMemberReceiver(receiver, getter.call.symbol);
     const indexEvals = indexValues.map((compiled) => this.convertTo(compiled, compiled.type, row));
     return {
       type,
       repr,
+      readsBackAfterUpdate: true,
+      selectSetterFor: (written, valueRepr = repr) => {
+        const evaluate = convertRepr(heldValue, valueRepr, reprOf(this.core, written));
+        const valueArg = heldName('\0assigned', written, evaluate);
+        setEval = this.resolveOperator(indexScope, context, receiverHolder, 'set', [...indexArgs, valueArg], row, '[]=')
+          .compiled.eval;
+      },
       withBound: (frame, use) => {
         const state: HeldIndex = { receiver: receiverEval(frame), indexes: [], value: undefined };
         return handoff.run(frame, state, () => {
           for (const evaluate of indexEvals) state.indexes.push(evaluate(frame));
           return use({
-            get: () => (getEval as Eval)(frame),
+            get: () => getEval(frame),
             set: (value) => {
               state.value = value;
               setEval(frame);
@@ -831,20 +982,49 @@ export abstract class StatementCompiler extends OperatorCompiler {
     };
   }
 
+  protected probeIndexArgumentTypes(
+    scope: Scope,
+    context: FunctionContext,
+    target: Extract<Expression, { kind: 'index' }>,
+    expected?: KType
+  ): (KType | undefined)[] {
+    let types: (KType | undefined)[] | undefined;
+    const error = this.withUseSiteChecksDeferred(true, () =>
+      this.probeApplicability(
+        context,
+        (probe) => {
+          const { call } = this.resolveIndexRead(scope, probe, target, expected);
+          types = call.compiledArgs.map((argument) => argument?.type);
+        },
+        true
+      )
+    );
+    if (error) throw error;
+    if (!types) throw new Error('An indexed read probe must provide its argument types');
+    return types;
+  }
+
   // Loops.
 
-  private newLoop(scope: Scope): LoopContext {
+  protected newLoop(scope: Scope, label: string | undefined): LoopContext {
     const outerVals = new Set<VariableSymbol>();
     for (let current: Scope | undefined = scope; current; current = current.parent) {
       for (const variable of current.variables.values()) if (!variable.isVar) outerVals.add(variable);
     }
-    return { identity: {}, outerVals, breaks: [], continues: [], valWrites: new Map() };
+    return { identity: {}, label, outerVals, breaks: [], continues: [], valWrites: new Map() };
   }
 
-  private recordAssignment(context: FunctionContext, target: VariableSymbol | PropertySymbol, row: number): void {
+  protected recordAssignment(context: FunctionContext, target: VariableSymbol | PropertySymbol, row: number): void {
     if (!target.isVar) {
       if (this.flow.maybeAssigned.has(target))
         this.error(row, `val で宣言した ${target.name} には、再び代入できません。`);
+      const initializer = this.uninitializedProperties;
+      if (
+        !(target instanceof VariableSymbol) &&
+        !context.isProbe &&
+        initializer?.context === context.directExecutionContext()
+      )
+        initializer.deferred?.write({ property: target, row });
       this.recordLoopValWrite(context, target, row);
     }
     this.flow.assigned.add(target);
@@ -858,7 +1038,21 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
   }
 
-  private checkLoopBackEdge(loop: LoopContext, backEdge: Flow): void {
+  protected withLoopCondition<T>(
+    context: FunctionContext,
+    loop: LoopContext,
+    allowsJumps: boolean,
+    compile: () => T
+  ): T {
+    context.loops.push(allowsJumps ? loop : { ...loop, conditionWritesOnly: true });
+    try {
+      return compile();
+    } finally {
+      context.loops.pop();
+    }
+  }
+
+  protected checkLoopBackEdge(loop: LoopContext, backEdge: Flow): void {
     if (backEdge.isDead) return;
     for (const [target, row] of loop.valWrites) {
       if (backEdge.maybeAssigned.has(target))
@@ -905,12 +1099,14 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private compileWhile(scope: Scope, context: FunctionContext, statement: WhileStatement): Exec {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
-    const condition = this.compileCondition(scope, context, statement.condition);
+    const loop = this.newLoop(scope, statement.label);
+    const condition = this.withLoopCondition(context, loop, false, () =>
+      this.compileCondition(scope, context, statement.condition)
+    );
     const normalExit = this.withNarrowing(this.flow, condition.whenFalse);
     normalExit.isDead ||= condition.compiled.constant === true;
     this.applyNarrowing(condition.whenTrue);
     this.flow.isDead ||= condition.compiled.constant === false;
-    const loop = this.newLoop(scope);
     const body = this.compileLoopBody(scope, context, loop, statement.body);
     this.checkLoopBackEdge(loop, Flow.merge([this.flow, ...loop.continues]));
     this.flow = Flow.merge([normalExit, ...loop.breaks]);
@@ -927,7 +1123,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   private compileDoWhile(scope: Scope, context: FunctionContext, statement: DoWhileStatement): Exec {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     this.forgetAssignedIn(scope, statement.condition);
-    const loop = this.newLoop(scope);
+    const loop = this.newLoop(scope, statement.label);
     // The condition sees the body's variables, as Kotlin's scoping of do-while does.
     const bodyScope = new Scope(scope, context);
     context.loops.push(loop);
@@ -945,11 +1141,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
     } finally {
       context.loops.pop();
     }
-    this.flow = Flow.merge([this.flow, ...loop.continues]);
-    const condition = this.compileCondition(bodyScope, context, statement.condition);
+    this.flow = Flow.merge([this.flow, ...loop.continues.splice(0)]);
+    const condition = this.withLoopCondition(context, loop, true, () =>
+      this.compileCondition(bodyScope, context, statement.condition)
+    );
     const backEdge = this.withNarrowing(this.flow, condition.whenTrue);
     backEdge.isDead ||= condition.compiled.constant === false;
-    this.checkLoopBackEdge(loop, backEdge);
+    this.checkLoopBackEdge(loop, Flow.merge([backEdge, ...loop.continues]));
     const test = condition.compiled.eval;
     const lastSlot = context.info.slotCount;
     const conditionExit = this.withNarrowing(this.flow, condition.whenFalse);
@@ -962,7 +1160,17 @@ export abstract class StatementCompiler extends OperatorCompiler {
       while (true) {
         try {
           frame.runtime.spend();
-          if (this.runLoopBody(loop, body, frame) === 'break' || !(test(frame) as boolean)) return;
+          if (this.runLoopBody(loop, body, frame) === 'break') return;
+          while (true) {
+            try {
+              if (!(test(frame) as boolean)) return;
+              break;
+            } catch (error) {
+              if (!(error instanceof LoopSignal) || error.loop !== loop.identity) throw error;
+              if (error.isBreak) return;
+              frame.runtime.spend();
+            }
+          }
         } finally {
           for (let slot = firstSlot; slot < lastSlot; slot++) frame.locals[slot] = UNASSIGNED;
         }
@@ -970,13 +1178,15 @@ export abstract class StatementCompiler extends OperatorCompiler {
     };
   }
 
-  // code-gauge-allow functionNcss -- the loop shares its locals and condition between analysis and execution.
-  private compileFor(scope: Scope, context: FunctionContext, statement: ForStatement): Exec {
-    // The iterable runs once, before any iteration's writes.
-    const iterable = this.compileExpression(scope, context, statement.iterable);
+  protected compileFor(
+    scope: Scope,
+    context: FunctionContext,
+    statement: ForStatement,
+    iterable = this.compileExpression(scope, context, statement.iterable)
+  ): Exec {
     this.forgetAssignedIn(scope, [...statement.body.statements]);
     const loopScope = new Scope(scope, context);
-    const loop = this.newLoop(scope);
+    const loop = this.newLoop(scope, statement.label);
     const firstSlot = context.info.slotCount;
     const progression = this.progressionOf(iterable.type);
     const { elementType, elementRepr, start, next } = progression
@@ -1060,21 +1270,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
       row,
       'for の in'
     );
-    const holderScope = new Scope(loopScope, context);
-    const iteratorVariable = new VariableSymbol('\0iterator', iteratorCall.type, false, 0, -1, row);
-    iteratorVariable.owner = context;
-    iteratorVariable.delegateRead = () => stateHandoff.get().iterator;
-    holderScope.variables.set(iteratorVariable.name, iteratorVariable);
-    this.flow.assigned.add(iteratorVariable);
+    const iterator = { ...iteratorCall, eval: () => stateHandoff.get().iterator };
     const callOnIterator = (name: string): Compiled =>
-      this.compileExpression(holderScope, context, {
-        kind: 'call',
-        row,
-        callee: { kind: 'member', row, receiver: { kind: 'name', row, name: '\0iterator' }, name, isSafe: false },
-        typeArgs: [],
-        args: [],
-        trailingLambda: undefined,
-      });
+      this.compileOperatorCall(loopScope, context, iterator, name, [], row, `for の ${name}`);
     const hasNext = callOnIterator('hasNext');
     const nextCall = callOnIterator('next');
     const iteratorEval = iteratorCall.eval;
@@ -1103,7 +1301,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
   /** The kind of the numbers a range or progression of the standard library steps through. */
   protected abstract progressionOf(type: KType): 'Int' | 'Long' | 'Char' | undefined;
 
-  private compileLoopBinding(
+  // code-gauge-allow functionNcss -- The loop binding and destructured slots belong to the same iteration scope.
+  protected compileLoopBinding(
     scope: Scope,
     context: FunctionContext,
     variable: ForStatement['variable'],
@@ -1113,6 +1312,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): (frame: Frame, value: Value) => void {
     const stepRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
     if ('name' in variable) {
+      if (variable.annotations?.length)
+        this.checkAnnotationAfterHeaders(scope, variable.annotations, annotationSite(['VALUE_PARAMETER']));
       const declared = variable.type ? this.resolveType(scope, variable.type) : undefined;
       if (declared && !isSubtype(elementType, declared)) this.error(row, typeMismatchMessage(declared, elementType));
       const type = declared ?? elementType;
@@ -1163,7 +1364,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
     row: number
   ): ({ name: string; type: KType; value: Eval; row: number } | undefined)[] {
     return names.map((part, index) => {
-      if (!part) return;
+      if (part.annotations?.length)
+        this.checkAnnotationAfterHeaders(scope, part.annotations, annotationSite(['LOCAL_VARIABLE']));
+      if (part.name === undefined) {
+        if (part.type) this.resolveType(scope, part.type);
+        return;
+      }
       const component = this.compileOperatorCall(
         scope,
         context,
@@ -1191,13 +1397,14 @@ export abstract class StatementCompiler extends OperatorCompiler {
   ): Compiled {
     const { row } = expression;
     const branchUse = use === 'inferUnit' && !expression.elseBranch ? true : use;
-    if (branchUse === false && !expression.elseBranch)
+    if (branchUse !== true && !expression.elseBranch)
       this.error(row, 'if を式として使うときは、else も書いてください。');
     const condition = this.compileCondition(scope, context, expression.condition);
     const before = this.flow.copy();
     const { thenBranch, elseBranch } = expression;
     const thenFlow = this.withNarrowing(before, condition.whenTrue);
     const elseFlow = this.withNarrowing(before, condition.whenFalse);
+    if (expression.elseIsUnreachable) elseFlow.isDead = true;
     const entries = [{ body: thenBranch, flow: thenFlow }];
     if (elseBranch) entries.push({ body: elseBranch, flow: elseFlow });
     const compiled = this.compileResultBranches(scope, context, entries, expected, branchUse);
@@ -1293,6 +1500,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- exhaustiveness selects the result type and participates in branch flow.
+  // code-gauge-allow functionNcss -- the parts of the construct this function compiles follow one another, and splitting them would only rename them.
   protected compileWhen(
     scope: Scope,
     context: FunctionContext,
@@ -1301,7 +1509,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     use: ExpressionUse
   ): Compiled {
     const { row } = expression;
-    const subject = expression.subject ? this.compileExpression(scope, context, expression.subject) : undefined;
+    if (expression.subjectVariable) scope = new Scope(scope, context);
+    const firstSubjectSlot = context.info.slotCount;
+    const subject = expression.subject && this.compileWhenSubject(scope, context, expression);
     const subjectSlot = subject ? context.allocate('\0subject', subject.type, false) : -1;
     const subjectValue: Compiled | undefined = subject && {
       type: subject.type,
@@ -1316,8 +1526,10 @@ export abstract class StatementCompiler extends OperatorCompiler {
     let hasElse = false;
     const heads = expression.entries.map((entry) => {
       if (hasElse) this.error(entry.row, 'else は、when の最後に書いてください。');
-      hasElse = entry.conditions.length === 0;
-      return this.compileWhenEntryHead(scope, context, subjectValue, entry, covered);
+      hasElse = entry.conditions.length === 0 && !entry.guard;
+      return entry.guard
+        ? this.compileGuardedEntryHead(scope, context, subjectValue, entry)
+        : this.compileWhenEntryHead(scope, context, subjectValue, entry, covered);
     });
     const afterHeads = this.flow;
     const branches = this.compileResultBranches(
@@ -1348,15 +1560,91 @@ export abstract class StatementCompiler extends OperatorCompiler {
       type,
       repr,
       inferredUnit: inferredUnit || undefined,
+      exhaustiveWhen: isExhaustive || undefined,
       // A non-null Boolean subject is consumed as a condition is.
       eval: whenEval(
         subject && isNonNullClass(subject.type, this.core.boolean)
           ? checkedBoolean(subject, subject.eval)
           : subject?.eval,
         subjectSlot,
+        firstSubjectSlot,
         compiledEntries
       ),
     };
+  }
+
+  /** The subject of `when`, which `when (val x = ...)` also stores in its variable, whose smart casts the branches see. */
+  private compileWhenSubject(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'when' }>
+  ): Compiled {
+    const declaration = expression.subjectVariable;
+    const subject = expression.subject as Expression;
+    if (!declaration) return this.compileExpression(scope, context, subject);
+    const annotations = declaration.annotations ?? [];
+    const { declared, initializer } = this.withOptIns(this.optInsOf(scope, annotations), () => {
+      this.checkAnnotationAfterHeaders(scope, annotations, annotationSite(['LOCAL_VARIABLE']));
+      const declared = declaration.type && this.resolveType(scope, declaration.type);
+      return { declared, initializer: this.compileExpression(scope, context, subject, declared) };
+    });
+    const type = declared ?? this.inferredVariableType(initializer);
+    const value = this.expectType(initializer, type, declaration.row);
+    const variable = this.newVariable(scope, context, declaration.name, type, false, declaration.row);
+    this.flow.assigned.add(variable);
+    this.flow.maybeAssigned.add(variable);
+    if (!declared) {
+      if (initializer.stableKey) this.flow.bindSubject(keyOf(variable), initializer.stableKey);
+      this.narrowToCase(keyOf(variable), initializer);
+    }
+    const { write } = this.variableAccess(context, variable);
+    const read = this.readVariable(scope, context, variable, declaration.row);
+    const readEval = read.eval;
+    return {
+      ...read,
+      eval: (frame) => {
+        write(frame, value(frame));
+        return readEval(frame);
+      },
+    };
+  }
+
+  /** Checks where a when's branch may have an `if` guard, as kotlinc does. */
+  protected checkGuardedEntry(
+    hasSubject: boolean,
+    entry: Extract<Expression, { kind: 'when' }>['entries'][number]
+  ): void {
+    if (!hasSubject) this.error(entry.row, 'if のガードは、主語のある when にだけ書けます。');
+    if (entry.conditions.length > 1)
+      this.error(entry.conditions[1].row, 'if のガードがある分岐には、条件を1つだけ書けます。');
+  }
+
+  /**
+   * The head of a branch with a guard, as `is Int if x > 0 ->` or `else if c ->`, which matches when its condition and
+   * then its guard hold. A later branch can be reached through either a failed condition or a failed guard.
+   */
+  private compileGuardedEntryHead(
+    scope: Scope,
+    context: FunctionContext,
+    subject: Compiled | undefined,
+    entry: Extract<Expression, { kind: 'when' }>['entries'][number]
+  ): { tests: ((frame: Frame) => boolean)[]; flow: Flow } {
+    this.checkGuardedEntry(subject !== undefined, entry);
+    const [condition] = entry.conditions;
+    let matches: (frame: Frame) => boolean = alwaysMatches;
+    let unmatched: Flow | undefined;
+    if (condition) {
+      const compiled = this.compileWhenCondition(scope, context, subject, condition, new WhenCoverage());
+      matches = compiled.test;
+      unmatched = this.withNarrowing(this.flow, compiled.whenFalse);
+      this.applyNarrowing(compiled.whenTrue);
+    }
+    const guard = this.compileCondition(scope, context, entry.guard as Expression);
+    const flow = this.withNarrowing(this.flow, guard.whenTrue);
+    const rejected = this.withNarrowing(this.flow, guard.whenFalse);
+    this.flow = unmatched ? Flow.merge([unmatched, rejected]) : rejected;
+    const guardEval = guard.compiled.eval;
+    return { tests: [(frame) => matches(frame) && (guardEval(frame) as boolean)], flow };
   }
 
   private compileWhenEntryHead(
@@ -1418,14 +1706,14 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
     if (condition.kind === 'is') {
       const type = this.checkableType(scope, condition.type, condition.row, subject.type);
-      const test = instanceTest(this.core, type);
+      const test = framedInstanceTest(this.core, type);
       const evaluate = convertRepr(subject.eval, subject.repr, 'ref');
       const narrowing = this.typeTestNarrowing(subject, type);
       covered.coverTypeCases(subject.type, type, condition.negated, this.core.boolean);
       const exclusion = isExclusion(subject, type);
       return condition.negated
-        ? { test: (frame) => !test(evaluate(frame)), whenTrue: exclusion, whenFalse: narrowing }
-        : { test: (frame) => test(evaluate(frame)), whenTrue: narrowing, whenFalse: exclusion };
+        ? { test: (frame) => !test(frame, evaluate(frame)), whenTrue: exclusion, whenFalse: narrowing }
+        : { test: (frame) => test(frame, evaluate(frame)), whenTrue: narrowing, whenFalse: exclusion };
     }
     if (condition.kind === 'in') return this.compileWhenIn(scope, context, subject, condition);
     return this.compileWhenValue(scope, context, subject, condition.expression, condition.row, covered.cases);
@@ -1539,6 +1827,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     if (actual.nullable && !covered.has('null')) return false;
     if (actual.kind === 'nothing') return true;
     if (actual.kind !== 'class') return false;
+    if (actual.commonContract && (actual.cls.kind === 'enum' || actual.cls.isSealed)) return false;
     const coversClass = (cls: ClassSymbol): boolean => {
       if (covered.has(`class:${keyOf(cls)}`)) return true;
       if (cls.kind === 'enum')
@@ -1552,7 +1841,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
 
   private readonly exceptionEntries = new WeakMap<FunctionContext, Flow[]>();
 
-  private recordExceptionEntry(scope: Scope, context: FunctionContext, statement: Statement): void {
+  protected recordExceptionEntry(scope: Scope, context: FunctionContext, statement: Statement): void {
     const entries = this.exceptionEntries.get(context);
     if (!entries || this.flow.isDead) return;
     if (statement.kind === 'expressionStatement' && this.isNonThrowingExpression(scope, statement.expression)) return;
@@ -1590,26 +1879,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     }
   }
 
-  private compileTryBlock(
-    scope: Scope,
-    context: FunctionContext,
-    block: Block,
-    expected: KType | undefined,
-    use: ExpressionUse,
-    thrown: Flow[]
-  ): Compiled {
-    const previous = this.exceptionEntries.get(context);
-    this.exceptionEntries.set(context, thrown);
-    try {
-      return this.compileBlockValue(scope, context, block, expected, use);
-    } finally {
-      if (previous) this.exceptionEntries.set(context, previous);
-      else this.exceptionEntries.delete(context);
-    }
-  }
-
-  // code-gauge-allow functionNcss -- try, catch clauses, and finally, as an expression.
-  // code-gauge-allow functionCognitiveComplexity -- the body, each catch clause, and finally take their own entry flows.
   protected compileTry(
     scope: Scope,
     context: FunctionContext,
@@ -1617,11 +1886,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
-    const loopExits = expression.finally ? context.loops.flatMap(({ breaks, continues }) => [breaks, continues]) : [];
-    const exitStarts = loopExits.map((exits) => exits.length);
     const before = this.flow.copy();
-    const bodyThrows: Flow[] = [];
-    const catchThrows: Flow[] = [];
     const blocks = [expression.body, ...expression.catches.map((clause) => clause.body)];
     const hint = this.inferBranchType(context, blocks, expected, use, (index, probe) => {
       this.flow = before.copy();
@@ -1630,47 +1895,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const branchScope = clause ? this.catchParameter(scope, probe, clause).scope : scope;
       return this.compileBlockValue(branchScope, probe, blocks[index], undefined, use);
     });
-    const body = this.compileTryBlock(
-      scope,
-      context,
-      expression.body,
-      typeForBranch(expression.body, expected, hint),
-      use,
-      bodyThrows
+    const { body, catches, final } = this.compileTryPaths(scope, context, expression, (branch, block, inFinally) =>
+      inFinally
+        ? this.compileBlockValue(branch, context, block, undefined, true)
+        : this.compileBlockValue(branch, context, block, typeForBranch(block, expected, hint), use)
     );
-    const flows = [this.flow];
-    const assignmentsBeforeThrow = Flow.merge([before, ...bodyThrows]).maybeAssigned;
-    for (const target of this.flow.maybeAssigned) assignmentsBeforeThrow.add(target);
-    const catches = expression.catches.map((clause) => {
-      this.flow = before.copy();
-      this.forgetAssignedIn(scope, expression.body.statements);
-      for (const variable of assignmentsBeforeThrow) this.flow.maybeAssigned.add(variable);
-      const binding = this.catchParameter(scope, context, clause);
-      const value = this.compileTryBlock(
-        binding.scope,
-        context,
-        clause.body,
-        typeForBranch(clause.body, expected, hint),
-        use,
-        catchThrows
-      );
-      flows.push(this.flow);
-      return { ...binding, value };
-    });
-    this.flow = Flow.merge(flows);
-    const finallyEval = expression.finally
-      ? this.compileFinally(
-          scope,
-          context,
-          expression.finally,
-          before,
-          [...bodyThrows, ...catchThrows],
-          loopExits.map((exits, index) => ({
-            exits,
-            pending: exits.splice(exitStarts[index]),
-          }))
-        )
-      : undefined;
     const branches = [body, ...catches.map((clause) => clause.value)];
     const inferredUnit = use === 'inferUnit' && branches.some((branch) => branch.inferredUnit);
     const asStatement = use === true || inferredUnit;
@@ -1681,41 +1910,122 @@ export abstract class StatementCompiler extends OperatorCompiler {
         ? discardResult(compiled.eval)
         : convertRepr(this.convertTo(compiled, type, expression.row), reprOf(this.core, type), repr);
     const clauses = catches.map(({ test, write, slot, value }) => ({ test, write, slot, value: convert(value) }));
-    return { type, repr, inferredUnit: inferredUnit || undefined, eval: tryEval(convert(body), clauses, finallyEval) };
+    return { type, repr, inferredUnit: inferredUnit || undefined, eval: tryEval(convert(body), clauses, final?.eval) };
+  }
+
+  protected compileTryPaths<T>(
+    scope: Scope,
+    context: FunctionContext,
+    expression: Extract<Expression, { kind: 'try' }>,
+    compile: (scope: Scope, block: Block, inFinally: boolean) => T
+  ): { body: T; catches: (CatchBinding & { value: T })[]; final: T | undefined } {
+    const exits = expression.finally
+      ? [...context.loops.flatMap(({ breaks, continues }) => [breaks, continues]), ...this.inlineLambdaExits(context)]
+      : [];
+    const returns = (context.isLambda ? context.returnTarget : context)?.constructorReturns;
+    const exitStarts = exits.map((flows) => flows.length);
+    const returnStart = returns?.length ?? 0;
+    const before = this.flow.copy();
+    const bodyThrows: Flow[] = [];
+    const catchThrows: Flow[] = [];
+    const body = this.compileTryBlock(context, bodyThrows, () => compile(scope, expression.body, false));
+    const flows = [this.flow];
+    const assignmentsBeforeThrow = Flow.merge([before, ...bodyThrows]).maybeAssigned;
+    for (const target of this.flow.maybeAssigned) assignmentsBeforeThrow.add(target);
+    const catches = expression.catches.map((clause) => {
+      this.flow = before.copy();
+      this.forgetAssignedIn(scope, expression.body.statements);
+      for (const variable of assignmentsBeforeThrow) this.flow.maybeAssigned.add(variable);
+      const binding = this.catchParameter(scope, context, clause);
+      const value = this.compileTryBlock(context, catchThrows, () => compile(binding.scope, clause.body, false));
+      flows.push(this.flow);
+      return { ...binding, value };
+    });
+    this.flow = Flow.merge(flows);
+    const block = expression.finally;
+    const final = block
+      ? this.compileFinally(
+          scope,
+          context,
+          block,
+          before,
+          {
+            throws: [...bodyThrows, ...catchThrows],
+            jumps: exits.map((flows, index) => ({ exits: flows, pending: flows.splice(exitStarts[index]) })),
+            returns: returns && { exits: returns, pending: returns.splice(returnStart) },
+          },
+          () => compile(scope, block, true)
+        )
+      : undefined;
+    return { body, catches, final };
+  }
+
+  private inlineLambdaExits(context: FunctionContext): Flow[][] {
+    const exits: Flow[][] = [];
+    for (let each: FunctionContext | undefined = context; each?.isLambda; each = each.parent) {
+      if (each.invokesExactlyOnce && each.lambdaResult) exits.push(each.lambdaResult.exits);
+      if (!each.inlineLambda) break;
+    }
+    return exits;
+  }
+
+  private compileTryBlock<T>(context: FunctionContext, thrown: Flow[], compile: () => T): T {
+    const previous = this.exceptionEntries.get(context);
+    this.exceptionEntries.set(context, thrown);
+    try {
+      return compile();
+    } finally {
+      if (previous) this.exceptionEntries.set(context, previous);
+      else this.exceptionEntries.delete(context);
+    }
   }
 
   private catchParameter(
     scope: Scope,
     context: FunctionContext,
     clause: Extract<Expression, { kind: 'try' }>['catches'][number]
-  ): { scope: Scope; test: (value: Value) => boolean; write: (frame: Frame, value: Value) => void; slot: number } {
+  ): CatchBinding {
     const catchScope = new Scope(scope, context);
-    const type = this.resolveType(scope, clause.type);
+    if (clause.annotations?.length)
+      this.checkAnnotationAfterHeaders(scope, clause.annotations, annotationSite(['VALUE_PARAMETER']));
+    const type = resolved(this.resolveType(scope, clause.type));
+    if (type.kind === 'param' && !type.param.isReified)
+      this.error(clause.row, 'catch の型に使う型引数には reified を付けてください。');
     if (!isSubtype(type, this.core.throwable.type))
       this.error(clause.row, typeMismatchMessage(this.core.throwable.type, type));
     const variable = this.newVariable(catchScope, context, clause.name, type, false, clause.row);
     this.flow.assigned.add(variable);
     const { write } = this.variableAccess(context, variable);
-    return { scope: catchScope, test: instanceTest(this.core, type), write, slot: variable.slot };
+    return { scope: catchScope, test: framedInstanceTest(this.core, type), write, slot: variable.slot };
   }
 
-  private compileFinally(
+  private compileFinally<T>(
     scope: Scope,
     context: FunctionContext,
     block: Block,
     beforeTry: Flow,
-    throws: Flow[],
-    loopExits: { exits: Flow[]; pending: Flow[] }[]
-  ): Eval {
+    {
+      throws,
+      jumps,
+      returns,
+    }: { throws: Flow[]; jumps: PendingFinallyExit[]; returns: PendingFinallyExit | undefined },
+    compile: () => T
+  ): T {
     const afterTry = this.flow;
-    this.flow = Flow.merge([afterTry, ...throws, ...loopExits.flatMap(({ pending }) => pending)]);
+    const pending = returns ? [...jumps, returns] : jumps;
+    this.flow = Flow.merge([afterTry, ...throws, ...pending.flatMap((exit) => exit.pending)]);
     keepAssignedBefore(this.flow, beforeTry);
-    const atEntry = new Map(this.flow.narrowed);
-    const exitStarts = loopExits.map(({ exits }) => exits.length);
-    const evaluate = this.compileBlockValue(scope, context, block, undefined, true).eval;
+    const atEntry = this.flow.copy();
+    const exitStarts = jumps.map(({ exits }) => exits.length);
+    const returnStart = returns?.exits.length ?? 0;
+    const result = this.compileFinallyBody(context, atEntry, afterTry, compile);
     const afterFinally = this.flow;
-    const finallyJumps = loopExits.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
+    const finallyJumps = jumps.flatMap(({ exits }, index) => exits.slice(exitStarts[index]));
     applyFinallyJumpFields(finallyJumps, beforeTry, afterTry);
+    if (returns) {
+      const incomingReturns = Flow.merge([afterTry, ...returns.pending]);
+      applyFinallyJumpFields(returns.exits.slice(returnStart), beforeTry, incomingReturns);
+    }
     const assignedKeys = [...assignedNames(block.statements)].flatMap((name) => {
       const variable = this.findVariable(scope, name);
       return variable ? [keyOf(variable)] : [];
@@ -1723,11 +2033,24 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const effect = finallyEffect(afterFinally, atEntry, assignedKeys);
     const transfer = (flow: Flow): Flow => throughFinally(flow, effect);
     this.flow = transfer(afterTry);
-    if (afterFinally.isDead) return evaluate;
-    for (const { exits, pending } of loopExits) {
-      for (const flow of pending) exits.push(transfer(flow));
+    if (afterFinally.isDead) return result;
+    for (const exit of pending) {
+      for (const flow of exit.pending) exit.exits.push(transfer(flow));
     }
-    return evaluate;
+    return result;
+  }
+
+  private compileFinallyBody<T>(context: FunctionContext, atEntry: Flow, afterTry: Flow, compile: () => T): T {
+    const outerThrows = this.exceptionEntries.get(context);
+    if (!outerThrows) return compile();
+    const cleanupThrows: Flow[] = [];
+    const result = this.compileTryBlock(context, cleanupThrows, compile);
+    const throwEntry = afterTry.copy();
+    throwEntry.isDead = atEntry.isDead;
+    for (const thrown of cleanupThrows) {
+      outerThrows.push(throughFinally(throwEntry, finallyEffect(thrown, atEntry, [])));
+    }
+    return result;
   }
 }
 
@@ -1755,6 +2078,10 @@ const ASSIGN_OPERATORS = {
 } as const;
 
 export type { ClassType };
+
+function alwaysMatches(): boolean {
+  return true;
+}
 
 function typeForBranch(block: Block, expected: KType | undefined, inferred: KType | undefined): KType | undefined {
   return inferred && isBareCall(block) ? inferred : expected;

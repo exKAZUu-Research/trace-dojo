@@ -49,7 +49,6 @@ const UNSUPPORTED_EXPRESSIONS: Record<string, string> = {
   await_expression: '`await`',
   stackalloc_expression: '`stackalloc`',
   implicit_stackalloc_expression: '`stackalloc`',
-  preproc_if: 'プリプロセッサ ディレクティブ（`#if` など）',
 };
 
 const UNSUPPORTED_TYPES: Record<string, string> = {
@@ -62,7 +61,10 @@ const UNSUPPORTED_TYPES: Record<string, string> = {
 
 export class ExpressionConverter {
   /** @param isLibrary Whether the source is this grader's own library declarations, which use more syntax. */
-  constructor(protected readonly isLibrary: boolean) {}
+  constructor(
+    protected readonly isLibrary: boolean,
+    private readonly source: string
+  ) {}
 
   /** Converts the body of a block, provided by the statement converter. */
   protected convertBlockNode(_node: Node): Block {
@@ -171,7 +173,12 @@ export class ExpressionConverter {
         return { kind: 'interpolated', parts: this.convertInterpolated(node), ...position };
       }
       case 'identifier': {
-        return { kind: 'name', name: node.text, typeArgs: undefined, ...position };
+        return {
+          kind: 'name',
+          name: this.sourceText(node),
+          typeArgs: undefined,
+          ...position,
+        };
       }
       case 'generic_name': {
         const [name, typeArgs] = this.genericParts(node);
@@ -223,32 +230,25 @@ export class ExpressionConverter {
         return this.memberAccess(target, requiredField(node, 'name'), position);
       }
       case 'member_access_expression': {
-        const targetNode = requiredField(node, 'expression');
-        const target = this.convertOperand(targetNode);
-        return this.memberAccess(target, requiredField(node, 'name'), position);
-      }
-      case 'member_binding_expression': {
-        return this.memberAccess({ kind: 'conditionalReceiver', ...position }, requiredField(node, 'name'), position);
-      }
-      case 'element_binding_expression': {
-        const args = namedChildren(node).map((arg) => this.convertArgument(arg));
-        return { kind: 'elementAccess', target: { kind: 'conditionalReceiver', ...position }, args, ...position };
+        return this.extendAccess(requiredField(node, 'expression'), (target) =>
+          this.memberAccess(target, requiredField(node, 'name'), position)
+        );
       }
       case 'conditional_access_expression': {
-        return {
+        return this.extendAccess(requiredField(node, 'condition'), (target) => ({
           kind: 'conditionalAccess',
-          target: this.convertOperand(requiredField(node, 'condition')),
-          access: this.convertExpression(requiredField(node, 'consequence')),
+          target,
+          access: this.convertConditionalBinding(namedChildren(node)[1]),
           ...position,
-        };
+        }));
       }
       case 'invocation_expression': {
-        return {
+        return this.extendAccess(requiredField(node, 'function'), (target) => ({
           kind: 'invocation',
-          target: this.convertOperand(requiredField(node, 'function')),
+          target,
           args: this.convertArguments(requiredField(node, 'arguments')),
           ...position,
-        };
+        }));
       }
       case 'element_access_expression': {
         const subscript = requiredField(node, 'subscript');
@@ -264,12 +264,12 @@ export class ExpressionConverter {
               message: "CS0178: 無効な次元指定子です: ',' または ']' を指定してください",
             }))
           );
-        return {
+        return this.extendAccess(target, (target) => ({
           kind: 'elementAccess',
-          target: this.convertOperand(requiredField(node, 'expression')),
+          target,
           args: namedChildren(subscript).map((arg) => this.convertArgument(arg)),
           ...position,
-        };
+        }));
       }
       default: {
         return undefined;
@@ -284,9 +284,11 @@ export class ExpressionConverter {
       case 'object_creation_expression': {
         const argsNode = field(node, 'arguments');
         const initializerNode = field(node, 'initializer');
+        const type = requiredField(node, 'type');
+        if (!argsNode && initializerNode && type.type === 'array_type') return this.convertArrayCreation(node);
         return {
           kind: 'new',
-          type: this.convertType(requiredField(node, 'type')),
+          type: this.convertType(type),
           args: argsNode ? this.convertArguments(argsNode) : undefined,
           initializer: initializerNode ? this.convertInitializer(initializerNode) : undefined,
           ...position,
@@ -313,6 +315,7 @@ export class ExpressionConverter {
       case 'initializer_expression': {
         return this.convertArrayInitializer(node);
       }
+      case 'element_binding_expression':
       case 'collection_expression': {
         return {
           kind: 'collection',
@@ -339,6 +342,7 @@ export class ExpressionConverter {
     }
   }
 
+  // code-gauge-allow functionNcss -- Each operator form maps directly to an expression variant.
   private convertOperatorExpression(node: Node): Expression | undefined {
     const position = positionOf(node);
     switch (node.type) {
@@ -347,8 +351,10 @@ export class ExpressionConverter {
       }
       case 'postfix_unary_expression': {
         const [operand] = namedChildren(node);
+        if (node.lastChild?.isMissing) return this.convertExpression(operand);
         const operator = childrenOf(node).at(-1)?.type;
-        if (operator === '!') return { kind: 'nullForgiving', operand: this.convertExpression(operand), ...position };
+        if (operator === '!')
+          return this.extendAccess(operand, (value) => ({ kind: 'nullForgiving', operand: value, ...position }));
         return {
           kind: 'increment',
           operator: operator === '++' ? '++' : '--',
@@ -369,13 +375,26 @@ export class ExpressionConverter {
         };
       }
       case 'assignment_expression': {
-        return {
+        const expression = this.extendAccess(requiredField(node, 'left'), (target) => ({
           kind: 'assign',
           operator: requiredField(node, 'operator').type,
-          target: this.convertExpression(requiredField(node, 'left')),
+          target,
           value: this.convertExpression(requiredField(node, 'right')),
           ...position,
-        };
+        }));
+        const parent = node.parent;
+        if (
+          expression.kind === 'assign' &&
+          parent &&
+          ['prefix_unary_expression', 'binary_expression', 'cast_expression'].includes(parent.type)
+        )
+          throw new CompileError([
+            {
+              row: parent.startPosition.row,
+              message: 'CS0131: 代入式の左辺には変数、プロパティ、またはインデクサーを指定してください',
+            },
+          ]);
+        return expression;
       }
       case 'conditional_expression': {
         return {
@@ -441,9 +460,22 @@ export class ExpressionConverter {
     }
   }
 
-  /** Converts the operand of a member access or a call, where a predefined type names its type. */
-  private convertOperand(node: Node): Expression {
-    return this.convertExpression(node);
+  private convertConditionalBinding(node: Node): Expression {
+    const position = positionOf(node);
+    const target: Expression = { kind: 'conditionalReceiver', ...position };
+    if (node.type === 'member_binding_expression')
+      return this.memberAccess(target, requiredField(node, 'name'), position);
+    return { kind: 'elementAccess', target, args: this.convertArguments(node), ...position };
+  }
+
+  private extendAccess(node: Node, extend: (target: Expression) => Expression): Expression {
+    const target = this.convertExpression(node);
+    if (node.type === 'parenthesized_expression' || target.kind !== 'conditionalAccess') return extend(target);
+    let inner = target;
+    while (inner.access.kind === 'conditionalAccess') inner = inner.access;
+    const { row, column } = inner.access;
+    inner.access = { ...extend(inner.access), row, column };
+    return target;
   }
 
   private memberAccess(target: Expression, nameNode: Node, position: ReturnType<typeof positionOf>): Expression {
@@ -488,19 +520,18 @@ export class ExpressionConverter {
 
   protected convertArgument(node: Node): Argument {
     if (node.type !== 'argument') {
-      if (node.type === 'preproc_if') unsupported(node, 'プリプロセッサ ディレクティブ（`#if` など）');
       return {
         name: undefined,
         modifier: undefined,
         value: this.convertExpression(node),
-        text: node.text,
+        text: this.sourceText(node),
         ...positionOf(node),
       };
     }
     const nameNode = field(node, 'name');
     const valueNode = namedChildren(node).find((child) => !sameNode(child, nameNode)) as Node;
-    // The grammar puts an empty identifier where an argument is left out, as in `f(a, )`.
-    if (valueNode.text === '')
+    // In `(a,)` the missing _identifier_token is hidden, so the tuple reaches conversion with an empty identifier.
+    if (valueNode.startIndex === valueNode.endIndex)
       throw new CompileError([
         { row: valueNode.startPosition.row, message: `CS1525: '${node.nextSibling?.text ?? ')'}' は無効です` },
       ]);
@@ -509,9 +540,13 @@ export class ExpressionConverter {
       name: nameNode?.text,
       modifier,
       value: this.convertExpression(valueNode),
-      text: valueNode.text,
+      text: this.sourceText(valueNode),
       ...positionOf(node),
     };
+  }
+
+  private sourceText(node: Node): string {
+    return this.source.slice(node.startIndex, node.endIndex);
   }
 
   private convertArrayCreation(node: Node): Expression {
@@ -621,9 +656,15 @@ export class ExpressionConverter {
   }
 
   private convertCollectionElement(node: Node): CollectionElement {
+    if (node.type === 'argument') {
+      const { name, modifier, value } = this.convertArgument(node);
+      if (name || modifier) throw new CompileError([{ row: node.startPosition.row, message: 'CS1733: 式が必要です' }]);
+      return { spread: false, value, ...positionOf(node) };
+    }
     const [element] = namedChildren(node);
-    if (!element) unsupported(node, 'プリプロセッサ ディレクティブ（`#if` など）');
-    const [value] = namedChildren(element);
+    const value = element && namedChildren(element)[0];
+    if (!value || (element.type !== 'expression_element' && element.type !== 'spread_element'))
+      throw new CompileError([{ row: node.startPosition.row, message: 'CS1733: 式が必要です' }]);
     return { spread: element.type === 'spread_element', value: this.convertExpression(value), ...positionOf(node) };
   }
 

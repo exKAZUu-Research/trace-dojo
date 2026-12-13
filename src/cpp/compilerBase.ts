@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Type lookup and declarator resolution share the compiler scope.
 import { byteArray } from './bytes';
 import { enumeratorEntity, enumSpecifierType } from './enums';
 import { compileError, unsupported, unsupportedMessage } from './errors';
@@ -690,7 +691,7 @@ export abstract class CompilerBase {
   plainName(node: Syntax): string {
     if (node.type === 'operator_name') return operatorName(node);
     if (node.type === 'operator_cast') return this.conversionName(node);
-    if (node.type === 'template_function' || node.type === 'template_type') {
+    if (node.type === 'template_function' || node.type === 'template_type' || node.type === 'template_id') {
       return (fieldOf(node, 'name') as Syntax).text;
     }
     return node.text;
@@ -730,18 +731,6 @@ export abstract class CompilerBase {
     } finally {
       this.context.scopes.pop();
     }
-  }
-
-  packElement(node: Syntax): Entity {
-    const packNode = fieldOf(node, 'pack') as Syntax;
-    const pack = this.findName(packNode.text);
-    if (pack?.kind !== 'pack') return this.error(node.row, `${packNode.text} はパラメータパックではありません。`);
-    const index = this.constantValueOf(this.compileExpression(fieldOf(node, 'index') as Syntax));
-    if (index === undefined) return this.error(node.row, 'パックの添字には整数の定数式を書いてください。');
-    const element = pack.items[Number(index)];
-    if (!element || Number(index) < 0)
-      return this.error(node.row, `パック ${packNode.text} の添字 ${index} が範囲を超えています。`);
-    return element;
   }
 
   withNames(compile: (declare: (name: string, entity: Entity) => void) => void): void {
@@ -886,10 +875,6 @@ export abstract class CompilerBase {
       }
       case 'enum_specifier': {
         return enumSpecifierType(this, node);
-      }
-      case 'pack_index_type': {
-        const element = this.packElement(node);
-        return this.typeOfEntity(element, fieldOf(node, 'pack') as Syntax);
       }
       case 'typeof_specifier': {
         // `__typeof__(e)` (a GNU extension) names the type of an expression or a type.
@@ -1105,6 +1090,8 @@ export abstract class CompilerBase {
    * Applies a declarator to the type of a declaration's specifiers, from the outside in, as C++ reads declarators:
    * `int *a[3]` declares an array of three pointers.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Each declarator form applies one step of the recursive type construction.
+  // code-gauge-allow functionNcss -- Keep all declarator forms in the same dispatch.
   applyDeclarator(base: Type, declarator: Syntax): Declared {
     // `int P::*p` declares a pointer to a member of `P`.
     let memberPointer = declarator.type === 'qualified_identifier' ? fieldOf(declarator, 'name') : undefined;
@@ -1179,6 +1166,7 @@ export abstract class CompilerBase {
         const { parameters } = conversionDeclarators(fieldOf(declarator, 'declarator') as Syntax);
         return { name: this.conversionName(declarator), nameNode: declarator, type, function: parameters };
       }
+      case 'ambiguous_declarator':
       case 'function_declarator': {
         // `auto f() -> int` writes the return type after the parameters.
         const trailing = declarator.children.find((child) => child.type === 'trailing_return_type');

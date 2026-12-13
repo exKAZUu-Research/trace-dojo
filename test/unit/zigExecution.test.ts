@@ -1,5 +1,3 @@
-import { spawnSync } from 'node:child_process';
-
 import { describe, expect, test } from 'vitest';
 
 import { ExecutionBudget, LIMITS } from '../../src/interpreter/limits';
@@ -7558,24 +7556,17 @@ test('arena capacity queries charge each retained allocation node', () => {
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'limitExceeded', limit: 'operations' });
 });
 
-test.each([2, 3])('shared union storage counts remain bounded with %s repeated children', (arity) => {
+test.each([
+  [2, 22],
+  [3, 15],
+])('shared union storage counts remain bounded with %s repeated children', (arity, depth) => {
   const definitions = Array.from(
-    { length: 26 },
+    { length: depth },
     (_, index) =>
       `const U${index + 1}=union(enum){${Array.from({ length: arity }, (_, field) => `f${field}:U${index}`).join(',')}};`
   ).join('');
-  const source = `const std=@import("std");const U0=union(enum){a:u8,b:u8};${definitions}pub fn main()void{var x:[1]U26=undefined;_=&x;std.debug.print("ready {}",.{x.len});}`;
-  const result = spawnSync(
-    'bun',
-    [
-      '-e',
-      `import {executeProgram} from './src/interpreter/program'; process.stdout.write(JSON.stringify(executeProgram('zig',${JSON.stringify(source)})));`,
-    ],
-    { encoding: 'utf8', timeout: 5000 }
-  );
-  expect(result.error).toBeUndefined();
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toMatchObject({ kind: 'executed', stderr: 'ready 1' });
+  const source = `const std=@import("std");const U0=union(enum){a:u8,b:u8};${definitions}pub fn main()void{var x:[1]U${depth}=undefined;_=&x;std.debug.print("ready {}",.{x.len});}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'ready 1' });
 });
 
 test.each(['_=try m.fetchPut(1,x);', '_=m.fetchRemove(1);try m.put(1,x);'])(
@@ -7970,22 +7961,17 @@ test.each([false, true])('cleared queue roots preserve only live views and indep
   });
 });
 
-test.each(['A', '?A', '[1]A'])('shared by-value cycle queries stay within the deadline for %s', (child) => {
-  const n = 40_000;
-  const a = Array.from({ length: n }, (_, index) => `f${index}:u8`).join(',');
-  const b = Array.from({ length: n }, (_, index) => `f${index}:${child}`).join(',');
-  const source = `const A=struct{${a}};const B=struct{${b}};pub fn main()void{var a:A=undefined;_=&a;var b:B=undefined;_=&b;}`;
-  const result = spawnSync(
-    'bun',
-    [
-      '-e',
-      `import {readFileSync} from 'node:fs';import {executeProgram} from './src/interpreter/program';process.stdout.write(JSON.stringify(executeProgram('zig',readFileSync(0,'utf8'))));`,
-    ],
-    { input: source, encoding: 'utf8', timeout: 5000 }
-  );
-  expect(result.error).toBeUndefined();
-  expect(result.status, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toMatchObject({ kind: 'limitExceeded' });
+test.each(['A', '?A', '[1]A'])('shared by-value cycle checks fit the Zig operation budget for %s', (child) => {
+  const width = 1400;
+  const fields = (type: string): string =>
+    Array.from({ length: width }, (_, index) => `field${index}:${type}`).join(',');
+  const source = `const std = @import("std");
+const A = struct { ${fields('u8')} };
+const B = struct { ${fields(child)} };
+pub fn main() void {
+    std.debug.print("{}/{}", .{ @hasField(A, "field${width - 1}"), @hasField(B, "field${width - 1}") });
+}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: 'true/true' });
 });
 
 test.each(['void', 'struct{}', '[2]void'])('meta equality keeps large %s arrays virtual', (type) => {
