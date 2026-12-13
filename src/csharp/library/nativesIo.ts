@@ -707,7 +707,8 @@ export function fileSystemEnumerable(
 ): CsObject {
   searchText(call, pattern);
   const { files } = call.frame.runtime.io;
-  withFiles(call, () => files.list(directory), 'directory');
+  // Listing a path that is no directory raises the error .NET's opening of it does; a directory is opened unlisted.
+  if (files.kindOf(directory) !== 'directory') withFiles(call, () => files.list(directory), 'directory');
   let isOpen = true;
   return deferredSequence(call, elementType, 'System.IO.Enumeration.FileSystemEnumerable`1', () => {
     const isFirst = isOpen;
