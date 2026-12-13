@@ -689,23 +689,25 @@ const directoryEntries =
     const directory = pathArgument(args[0] as Value);
     const list = (): string[] => entryPaths(call, directory, pattern, kind, recursive);
     return isDeferred
-      ? fileSystemEnumerable(call, directory, libraryType(call, 'System.String'), list)
+      ? fileSystemEnumerable(call, directory, pattern, libraryType(call, 'System.String'), list)
       : stringArray(call, list());
   };
 
 /**
- * What an `Enumerate*` method returns, which lists the directory each time it is enumerated; a missing directory fails
- * at the call, as .NET opens it there. The first enumeration reads that open directory, so one removed since lists
- * nothing; a later enumeration opens it again, failing as the call would.
+ * What an `Enumerate*` method returns, which lists the directory each time it is enumerated; a search pattern it
+ * rejects and a missing directory fail at the call, as .NET opens the directory there. The first enumeration reads
+ * that open directory, so one removed since lists nothing; a later enumeration opens it again, failing as the call would.
  */
 export function fileSystemEnumerable(
   call: NativeCall,
   directory: string,
+  pattern: Value | typeof ALL,
   elementType: Type,
   list: () => Value[]
 ): CsObject {
-  list();
+  searchText(call, pattern);
   const { files } = call.frame.runtime.io;
+  withFiles(call, () => files.list(directory), 'directory');
   let isOpen = true;
   return deferredSequence(call, elementType, 'System.IO.Enumeration.FileSystemEnumerable`1', () => {
     const isFirst = isOpen;
@@ -726,9 +728,7 @@ export function entryPaths(
   kind?: 'file' | 'directory',
   recursive = false
 ): string[] {
-  if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
-  const search = pattern === ALL ? '*' : valueText(pattern);
-  if (!isPlainPattern(search)) unsupportedCall(call, `検索パターン '${search}'`);
+  const search = searchText(call, pattern);
   const paths: string[] = [];
   const pending = [directory];
   for (let current = pending.shift(); current !== undefined; current = pending.shift()) {
@@ -738,6 +738,14 @@ export function entryPaths(
     if (recursive) pending.push(...entries.filter((entry) => entry.found === 'directory').map((entry) => entry.path));
   }
   return paths;
+}
+
+/** A search pattern's text, which must be given and be one that `matchesPattern` reads as .NET does. */
+function searchText(call: NativeCall, pattern: Value | typeof ALL): string {
+  if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
+  const search = pattern === ALL ? '*' : valueText(pattern);
+  if (!isPlainPattern(search)) unsupportedCall(call, `検索パターン '${search}'`);
+  return search;
 }
 
 /** The entries of one directory: each one's name, path, and kind. */

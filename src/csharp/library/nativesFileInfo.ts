@@ -98,7 +98,7 @@ const infoEntries =
       entryPaths(call, directory, pattern, kind, recursive).map((path) =>
         fileSystemInfo(call, kind ?? files.kindOf(path) ?? 'file', path)
       );
-    return isDeferred ? fileSystemEnumerable(call, directory, type, list) : newArray(call, type, list());
+    return isDeferred ? fileSystemEnumerable(call, directory, pattern, type, list) : newArray(call, type, list());
   };
 
 defineNatives({
