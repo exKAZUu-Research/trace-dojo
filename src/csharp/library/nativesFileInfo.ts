@@ -6,7 +6,6 @@ import {
   deleteDirectory,
   deleteFile,
   entryPaths,
-  fileSystemEnumerable,
   fileSystemInfo,
   type FileSystemInfoState,
   moveFile,
@@ -81,7 +80,7 @@ function directoryOf(fullPath: string): string | undefined {
 
 /** A DirectoryInfo's entries of a kind, or of either kind, by the search of an overload with or without one. */
 const infoEntries =
-  (kind?: 'file' | 'directory', isDeferred = false): NativeMethod =>
+  (kind?: 'file' | 'directory'): NativeMethod =>
   (call, receiver, args) => {
     const files = call.frame.runtime.io.files;
     const { pattern, recursive } = searchOf(call, args);
@@ -94,11 +93,10 @@ const infoEntries =
           ? 'System.IO.FileInfo'
           : 'System.IO.DirectoryInfo'
     );
-    const list = (): CsObject[] =>
-      entryPaths(call, directory, pattern, kind, recursive).map((path) =>
-        fileSystemInfo(call, kind ?? files.kindOf(path) ?? 'file', path)
-      );
-    return isDeferred ? fileSystemEnumerable(call, directory, pattern, type, list) : newArray(call, type, list());
+    const entries = entryPaths(call, directory, pattern, kind, recursive).map((path) =>
+      fileSystemInfo(call, kind ?? files.kindOf(path) ?? 'file', path)
+    );
+    return newArray(call, type, entries);
   };
 
 defineNatives({
@@ -194,9 +192,6 @@ defineNatives({
   'System.IO.DirectoryInfo.GetFiles': infoEntries('file'),
   'System.IO.DirectoryInfo.GetDirectories': infoEntries('directory'),
   'System.IO.DirectoryInfo.GetFileSystemInfos': infoEntries(),
-  'System.IO.DirectoryInfo.EnumerateFiles': infoEntries('file', true),
-  'System.IO.DirectoryInfo.EnumerateDirectories': infoEntries('directory', true),
-  'System.IO.DirectoryInfo.EnumerateFileSystemInfos': infoEntries(undefined, true),
   'System.IO.DirectoryInfo.MoveTo': (call, receiver, [target]) => {
     moveDirectory(call, receiver, target as Value);
   },

@@ -11,7 +11,7 @@ import {
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { exceptionText } from '../objects';
 import { CsThrow, type ExceptionState, type NativeState } from '../runtime';
-import type { MethodSymbol, Type } from '../types';
+import type { MethodSymbol } from '../types';
 import { CsObject, isString, type Value } from '../values';
 import { type ConsoleRedirection, forwardTo, redirectionOf } from './consoleRedirection';
 import { checkUnheld, holdLock } from './fileLocks';
@@ -683,39 +683,11 @@ export function searchOf(
 }
 
 const directoryEntries =
-  (kind?: 'file' | 'directory', isDeferred = false): NativeMethod =>
+  (kind?: 'file' | 'directory'): NativeMethod =>
   (call, _receiver, args) => {
     const { pattern, recursive } = searchOf(call, args);
-    const directory = pathArgument(args[0] as Value);
-    const list = (): string[] => entryPaths(call, directory, pattern, kind, recursive);
-    return isDeferred
-      ? fileSystemEnumerable(call, directory, pattern, libraryType(call, 'System.String'), list)
-      : stringArray(call, list());
+    return stringArray(call, entryPaths(call, pathArgument(args[0] as Value), pattern, kind, recursive));
   };
-
-/**
- * What an `Enumerate*` method returns, which lists the directory each time it is enumerated; a search pattern it
- * rejects and a missing directory fail at the call, as .NET opens the directory there. The first enumeration reads
- * that open directory, so one removed since lists nothing; a later enumeration opens it again, failing as the call would.
- */
-export function fileSystemEnumerable(
-  call: NativeCall,
-  directory: string,
-  pattern: Value | typeof ALL,
-  elementType: Type,
-  list: () => Value[]
-): CsObject {
-  searchText(call, pattern);
-  const { files } = call.frame.runtime.io;
-  // Listing a path that is no directory raises the error .NET's opening of it does; a directory is opened unlisted.
-  if (files.kindOf(directory) !== 'directory') withFiles(call, () => files.list(directory), 'directory');
-  let isOpen = true;
-  return deferredSequence(call, elementType, 'System.IO.Enumeration.FileSystemEnumerable`1', () => {
-    const isFirst = isOpen;
-    isOpen = false;
-    return isFirst && files.kindOf(directory) !== 'directory' ? [] : list();
-  });
-}
 
 /**
  * The paths of a directory's entries of a kind, or of either kind, whose names match a search pattern; with
@@ -729,7 +701,9 @@ export function entryPaths(
   kind?: 'file' | 'directory',
   recursive = false
 ): string[] {
-  const search = searchText(call, pattern);
+  if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
+  const search = pattern === ALL ? '*' : valueText(pattern);
+  if (!isPlainPattern(search)) unsupportedCall(call, `検索パターン '${search}'`);
   const paths: string[] = [];
   const pending = [directory];
   for (let current = pending.shift(); current !== undefined; current = pending.shift()) {
@@ -739,14 +713,6 @@ export function entryPaths(
     if (recursive) pending.push(...entries.filter((entry) => entry.found === 'directory').map((entry) => entry.path));
   }
   return paths;
-}
-
-/** A search pattern's text, which must be given and be one that `matchesPattern` reads as .NET does. */
-function searchText(call: NativeCall, pattern: Value | typeof ALL): string {
-  if (pattern === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'searchPattern');
-  const search = pattern === ALL ? '*' : valueText(pattern);
-  if (!isPlainPattern(search)) unsupportedCall(call, `検索パターン '${search}'`);
-  return search;
 }
 
 /** The entries of one directory: each one's name, path, and kind. */
@@ -823,9 +789,6 @@ defineNatives({
   'System.IO.Directory.GetFiles': directoryEntries('file'),
   'System.IO.Directory.GetDirectories': directoryEntries('directory'),
   'System.IO.Directory.GetFileSystemEntries': directoryEntries(),
-  'System.IO.Directory.EnumerateFiles': directoryEntries('file', true),
-  'System.IO.Directory.EnumerateDirectories': directoryEntries('directory', true),
-  'System.IO.Directory.EnumerateFileSystemEntries': directoryEntries(undefined, true),
   'System.IO.Directory.GetCurrentDirectory': currentDirectory,
   'System.Environment.get_CurrentDirectory': currentDirectory,
   // The program runs in the root of its own file system, which it cannot leave.
