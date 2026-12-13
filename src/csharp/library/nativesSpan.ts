@@ -107,10 +107,15 @@ defineNatives({
     return cursor ? cursor.view.values[cursor.view.start + cursor.index] : undefined;
   },
   'System.MemoryExtensions.SequenceEqual': (call, _receiver, [first, second]) => {
-    const a = elements(viewOf(first as Value));
-    const b = elements(viewOf(second as Value));
+    const a = viewOf(first as Value);
+    const b = viewOf(second as Value);
+    if (a.length !== b.length) return false;
     const evaluator = evaluatorOf(call);
-    return a.length === b.length && a.every((value, index) => valuesEqual(evaluator, value, b[index], call.frame));
+    for (let index = 0; index < a.length; index++) {
+      const value = a.values[a.start + index];
+      if (!valuesEqual(evaluator, value, b.values[b.start + index], call.frame)) return false;
+    }
+    return true;
   },
   'System.String.op_Implicit': (call, _receiver, [text]) => {
     const characters = text === undefined ? '' : stringText(text as CsString | string);
