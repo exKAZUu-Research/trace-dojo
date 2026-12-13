@@ -132,6 +132,7 @@ export class FlowAnalyzer {
    * a label also takes the `goto`s after it.
    */
   private earlierPass = new Map<object, State[]>();
+  private readonly finallyEffects = new Map<BoundStatement, State>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -440,15 +441,16 @@ export class FlowAnalyzer {
       if (statement.finally) this.enclosingFinally.pop();
     }
     if (!statement.finally) return end;
-    const finallyBlock = statement.finally;
+    // Only the run that reports visits the block from the try's entry; its effect gives every state after it.
+    if (this.diagnostics !== SILENT) this.statement(statement.finally, state);
+    const effect = this.finallyEffect(statement.finally);
     // A finally block that cannot end stops every jump that leaves the try too.
-    if (this.statement(finallyBlock, state) === 'unreachable') {
+    if (effect === 'unreachable') {
       this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), () => 'unreachable');
       return 'unreachable';
     }
     // A break, continue, goto, or return that leaves the try runs the finally block on its way out.
-    const afterFinally = (left: State): State =>
-      left === 'unreachable' ? left : this.silently(() => this.replayFinally(finallyBlock, left));
+    const afterFinally = (left: State): State => (left === 'unreachable' ? left : union(left, effect));
     // Jumps to targets in the try statement itself, its finally block's own among them, do not leave it.
     this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), afterFinally);
     if (end === 'unreachable') return 'unreachable';
@@ -457,25 +459,26 @@ export class FlowAnalyzer {
 
   /** The state a return leaves with, after the finally blocks around it, as the method's out parameters see it. */
   private throughFinallyBlocks(state: State): State {
-    const blocks = this.enclosingFinally;
     let current = state;
-    try {
-      // A finally block runs with only the blocks outside it around it, as a return inside it (CS0157) would see them.
-      for (let index = blocks.length - 1; index >= 0 && current !== 'unreachable'; index--) {
-        this.enclosingFinally = blocks.slice(0, index);
-        const entry = current;
-        current = this.silently(() => this.replayFinally(blocks[index], entry));
-      }
-    } finally {
-      this.enclosingFinally = blocks;
-    }
+    for (const block of this.enclosingFinally.toReversed()) current = union(current, this.finallyEffect(block));
     return current;
   }
 
   /**
-   * A finally block run again from where a try body or a jump left it, whose own labels see only this run's gotos, as
-   * the states of another run's would take away what this one assigned.
+   * What a finally block assigns on every path through it, or unreachable when it cannot end: the state after it from
+   * any entry is that entry with these added, since an analysis only adds what is assigned to a state and its joins
+   * intersect states. Computing it once keeps nested finally blocks from repeating each other's analysis.
    */
+  private finallyEffect(block: BoundStatement): State {
+    let effect = this.finallyEffects.get(block);
+    if (!effect) {
+      effect = this.silently(() => this.replayFinally(block, new Set()));
+      this.finallyEffects.set(block, effect);
+    }
+    return effect;
+  }
+
+  /** A finally block run apart, whose own labels see only this run's gotos, as another run's states would differ. */
   private replayFinally(block: BoundStatement, entry: State): State {
     const own = labelsWithin(block);
     const saved = [...own].map(
