@@ -300,10 +300,11 @@ function exceptionThrow(exception: Value): CsThrow {
 /** The awaiter natives of a type whose one field holds its task. */
 function awaiterNatives(
   prefix: string,
-  stateOfAwaiter: (call: NativeCall, receiver: Value) => TaskState = (_call, receiver) => innerTask(receiver)
+  stateOfAwaiter: (call: NativeCall, receiver: Value, isResultRead?: false) => TaskState = (_call, receiver) =>
+    innerTask(receiver)
 ): Record<string, NativeMethod> {
   return {
-    [`${prefix}.get_IsCompleted`]: (call, receiver) => stateOfAwaiter(call, receiver).isDone,
+    [`${prefix}.get_IsCompleted`]: (call, receiver) => stateOfAwaiter(call, receiver, false).isDone,
     [`${prefix}.GetResult`]: (call, receiver) => getResult(call, stateOfAwaiter(call, receiver)),
     [`${prefix}.OnCompleted`]: onCompleted,
     [`${prefix}.UnsafeOnCompleted`]: onCompleted,
@@ -705,10 +706,10 @@ for (const prefix of ['System.Threading.Tasks.ValueTask', 'System.Threading.Task
       if (task === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'task');
       (receiver as CsStruct).fields[0] = task as Value;
     },
-    [`${prefix}.get_IsCompleted`]: (call, receiver) => valueTaskState(call, receiver).isDone,
+    [`${prefix}.get_IsCompleted`]: (call, receiver) => valueTaskState(call, receiver, false).isDone,
     [`${prefix}.get_IsCompletedSuccessfully`]: (call, receiver) =>
-      valueTaskState(call, receiver).status === 'completed',
-    [`${prefix}.get_IsFaulted`]: (call, receiver) => valueTaskState(call, receiver).status === 'faulted',
+      valueTaskState(call, receiver, false).status === 'completed',
+    [`${prefix}.get_IsFaulted`]: (call, receiver) => valueTaskState(call, receiver, false).status === 'faulted',
     [`${prefix}.GetAwaiter`]: (call, receiver) =>
       wrapping(
         call,
@@ -751,14 +752,15 @@ export function valueTaskObject(call: NativeCall, receiver: Value): CsObject {
 
 /**
  * The state of the task a ValueTask or its awaiter keeps in their one field; a default one keeps none and is completed
- * with the default result, as a state the scheduler does not count, since no work of it can be pending.
+ * with the default result, as a state the scheduler does not count, since no work of it can be pending. A caller that
+ * reads only the status gets the state without that result, whose making costs as much as the result type is large.
  */
-function valueTaskState(call: NativeCall, receiver: Value): TaskState {
+function valueTaskState(call: NativeCall, receiver: Value, isResultRead = true): TaskState {
   const task = (receiver as CsStruct).fields[0];
   if (task instanceof CsObject) return task.native as TaskState;
   const state = new TaskState();
   const resultType = ((receiver as CsStruct).type as NamedType).args[0];
-  state.complete(resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined);
+  state.complete(isResultRead && resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined);
   return state;
 }
 
