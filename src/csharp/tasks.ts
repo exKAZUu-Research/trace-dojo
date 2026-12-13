@@ -191,7 +191,10 @@ export function blockingFailures(runtime: Runtime, state: TaskState): CsThrow[] 
 
 export interface Timer {
   due: number;
+  /** The number of timers set before it, which orders timers due at the same time. */
+  order: number;
   run: () => void;
+  isCanceled?: true;
 }
 
 /**
@@ -204,8 +207,9 @@ export class TaskScheduler {
   /** The virtual time in milliseconds, which only timers advance. */
   now = 0;
   private readonly ready: (() => void)[] = [];
-  /** The timers that have not fired, by due time and then in the order they were set, which is the order they fire in. */
+  /** The timers that have not fired, as a binary heap whose first timer is the one due first, the one set first of ties. */
   private readonly timers: Timer[] = [];
+  private timerCount = 0;
   /** Whether Main has returned, after which a wait that needs a timer or never ends ends the process. */
   private isAfterMain = false;
   /** The conditions of the blocking waits in progress, each nested in the ones before it. */
@@ -228,23 +232,23 @@ export class TaskScheduler {
   }
 
   delay(milliseconds: number, run: () => void): Timer {
-    const timer = { due: this.now + milliseconds, run };
-    // A new timer was set last, so it goes after every timer due no later than it.
-    let low = 0;
-    let high = this.timers.length;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (this.timers[middle].due <= timer.due) low = middle + 1;
-      else high = middle;
+    const timer: Timer = { due: this.now + milliseconds, order: this.timerCount++, run };
+    const { timers } = this;
+    let index = timers.length;
+    timers.push(timer);
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!firesBefore(timer, timers[parent])) break;
+      timers[index] = timers[parent];
+      index = parent;
     }
-    this.timers.splice(low, 0, timer);
+    timers[index] = timer;
     return timer;
   }
 
-  /** Removes a timer that has not fired, so that it no longer moves the clock. */
+  /** Cancels a timer that has not fired, so that it neither runs nor moves the clock. */
   cancelTimer(timer: Timer): void {
-    const index = this.timers.indexOf(timer);
-    if (index !== -1) this.timers.splice(index, 1);
+    timer.isCanceled = true;
   }
 
   /**
@@ -280,11 +284,19 @@ export class TaskScheduler {
       }
       if (this.waits.slice(0, -1).some((outer) => outer())) throw new BuriedWaitError();
       if (this.isAfterMain) throw new MainEndedError();
-      const timer = this.timers.shift();
+      const timer = this.nextTimer();
       if (!timer) throw new DeadlockError();
       this.now = Math.max(this.now, timer.due);
       timer.run();
     }
+  }
+
+  /** Removes and returns the timer due first that is not canceled. */
+  private nextTimer(): Timer | undefined {
+    for (let first = removeFirst(this.timers); first; first = removeFirst(this.timers)) {
+      if (!first.isCanceled) return first;
+    }
+    return undefined;
   }
 
   /**
@@ -302,4 +314,24 @@ export class TaskScheduler {
       if (!(error instanceof MainEndedError)) throw error;
     }
   }
+}
+
+/** Removes the first timer of a heap of timers, keeping the rest a heap. */
+function removeFirst(timers: Timer[]): Timer | undefined {
+  const first = timers[0];
+  const last = timers.pop();
+  if (!last || timers.length === 0) return first;
+  let index = 0;
+  for (let child = 1; child < timers.length; child = 2 * index + 1) {
+    if (child + 1 < timers.length && firesBefore(timers[child + 1], timers[child])) child++;
+    if (!firesBefore(timers[child], last)) break;
+    timers[index] = timers[child];
+    index = child;
+  }
+  timers[index] = last;
+  return first;
+}
+
+function firesBefore(timer: Timer, other: Timer): boolean {
+  return timer.due < other.due || (timer.due === other.due && timer.order < other.order);
 }
