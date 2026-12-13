@@ -149,41 +149,67 @@ export function passEnumeratorToken(call: NativeCall, state: IteratorState, toke
 
 const LIST_ASYNC = 'System.Linq.Internal.ListAsyncEnumerable';
 
-/**
- * The position of a ListAsyncEnumerable in its values, and the tokens that cancel reading them: the stream's own, and
- * an enumerator's from its `GetAsyncEnumerator` call.
- */
-class ListAsyncState {
-  index = -1;
+/** A ListAsyncEnumerable: how each enumeration gets its values, as reading a file anew, and the token that cancels it. */
+class ListAsyncStream {
   constructor(
-    readonly values: readonly Value[],
-    readonly tokens: readonly (CsObject | undefined)[],
-    /** For the stream, how each enumeration gets its values, as reading a file anew. */
-    readonly read: () => readonly Value[] = () => values
+    readonly read: () => Iterable<Value>,
+    readonly token: CsObject | undefined
   ) {}
 
   references(): readonly Value[] {
-    return this.values;
+    return [];
   }
 }
 
 /**
- * An async stream of values that each enumeration reads at its start, as the library's async counterparts of
- * synchronous readers return.
+ * The position of a ListAsyncEnumerable's enumerator in its values, read one ahead so that it knows a move reaches
+ * the end, and the tokens that cancel reading them: the stream's own, and the one of its `GetAsyncEnumerator` call.
+ */
+class ListAsyncEnumerator {
+  current: Value = undefined;
+  hasStarted = false;
+  private ahead: IteratorResult<Value> | undefined;
+
+  constructor(
+    private readonly values: Iterator<Value>,
+    readonly tokens: readonly (CsObject | undefined)[]
+  ) {}
+
+  peek(): IteratorResult<Value> {
+    this.ahead ??= this.values.next();
+    return this.ahead;
+  }
+
+  advance(): boolean {
+    const next = this.peek();
+    this.hasStarted = true;
+    this.current = next.done ? undefined : next.value;
+    if (!next.done) this.ahead = undefined;
+    return !next.done;
+  }
+
+  references(): readonly Value[] {
+    return this.ahead && !this.ahead.done ? [this.current, this.ahead.value] : [this.current];
+  }
+}
+
+/**
+ * An async stream of values that each enumeration reads anew, as the library's async counterparts of synchronous
+ * readers return.
  */
 export function listAsyncEnumerable(
   call: NativeCall,
   elementType: Type,
-  read: () => readonly Value[],
+  read: () => Iterable<Value>,
   token: Value
 ): CsObject {
   const stream = new CsObject(libraryType(call, LIST_ASYNC, [elementType]), []);
-  stream.native = new ListAsyncState([], [tokenSource(token)], read);
+  stream.native = new ListAsyncStream(read, tokenSource(token));
   return stream;
 }
 
-function listStateOf(receiver: Value): ListAsyncState {
-  return (receiver as CsObject).native as ListAsyncState;
+function enumeratorOf(receiver: Value): ListAsyncEnumerator {
+  return (receiver as CsObject).native as ListAsyncEnumerator;
 }
 
 /**
@@ -207,23 +233,20 @@ defineNatives({
   // Each enumeration reads the values from the start, independently of the others.
   [`${LIST_ASYNC}\`1.GetAsyncEnumerator`]: (_call, receiver, [token]) => {
     const stream = receiver as CsObject;
-    const { read, tokens } = listStateOf(stream);
+    const { read, token: own } = stream.native as ListAsyncStream;
     const enumerator = new CsObject(stream.type, []);
-    enumerator.native = new ListAsyncState(read(), [tokens[0], tokenSource(token as Value)]);
+    enumerator.native = new ListAsyncEnumerator(read()[Symbol.iterator](), [own, tokenSource(token as Value)]);
     return enumerator;
   },
-  [`${LIST_ASYNC}\`1.get_Current`]: (_call, receiver) => {
-    const state = listStateOf(receiver);
-    return state.values[state.index];
-  },
+  [`${LIST_ASYNC}\`1.get_Current`]: (_call, receiver) => enumeratorOf(receiver).current,
   [`${LIST_ASYNC}\`1.MoveNextAsync`]: (call, receiver) => {
-    const state = listStateOf(receiver);
+    const state = enumeratorOf(receiver);
     // .NET's reader looks at the tokens when it reads the file: at the start and at its end, the lines between coming
     // from what it has read.
-    const isReading = state.index === -1 || state.index + 1 >= state.values.length;
+    const isReading = !state.hasStarted || state.peek().done === true;
     const canceled = isReading ? state.tokens.find(isCanceled) : undefined;
-    if (!canceled && state.index < state.values.length) state.index++;
-    return doneValueTask(call, state.index < state.values.length, libraryType(call, 'System.Boolean'), canceled);
+    const hasNext = canceled ? false : state.advance();
+    return doneValueTask(call, hasNext, libraryType(call, 'System.Boolean'), canceled);
   },
   [`${LIST_ASYNC}\`1.DisposeAsync`]: (call) => doneValueTask(call, undefined),
 });

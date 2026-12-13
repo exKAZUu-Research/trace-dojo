@@ -371,10 +371,12 @@ function peekCharOf(reader: TextReader): number {
 
 /** The lines of a text as `ReadLine` reads them: a final line terminator ends the last line. */
 function linesOf(call: NativeCall, text: string): string[] {
+  return [...readLines(call, text)];
+}
+
+function* readLines(call: NativeCall, text: string): Generator<string> {
   const reader = call.frame.runtime.io.textReader(text);
-  const lines: string[] = [];
-  for (let line = reader.readLine(); line !== undefined; line = reader.readLine()) lines.push(line);
-  return lines;
+  for (let line = reader.readLine(); line !== undefined; line = reader.readLine()) yield line;
 }
 
 function stringArray(call: NativeCall, values: string[]): Value {
@@ -567,14 +569,14 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
  * How each enumeration of `ReadLines` or `ReadLinesAsync` reads the file's lines anew, as .NET's reader opens it
  * again; a file that cannot be read fails at the call, as .NET opens it there.
  */
-function fileLines(call: NativeCall, args: unknown[]): () => Value[] {
+function fileLines(call: NativeCall, args: unknown[]): () => Iterable<Value> {
   const text = readFile(call, args[0] as Value, args);
   // Standard input is read once, at the call, as a stream cannot be read again.
   if (call.frame.runtime.io.files.resolveStreamPath(pathArgument(args[0] as Value)) === 'stdin') {
     const lines = linesOf(call, text);
     return () => lines;
   }
-  return () => linesOf(call, readFile(call, args[0] as Value, args));
+  return () => readLines(call, readFile(call, args[0] as Value, args));
 }
 
 defineNatives({
