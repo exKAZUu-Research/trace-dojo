@@ -41,15 +41,10 @@ function stateOf(task: Value): TaskState {
  * The task inside a task's awaiter or a configured awaiter, which keep it in their one field; a default one holds
  * none, so using it throws as .NET's null task does.
  */
-function innerTask(_call: NativeCall, value: Value): TaskState {
+function innerTask(value: Value): TaskState {
   const task = (value as CsStruct).fields[0];
   if (task === undefined) nullReference();
   return stateOf(task);
-}
-
-/** The task inside a ValueTask's awaiter, which a default one, like `default(ValueTask)`, has completed. */
-function valueAwaiterTask(call: NativeCall, value: Value): TaskState {
-  return valueTaskObject(call, value).native as TaskState;
 }
 
 function newTask(call: NativeCall, resultType?: Type): { state: TaskState; object: CsObject } {
@@ -301,13 +296,20 @@ function exceptionThrow(exception: Value): CsThrow {
 }
 
 /** The awaiter natives of a type whose one field holds its task. */
-function awaiterNatives(
-  prefix: string,
-  taskOf: (call: NativeCall, receiver: Value) => TaskState = innerTask
-): Record<string, NativeMethod> {
+function awaiterNatives(prefix: string): Record<string, NativeMethod> {
   return {
-    [`${prefix}.get_IsCompleted`]: (call, receiver) => taskOf(call, receiver).isDone,
-    [`${prefix}.GetResult`]: (call, receiver) => getResult(call, taskOf(call, receiver)),
+    [`${prefix}.get_IsCompleted`]: (_call, receiver) => innerTask(receiver).isDone,
+    [`${prefix}.GetResult`]: (call, receiver) => getResult(call, innerTask(receiver)),
+    [`${prefix}.OnCompleted`]: onCompleted,
+    [`${prefix}.UnsafeOnCompleted`]: onCompleted,
+  };
+}
+
+/** The natives of a ValueTask's awaiter, whose one field holds the ValueTask's task, as {@link valueTaskResult} reads it. */
+function valueAwaiterNatives(prefix: string): Record<string, NativeMethod> {
+  return {
+    [`${prefix}.get_IsCompleted`]: (_call, receiver) => valueTaskState(receiver).isDone,
+    [`${prefix}.GetResult`]: valueTaskResult,
     [`${prefix}.OnCompleted`]: onCompleted,
     [`${prefix}.UnsafeOnCompleted`]: onCompleted,
   };
@@ -655,6 +657,7 @@ function takeUnstartedWork(state: TaskState): () => Value {
 
 /** `Unwrap`: a task that ends as the task the outer one returns ends, or as the outer one if it did not complete. */
 function unwrap(call: NativeCall, receiver: Value, resultType: Type | undefined): CsObject {
+  if (receiver === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'task');
   const outer = stateOf(receiver);
   const { state, object } = newTask(call, resultType);
   outer.whenDone(() => {
@@ -714,7 +717,7 @@ for (const prefix of ['System.Threading.Tasks.ValueTask', 'System.Threading.Task
       wrapping(
         call,
         `System.Runtime.CompilerServices.ValueTaskAwaiter`,
-        valueTaskObject(call, receiver),
+        (receiver as CsStruct).fields[0],
         resultTypeOfValueTask(receiver)
       ),
     [`${prefix}.ConfigureAwait`]: (call, receiver) =>
@@ -778,8 +781,8 @@ function valueTaskState(receiver: Value): TaskState {
 defineNatives({
   ...awaiterNatives('System.Runtime.CompilerServices.TaskAwaiter'),
   ...awaiterNatives('System.Runtime.CompilerServices.TaskAwaiter`1'),
-  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter', valueAwaiterTask),
-  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter`1', valueAwaiterTask),
+  ...valueAwaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter'),
+  ...valueAwaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter`1'),
   ...awaiterNatives('System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter'),
   ...awaiterNatives('System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter'),
   'System.Runtime.CompilerServices.ConfiguredTaskAwaitable.GetAwaiter': (call, receiver) =>
