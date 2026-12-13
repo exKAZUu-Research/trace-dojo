@@ -69,18 +69,18 @@
 - A language whose interpreter meets the first rule is listed in `src/interpreter/browserReadyInterpreters.ts`, which enforces the rule by lint and a browser test; when making a language meet it, add the language there.
 - Only browsers run the interpreters for the product: nothing the server evaluates (server components, route handlers, tRPC routers) may import `src/interpreter/` or a language directory, which `test/unit/serverModules.test.ts` enforces. Client components trace and grade through `src/problems/browserProblemRunner.ts`, the server stores what they report without re-running it, and what the server must know about a program is precomputed by a script under `scripts/`.
 
-<!-- BEGIN:nextjs-agent-rules -->
-
 ## Defect Scope
 
-The rules below cover differences between an interpreter and its reference implementation. They decide which differences may be fixed and how; the "Interpreters" section decides what the interpreters aim to cover. Adding a feature the requester asks for is not a fix of a difference, and these rules leave it alone.
+The rules below cover differences between an interpreter and its reference implementation. They decide which differences may be fixed and how; the "Interpreters" section decides what the interpreters aim to cover. Adding a feature the requester asks for is not a fix of a difference, and a wrong result for a program that the base branch has under `src/problems/` is an ordinary bug; these rules leave both alone.
 
 - A crash or non-termination of an interpreter itself, as opposed to the program it runs, is in scope for any input.
-- Any other difference is in scope only when a program under `src/problems/`, or a real-world program run unmodified, shows it. A real-world program is a single file that runs on its own, published in a GitHub repository under a license that `test/unit/ossFixtures.test.ts` lists. For a difference that no such program shows, do not change the interpreters, add a test, comment in a review, or file an issue.
+- Any other difference is in scope only when a real-world program, run unmodified, shows it. A real-world program is a single file that runs on its own, published in a GitHub repository under a license that `test/unit/ossFixtures.test.ts` lists. For a difference that no such program shows, do not change the interpreters, add a test, comment in a review, or file an issue.
 - Reports backed by such a program are welcome. When you suspect a difference, as an author or as a reviewer, search open-source repositories for a program that shows it, and report the difference with the program's repository, commit, path, line, and license. Code written to exercise a compiler or interpreter (its tests and conformance suites), documentation, and deliberately unusual examples are not real-world programs.
 - A program that shows a difference permits a fix; it does not require one. Decline a fix that needs a hand-written engine, a data table, or platform-specific code, citing the "Interpreters" section.
-- The change that fixes a difference a real-world program shows adds the program, unmodified, to `test/fixtures/oss/` with its entry in `manifest.json`, its license text under `LICENSES/`, and beside it `<file>.out` holding what the reference implementation prints for it, and adds a test that runs the program and compares its output with that file. A crash or non-termination that no such program shows is fixed with a test input written for it.
+- The change that fixes such a difference adds the program, unmodified, to `test/fixtures/oss/` with its entry in `manifest.json`, its license text under `LICENSES/`, and beside it `<file>.out` holding what the reference implementation prints for it, and adds a test that runs the program and compares its output with that file. A crash or non-termination that no such program shows is fixed with a test input written for it.
 - In a review, raise an in-scope difference only when the reviewed change caused it, and file any other in-scope difference as a new issue.
+
+<!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
 

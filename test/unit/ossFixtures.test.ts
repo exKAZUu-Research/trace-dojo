@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { expect, test } from 'vitest';
@@ -30,7 +30,8 @@ const manifest = z
       commit: z.string().regex(/^[\da-f]{40}$/),
       path: z.string(),
       license: z.string(),
-      licenseFiles: z.array(z.string()).min(1),
+      // A license text is a copy too: of the file at `path` in the same commit.
+      licenseFiles: z.array(z.strictObject({ file: z.string().regex(/^LICENSES\/[^/]+$/), path: z.string() })).min(1),
     })
   )
   .parse(JSON.parse(readFileSync(path.join(OssDir, ManifestName), 'utf8')));
@@ -45,15 +46,14 @@ test('the manifest lists every OSS fixture', () => {
 });
 
 test.each(manifest)(
-  '$file is what its origin publishes under a vendorable license',
+  '$file and its license text are what its origin publishes under a vendorable license',
   { timeout: 60_000 },
   async (entry) => {
     expect(entry.license.split(' OR ').some((license) => VendorableLicenses.has(license))).toBe(true);
-    for (const licenseFile of entry.licenseFiles) {
-      expect(existsSync(path.join(OssDir, licenseFile)), licenseFile).toBe(true);
+    for (const copy of [{ file: entry.file, path: entry.path }, ...entry.licenseFiles]) {
+      const published = await fetchPublishedFile(`${entry.repository}/raw/${entry.commit}/${copy.path}`);
+      expect(readFileSync(path.join(OssDir, copy.file)).equals(published), copy.file).toBe(true);
     }
-    const published = await fetchPublishedFile(`${entry.repository}/raw/${entry.commit}/${entry.path}`);
-    expect(readFileSync(path.join(OssDir, entry.file)).equals(published)).toBe(true);
   }
 );
 
