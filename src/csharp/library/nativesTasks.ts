@@ -739,9 +739,19 @@ defineNatives({
     const resultType = ((receiver as CsStruct).type as NamedType).args[0];
     (receiver as CsStruct).fields[0] = completedTask(call, result as Value, resultType);
   },
-  'System.Threading.Tasks.ValueTask`1.get_Result': (call, receiver) =>
-    getResult(call, valueTaskObject(call, receiver).native as TaskState),
+  'System.Threading.Tasks.ValueTask`1.get_Result': valueTaskResult,
 });
+
+/**
+ * The result of a ValueTask or its awaiter, which keep the task in their one field; a default one holds none and has
+ * the default result, without making a task.
+ */
+function valueTaskResult(call: NativeCall, receiver: Value): Value {
+  const task = (receiver as CsStruct).fields[0];
+  if (task instanceof CsObject) return getResult(call, task.native as TaskState);
+  const resultType = ((receiver as CsStruct).type as NamedType).args[0];
+  return resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined;
+}
 
 /** The task a ValueTask wraps; `default(ValueTask)` wraps none and is a completed one. */
 export function valueTaskObject(call: NativeCall, receiver: Value): CsObject {
