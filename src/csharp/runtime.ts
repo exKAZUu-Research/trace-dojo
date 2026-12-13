@@ -128,7 +128,7 @@ export class Frame {
     this.statementRow = callRow ?? 0;
   }
 
-  /** A type as it is at run time: with the frame's type arguments substituted, and `dynamic` as `object`. */
+  /** Substitutes the frame's type arguments into a type, as generic code needs at run time. */
   resolve(type: Type): Type {
     return this.typeEnvironment.size === 0 ? type : substitute(type, this.typeEnvironment);
   }
