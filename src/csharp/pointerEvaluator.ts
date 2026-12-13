@@ -139,10 +139,6 @@ export abstract class PointerEvaluator extends AsyncExecutor {
         }));
         return new CsPointer(block, 0);
       }
-      case 'implicitIndex': {
-        for (const step of target.setup) this.evaluate(step, frame);
-        return this.addressOf(target.access as BoundLValue, frame);
-      }
       case 'deref': {
         // `&*p` and `&p->f` read no storage, so a null `p` gives an address from 0.
         return (this.evaluate(target.pointer, frame) as CsPointer | undefined) ?? NULL_POINTER;

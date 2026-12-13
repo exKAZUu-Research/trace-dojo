@@ -31,7 +31,7 @@ import { displayExtensionMember } from './declarations';
 import type { RefTargetUse } from './expressionBinder';
 import { discardResult } from './lambdaBinder';
 import type { MemberLookup } from './lookup';
-import { propertyDisplay } from './memberBinder';
+import { IMPLICIT_INDEX_VARIABLE, propertyDisplay } from './memberBinder';
 import { operandsOf } from './operands';
 import { PatternBinder } from './patternBinder';
 import type { Space } from './patternSpace';
@@ -223,8 +223,10 @@ export abstract class StatementBinder extends PatternBinder {
   ): BoundLValue {
     switch (target.kind) {
       case 'implicitIndex': {
+        const errors = this.diagnostics.length;
         this.checkAssignable(target.access, position, context, use);
-        return target;
+        if (this.diagnostics.length > errors) return { kind: 'discard', type: ERROR_TYPE, row: position.row };
+        return this.unsupported(position, IMPLICIT_INDEX_VARIABLE);
       }
       case 'deref':
       case 'refValue': {
@@ -1679,30 +1681,13 @@ export abstract class StatementBinder extends PatternBinder {
   // code-gauge-allow functionNcss -- Each branch is one kind of ref target with the error Roslyn reports for it, in Roslyn's check order.
   bindRefTarget(operand: Expression, isReadonly: boolean, context: BindContext, use: RefTargetUse): BoundLValue {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
+    if (bound.kind === 'implicitIndex' && isReferable(bound.access)) this.unsupported(operand, IMPLICIT_INDEX_VARIABLE);
     const isVariable = isReferable(bound);
     // A typeless expression, such as `[0]`, `new()`, or `default`, has had no error, as only converting it reports one,
     // so it is reported below as the value it is.
     if (bound.type.kind === 'error' && bound.kind !== 'unbound')
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
-    // A struct's `this` is a variable of its member, which no reference returns; a class's is a value, and so is a
-    // readonly struct's outside its constructors, which only a `ref readonly` refers to.
-    if (bound.kind === 'this') {
-      const isStruct = isValueType(bound.type);
-      const isWritable = isStruct && (isReadonly || this.isWritableThis(bound.type, context));
-      if (use === 'return' && isWritable)
-        this.refSafetyError(
-          operand,
-          'CS8170',
-          "構造体メンバーは 'this' または他のインスタンス メンバーを参照渡しで返すことができません"
-        );
-      else if (use === 'return') this.refSafetyError(operand, 'CS8354', "参照渡しで 'this' を返すことはできません。");
-      else if (!isWritable && use === 'reassign')
-        this.error(operand, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
-      else if (!isWritable)
-        this.error(operand, 'CS1605', "'this' は読み取り専用なので、ref 値または out 値として使用できません");
-      else return bound as BoundLValue;
-      return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
-    }
+    if (bound.kind === 'this') return this.thisRefTarget(bound, operand, isReadonly, context, use);
     if (!isVariable) {
       const message =
         '参照渡しによって渡したり返したりすることができないため、このコンテキストで使用できない式があります';
@@ -1732,6 +1717,34 @@ export abstract class StatementBinder extends PatternBinder {
       return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     }
     return this.checkAssignable(bound, operand, context, 'ref');
+  }
+
+  /**
+   * A struct's `this` as a ref target: a variable of its member, which no reference returns; a class's is a value, and so
+   * is a readonly struct's outside its constructors, which only a `ref readonly` refers to.
+   */
+  private thisRefTarget(
+    bound: Extract<BoundExpression, { kind: 'this' }>,
+    operand: Expression,
+    isReadonly: boolean,
+    context: BindContext,
+    use: RefTargetUse
+  ): BoundLValue {
+    const isStruct = isValueType(bound.type);
+    const isWritable = isStruct && (isReadonly || this.isWritableThis(bound.type, context));
+    if (use === 'return' && isWritable)
+      this.refSafetyError(
+        operand,
+        'CS8170',
+        "構造体メンバーは 'this' または他のインスタンス メンバーを参照渡しで返すことができません"
+      );
+    else if (use === 'return') this.refSafetyError(operand, 'CS8354', "参照渡しで 'this' を返すことはできません。");
+    else if (!isWritable && use === 'reassign')
+      this.error(operand, 'CS1510', 'ref または out 値は、割り当て可能な変数でなければなりません');
+    else if (!isWritable)
+      this.error(operand, 'CS1605', "'this' は読み取り専用なので、ref 値または out 値として使用できません");
+    else return bound as BoundLValue;
+    return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
   }
 
   /**
@@ -1892,13 +1905,13 @@ export abstract class StatementBinder extends PatternBinder {
         if (target.field.byRef) return this.valueContextOf(target.receiver, fn);
         // A field of an object lives on the heap; a field of a struct lives where the struct does.
         if (!isValueType(target.receiver.type)) return 'caller';
-        const receiver = target.receiver;
+        // An element indexed from the end lives where the element its lowering accesses does.
+        const receiver = target.receiver.kind === 'implicitIndex' ? target.receiver.access : target.receiver;
         return [
           'local',
           'field',
           'staticField',
           'element',
-          'implicitIndex',
           'call',
           'property',
           'deref',
@@ -1916,9 +1929,6 @@ export abstract class StatementBinder extends PatternBinder {
       }
       case 'refConditional': {
         return narrowerContext(this.refContextOf(target.whenTrue, fn), this.refContextOf(target.whenFalse, fn));
-      }
-      case 'implicitIndex': {
-        return this.refContextOf(target.access as BoundLValue, fn);
       }
       case 'call':
       case 'invokeDelegate':
@@ -3335,8 +3345,6 @@ function extensionReceiverValue(
 
 /** Whether an expression is a variable that a reference may refer to. */
 function isReferable(bound: BoundExpression): boolean {
-  // `x[^i]` refers to the element its lowered access does.
-  if (bound.kind === 'implicitIndex') return isReferable(bound.access);
   return (
     ['local', 'field', 'staticField', 'element', 'deref', 'refValue', 'refConditional'].includes(bound.kind) ||
     (bound.kind === 'call' && bound.method.returnsByRef !== undefined) ||

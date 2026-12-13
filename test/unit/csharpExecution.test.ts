@@ -838,6 +838,21 @@ test('syntax and library members beyond the grader are rejected as unavailable',
   });
 });
 
+// An element indexed from the end is read only: writing it is unavailable, even where its index reads an unassigned
+// local, which the grader would otherwise run.
+test('elements indexed from the end are unavailable as assignment targets', () => {
+  const message = '末尾からの添字（`^`）や `Index` 値の添字で指した要素への代入や参照は、この採点環境では使えません。';
+  expect(
+    executeProgram('csharp', 'long x;\nvar l = new List<int>(new[] { 1 });\nl[^BitConverter.GetBytes(x)[0]] = 1;\n')
+  ).toEqual({ kind: 'compileError', diagnostics: [{ row: 2, message }] });
+  expect(
+    executeProgram(
+      'csharp',
+      'long x;\nvar d = new List<int>(new[] { 1 }) { [^BitConverter.GetBytes(x)[0]] = await Task.FromResult(1) };\n'
+    )
+  ).toEqual({ kind: 'compileError', diagnostics: [{ row: 1, message }] });
+});
+
 // .NET normalizes by ICU's Unicode data, which the host's matches; a lone surrogate throws, and InvariantGlobalization
 // has no Unicode data, so it returns the text as it is.
 test('strings normalize as in .NET', () => {

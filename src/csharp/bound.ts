@@ -366,7 +366,6 @@ export type BoundLValue =
           | 'element'
           | 'property'
           | 'this'
-          | 'implicitIndex'
           | 'call'
           | 'deref'
           | 'refValue'

@@ -84,6 +84,9 @@ export function isNonValue(result: BindResult): result is NonValue {
   );
 }
 
+/** What an element indexed from the end, or by an `Index` value on a type without an `Index` indexer, may not be used as. */
+export const IMPLICIT_INDEX_VARIABLE = '末尾からの添字（`^`）や `Index` 値の添字で指した要素への代入や参照';
+
 /** Binds names, member accesses, calls, indexers, and object creation. */
 export abstract class MemberBinder extends CallBinder {
   /** Set while binding a call's callee, whose member lookup leaves out members that cannot be called. */
@@ -2325,6 +2328,7 @@ export abstract class MemberBinder extends CallBinder {
     // An assigned member or indexer is written, so it goes through the assignment's accessor checks, while a nested
     // initializer reads the member and fills what it holds, so the member must be readable.
     if (!isNested) return this.checkAssignable(access, member, context, 'initializer');
+    if (access.kind === 'implicitIndex') this.unsupported(member, IMPLICIT_INDEX_VARIABLE);
     this.checkReadable(access, member, context);
     return access as BoundLValue;
   }

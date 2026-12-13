@@ -185,9 +185,6 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
     case 'property': {
       return [...(target.receiver ? holderOperands(target.receiver) : []), ...argumentOperands(target.args)];
     }
-    case 'implicitIndex': {
-      return target.setup;
-    }
     case 'call': {
       return [...(target.receiver ? [target.receiver] : []), ...argumentOperands(target.args)];
     }
@@ -228,8 +225,10 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
 function holderOperands(holder: BoundExpression): BoundExpression[] {
   // An object initializer's object is held by the initializer itself, which has no operands to run first.
   if (holder.kind === 'compoundOperand') return [];
-  // Every other kind that `isVariable` accepts is a `BoundLValue`.
-  return isValueType(holder.type) && isVariable(holder, false) ? variableOperands(holder as BoundLValue) : [holder];
+  if (!isValueType(holder.type) || !isVariable(holder, false)) return [holder];
+  // An element indexed from the end is found by its lowering's setup; every other kind that `isVariable` accepts is a
+  // `BoundLValue`.
+  return holder.kind === 'implicitIndex' ? holder.setup : variableOperands(holder as BoundLValue);
 }
 
 /** The operands of a deconstruction's targets, from left to right, nested ones included. */

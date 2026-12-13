@@ -1109,10 +1109,6 @@ export class Evaluator extends PointerEvaluator {
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   place(target: BoundLValue, frame: Frame): Place {
     switch (target.kind) {
-      case 'implicitIndex': {
-        for (const step of target.setup) this.evaluate(step, frame);
-        return this.place(target.access as BoundLValue, frame);
-      }
       case 'local': {
         const { local } = target;
         return { get: () => this.readLocal(frame, local), set: (value) => this.storeLocal(frame, local, value) };

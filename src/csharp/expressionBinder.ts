@@ -19,7 +19,7 @@ import { deconstructExtensions, missingDeconstruct } from './deconstructionError
 import { bindFormattable, type InterpolationParts } from './interpolatedConversions';
 import { discardResult, LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
-import { type BindResult, isNonValue, type NonValue } from './memberBinder';
+import { type BindResult, IMPLICIT_INDEX_VARIABLE, isNonValue, type NonValue } from './memberBinder';
 import { ASSIGNMENT_OPERATOR_NAMES, checkedOperatorName } from './natives';
 import { bindTupleEqualityOperator, isNullableTuple } from './nullableTupleEquality';
 import { variableOperands } from './operands';
@@ -2646,9 +2646,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (bound.kind === 'methodGroup') return { ...bound, isAddressOf: true };
     const value = this.toValue(bound, node.operand);
     if (value.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    // `arr[^n]` of an array is the element it indexes.
-    const variable = value.kind === 'implicitIndex' ? value.access : value;
-    if (!['local', 'field', 'staticField', 'element', 'deref'].includes(variable.kind)) {
+    if (holdingVariable(value).kind === 'implicitIndex') this.unsupported(node, IMPLICIT_INDEX_VARIABLE);
+    if (!['local', 'field', 'staticField', 'element', 'deref'].includes(value.kind)) {
       this.error(node, 'CS0211', '式のアドレスを取得できません');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
@@ -2910,8 +2909,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       return { kind: 'name', name: local.name, typeArgs: undefined, row: node.row, column: node.column };
     };
     const position = { row: node.row, column: node.column };
-    const receiver =
-      isValueType(target.type) && isVariable(target, true) ? holdByReference(target) : hold('receiver', target);
+    const receiver = this.holdsByReference(target, node) ? holdByReference(target) : hold('receiver', target);
     const written = node.args[0].value;
     // Roslyn computes the offsets of a written `^e` or range from its int operands, without making an Index or a
     // Range, so a negative operand fails in the receiver's own check; an array's range still goes through a Range.
@@ -3017,6 +3015,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     if (access.type.kind === 'error') return access;
     return { kind: 'implicitIndex', setup, access, locals, type: access.type, row: node.row };
+  }
+
+  /** Whether an implicit Index or Range holds its receiver by reference, as a struct variable; a `^` element has none. */
+  private holdsByReference(target: BoundExpression, position: Position): boolean {
+    if (!isValueType(target.type) || !isVariable(target, true)) return false;
+    if (target.kind === 'implicitIndex') this.unsupported(position, IMPLICIT_INDEX_VARIABLE);
+    return true;
   }
 
   /**
@@ -3719,4 +3724,11 @@ function isUserTyped(operand: BoundExpression): boolean {
     !operand.type.symbol.isLibrary &&
     !isDynamicType(operand.type)
   );
+}
+
+/** The variable that a value lives in, through the struct fields it is in, as `&a[^1].X` points into `a[^1]`. */
+function holdingVariable(value: BoundExpression): BoundExpression {
+  let current = value;
+  while (current.kind === 'field' && isValueType(current.receiver.type)) current = current.receiver;
+  return current;
 }
