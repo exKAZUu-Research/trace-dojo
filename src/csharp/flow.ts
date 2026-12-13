@@ -28,15 +28,6 @@ export interface FlowDiagnostics {
   outNotAssigned(local: LocalSymbol, row: number): void;
 }
 
-const SILENT: FlowDiagnostics = {
-  unassigned: () => {},
-  unassignedField: () => {},
-  notAllPathsReturn: () => {},
-  lambdaNotAllPathsReturn: () => {},
-  fallsThrough: () => {},
-  outNotAssigned: () => {},
-};
-
 function union(a: State, b: State): State {
   if (a === 'unreachable' || b === 'unreachable') return 'unreachable';
   return new Set([...a, ...b]);
@@ -107,16 +98,13 @@ interface Jumps {
  */
 export class FlowAnalyzer {
   private jumps: Jumps = { breaks: [], continues: [], returns: [] };
-  /** The finally blocks of the try statements around the point analyzed, innermost last, which a return runs. */
-  private enclosingFinally: BoundBlock[] = [];
   /** The locals already reported, which Roslyn reports once and then treats as assigned. */
   private readonly reported = new Set<LocalSymbol>();
   private outParameters: LocalSymbol[] = [];
   /** The locals of the function being analyzed, which a call that never returns leaves assigned. */
   private functionLocals: LocalSymbol[] = [];
-  private readonly finallyEffects = new Map<BoundStatement, State>();
 
-  constructor(private diagnostics: FlowDiagnostics) {}
+  constructor(private readonly diagnostics: FlowDiagnostics) {}
 
   /**
    * Analyzes a method body that starts with its parameters, except `out` ones, assigned, and tells which locals are
@@ -133,9 +121,7 @@ export class FlowAnalyzer {
     this.functionLocals = method.locals;
     const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
     const saved = this.jumps;
-    const savedFinally = this.enclosingFinally;
     this.jumps = { breaks: [], continues: [], returns: [] };
-    this.enclosingFinally = [];
     const end = this.statement(body, start);
     if (end !== 'unreachable') {
       if (returnsValue) this.diagnostics.notAllPathsReturn(method.row);
@@ -143,7 +129,6 @@ export class FlowAnalyzer {
     }
     const exit = intersectAll(end, this.jumps.returns);
     this.jumps = saved;
-    this.enclosingFinally = savedFinally;
     return exit === 'unreachable' ? 'never' : (local) => isAssigned(exit, local);
   }
 
@@ -198,7 +183,7 @@ export class FlowAnalyzer {
           : statement.value
             ? this.expression(statement.value, state)
             : state;
-        this.checkOutParameters(this.throughFinallyBlocks(after), statement.row);
+        this.checkOutParameters(after, statement.row);
         this.jumps.returns.push(after);
         return 'unreachable';
       }
@@ -293,21 +278,6 @@ export class FlowAnalyzer {
     });
   }
 
-  /** Runs an analysis that reports nothing, as of a finally block for its effect. */
-  private silently<T>(run: () => T): T {
-    const diagnostics = this.diagnostics;
-    // A local the silent run meets unassigned is reported by the run that reports, which must not take it as done.
-    const reported = new Set(this.reported);
-    this.diagnostics = SILENT;
-    try {
-      return run();
-    } finally {
-      this.diagnostics = diagnostics;
-      this.reported.clear();
-      for (const local of reported) this.reported.add(local);
-    }
-  }
-
   /** Analyzes a loop, whose exits are what its body gives (its condition's false state) and its breaks. */
   private loop(state: State, body: (start: State) => State): State {
     const saved = this.jumps;
@@ -361,89 +331,20 @@ export class FlowAnalyzer {
 
   /**
    * A try statement. A catch clause or the finally block may be entered from any point of what runs before it, so it
-   * starts with what was assigned before the statement; the state after the statement is the finally block's effect on
-   * where the body or a catch clause ends.
+   * starts with what was assigned before the statement; the finally block's assignments are added to where the body
+   * or a catch clause ends.
    */
   private tryStatement(statement: Extract<BoundStatement, { kind: 'try' }>, state: State): State {
-    const jumpsBefore = this.jumpCounts();
-    if (statement.finally) this.enclosingFinally.push(statement.finally);
-    let end: State;
-    try {
-      end = this.statement(statement.body, state);
-      for (const clause of statement.catches) {
-        let entry: State = clause.local ? assign(state, clause.local) : state;
-        if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
-        end = intersect(end, this.statement(clause.body, entry));
-      }
-    } finally {
-      if (statement.finally) this.enclosingFinally.pop();
+    let end = this.statement(statement.body, state);
+    for (const clause of statement.catches) {
+      let entry: State = clause.local ? assign(state, clause.local) : state;
+      if (clause.filter) entry = this.condition(clause.filter, entry).whenTrue;
+      end = intersect(end, this.statement(clause.body, entry));
     }
     if (!statement.finally) return end;
-    // The block is visited once from the try's entry, for its diagnostics; its effect, computed once, gives every state
-    // after it, which keeps nested finally blocks from doubling the work.
-    this.statement(statement.finally, state);
-    const effect = this.finallyEffect(statement.finally);
-    // A finally block that cannot end stops every jump that leaves the try too.
-    if (effect === 'unreachable') {
-      this.applyToLeavingJumps(jumpsBefore, () => 'unreachable');
-      return 'unreachable';
-    }
-    // A break, continue, or return that leaves the try runs the finally block on its way out.
-    const afterFinally = (left: State): State => (left === 'unreachable' ? left : union(left, effect));
-    this.applyToLeavingJumps(jumpsBefore, afterFinally);
-    if (end === 'unreachable') return 'unreachable';
-    return afterFinally(end);
-  }
-
-  /** The state a return leaves with, after the finally blocks around it, as the method's out parameters see it. */
-  private throughFinallyBlocks(state: State): State {
-    let current = state;
-    for (const block of this.enclosingFinally.toReversed()) current = union(current, this.finallyEffect(block));
-    return current;
-  }
-
-  /**
-   * What a finally block assigns on every path through it, or unreachable when it cannot end: the state after it from
-   * any entry is that entry with these added, since an analysis only adds what is assigned to a state and its joins
-   * intersect states. Computing it once, in a silent visit from an empty state, keeps nested finally blocks from
-   * repeating each other's analysis.
-   */
-  private finallyEffect(block: BoundBlock): State {
-    let effect = this.finallyEffects.get(block);
-    if (effect === undefined) {
-      // A return inside the block, which CS0157 rejects, passes only the finally blocks outside it.
-      const saved = this.enclosingFinally;
-      const index = saved.indexOf(block);
-      if (index !== -1) this.enclosingFinally = saved.slice(0, index);
-      try {
-        effect = this.silently(() => this.statement(block, new Set()));
-      } finally {
-        this.enclosingFinally = saved;
-      }
-      this.finallyEffects.set(block, effect);
-    }
-    return effect;
-  }
-
-  /** How many states each kind of jump has recorded, from which a try statement tells the jumps that left it. */
-  private jumpCounts(): { breaks: number; continues: number; returns: number } {
-    return {
-      breaks: this.jumps.breaks.length,
-      continues: this.jumps.continues.length,
-      returns: this.jumps.returns.length,
-    };
-  }
-
-  /** Maps the jump states recorded since the counts. */
-  private applyToLeavingJumps(before: ReturnType<FlowAnalyzer['jumpCounts']>, apply: (state: State) => State): void {
-    // Only the states recorded before: applying the finally block may record more, which already passed through it.
-    const mapFrom = (states: State[], from: number): void => {
-      const end = states.length;
-      for (let index = from; index < end; index++) states[index] = apply(states[index]);
-    };
-    mapFrom(this.jumps.breaks, before.breaks);
-    mapFrom(this.jumps.continues, before.continues);
-    mapFrom(this.jumps.returns, before.returns);
+    const finallyEnd = this.statement(statement.finally, state);
+    if (finallyEnd === 'unreachable' || end === 'unreachable') return 'unreachable';
+    return union(end, finallyEnd);
   }
 
   /** The states when a boolean expression is true and when it is false. */
@@ -974,12 +875,10 @@ export class FlowAnalyzer {
     if (!method.body) return;
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
-    const savedFinally = this.enclosingFinally;
     this.outParameters = [];
     const parameters = method.locals.filter((local) => local.isParameter && local.owner === method);
     const start = state === 'unreachable' ? state : new Set([...state, ...parameters]);
     this.jumps = { breaks: [], continues: [], returns: [] };
-    this.enclosingFinally = [];
     const end = this.statement(method.body, start);
     // An async lambda returns what its task type wraps.
     const returnType = method.async ? method.async.resultType : method.returnType;
@@ -988,7 +887,6 @@ export class FlowAnalyzer {
     }
     this.jumps = savedJumps;
     this.outParameters = savedOut;
-    this.enclosingFinally = savedFinally;
   }
 }
 
