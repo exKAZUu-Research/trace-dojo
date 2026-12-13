@@ -1061,8 +1061,13 @@ export class FlowAnalyzer {
   private initializer(entries: BoundInitializerEntry[], state: State): State {
     let current = state;
     for (const entry of entries) {
-      if (entry.kind === 'collectionAdd') current = this.expression(entry.call, current);
-      else if (entry.value) current = this.expression(entry.value, current);
+      if (entry.kind === 'collectionAdd') {
+        current = this.expression(entry.call, current);
+        continue;
+      }
+      // The target's indexes run before its value, as in an assignment.
+      current = this.targetPrefix(entry.target, current);
+      if (entry.value) current = this.expression(entry.value, current);
       else if (entry.refTarget) current = this.reference(entry.refTarget, current, entry.target.row);
       else if (entry.nested) current = this.initializer(entry.nested, current);
     }
