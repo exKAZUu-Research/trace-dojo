@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The Task, awaiter, continuation, and AggregateException natives share the task state helpers.
 import type { Evaluator } from '../evaluator';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { CsThrow, type ExceptionState, type Runtime } from '../runtime';
@@ -140,6 +141,7 @@ function taskStates(call: NativeCall, tasks: Value): TaskState[] {
  * `Task.WhenAll`: done when every task is, faulted with their exceptions if any faulted, else canceled as the first
  * task to end canceled was, with its token and exception.
  */
+// code-gauge-allow functionCognitiveComplexity -- Settles as Task.WhenAll does: faults first, then cancellation, then the results, once every task has finished.
 function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): CsObject {
   const states = taskStates(call, tasks);
   const { state, object } = newTask(call, resultType ? { kind: 'array', element: resultType, rank: 1 } : undefined);

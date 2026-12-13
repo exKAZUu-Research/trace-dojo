@@ -167,6 +167,7 @@ function splitEvents(member: LaterPartialMember): LaterPartialMember[] {
   return member.declarators.map((declarator) => copyOf(member, { ...member, declarators: [declarator] }));
 }
 
+// code-gauge-allow functionParameterCount -- Takes the merge state that its caller keeps (groups, joined members, reporter, parameter key) along with the member.
 function addLaterPartial(
   owner: TypeDeclaration,
   member: LaterPartialMember,

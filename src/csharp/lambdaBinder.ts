@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Lambda binding, natural function types, and async return shapes share the lambda cache and binder state.
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { AnonymousDelegates, hasDefault } from './anonymousDelegates';
 import type { Block, Expression, LambdaParameter, Position } from './ast';

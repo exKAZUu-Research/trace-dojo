@@ -217,6 +217,7 @@ export class PatternSpaces {
    * constraints there may hold every element only between them, as `[true, ..]` and `[false, ..]` hold every
    * non-empty `bool[]`.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Groups list patterns by their one constrained position, then splits each group's lengths into stretches to test coverage.
   private coveredByOnePosition(space: Space, atom: Extract<Atom, { kind: 'list' }>): [number, number][] {
     const groups = new Map<string, Extract<Atom, { kind: 'list' }>[]>();
     for (const other of space) {

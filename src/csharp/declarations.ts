@@ -481,6 +481,7 @@ export class DeclarationBinder extends BinderBase {
    * Reports the modifiers that the kind of a member may not have, which other kinds may (CS0106, CS0267, CS1519), and
    * drops them, so that the member's other checks do not take it as having them.
    */
+  // code-gauge-allow functionCognitiveComplexity -- The branches choose among the modifier errors Roslyn reports for a member kind (CS1519, CS0681, CS0106, CS0267).
   private dropInvalidModifiers(member: Exclude<MemberDeclaration, DestructorDeclaration>): void {
     // A type other than a class is its own kind, as `abstract`, `sealed`, and `static` are a class's alone.
     const kind =
@@ -1330,6 +1331,7 @@ export class DeclarationBinder extends BinderBase {
    * Reports an event whose type is no delegate (CS0066), a private virtual or abstract one (CS0621), and a sealed one
    * that overrides nothing (CS0238), in either form.
    */
+  // code-gauge-allow functionCognitiveComplexity -- The checks follow Roslyn's order for an event declaration's errors (CS0066, CS0112, CS0621, CS0238).
   private checkEvent(field: FieldSymbol, modifiers: ReadonlySet<Modifier>, position: Position): void {
     // A type parameter reaches no event, so an interface's static abstract or virtual one could not be raised through it.
     if (field.isStatic && field.owner.kind === 'interface' && (modifiers.has('abstract') || modifiers.has('virtual')))
@@ -2699,6 +2701,7 @@ export class DeclarationBinder extends BinderBase {
     ];
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- One branch per kind of member that clashes by its own rule: indexers (CS0111, CS8646), explicit properties and events, and the rest (CS0102, CS0542).
   private addMember(symbol: TypeSymbol, member: FieldSymbol | PropertySymbol, position: Position): void {
     if (member instanceof PropertySymbol && member.isIndexer) {
       const clashes = symbol.properties.filter(
@@ -2895,6 +2898,7 @@ export class DeclarationBinder extends BinderBase {
   }
 
   /** Reports an interface's event that a class implements neither by a public event nor explicitly. */
+  // code-gauge-allow functionCognitiveComplexity -- Searches the base chain for an explicit or public implementation, reporting Roslyn's error for each mismatch (CS9333, CS0738, CS0737, CS0535).
   private checkEventImplementation(symbol: TypeSymbol, event: FieldSymbol, face: NamedType): void {
     const eventText = `${displayTypeSymbol(face.symbol, face.args)}.${event.name}`;
     const expected = substitute(event.type, substitutionOf(face));
@@ -3353,14 +3357,10 @@ export class DeclarationBinder extends BinderBase {
    * Reports an interface property that a class does not implement: as a whole when no property of its name and type
    * matches, else each accessor the match lacks (CS0535) or does not make public (CS0277), as Roslyn names them.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Searches the base chain for an explicit or public implementation, reporting Roslyn's error for each mismatch (CS0738, CS0737, CS0535).
   private checkPropertyImplementation(symbol: TypeSymbol, member: PropertySymbol, face: NamedType): void {
-    const memberName = propertyNameIn(displayTypeSymbol(face.symbol, face.args), member, substitutionOf(face));
-    const missing = (name: string): void =>
-      this.error(
-        symbol.row,
-        'CS0535',
-        `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${name}' を実装しません`
-      );
+    const faceSubstitution = substitutionOf(face);
+    const memberName = propertyNameIn(displayTypeSymbol(face.symbol, face.args), member, faceSubstitution);
     // A property with a default body, and a static one without `abstract`, need no implementation.
     if (!member.isAbstract) return;
     for (let current: NamedType | undefined = symbol.declaredType; current; current = baseTypeOf(current)) {
@@ -3369,7 +3369,7 @@ export class DeclarationBinder extends BinderBase {
         (property) =>
           property.explicitInterface !== undefined &&
           sameType(substitute(property.explicitInterface, substitution), face) &&
-          isSameProperty(property, substitution, member, substitutionOf(face))
+          isSameProperty(property, substitution, member, faceSubstitution)
       );
       if (explicit) {
         this.checkExplicitProperty(symbol, member, explicit, substitution, face);
@@ -3379,18 +3379,17 @@ export class DeclarationBinder extends BinderBase {
         (property) =>
           (property.isStatic === member.isStatic || !member.isStatic) &&
           !property.explicitInterface &&
-          isSameProperty(property, substitution, member, substitutionOf(face))
+          isSameProperty(property, substitution, member, faceSubstitution)
       );
       if (!candidate) continue;
+      const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
       // An indexer cannot be static (CS0106), so it implements as the instance indexer it is taken for.
       if (candidate.isStatic !== member.isStatic && !candidate.isIndexer) {
-        const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.reportStaticImplementation(symbol, memberName, closeText);
         return;
       }
-      const expected = substitute(member.type, substitutionOf(face));
+      const expected = substitute(member.type, faceSubstitution);
       if (!sameUpToDynamic(substitute(candidate.type, substitution), expected)) {
-        const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.error(
           symbol.row,
           'CS0738',
@@ -3400,7 +3399,6 @@ export class DeclarationBinder extends BinderBase {
       }
       // A property that is not public implements nothing, which Roslyn reports for the property as a whole (CS0737).
       if (candidate.access !== 'public' && !current.symbol.isLibrary) {
-        const closeText = propertyNameIn(displayTypeSymbol(current.symbol, current.args), candidate, substitution);
         this.error(
           symbol.row,
           'CS0737',
@@ -3411,7 +3409,12 @@ export class DeclarationBinder extends BinderBase {
       this.checkAccessorImplementations(symbol, member, candidate, current, memberName);
       return;
     }
-    if (!this.hasInheritedDefaultProperty(symbol, member, face)) missing(memberName);
+    if (!this.hasInheritedDefaultProperty(symbol, member, face))
+      this.error(
+        symbol.row,
+        'CS0535',
+        `'${displayTypeSymbol(symbol)}' はインターフェイス メンバー '${memberName}' を実装しません`
+      );
   }
 
   /**

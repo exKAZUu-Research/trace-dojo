@@ -278,6 +278,7 @@ const NAMESPACE_MODIFIERS = 'CS1671: 名前空間の宣言に、修飾子また�
  * The errors of attributes or modifiers before a `namespace`, which the grammar does not read there: Roslyn reports
  * the first attribute list and the first modifier once each.
  */
+// code-gauge-allow functionCognitiveComplexity -- Scans back from each `namespace` over its modifiers and attribute lists, reporting them as Roslyn does for nested and top-level namespaces.
 function namespaceModifierErrors(root: Node): SourceDiagnostic[] {
   const leaves = leavesOf(root).filter((leaf) => leaf.type !== 'comment');
   const diagnostics: SourceDiagnostic[] = [];

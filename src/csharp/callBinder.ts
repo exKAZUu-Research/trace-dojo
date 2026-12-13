@@ -1277,6 +1277,7 @@ export abstract class CallBinder extends OperatorBinder {
     });
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each check is one way a .NET metadata parameter text (`&`, `^`, `@`, `*`, `~`) takes an argument.
   private dotnetParameterTakes(parameterText: string, arg: ArgumentInfo): boolean {
     // A `ref` or `out` parameter takes only an argument passed so, and another parameter only one passed by value.
     const passing = parameterText.startsWith('&') ? 'ref' : parameterText.startsWith('^') ? 'out' : undefined;

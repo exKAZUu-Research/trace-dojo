@@ -61,6 +61,8 @@ function dateOrder(date: RegExpExecArray, culture: Culture): string {
  * and day, a year and month, or a time alone. Forms whose numbers .NET checks, such as `2024/13` and `25:00`, are left
  * unread when a number is out of range, as .NET leaves them.
  */
+// code-gauge-allow functionCognitiveComplexity -- Each check is one date form that .NET reads and this parser does not, in the order that tells them apart.
+// code-gauge-allow functionNcss -- Each check is one date form that .NET reads and this parser does not, in the order that tells them apart.
 export function isUnreadDateForm(text: string, culture: Culture): boolean {
   // .NET reads no date from a text without a digit, whatever names it has, as `明日` or `Monday`.
   if (!/\d/.test(text)) return false;
@@ -216,6 +218,7 @@ interface TimeParts {
 }
 
 /** A text after a date of numbers and time marks, apart from an AM/PM designator before or after it in any case. */
+// code-gauge-allow functionCognitiveComplexity -- Tries each AM/PM designator of the culture and the invariant culture, before and after the time, as .NET accepts each.
 function timeParts(text: string, culture: Culture): TimeParts | undefined {
   for (const each of [culture, INVARIANT])
     for (const [designator, isPm] of [

@@ -398,15 +398,9 @@ export abstract class EvaluatorBase {
     if (known !== undefined) return known;
     // Counting a construction costs as much as its name is long, which the program pays as operations.
     this.runtime.spend(Math.ceil(key.length / 16));
-    const substitution = substitutionOf(type);
-    let count = type.symbol.instanceFieldCount;
-    for (const field of type.symbol.fields) {
-      if (!field.isStatic && !field.isConst && !field.byRef)
-        count += this.defaultSlotCount(substitute(field.type, substitution));
-      // A layout past the slot limit fails to allocate whatever its size, so counting stops there, which also bounds
-      // the work of constructions that share no counts.
-      if (count > LIMITS.maxSlots) break;
-    }
+    // A layout past the slot limit fails to allocate whatever its size, so counting stops there, which also bounds the
+    // work of constructions that share no counts.
+    const count = structLayoutSlots(type, LIMITS.maxSlots, (fieldType) => this.defaultSlotCount(fieldType));
     this.slotCounts.set(key, count);
     return count;
   }
@@ -429,3 +423,17 @@ function enumUnderlyingOf(type: Type): Type {
 export const MAX_STRUCT_SLOTS = 4096;
 
 export const OVERSIZED_STRUCT = `値の数が ${MAX_STRUCT_SLOTS} を超える構造体`;
+
+/**
+ * The slots of a struct's layout: its own instance fields plus what `nestedSlots` counts for each field's type held by
+ * value, counted no further once past `limit`.
+ */
+export function structLayoutSlots(type: NamedType, limit: number, nestedSlots: (fieldType: Type) => number): number {
+  const substitution = substitutionOf(type);
+  let count = type.symbol.instanceFieldCount;
+  for (const field of type.symbol.fields) {
+    if (!field.isStatic && !field.isConst && !field.byRef) count += nestedSlots(substitute(field.type, substitution));
+    if (count > limit) break;
+  }
+  return count;
+}

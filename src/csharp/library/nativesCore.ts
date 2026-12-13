@@ -1294,6 +1294,7 @@ function parseRadix(text: string, base: number, target: SpecialType): Value {
  * The text that a `Write` or `WriteLine` overload writes for its arguments, as Console and TextWriter format them by
  * their argument types and composite formats.
  */
+// code-gauge-allow functionCognitiveComplexity -- One branch per family of TextWriter.Write overloads: composite format, char buffer range, char array, and formattable object.
 export function writeText(call: NativeCall, args: Value[]): string {
   const parameters = call.method.parameters;
   if (args.length === 0) return '';

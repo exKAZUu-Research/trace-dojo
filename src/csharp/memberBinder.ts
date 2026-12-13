@@ -656,10 +656,7 @@ export abstract class MemberBinder extends CallBinder {
         if (this.isBindingName && (context.fn.isStatic || !context.fn.thisType))
           return { kind: 'default', type: substitute(member.type, substitutionOf(found.owner)), row: position.row };
         if (context.fn.isStatic || !context.fn.thisType || !isOwnType) {
-          const display =
-            found.kind === 'field'
-              ? `${displayTypeSymbol(found.owner.symbol, found.owner.args)}.${member.name}`
-              : `${displayTypeSymbol(found.owner.symbol, found.owner.args)}.${member.name}`;
+          const display = `${displayTypeSymbol(found.owner.symbol, found.owner.args)}.${member.name}`;
           this.error(
             position,
             'CS0120',
@@ -1119,6 +1116,7 @@ export abstract class MemberBinder extends CallBinder {
   protected allowsMovableFixedBuffer = false;
 
   /** Binds the arguments of a call to their natural types, leaving lambdas and `out var` for overload resolution. */
+  // code-gauge-allow functionCognitiveComplexity -- One branch per form of argument: `out var`, `out _`, `ref` or `out`, and by value.
   bindArguments(args: Argument[], context: BindContext): ArgumentInfo[] {
     return args.map((arg) => {
       if (arg.modifier === 'out' && arg.value.kind === 'declaration') return this.outDeclaration(arg, context);
@@ -1543,6 +1541,7 @@ export abstract class MemberBinder extends CallBinder {
    * Reports what a late-bound call cannot take: an extension method, which the runtime binder does not find (CS1973),
    * or an argument without a type of its own, as a lambda (CS1977), a method group (CS1976), or `default` (CS8716).
    */
+  // code-gauge-allow functionCognitiveComplexity -- One branch per argument that a dynamic call rejects, each with the error Roslyn reports for its kind.
   private rejectsLateCall(target: BindResult, args: ArgumentInfo[], node: Position): boolean {
     if (target.kind === 'methodGroup' && target.candidates.length === 0 && target.receiver) {
       this.error(
@@ -1952,6 +1951,7 @@ export abstract class MemberBinder extends CallBinder {
   }
 
   /** Binds `target[args]`: an array element, or an indexer of the target's type. */
+  // code-gauge-allow functionNcss -- Covers the three receivers of an element access: an erroneous one, an array, and a type with indexers.
   bindElementAccess(
     target: BoundExpression,
     argNodes: Argument[],

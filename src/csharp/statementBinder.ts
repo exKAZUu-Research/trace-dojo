@@ -215,6 +215,7 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   // code-gauge-allow functionNcss -- Each kind of storage has its own rule for assignment.
+  // code-gauge-allow functionCognitiveComplexity -- One case per kind of bound expression that may be assigned, each with its own rule.
   checkAssignable(
     target: BoundExpression,
     position: Position,
@@ -416,6 +417,7 @@ export abstract class StatementBinder extends PatternBinder {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  // code-gauge-allow functionNcss -- The checks follow C#'s rules for assigning a property in order: by-ref property, setter or backing field, readonly member, init-only, accessor, and value-type receiver.
   private checkPropertyAssignable(
     target: Extract<BoundExpression, { kind: 'property' }>,
     position: Position,
@@ -894,6 +896,7 @@ export abstract class StatementBinder extends PatternBinder {
    * ref struct's `Dispose()` or of a `DisposeAsync()` returning a task without the interface, reporting a resource
    * that has neither.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Covers the ways `using` and `await using` dispose a resource and the error each form reports (CS8417, CS8410, CS8418, CS1674).
   private disposeResourceBy(
     local: LocalSymbol,
     position: Position,
@@ -1106,6 +1109,7 @@ export abstract class StatementBinder extends PatternBinder {
    * movable variable, which stay valid in the body, and which the body may not assign.
    */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  // code-gauge-allow functionNcss -- One branch per kind of fixed initializer: missing, address-of, null, array or string, and pointer.
   private bindFixed(statement: Extract<Statement, { kind: 'fixed' }>, context: BindContext): BoundStatement {
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
@@ -1448,6 +1452,7 @@ export abstract class StatementBinder extends PatternBinder {
     return boundary !== undefined && scope !== boundary && [...scope.chain()].includes(boundary);
   }
 
+  // code-gauge-allow functionNcss -- Covers the three goto forms (label, `case`, `default`) with the errors each reports (CS0159, CS0157, CS0153, CS0150).
   private bindGoto(statement: Extract<Statement, { kind: 'goto' }>, context: BindContext): BoundStatement {
     const { row, target } = statement;
     const missing = (text: string): BoundStatement => {
@@ -1813,6 +1818,8 @@ export abstract class StatementBinder extends PatternBinder {
    * The variable of `ref x`: one the program may assign, or for `ref readonly` any variable. A value that is no
    * variable is an error, as Roslyn reports it for a ref local's initializer or for a `return ref`.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch is one kind of ref target with the error Roslyn reports for it, in Roslyn's check order.
+  // code-gauge-allow functionNcss -- Each branch is one kind of ref target with the error Roslyn reports for it, in Roslyn's check order.
   bindRefTarget(operand: Expression, isReadonly: boolean, context: BindContext, use: RefTargetUse): BoundLValue {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
     const isVariable = isReferable(bound);
@@ -2139,6 +2146,7 @@ export abstract class StatementBinder extends PatternBinder {
    * refers to none, so it goes anywhere.
    */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  // code-gauge-allow functionNcss -- One case per kind of expression whose safe context the C# ref safety rules define.
   valueContextOf(value: BoundExpression, fn: FunctionScope): SafeContext {
     if (!isRefLikeType(value.type)) return 'caller';
     const invocation = this.invocationOf(value);
@@ -2915,6 +2923,7 @@ export abstract class StatementBinder extends PatternBinder {
     return targets.length === 1 ? this.convert(value, targets[0], row) : value;
   }
 
+  // code-gauge-allow functionNcss -- Binds a switch's governing value, label scope, sections, and gotos, which share the pending switch state.
   private bindSwitch(statement: Extract<Statement, { kind: 'switch' }>, context: BindContext): BoundStatement {
     const value = this.governingValue(this.bindTypedValue(statement.value, context), statement.value.row);
     const scope = new LocalScope(context.scope, context.fn);

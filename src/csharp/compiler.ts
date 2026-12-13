@@ -14,7 +14,7 @@ import { type Library, markOverflowChecks, type TypeContext } from './binderBase
 import type { BoundBlock, BoundExpression, BoundStatement } from './bound';
 import { type BindContext, lateOperandName } from './convertBinder';
 import { type DeclaredType, displayMethodIn } from './declarations';
-import { MAX_STRUCT_SLOTS, OVERSIZED_STRUCT } from './evaluatorBase';
+import { MAX_STRUCT_SLOTS, OVERSIZED_STRUCT, structLayoutSlots } from './evaluatorBase';
 import { FlowAnalyzer } from './flow';
 import { discardResult, typeIdentityKey } from './lambdaBinder';
 import { COLLECTIONS_SOURCE } from './library/collectionsSource';
@@ -1082,14 +1082,8 @@ export class Compiler extends AttributeBinder {
     const known = this.structSlotCounts.get(key);
     if (known !== undefined) return known;
     this.structSlotCounts.set(key, 0);
-    const substitution = substitutionOf(type);
-    let count = type.symbol.instanceFieldCount;
-    for (const field of type.symbol.fields) {
-      if (!field.isStatic && !field.isConst && !field.byRef)
-        count += this.structSlots(substitute(field.type, substitution));
-      // Counting stops past the limit, which also ends a construction that nests ever larger ones.
-      if (count > MAX_STRUCT_SLOTS) break;
-    }
+    // Counting stops past the limit, which also ends a construction that nests ever larger ones.
+    const count = structLayoutSlots(type, MAX_STRUCT_SLOTS, (fieldType) => this.structSlots(fieldType));
     this.structSlotCounts.set(key, count);
     return count;
   }

@@ -195,6 +195,7 @@ export class LookupBinder extends DeclarationBinder {
    * The user-defined operators of a type and its bases, or else those that extension blocks for the type declare; with
    * `from`, only the type's own or only the extension blocks'.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Searches the type's own operators along its chain, then the extension operators, as C# operator lookup does.
   lookupOperators(type: Type, name: string, from: 'own' | 'extension' | 'either' = 'either'): MethodCandidate[] {
     const result: MethodCandidate[] = [];
     if (from !== 'extension' && (type.kind === 'named' || type.kind === 'typeParameter'))

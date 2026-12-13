@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The DateTime and TimeSpan natives share the tick arithmetic and formatting.
 import { type Culture, INVARIANT, providerCulture } from '../cultures';
 import { MeteredText, type TextBudget } from '../meteredText';
 import { defineNatives, type NativeCall, type NativeMethod, UnavailableHere } from '../natives';
@@ -334,6 +335,7 @@ function offsetText(offset: bigint, count: number): string {
   return count === 2 ? `${sign}${pad(hours, 2)}` : `${sign}${pad(hours, 2)}:${pad(totalMinutes % 60, 2)}`;
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Reads a custom date format's runs of specifiers, `%` escapes, and literals in one pass, as .NET does.
 function customDate(parts: FormattedParts, pattern: string, culture: Culture, result: MeteredText): string {
   let index = 0;
   // Where the run of equal characters at the index ends, kept while a literal consumes the run in parts.

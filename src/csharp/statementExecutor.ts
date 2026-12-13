@@ -285,6 +285,7 @@ export abstract class StatementExecutor extends PatternMatcher {
     });
   }
 
+  // code-gauge-allow duplicateLines -- The synchronous form of IteratorExecutor.foreachLoopSteps; sharing the loop would make one form run the other's generator or callback.
   private executeForeach(statement: ForeachStatement, frame: Frame): Completion {
     const collection = this.evaluate(statement.collection, frame);
     if (collection === undefined) throw NULL_REFERENCE();

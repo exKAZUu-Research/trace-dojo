@@ -209,6 +209,8 @@ export function lateUsingErrors(root: Node): SourceDiagnostic[] {
 
 /** Converts tree-sitter's C# tree into the program's syntax tree. */
 export class Converter extends ExpressionConverter {
+  // code-gauge-allow functionCognitiveComplexity -- One case per kind of compilation-unit child, each with the ordering error Roslyn reports for it (CS8803, CS8956).
+  // code-gauge-allow functionNcss -- One case per kind of compilation-unit child, each with the ordering error Roslyn reports for it (CS8803, CS8956).
   convertCompilationUnit(root: Node): CompilationUnit {
     if (!this.isLibrary) rejectKeywordIdentifiers(root);
     const lateUsings = this.isLibrary ? [] : lateUsingErrors(root);

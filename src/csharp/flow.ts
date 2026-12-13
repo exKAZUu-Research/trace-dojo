@@ -679,6 +679,7 @@ export class FlowAnalyzer {
   }
 
   /** The expressions of `dynamic`, ref reassignment, and pointers, and the ones that read nothing. */
+  // code-gauge-allow functionNcss -- One case per kind of ref, `dynamic`, and pointer expression that the analysis visits.
   private lessCommonExpression(expression: BoundExpression, state: State): State {
     switch (expression.kind) {
       // A ref conditional read as a value reads the variable of the branch it takes.

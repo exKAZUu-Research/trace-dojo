@@ -37,6 +37,7 @@ export function markSuspends(node: unknown, seen = new Set<object>()): boolean {
  * initializer's indexer target, in a call on a struct reached through a field or an element, which the call would
  * change after the await, or in a variable passed or assigned by reference; undefined when there is none.
  */
+// code-gauge-allow functionCognitiveComplexity -- A depth-first walk over a bound tree's arrays and plain objects, which awaitRow repeats with a different test at each node.
 export function unspilledAwaitRow(node: unknown, seen = new Set<object>()): number | undefined {
   if (typeof node !== 'object' || node === null || seen.has(node)) return undefined;
   seen.add(node);
@@ -83,6 +84,7 @@ function heldAcrossAwait(record: Record<string, unknown> & { kind?: string }): u
 }
 
 /** The row of the first `await` in a node. */
+// code-gauge-allow functionCognitiveComplexity -- A depth-first walk over a bound tree's arrays and plain objects, which unspilledAwaitRow repeats with a different test at each node.
 function awaitRow(node: unknown, seen = new Set<object>()): number | undefined {
   if (typeof node !== 'object' || node === null || seen.has(node)) return undefined;
   seen.add(node);

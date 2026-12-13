@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The Runtime class keeps metering, frames, statics, exceptions, and dispatch, which share the program's run state.
 import { ExecutionBudget, LIMITS } from '../interpreter/limits';
 import { type ProgramInput, ProgramIO } from '../interpreter/programIo';
 import { StepTracker } from '../interpreter/stepTracker';

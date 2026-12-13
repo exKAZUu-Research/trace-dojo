@@ -1219,6 +1219,7 @@ export class Evaluator extends PointerEvaluator {
     return receiver instanceof CsStruct && !isVariable(target.receiver, true) ? receiver.clone() : receiver;
   }
 
+  // code-gauge-allow functionParameterCount -- The parameters are the call site's values that the function assembles into one NativeCall.
   private invokeNative(
     caller: Frame,
     method: MethodSymbol,

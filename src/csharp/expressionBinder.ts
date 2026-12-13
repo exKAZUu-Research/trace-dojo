@@ -329,6 +329,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return this.libraryCreation('System.Range', [end(node.start, false), end(node.end, true)], node);
   }
 
+  // code-gauge-allow functionNcss -- One case per kind of creation expression: `new`, target-typed forms, `default`, arrays, anonymous objects, and `with`.
   private bindCreationExpression(node: Expression, context: BindContext): BindResult | undefined {
     const row = node.row;
     switch (node.kind) {
@@ -1041,6 +1042,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
    * The elements that a tuple equality compares of one operand, which it evaluates first into hidden locals: a tuple's
    * fields, or each element of a tuple literal without a natural type, whose typeless elements stay unbound.
    */
+  // code-gauge-allow functionCognitiveComplexity -- Covers the forms of a tuple equality operand: a tuple literal, whose elements may nest or be deferred, and a tuple value.
   tupleEqualityOperand(operand: TupleEqualityElement, row: number, context: BindContext): TupleEqualityOperand {
     if (isTupleEqualityOperand(operand)) return operand;
     const locals: LocalSymbol[] = [];
@@ -2231,18 +2233,22 @@ export abstract class ExpressionBinder extends LambdaBinder {
     // A local of a block inside the one the ref local's initializer refers to dies before the ref local does.
     const isInnerLocal = referentDepth(target) > local.refScopeDepth;
     if (!isInnerLocal && outlives(targetContext, required)) return;
-    const name = targetText;
-    if (!isInnerLocal && targetContext === 'return')
+    this.reportNarrowRefTarget(node, targetText, local.name, !isInnerLocal && targetContext === 'return');
+  }
+
+  /** Reports `holder = ref name` of a variable that dies before the holder, or that escapes only by a return. */
+  private reportNarrowRefTarget(position: Position, name: string, holder: string, escapesByReturn: boolean): void {
+    if (escapesByReturn)
       this.refSafetyError(
-        node,
+        position,
         'CS9079',
-        `'${name}' は return ステートメントを介してのみ現在のメソッドをエスケープできるため、'${name}' を '${local.name}' に ref 割り当てすることはできません。`
+        `'${name}' は return ステートメントを介してのみ現在のメソッドをエスケープできるため、'${name}' を '${holder}' に ref 割り当てすることはできません。`
       );
     else
       this.refSafetyError(
-        node,
+        position,
         'CS8374',
-        `'${name}' を '${local.name}' に ref 割り当てすることはできません。'${name}' のエスケープ スコープが '${local.name}' より狭いためです。`
+        `'${name}' を '${holder}' に ref 割り当てすることはできません。'${name}' のエスケープ スコープが '${holder}' より狭いためです。`
       );
   }
 
@@ -2284,18 +2290,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const targetContext = this.refContextOf(target, context.fn);
     if (outlives(targetContext, holder)) return;
     const name = target.kind === 'local' ? target.local.name : this.describeRefTarget(target);
-    if (targetContext === 'return')
-      this.refSafetyError(
-        position,
-        'CS9079',
-        `'${name}' は return ステートメントを介してのみ現在のメソッドをエスケープできるため、'${name}' を '${field.name}' に ref 割り当てすることはできません。`
-      );
-    else
-      this.refSafetyError(
-        position,
-        'CS8374',
-        `'${name}' を '${field.name}' に ref 割り当てすることはできません。'${name}' のエスケープ スコープが '${field.name}' より狭いためです。`
-      );
+    this.reportNarrowRefTarget(position, name, field.name, targetContext === 'return');
   }
 
   describeRefTarget(target: BoundLValue): string {
@@ -2724,6 +2719,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
    * The argument of `a[i]` when C# lowers the access by the Index or Range it is (C# spec §12.8.12.3): a target with
    * a length and an int indexer or a slice method, and no indexer of its own that takes the Index or the Range.
    */
+  // code-gauge-allow functionNcss -- The checks follow C#'s conditions for implicit Index and Range support in order: argument type, countable and sliceable target, and no indexer of its own.
   private implicitIndexArgument(
     target: BoundExpression,
     node: Extract<Expression, { kind: 'elementAccess' }>,

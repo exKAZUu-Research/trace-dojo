@@ -571,6 +571,7 @@ export abstract class ConversionBinder extends LookupBinder {
   }
 
   /** Builds the conversion node, folding constants. */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch builds one kind of conversion node: identity, folded constant, null literal, tuple, and the general one.
   protected applyConversion(
     expression: BoundExpression,
     target: Type,

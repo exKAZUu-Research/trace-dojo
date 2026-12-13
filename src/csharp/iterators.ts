@@ -333,6 +333,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
     }
   }
 
+  // code-gauge-allow duplicateLines -- The suspending form of StatementExecutor.executeForeach; sharing the loop would make one form run the other's generator or callback.
   private *foreachLoopSteps(
     statement: Extract<BoundStatement, { kind: 'foreach' }>,
     collection: Value,

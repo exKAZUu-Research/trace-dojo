@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The TextWriter, TextReader, File, Directory, and Console redirection natives share the writer and reader states.
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import {
   type FileHandle,
