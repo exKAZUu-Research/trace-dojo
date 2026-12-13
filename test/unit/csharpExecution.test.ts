@@ -243,6 +243,26 @@ lost.Write("lost");
   });
 });
 
+// A line sequence opens its path at the call but reads only as it is enumerated, so standard input stays shared, and a
+// reader skips one byte order mark at its start, keeping a second one as text.
+test('File line readers read standard input and byte order marks as .NET does', () => {
+  const program = String.raw`var lines = File.ReadLines("/dev/stdin");
+Console.WriteLine(Console.ReadLine());
+foreach (var line in lines) { Console.WriteLine(line); break; }
+Console.WriteLine(Console.ReadLine());
+foreach (var line in lines) Console.WriteLine("again " + line);
+Console.WriteLine($"{File.ReadAllLines("bom.txt")[0].Length} {File.ReadAllText("bom.txt").Length}");
+try { File.ReadLines("/missing/a.txt"); } catch (DirectoryNotFoundException e) { Console.WriteLine(e.Message); }
+`;
+  const byteOrderMark = String.fromCodePoint(0xfe_ff);
+  const files = { 'bom.txt': `${byteOrderMark}${byteOrderMark}x` };
+  expect(executeProgram('csharp', program, { stdin: 'a\nb\nc\nd\n', files })).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: "a\nb\nc\nagain d\n2 2\nCould not find a part of the path '/missing/a.txt'.\n",
+  });
+});
+
 // One thread runs every task: Task.Run work waits until the running code awaits, timers fire by a virtual clock, and
 // WhenAll gathers exceptions in the order the tasks faulted. A blocking wait runs the other work on its own stack, so
 // one nested in a wait that has ended is unavailable. A wait that nothing can end is a deadlock, an error.

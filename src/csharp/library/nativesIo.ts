@@ -291,10 +291,8 @@ export function newWriter(call: NativeCall, typeName: string, state: WriterState
 
 /** A StreamReader on a file it opens by its path, which skips a byte order mark at the file's start. */
 export function openFileReader(call: NativeCall, path: string): ReaderState {
-  const io = call.frame.runtime.io;
-  const reader = withFiles(call, () => io.openReader(path));
-  if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
-  const file = io.files.fileOf(path);
+  const reader = skipByteOrderMark(pathReader(call, path));
+  const file = call.frame.runtime.io.files.fileOf(path);
   return {
     name: 'StreamReader',
     reader,
@@ -371,7 +369,7 @@ function peekCharOf(reader: TextReader): number {
  * byte order mark at its start when it first reads, as .NET's readers do.
  */
 function* readerLines(reader: TextReader): Generator<string> {
-  if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
+  skipByteOrderMark(reader);
   for (let line = reader.readLine(); line !== undefined; line = reader.readLine()) yield line;
 }
 
@@ -519,22 +517,21 @@ function linesText(call: NativeCall, lines: Value): string {
 
 /** The text a path holds, where `/dev/stdin` gives what remains of standard input, as a StreamReader on it does. */
 export function readFileText(call: NativeCall, target: string): string {
-  const { files, stdin } = call.frame.runtime.io;
-  return withFiles(call, () =>
-    files.resolveStreamPath(target) === 'stdin' ? stdin.reader.readRest() : files.readFile(target)
-  );
+  return pathReader(call, target).readRest();
 }
 
-/** The text of a file, without the byte order mark that .NET's readers skip at its start. */
-function readFile(call: NativeCall, args: readonly unknown[]): string {
-  const text = readRawFile(call, args);
-  return text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
+/**
+ * A reader of what a path holds, which reads nothing until it is read: the shared reader of standard input for
+ * `/dev/stdin`, or else one of the file.
+ */
+function pathReader(call: NativeCall, path: string): TextReader {
+  return withFiles(call, () => call.frame.runtime.io.openReader(path));
 }
 
-/** The text of the file that a call's path and optional encoding name, with any byte order mark it starts with. */
-function readRawFile(call: NativeCall, args: readonly unknown[]): string {
-  encodingArgument(call, args, 1);
-  return readFileText(call, pathArgument(args[0] as Value));
+/** Moves a reader past a byte order mark at its start, which .NET's readers skip. */
+function skipByteOrderMark(reader: TextReader): TextReader {
+  if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
+  return reader;
 }
 
 /** Deletes a file, where a file that is not there is no error, but a missing directory on its path is. */
@@ -575,17 +572,15 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
 }
 
 /**
- * How each enumeration of `ReadLines` or `ReadLinesAsync` reads lines as it moves, from a reader it opens anew, as
- * .NET's does; a file that cannot be opened fails at the call, as .NET opens it there. Standard input is one stream,
- * so the call reads nothing of it and each enumeration continues where reading it has reached.
+ * How each enumeration of the lines of a path reads them as it moves, from a reader it opens anew, as .NET's
+ * `ReadLines` does; a path that cannot be opened fails at the call, as .NET opens it there. Standard input is one
+ * stream, so the call reads nothing of it and each enumeration continues where reading it has reached.
  */
 function fileLines(call: NativeCall, args: unknown[]): () => Iterable<Value> {
   const path = pathArgument(args[0] as Value);
   encodingArgument(call, args, 1);
-  const { io } = call.frame.runtime;
-  const isStdin = withFiles(call, () => io.files.resolveStreamPath(path) === 'stdin');
-  if (!isStdin) withFiles(call, () => io.files.openForReading(path));
-  return () => readerLines(isStdin ? io.stdin.reader : withFiles(call, () => io.openReader(path)));
+  pathReader(call, path);
+  return () => readerLines(pathReader(call, path));
 }
 
 defineNatives({
@@ -600,9 +595,12 @@ defineNatives({
     }
     return files.kindOf(text) === 'file';
   },
-  'System.IO.File.ReadAllText': (call, _receiver, args) => readFile(call, args),
-  'System.IO.File.ReadAllLines': (call, _receiver, args) =>
-    stringArray(call, [...readerLines(call.frame.runtime.io.textReader(readRawFile(call, args)))]),
+  'System.IO.File.ReadAllText': (call, _receiver, args) => {
+    const path = pathArgument(args[0] as Value);
+    encodingArgument(call, args, 1);
+    return skipByteOrderMark(pathReader(call, path)).readRest();
+  },
+  'System.IO.File.ReadAllLines': (call, _receiver, args) => stringArray(call, [...fileLines(call, args)()] as string[]),
   'System.IO.File.ReadLinesAsync': (call, _receiver, args) =>
     listAsyncEnumerable(call, libraryType(call, 'System.String'), fileLines(call, args), args.at(-1) as Value),
   'System.IO.File.ReadLines': (call, _receiver, args) => {
