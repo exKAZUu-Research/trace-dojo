@@ -1,7 +1,7 @@
 import { type Culture, JA_JP } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsStruct, stringText, type Value } from '../values';
-import { cultureDateText, dateParseArguments, dateTimeParseError, isUnreadDateForm } from './cultureDates';
+import { cultureDateText, dateParseArguments, dateTimeParseError } from './cultureDates';
 import {
   dateTime,
   LOCAL,
@@ -20,6 +20,9 @@ interface ZonedTicks {
   ticks: bigint;
   offset?: bigint;
 }
+
+/** A date the grammar read, `invalid` for one it read whose date or time does not exist, or undefined. */
+type ParsedDate = ZonedTicks | 'invalid' | undefined;
 
 /** The largest UTC offset that .NET accepts, in either direction. */
 const MAX_OFFSET_TICKS = 14n * TICKS_PER_HOUR;
@@ -82,14 +85,15 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const { text, culture } = dateParseArguments(call, args);
   if (text === undefined) failNull(call.method.parameters[0].name);
   const date = parseZonedDate(text, culture);
+  if (typeof date === 'object') return zoneChecked(text, date);
   if (date === undefined) {
     // The long date's weekday, as the D and F formats write it, must be the date's own.
-    if (culture === JA_JP && parseZonedDate(text.replace(LONG_DATE_WEEKDAY, '$1'), culture))
+    if (culture === JA_JP && typeof parseZonedDate(text.replace(LONG_DATE_WEEKDAY, '$1'), culture) === 'object')
       return `String '${text}' was not recognized as a valid DateTime because the day of week was incorrect.`;
-    if (isUnreadDateForm(text, culture)) unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
-    return dateTimeParseError(text, culture);
+    // .NET reads no date without a digit, and reads some with one that the grammar does not.
+    if (/\d/.test(text)) unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
   }
-  return zoneChecked(text, date);
+  return dateTimeParseError(text, culture);
 }
 
 /** A date whose offset .NET accepts, or the message of the FormatException for one beyond 14 hours. */
@@ -103,10 +107,10 @@ function zoneChecked(text: string, date: ZonedTicks): ZonedTicks | string {
  * The one grammar of `DateTime.Parse` and `TryParse`: a date `2024/3/5`, `2024-03-05`, ja-JP's `2024年3月5日`, or the
  * invariant culture's `3/5/2024`; then optionally a time `H:m[:s[.fffffff]]` (or `10時20分[30秒]`) after a space or
  * `T`; then optionally `Z` or a UTC offset (`+09`, `+0900`, `+09:00`), with or without a space before it, the time it
- * shows and its offset kept apart. A string outside it throws the FormatException .NET throws for a string it cannot
- * read, or, for one .NET reads, as a time alone or English month names, is unavailable (isUnreadDateForm).
+ * shows and its offset kept apart. `invalid` for a string it reads whose date or time does not exist, which throws a
+ * FormatException; a string outside it is unavailable when it has a digit, and otherwise throws a FormatException.
  */
-function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined {
+function parseZonedDate(text: string, culture: Culture): ParsedDate {
   if (culture !== JA_JP) {
     // The invariant culture reads the year-first ISO forms, with `T`, fractions, and zones, and its own `MM/dd/yyyy`
     // with them.
@@ -137,13 +141,13 @@ function parseZonedDate(text: string, culture: Culture): ZonedTicks | undefined 
 }
 
 /** A date in the culture's numeric form, as `cultureDateText` reads it. */
-function parseCultureDate(text: string, culture: Culture): ZonedTicks | undefined {
+function parseCultureDate(text: string, culture: Culture): ParsedDate {
   const normalized = cultureDateText(text, culture);
   return normalized === undefined ? undefined : parseDateParts(normalized);
 }
 
 /** Reads `yyyy/M/d` or `yyyy-M-d` with an optional time and zone, with a weekday that must be the date's. */
-function parseDateParts(normalized: string, weekday?: number): ZonedTicks | undefined {
+function parseDateParts(normalized: string, weekday?: number): ParsedDate {
   const match =
     /^\s*(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:(?:[Tt](?=\d{2})| )(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?(?:\s*([Zz]|[+-]\d{1,2}(?::[0-5]?\d|[0-5]\d)?))?)?\s*$/.exec(
       normalized
@@ -164,7 +168,7 @@ function parseDateParts(normalized: string, weekday?: number): ZonedTicks | unde
     if (weekday !== undefined && partsOf(ticks).dayOfWeek !== weekday) return undefined;
     return { ticks, offset };
   } catch {
-    return undefined;
+    return 'invalid';
   }
 }
 
