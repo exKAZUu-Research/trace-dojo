@@ -132,7 +132,7 @@ export class FlowAnalyzer {
    * a label also takes the `goto`s after it.
    */
   private earlierPass = new Map<object, State[]>();
-  private readonly finallyEffects = new Map<BoundStatement, State>();
+  private readonly finallyEffects = new Map<BoundStatement, State | 'unsettled'>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -444,6 +444,8 @@ export class FlowAnalyzer {
     // Only the run that reports visits the block from the try's entry; its effect gives every state after it.
     if (this.diagnostics !== SILENT) this.statement(statement.finally, state);
     const effect = this.finallyEffect(statement.finally);
+    if (this.finallyEffects.get(statement.finally) === 'unsettled' && this.diagnostics !== SILENT)
+      this.diagnostics.unsettledLabels(statement.finally.row);
     // A finally block that cannot end stops every jump that leaves the try too.
     if (effect === 'unreachable') {
       this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), () => 'unreachable');
@@ -467,29 +469,46 @@ export class FlowAnalyzer {
   /**
    * What a finally block assigns on every path through it, or unreachable when it cannot end: the state after it from
    * any entry is that entry with these added, since an analysis only adds what is assigned to a state and its joins
-   * intersect states. Computing it once keeps nested finally blocks from repeating each other's analysis.
+   * intersect states. Computing it once keeps nested finally blocks from repeating each other's analysis; one whose
+   * labels do not settle adds nothing here, and the run that reports rejects it.
    */
   private finallyEffect(block: BoundStatement): State {
     let effect = this.finallyEffects.get(block);
-    if (!effect) {
-      effect = this.silently(() => this.replayFinally(block, new Set()));
+    if (effect === undefined) {
+      effect = this.silently(() => this.settledRun(block)) ?? 'unsettled';
       this.finallyEffects.set(block, effect);
     }
-    return effect;
+    return effect === 'unsettled' ? new Set() : effect;
   }
 
-  /** A finally block run apart, whose own labels see only this run's gotos, as another run's states would differ. */
-  private replayFinally(block: BoundStatement, entry: State): State {
+  /**
+   * A finally block run apart from an empty state, its own labels taking only its own gotos, with passes repeated
+   * until their entries settle as `settleLabels` repeats a function's; undefined if they do not within those passes.
+   */
+  private settledRun(block: BoundStatement): State | undefined {
     const own = labelsWithin(block);
     const saved = [...own].map(
       (target) => [target, this.gotoStates.get(target), this.earlierPass.get(target)] as const
     );
-    for (const target of own) {
-      this.gotoStates.delete(target);
-      this.earlierPass.delete(target);
-    }
     try {
-      return this.statement(block, entry);
+      let earlier = new Map<object, State[]>();
+      for (let pass = 0; pass < MAX_LABEL_PASSES; pass++) {
+        for (const target of own) {
+          this.gotoStates.delete(target);
+          this.earlierPass.set(target, earlier.get(target) ?? []);
+        }
+        const end = this.statement(block, new Set());
+        const current = new Map([...own].map((target) => [target, this.gotoStates.get(target) ?? []]));
+        const settled = [...own].every((target) =>
+          sameState(
+            intersectAll('unreachable', current.get(target) ?? []),
+            intersectAll('unreachable', earlier.get(target) ?? [])
+          )
+        );
+        earlier = current;
+        if (settled) return end;
+      }
+      return undefined;
     } finally {
       for (const [target, states, earlier] of saved) {
         if (states) this.gotoStates.set(target, states);
