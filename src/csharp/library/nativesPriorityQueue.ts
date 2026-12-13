@@ -1,4 +1,4 @@
-import { defineNatives, type NativeCall } from '../natives';
+import { defineNatives, type NativeCall, UnavailableHere } from '../natives';
 import type { NamedType, Type } from '../types';
 import { CsObject, CsStruct, type Value } from '../values';
 import { collectionModifiedAfterStart, type EnumerableState, iterate } from './iteration';
@@ -27,7 +27,7 @@ class HeapState implements EnumerableState {
   capacity = 0;
 
   constructor(
-    readonly compare: Comparison,
+    private readonly order: Comparison,
     /** The comparer object the program passed, which `Comparer` returns. */
     readonly comparer: Value,
     readonly elementType: Type,
@@ -35,6 +35,18 @@ class HeapState implements EnumerableState {
     /** The `(TElement, TPriority)` tuple of a node, as `UnorderedItems` and `EnqueueRange` see it. */
     readonly tupleOf: (node: HeapNode) => Value
   ) {}
+
+  /** Compares priorities with the queue's comparer, which a program's comparer must not answer by changing the queue. */
+  compare(priority: Value, other: Value): number {
+    const { version } = this;
+    const result = this.order(priority, other);
+    this.checkUnchangedSince(version);
+    return result;
+  }
+
+  checkUnchangedSince(version: number): void {
+    if (this.version !== version) throw new UnavailableHere('比較の途中で自身を変更する PriorityQueue');
+  }
 
   /** Grows the capacity to at least a size as .NET's does: by doubling, by at least 4. */
   grow(size: number): void {
@@ -291,11 +303,13 @@ defineNatives({
   [`${PRIORITY_QUEUE}.Remove`]: (call, receiver, [element, removedElement, priority, comparer]) => {
     const heap = heapOf(receiver);
     const equality = equalityOf(call, comparer as Value, heap.elementType);
+    const { version } = heap;
     const index = heap.nodes.findIndex((node) =>
       node.element === undefined
         ? element === undefined
         : element !== undefined && equality.equals(node.element, element as Value)
     );
+    heap.checkUnchangedSince(version);
     if (index === -1) {
       setEmpty(call, heap, removedElement as Value, priority as Value);
       return false;
