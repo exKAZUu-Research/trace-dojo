@@ -1138,18 +1138,23 @@ export abstract class MemberBinder extends CallBinder {
         const info: ArgumentInfo = { expression, name: arg.name, refKind: arg.modifier, row: arg.row, target };
         return info;
       }
-      // An `in` argument passes its variable by reference, which this grader passes by value: the callee cannot assign
-      // it, so only the caller's variable changing during the call, through a lambda, could tell the two apart.
-      return {
-        expression: this.bindValue(arg.value, context),
-        name: arg.name,
-        refKind: undefined,
-        row: arg.row,
-        target: undefined,
-        text: arg.text,
-        ...(arg.modifier === 'in' ? { isIn: true } : {}),
-      };
+      return this.valueArgument(arg, this.bindValue(arg.value, context));
     });
+  }
+
+  /** An argument passed by value, or by `in`, whose value is bound. */
+  protected valueArgument(arg: Argument, expression: BoundExpression): ArgumentInfo {
+    // An `in` argument passes its variable by reference, which this grader passes by value: the callee cannot assign
+    // it, so only the caller's variable changing during the call, through a lambda, could tell the two apart.
+    return {
+      expression,
+      name: arg.name,
+      refKind: undefined,
+      row: arg.row,
+      target: undefined,
+      text: arg.text,
+      ...(arg.modifier === 'in' ? { isIn: true } : {}),
+    };
   }
 
   /** An `out var x` or `out T x` argument, whose variable the call declares. */
@@ -1951,13 +1956,17 @@ export abstract class MemberBinder extends CallBinder {
     return method;
   }
 
-  /** Binds `target[args]`: an array element, or an indexer of the target's type. */
+  /**
+   * Binds `target[args]`: an array element, or an indexer of the target's type; `boundArgs` are the arguments' values
+   * when the caller has already bound them.
+   */
   // code-gauge-allow functionNcss -- Covers the three receivers of an element access: an erroneous one, an array, and a type with indexers.
   bindElementAccess(
     target: BoundExpression,
     argNodes: Argument[],
     node: Position,
-    context: BindContext
+    context: BindContext,
+    boundArgs?: BoundExpression[]
   ): BoundExpression {
     if (target.type.kind === 'error') {
       for (const arg of argNodes) this.bindValue(arg.value, context);
@@ -1973,9 +1982,9 @@ export abstract class MemberBinder extends CallBinder {
         );
         return { kind: 'default', type: ERROR_TYPE, row: node.row };
       }
-      const indices = argNodes.map((arg) => {
+      const indices = argNodes.map((arg, position) => {
         if (arg.name) this.error(arg, 'CS1742', '配列のアクセスには名前付き引数の指定子を指定できません');
-        const index = this.bindValue(arg.value, context);
+        const index = boundArgs?.[position] ?? this.bindValue(arg.value, context);
         const special = specialOf(index.type);
         const target = special === 'long' || special === 'ulong' || special === 'uint' ? index.type : this.intType;
         return this.convert(index, target, arg);
@@ -1993,7 +2002,9 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    const args = this.bindArguments(argNodes, context);
+    const args = boundArgs
+      ? boundArgs.map((value, position) => this.valueArgument(argNodes[position], value))
+      : this.bindArguments(argNodes, context);
     const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
     const resolved = this.resolveCall(candidates, args, undefined, node.row, { name: 'this', kind: 'indexer' });
     if (!resolved) return { kind: 'default', type: ERROR_TYPE, row: node.row };

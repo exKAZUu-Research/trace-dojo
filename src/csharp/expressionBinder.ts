@@ -252,11 +252,34 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const index = this.bindValue(node.args[0].value, context);
       return this.dereference(this.bindBinary('+', target, index, node.row), node);
     }
-    const late = this.lateElementAccess(node, target, context);
+    // Arguments bound once serve every check below: binding them again in each check, at each level of nested
+    // subscripts, would grow exponentially with their depth.
+    const bound = this.bindsArgumentsOnce(target, node, context)
+      ? node.args.map((arg) => this.bindValue(arg.value, context))
+      : undefined;
+    const late = this.lateElementAccess(node, target, context, bound);
     if (late) return late;
     return (
-      this.bindImplicitIndexOrRange(target, node, context) ?? this.bindElementAccess(target, node.args, node, context)
+      this.bindImplicitIndexOrRange(target, node, context, bound?.[0]) ??
+      this.bindElementAccess(target, node.args, node, context, bound)
     );
+  }
+
+  /**
+   * Whether an access binds its arguments whatever it turns out to be, so that they may bind before it is decided: on
+   * an array of their number, a `dynamic` value or a type with indexers, with arguments by value, unnamed, and neither
+   * `^e` nor a range, which bind as their own syntax.
+   */
+  private bindsArgumentsOnce(
+    target: BoundExpression,
+    node: Extract<Expression, { kind: 'elementAccess' }>,
+    context: BindContext
+  ): boolean {
+    if (this.isLateBinding) return false;
+    if (node.args.some((arg) => arg.name || arg.modifier || arg.value.kind === 'fromEnd' || arg.value.kind === 'range'))
+      return false;
+    if (target.type.kind === 'array') return target.type.rank === node.args.length;
+    return isDynamicType(target.type) || this.lookupIndexers(target.type, context.fn.typeContext).length > 0;
   }
 
   /** The primary expressions beyond the ones learners write first: `await`, `typeof`, pointers, indices and ranges. */
@@ -2132,13 +2155,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private lateElementAccess(
     node: Extract<Expression, { kind: 'elementAccess' }>,
     target: BoundExpression,
-    context: BindContext
+    context: BindContext,
+    bound: BoundExpression[] | undefined
   ): BoundExpression | undefined {
     if (target.type.kind === 'error' || node.args.some((arg) => arg.modifier !== undefined)) return undefined;
-    const peek = node.args.map((arg) => this.quietly(() => this.bindValue(arg.value, context)));
+    const peek = bound ?? node.args.map((arg) => this.quietly(() => this.bindValue(arg.value, context)));
     if (!isDynamicType(target.type) && !peek.some((value) => value && isDynamicType(value.type))) return undefined;
-    if (!isDynamicType(target.type) && !this.takesDynamicIndices(target.type, node, context)) return undefined;
-    const indices = node.args.map((arg) => this.bindValue(arg.value, context));
+    if (!isDynamicType(target.type) && !this.takesDynamicIndices(target.type, node, context, bound)) return undefined;
+    const indices = bound ?? node.args.map((arg) => this.bindValue(arg.value, context));
     const syntax: Expression = {
       ...node,
       target: this.lateOperand(0, node.target),
@@ -2154,11 +2178,15 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private takesDynamicIndices(
     type: Type,
     node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext
+    context: BindContext,
+    bound: BoundExpression[] | undefined
   ): boolean {
     if (type.kind === 'array') return false;
     const indexers = this.lookupIndexers(type, context.fn.typeContext);
-    const args = this.quietly(() => this.bindArguments(node.args, context)) ?? [];
+    const args =
+      (bound
+        ? bound.map((value, index) => this.valueArgument(node.args[index], value))
+        : this.quietly(() => this.bindArguments(node.args, context))) ?? [];
     const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
     return this.hasApplicable(candidates, args, undefined);
   }
@@ -2716,7 +2744,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private implicitIndexArgument(
     target: BoundExpression,
     node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext
+    context: BindContext,
+    bound: BoundExpression | undefined
   ): { value: BoundExpression; isRange: boolean; isFaulty: boolean; countName: 'Length' | 'Count' } | undefined {
     const [arg] = node.args;
     // The runtime binder that a `dynamic` access binds by lowers no Index or Range.
@@ -2729,7 +2758,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     let isRangeSyntax = syntax.kind === 'range';
     // Any argument of type Index or Range takes the lowering, whatever its syntax.
     if (syntax.kind !== 'fromEnd' && syntax.kind !== 'range') {
-      const peeked = this.quietly(() => this.bindValue(syntax, context));
+      const peeked = bound ?? this.quietly(() => this.bindValue(syntax, context));
       if (!peeked || !isIndexOrRange(peeked.type)) return undefined;
       isRangeSyntax = sameType(peeked.type, rangeType);
     }
@@ -2758,6 +2787,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       )
     )
       return undefined;
+    if (bound) return { value: bound, isRange: isRangeSyntax, isFaulty: false, countName };
     const reported = this.diagnostics.length;
     // The lowering binds a written range's ends itself, so this binding, which only tells the argument's type, declares
     // its pattern and `out` variables in a scope of its own.
@@ -2825,7 +2855,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
       column: member.column,
     };
     return (
-      this.bindImplicitIndexOrRange(placeholder, node, context) ??
+      this.bindImplicitIndexOrRange(placeholder, node, context, undefined) ??
       this.bindElementAccess(placeholder, member.args, member, context)
     );
   }
@@ -2840,9 +2870,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private bindImplicitIndexOrRange(
     target: BoundExpression,
     node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext
+    context: BindContext,
+    bound: BoundExpression | undefined
   ): BoundExpression | undefined {
-    const argument = this.implicitIndexArgument(target, node, context);
+    const argument = this.implicitIndexArgument(target, node, context, bound);
     if (!argument) return undefined;
     const { value, isRange, countName: lengthName } = argument;
     // The lowering binds a written range's ends again, which would report the argument's errors twice.
