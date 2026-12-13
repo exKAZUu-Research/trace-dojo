@@ -66,7 +66,12 @@ export interface AggregateFunction {
   /** 1 for `MAX` and -1 for `MIN`, which take the value of one row, the row that `ungroupedColumns: 'any'` reads. */
   extremum?: 1 | -1;
   resultKind?: ResultKind;
-  /** Starts an accumulation; the accumulator never sees rows whose arguments are null, except for `COUNT(*)`. */
+  /** Whether the accumulator also sees rows whose arguments are null, as PostgreSQL's `ARRAY_AGG` keeps them. */
+  keepsNulls?: boolean;
+  /**
+   * Starts an accumulation; unless `keepsNulls`, the accumulator never sees rows whose arguments are null, except for
+   * `COUNT(*)`.
+   */
   start: (context: FunctionContext) => Accumulator;
 }
 

@@ -425,6 +425,9 @@ function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], 
     }
     return largest + 1n;
   }
+  if (autoIncrement?.next === 'sequence' || autoIncrement?.next === 'afterLargestKept') {
+    return run.database.nextCountedNumber(schema.key);
+  }
   const next = (run.database.lastNumber(schema.key) ?? 0n) + 1n;
   run.database.setLastNumber(schema.key, next);
   return next;
@@ -432,9 +435,14 @@ function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], 
 
 /** Lets a written number move on the numbers that follow, where the column counts on from the largest one. */
 function noteNumber(run: RunContext, schema: TableSchema, index: number, value: SqlValue): void {
-  if (schema.columns[index].autoIncrement?.next !== 'afterLargest' || typeof value !== 'bigint') return;
-  const last = run.database.lastNumber(schema.key);
-  if (last === undefined || value > last) run.database.setLastNumber(schema.key, value);
+  if (typeof value !== 'bigint') return;
+  const next = schema.columns[index].autoIncrement?.next;
+  if (next === 'afterLargestKept') {
+    run.database.noteCountedNumber(schema.key, value);
+  } else if (next === 'afterLargest') {
+    const last = run.database.lastNumber(schema.key);
+    if (last === undefined || value > last) run.database.setLastNumber(schema.key, value);
+  }
 }
 
 const DEFAULT = Symbol('DEFAULT');

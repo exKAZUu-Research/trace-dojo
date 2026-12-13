@@ -772,14 +772,19 @@ function compileAggregate(
     run.budget.spend();
     if (filter && truthOf(filter(frame), run.semantics) !== true) return undefined;
     const values = star ? [] : args.map((arg) => arg(frame));
-    if (values.includes(null)) return undefined;
+    if (!definition.keepsNulls && values.includes(null)) return undefined;
     return { values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] };
   };
   return (frames) => {
     const inputs = frames.flatMap((frame) => inputOf(frame) ?? []);
     if (orderBy) inputs.sort((left, right) => compareKeys(left.keys, right.keys, orderBy, run));
     const accumulator = definition.start(run.functions);
-    for (const { values } of call.distinct ? distinctInputs(inputs, inner) : inputs) accumulator.add(values);
+    const taken = call.distinct ? distinctInputs(inputs, inner) : inputs;
+    if (call.distinct && !orderBy && run.semantics.sortsDistinctAggregates) {
+      const ascending = call.arguments.map(() => ({ descending: false, nullsFirst: false }));
+      taken.sort((left, right) => compareKeys(left.values, right.values, ascending, run));
+    }
+    for (const { values } of taken) accumulator.add(values);
     return accumulator.result();
   };
 }
