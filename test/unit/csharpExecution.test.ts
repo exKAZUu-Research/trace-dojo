@@ -1145,6 +1145,15 @@ Console.WriteLine(string.Join(" ", people.RightJoin(depts, p => p.Item2, d => d.
     kind: 'executed',
     stdout: '1,3,5,8,7 5\n(f, 0) (a, 5) (c, 8) (d, 1) (e, 3) 3 f\na 1 True\nAnn:Dev Bob:-\nAnn:Dev -:Ops\n',
   });
+  const selfClearing = String.raw`PriorityQueue<int, int> q = null;
+q = new PriorityQueue<int, int>(Comparer<int>.Create((a, b) => { q.Clear(); return a.CompareTo(b); }));
+q.Enqueue(1, 1);
+q.Enqueue(2, 0);
+`;
+  expect(executeProgram('csharp', selfClearing)).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '比較の途中で自身を使う PriorityQueueは、この採点環境では使えません。' }],
+  });
   expect(executeProgram('csharp', 'Console.WriteLine(new HashSet<int>().Capacity);')).toEqual({
     kind: 'compileError',
     diagnostics: [{ row: 0, message: 'HashSet<T>.Capacityは、この採点環境では使えません。' }],

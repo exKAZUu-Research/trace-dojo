@@ -36,7 +36,8 @@ class HeapState implements EnumerableState {
     readonly tupleOf: (node: HeapNode) => Value
   ) {}
 
-  private callbackDepth = 0;
+  /** How many of the program's comparers of this queue are running. */
+  callbackDepth = 0;
 
   compare(priority: Value, other: Value): number {
     return this.inCallback(() => this.order(priority, other));
@@ -49,10 +50,6 @@ class HeapState implements EnumerableState {
     } finally {
       this.callbackDepth--;
     }
-  }
-
-  checkMutable(): void {
-    if (this.callbackDepth > 0) throw new UnavailableHere('比較の途中で自身を変更する PriorityQueue');
   }
 
   /** Grows the capacity to at least a size as .NET's does: by doubling, by at least 4. */
@@ -148,12 +145,12 @@ class HeapState implements EnumerableState {
   }
 }
 
-/** A queue's state, which a call that changes the queue must not take while the queue's comparer runs. */
-function heapOf(value: Value, isChanging = false): HeapState {
+/** A queue's state, which no call may take while that queue's comparer, or `Remove`'s equality comparer, runs. */
+function heapOf(value: Value): HeapState {
   if (value === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
   const heap = (value as CsObject).native as HeapState;
-  if (isChanging) heap.checkMutable();
+  if (heap.callbackDepth > 0) throw new UnavailableHere('比較の途中で自身を使う PriorityQueue');
   return heap;
 }
 
@@ -246,14 +243,14 @@ defineNatives({
     return items;
   },
   [`${PRIORITY_QUEUE}.Clear`]: (_call, receiver) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     heap.nodes = [];
     heap.version++;
     return;
   },
   [`${PRIORITY_QUEUE}.Enqueue`]: (call, receiver, [element, priority]) => {
     call.frame.runtime.retainSlots(2, [element as Value, priority as Value]);
-    heapOf(receiver, true).enqueue({ element: element as Value, priority: priority as Value });
+    heapOf(receiver).enqueue({ element: element as Value, priority: priority as Value });
     return;
   },
   [`${PRIORITY_QUEUE}.EnqueueRange(IEnumerable<(TElement Element, TPriority Priority)>)`]: (
@@ -262,7 +259,7 @@ defineNatives({
     [items]
   ) => {
     if (items === undefined) failNull('items');
-    enqueueRange(call, heapOf(receiver, true), items as Value, tupleType(call), (item) => ({
+    enqueueRange(call, heapOf(receiver), items as Value, tupleType(call), (item) => ({
       element: (item as CsStruct).fields[0],
       priority: (item as CsStruct).fields[1],
     }));
@@ -270,15 +267,15 @@ defineNatives({
   },
   [`${PRIORITY_QUEUE}.EnqueueRange(IEnumerable<TElement>, TPriority)`]: (call, receiver, [elements, priority]) => {
     if (elements === undefined) failNull('elements');
-    enqueueRange(call, heapOf(receiver, true), elements as Value, heapOf(receiver).elementType, (element) => ({
+    enqueueRange(call, heapOf(receiver), elements as Value, heapOf(receiver).elementType, (element) => ({
       element,
       priority: priority as Value,
     }));
     return;
   },
-  [`${PRIORITY_QUEUE}.Dequeue`]: (_call, receiver) => heapOf(receiver, true).dequeue().element,
+  [`${PRIORITY_QUEUE}.Dequeue`]: (_call, receiver) => heapOf(receiver).dequeue().element,
   [`${PRIORITY_QUEUE}.DequeueEnqueue`]: (_call, receiver, [element, priority]) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     if (heap.nodes.length === 0) fail('System.InvalidOperationException', 'Queue empty.');
     const root = heap.nodes[0];
     const node = { element: element as Value, priority: priority as Value };
@@ -288,7 +285,7 @@ defineNatives({
     return root.element;
   },
   [`${PRIORITY_QUEUE}.EnqueueDequeue`]: (_call, receiver, [element, priority]) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     if (heap.nodes.length === 0 || heap.compare(priority as Value, heap.nodes[0].priority) <= 0)
       return element as Value;
     const root = heap.nodes[0];
@@ -297,7 +294,7 @@ defineNatives({
     return root.element;
   },
   [`${PRIORITY_QUEUE}.EnsureCapacity`]: (call, receiver, [capacity]) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
     if (heap.capacity < (capacity as number)) {
       heap.grow(capacity as number);
@@ -311,7 +308,7 @@ defineNatives({
     return heap.nodes[0].element;
   },
   [`${PRIORITY_QUEUE}.Remove`]: (call, receiver, [element, removedElement, priority, comparer]) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     const equality = equalityOf(call, comparer as Value, heap.elementType);
     const index = heap.inCallback(() =>
       heap.nodes.findIndex((node) =>
@@ -330,7 +327,7 @@ defineNatives({
     return true;
   },
   [`${PRIORITY_QUEUE}.TrimExcess`]: (_call, receiver) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     if (heap.nodes.length < Math.trunc(heap.capacity * 0.9)) {
       heap.capacity = heap.nodes.length;
       heap.version++;
@@ -338,7 +335,7 @@ defineNatives({
     return;
   },
   [`${PRIORITY_QUEUE}.TryDequeue`]: (call, receiver, [element, priority]) => {
-    const heap = heapOf(receiver, true);
+    const heap = heapOf(receiver);
     if (heap.nodes.length === 0) {
       setEmpty(call, heap, element as Value, priority as Value);
       return false;
