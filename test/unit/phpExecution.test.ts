@@ -2102,7 +2102,7 @@ test('temporary releases stay bounded with a large live object collection', () =
   // The interpreter's clock counts this process's CPU time, which time spent descheduled on a busy host does not
   // advance, and the same releases without live objects set the deadline, as runners differ in speed: the live objects
   // make the run at most about twice as slow, while scanning them on each release, even by a set lookup apiece, makes
-  // it over 16 times as slow.
+  // it over 16 times as slow. The test's own timeout is in wall time, so it allows for both runs on a busy host.
   vi.spyOn(performance, 'now').mockImplementation(() => {
     const { user, system } = process.cpuUsage();
     return (user + system) / 1000;
@@ -2117,7 +2117,7 @@ test('temporary releases stay bounded with a large live object collection', () =
   } finally {
     LIMITS.maxMilliseconds = maxMilliseconds;
   }
-});
+}, 120_000);
 
 test('destructor-created temporaries do not rescan the remaining object chain', () => {
   vi.restoreAllMocks();
