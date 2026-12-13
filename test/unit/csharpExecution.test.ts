@@ -956,9 +956,15 @@ test("printing a program's iterator is unavailable at the statement that prints 
 // A library awaiter's OnCompleted, which only `await` calls here, is rejected where a program calls it itself, while
 // the run goes on until that call.
 test("a program's own call of a library awaiter's OnCompleted is unavailable at its line", () => {
-  expect(
-    executeProgram('csharp', 'Console.WriteLine("a");\nTask.CompletedTask.GetAwaiter().OnCompleted(() => { });\n')
-  ).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+  const call = 'Task.CompletedTask.GetAwaiter().OnCompleted(() => { });';
+  expect(executeProgram('csharp', `Console.WriteLine("a");\n${call}\n`)).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '待機オブジェクトの OnCompleted の呼び出しは、この採点環境では使えません。' }],
+  });
+  expect(executeProgram('csharp', `if (DateTime.Now.Year < 0) ${call}\nConsole.WriteLine("a");\n`)).toMatchObject({
+    kind: 'executed',
+    stdout: 'a\n',
+  });
 });
 
 // .NET 10.0.403 prints these: a culture's format objects read its data, and a read-only one rejects a change.
