@@ -401,6 +401,12 @@ export class Compiler extends AttributeBinder {
         const count = /引数 (\d+) /.exec(text)?.[1];
         return `No overload for method '${quoted[0]}' takes ${count} arguments`;
       }
+      // Too few arguments for a method, which the runtime binder reports as the wrong count, as for too many.
+      case 'CS7036': {
+        const name = /([^.<(]+)(?:<[^(]*)?\(/.exec(quoted[1] ?? '')?.[1];
+        if (node.syntax.kind !== 'invocation' || name === undefined) return this.unmappedBinderError(code, node.row);
+        return `No overload for method '${name}' takes ${node.syntax.args.length} arguments`;
+      }
       case 'CS0019': {
         return `Operator '${siteOperator(node, quoted[0])}' cannot be applied to operands of type '${quoted[1]}' and '${quoted[2]}'`;
       }
