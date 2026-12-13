@@ -403,9 +403,11 @@ export class Compiler extends AttributeBinder {
       }
       // Too few arguments for a method, which the runtime binder reports as the wrong count, as for too many.
       case 'CS7036': {
-        const name = /([^.<(]+)(?:<[^(]*)?\(/.exec(quoted[1] ?? '')?.[1];
-        if (node.syntax.kind !== 'invocation' || name === undefined) return this.unmappedBinderError(code, node.row);
-        return `No overload for method '${name}' takes ${node.syntax.args.length} arguments`;
+        const { syntax } = node;
+        // A delegate's call, whose message .NET words otherwise, has no member name.
+        if (syntax.kind !== 'invocation' || syntax.target.kind !== 'memberAccess')
+          return this.unmappedBinderError(code, node.row);
+        return `No overload for method '${syntax.target.name}' takes ${syntax.args.length} arguments`;
       }
       case 'CS0019': {
         return `Operator '${siteOperator(node, quoted[0])}' cannot be applied to operands of type '${quoted[1]}' and '${quoted[2]}'`;
