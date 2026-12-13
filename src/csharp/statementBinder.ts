@@ -1511,8 +1511,11 @@ export abstract class StatementBinder extends PatternBinder {
 
   private bindLock(statement: Extract<Statement, { kind: 'lock' }>, context: BindContext): BoundStatement {
     const value = this.bindTypedValue(statement.value, context);
-    if (value.type.kind === 'named' && value.type.symbol.fullName === 'System.Threading.Lock')
+    if (value.type.kind === 'named' && value.type.symbol.fullName === 'System.Threading.Lock') {
+      // C# picks the EnterScope pattern by the type's name, which a program's own type may also have.
+      if (!value.type.symbol.isLibrary) this.unsupported(statement.value, '自作の System.Threading.Lock に対する lock');
       return this.bindLockScope(statement, value, value.type, context);
+    }
     if (value.type.kind !== 'error' && !isReferenceType(value.type) && value.type.kind !== 'null')
       this.error(
         statement.value,
