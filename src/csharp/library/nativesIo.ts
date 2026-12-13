@@ -366,16 +366,10 @@ function peekCharOf(reader: TextReader): number {
   return reader.isAtEnd ? -1 : reader.text.charCodeAt(reader.position);
 }
 
-/** The lines of a text as `ReadLine` reads them: a final line terminator ends the last line. */
-function linesOf(call: NativeCall, text: string): string[] {
-  return [...readLines(call, text)];
-}
-
-function readLines(call: NativeCall, text: string): Generator<string> {
-  return readerLines(call.frame.runtime.io.textReader(text));
-}
-
-/** The lines a reader reads, skipping a byte order mark at its start when it first reads, as .NET's readers do. */
+/**
+ * The lines a reader reads as `ReadLine` reads them, where a final line terminator ends the last line, skipping a
+ * byte order mark at its start when it first reads, as .NET's readers do.
+ */
 function* readerLines(reader: TextReader): Generator<string> {
   if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
   for (let line = reader.readLine(); line !== undefined; line = reader.readLine()) yield line;
@@ -532,11 +526,15 @@ export function readFileText(call: NativeCall, target: string): string {
 }
 
 /** The text of a file, without the byte order mark that .NET's readers skip at its start. */
-function readFile(call: NativeCall, path: Value, args: readonly unknown[] = []): string {
-  const target = pathArgument(path);
-  encodingArgument(call, args, 1);
-  const text = readFileText(call, target);
+function readFile(call: NativeCall, args: readonly unknown[]): string {
+  const text = readRawFile(call, args);
   return text.startsWith(BYTE_ORDER_MARK) ? text.slice(1) : text;
+}
+
+/** The text of the file that a call's path and optional encoding name, with any byte order mark it starts with. */
+function readRawFile(call: NativeCall, args: readonly unknown[]): string {
+  encodingArgument(call, args, 1);
+  return readFileText(call, pathArgument(args[0] as Value));
 }
 
 /** Deletes a file, where a file that is not there is no error, but a missing directory on its path is. */
@@ -602,9 +600,9 @@ defineNatives({
     }
     return files.kindOf(text) === 'file';
   },
-  'System.IO.File.ReadAllText': (call, _receiver, args) => readFile(call, args[0] as Value, args),
+  'System.IO.File.ReadAllText': (call, _receiver, args) => readFile(call, args),
   'System.IO.File.ReadAllLines': (call, _receiver, args) =>
-    stringArray(call, linesOf(call, readFile(call, args[0] as Value, args))),
+    stringArray(call, [...readerLines(call.frame.runtime.io.textReader(readRawFile(call, args)))]),
   'System.IO.File.ReadLinesAsync': (call, _receiver, args) =>
     listAsyncEnumerable(call, libraryType(call, 'System.String'), fileLines(call, args), args.at(-1) as Value),
   'System.IO.File.ReadLines': (call, _receiver, args) => {
