@@ -254,9 +254,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
     // Arguments bound once serve every check below: binding them again in each check, at each level of nested
     // subscripts, would grow exponentially with their depth.
-    const bound = this.bindsArgumentsOnce(target, node, context)
-      ? node.args.map((arg) => this.bindValue(arg.value, context))
-      : undefined;
+    const bound = this.argumentsBoundOnce(target, node, context);
     const late = this.lateElementAccess(node, target, context, bound);
     if (late) return late;
     return (
@@ -266,20 +264,21 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   /**
-   * Whether an access binds its arguments whatever it turns out to be, so that they may bind before it is decided: on
-   * an array of their number, a `dynamic` value or a type with indexers, with arguments by value, unnamed, and neither
-   * `^e` nor a range, which bind as their own syntax. Other arguments bind once, in the one way the access then takes.
+   * The values of an access's arguments, bound before the access is decided, as Roslyn binds an argument list first:
+   * arguments by value, unnamed, and neither `^e` nor a range, which bind as their own syntax, of a receiver other than
+   * an erroneous one or an array of another rank, whose errors bind the arguments themselves. Other arguments bind
+   * once, in the one way the access then takes.
    */
-  private bindsArgumentsOnce(
+  private argumentsBoundOnce(
     target: BoundExpression,
     node: Extract<Expression, { kind: 'elementAccess' }>,
     context: BindContext
-  ): boolean {
-    if (this.isLateBinding) return false;
+  ): BoundExpression[] | undefined {
+    if (this.isLateBinding || target.type.kind === 'error') return undefined;
     if (node.args.some((arg) => arg.name || arg.modifier || arg.value.kind === 'fromEnd' || arg.value.kind === 'range'))
-      return false;
-    if (target.type.kind === 'array') return target.type.rank === node.args.length;
-    return isDynamicType(target.type) || this.lookupIndexers(target.type, context.fn.typeContext).length > 0;
+      return undefined;
+    if (target.type.kind === 'array' && target.type.rank !== node.args.length) return undefined;
+    return node.args.map((arg) => this.bindValue(arg.value, context));
   }
 
   /** The primary expressions beyond the ones learners write first: `await`, `typeof`, pointers, indices and ranges. */
@@ -2832,9 +2831,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
       row: member.row,
       column: member.column,
     };
+    const bound = this.argumentsBoundOnce(placeholder, node, context);
     return (
-      this.bindImplicitIndexOrRange(placeholder, node, context, undefined) ??
-      this.bindElementAccess(placeholder, member.args, member, context)
+      this.bindImplicitIndexOrRange(placeholder, node, context, bound?.[0]) ??
+      this.bindElementAccess(placeholder, member.args, member, context, bound)
     );
   }
 
