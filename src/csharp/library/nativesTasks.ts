@@ -178,6 +178,7 @@ function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): 
 /**
  * `Task.WhenAny`: done with the first task that is done, in the order the tasks were given, or else the first to end,
  * which removes the race's continuations from the others, as .NET does, so a task that outlives many races keeps none.
+ * A task given more than once takes part in the race once.
  */
 function whenAny(call: NativeCall, tasks: Value, resultType: Type): CsObject {
   const states = taskStates(call, tasks);
@@ -188,7 +189,7 @@ function whenAny(call: NativeCall, tasks: Value, resultType: Type): CsObject {
     state.complete(done.object);
     return object;
   }
-  const removals = states.map((task) =>
+  const removals = [...new Set(states)].map((task) =>
     task.whenDone(() => {
       for (const remove of removals) remove();
       state.complete(task.object);
