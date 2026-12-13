@@ -120,8 +120,7 @@ export abstract class PatternBinder extends ExpressionBinder {
 
   /**
    * Binds a list pattern (C# spec §11.2.11): its input must be countable through `Length` or `Count` and indexable by
-   * an int, and sliceable for a slice pattern with a pattern. The length, an element, and a slice are read through
-   * hidden locals, which matching sets for each element in turn.
+   * an int. The length and an element are read through hidden locals, which matching sets for each element in turn.
    */
   // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
   private bindListPattern(
@@ -142,8 +141,6 @@ export abstract class PatternBinder extends ExpressionBinder {
     };
     const list = hidden('list', type);
     const index = hidden('index', this.intType);
-    const start = hidden('start', this.intType);
-    const end = hidden('end', this.intType);
     const name = (local: LocalSymbol): Expression => ({
       kind: 'name',
       name: local.name,
@@ -188,14 +185,6 @@ export abstract class PatternBinder extends ExpressionBinder {
     const bindElements = (elements: Pattern[]): BoundPattern[] =>
       elements.filter((sub) => sub.kind !== 'slicePattern').map((sub) => this.bindPattern(sub, element.type, context));
     const before = bindElements(sliceAt === -1 ? pattern.elements : pattern.elements.slice(0, sliceAt));
-    const sliceNode =
-      sliceAt === -1 ? undefined : (pattern.elements[sliceAt] as Extract<Pattern, { kind: 'slicePattern' }>);
-    let slice: Extract<BoundPattern, { kind: 'list' }>['slice'];
-    if (sliceNode?.pattern) {
-      const range: Expression = { kind: 'range', start: name(start), end: name(end), ...position };
-      const value = this.bindValue(access(range), inner);
-      slice = { value, pattern: this.bindPattern(sliceNode.pattern, value.type, context) };
-    }
     const after = sliceAt === -1 ? [] : bindElements(pattern.elements.slice(sliceAt + 1));
     const local = pattern.designation ? this.patternVariable(pattern.designation, type, context) : undefined;
     return {
@@ -203,14 +192,11 @@ export abstract class PatternBinder extends ExpressionBinder {
       inputType,
       list,
       index,
-      start,
-      end,
       length,
       element,
       before,
       after,
       hasSlice: sliceAt !== -1,
-      slice,
       local,
     };
   }

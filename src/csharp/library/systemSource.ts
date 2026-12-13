@@ -572,39 +572,6 @@ namespace System {
   public enum DayOfWeek { Sunday = 0, Monday = 1, Tuesday = 2, Wednesday = 3, Thursday = 4, Friday = 5, Saturday = 6 }
   public enum DateTimeKind { Unspecified = 0, Utc = 1, Local = 2 }
 
-  public readonly struct Index : IEquatable<Index> {
-    private readonly int _value;
-    public Index(int value, bool fromEnd = false);
-    public static Index Start { get; }
-    public static Index End { get; }
-    public static Index FromStart(int value);
-    public static Index FromEnd(int value);
-    public int Value { get; }
-    public bool IsFromEnd { get; }
-    public int GetOffset(int length);
-    public override bool Equals(object? value);
-    public bool Equals(Index other);
-    public override int GetHashCode();
-    public static implicit operator Index(int value);
-    public override string ToString();
-  }
-
-  public readonly struct Range : IEquatable<Range> {
-    private readonly Index _start;
-    private readonly Index _end;
-    public Range(Index start, Index end);
-    public Index Start { get; }
-    public Index End { get; }
-    public static Range All { get; }
-    public static Range StartAt(Index start);
-    public static Range EndAt(Index end);
-    public (int Offset, int Length) GetOffsetAndLength(int length);
-    public override bool Equals(object? value);
-    public bool Equals(Range other);
-    public override int GetHashCode();
-    public override string ToString();
-  }
-
   public abstract class Attribute { protected Attribute(); }
   [Flags]
   public enum AttributeTargets { Assembly = 1, Module = 2, Class = 4, Struct = 8, Enum = 16, Constructor = 32, Method = 64, Property = 128, Field = 256, Event = 512, Interface = 1024, Parameter = 2048, Delegate = 4096, ReturnValue = 8192, GenericParameter = 16384, All = 32767 }
@@ -1693,7 +1660,6 @@ namespace System.Runtime.CompilerServices {
   public sealed class __Void { }
   /** The type \`dynamic\`, which no program names this way; its values are objects bound at run time. */
   public sealed class __Dynamic { }
-  public static class RuntimeHelpers { public static T[] GetSubArray<T>(T[] array, Range range); }
   public sealed class SwitchExpressionException : InvalidOperationException {
     public SwitchExpressionException();
     public SwitchExpressionException(object? unmatchedValue);

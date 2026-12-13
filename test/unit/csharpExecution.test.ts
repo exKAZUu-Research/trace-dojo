@@ -551,7 +551,7 @@ try { Console.WriteLine(__refvalue(r, long)); } catch (InvalidCastException e) {
   });
   const utf8 = String.raw`var b = "hé"u8 + "!"u8;
 Console.WriteLine($"{b.Length} {b[1]} {b.ToString()} {string.Join(",", b.ToArray())}");
-foreach (var x in b[1..]) Console.Write(x + " ");
+foreach (var x in b.Slice(1)) Console.Write(x + " ");
 Console.WriteLine(System.Text.Encoding.UTF8.GetString(b));
 `;
   expect(executeProgram('csharp', utf8)).toMatchObject({
@@ -833,6 +833,10 @@ public static class Ext { extension(ref S s) { public void Inc() { s.N++; } } }
 });
 
 test('syntax and library members beyond the grader are rejected as unavailable', () => {
+  expect(executeProgram('csharp', 'int[] a = { 1, 2 };\nConsole.WriteLine(a[^1]);\n')).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '末尾からの添字（`^`）は、この採点環境では使えません。' }],
+  });
   expect(executeProgram('csharp', 'var n = 1;\nvar c = new System.Net.Http.HttpClient();\n')).toEqual({
     kind: 'compileError',
     diagnostics: [{ row: 1, message: 'ネットワーク（System.Net）は、この採点環境では使えません。' }],
@@ -848,21 +852,6 @@ test('syntax and library members beyond the grader are rejected as unavailable',
     kind: 'compileError',
     diagnostics: [{ row: 0, message: 'カルチャ（en-US）は、この採点環境では使えません。' }],
   });
-});
-
-// An element indexed from the end is read only: writing it is unavailable, even where its index reads an unassigned
-// local, which the grader would otherwise run.
-test('elements indexed from the end are unavailable as assignment targets', () => {
-  const message = '末尾からの添字（`^`）や `Index` 値の添字で指した要素への代入や参照は、この採点環境では使えません。';
-  expect(
-    executeProgram('csharp', 'long x;\nvar l = new List<int>(new[] { 1 });\nl[^BitConverter.GetBytes(x)[0]] = 1;\n')
-  ).toEqual({ kind: 'compileError', diagnostics: [{ row: 2, message }] });
-  expect(
-    executeProgram(
-      'csharp',
-      'long x;\nvar d = new List<int>(new[] { 1 }) { [^BitConverter.GetBytes(x)[0]] = await Task.FromResult(1) };\n'
-    )
-  ).toEqual({ kind: 'compileError', diagnostics: [{ row: 1, message }] });
 });
 
 // .NET normalizes by ICU's Unicode data, which the host's matches; a lone surrogate throws, and InvariantGlobalization

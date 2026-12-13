@@ -1,4 +1,4 @@
-import type { Designation, Expression, MemberInitializer, Pattern, Position, TypeNode } from './ast';
+import type { Designation, Expression, Pattern, Position, TypeNode } from './ast';
 import { bindAwaitPattern } from './awaitPattern';
 import type { TypeContext } from './binderBase';
 import {
@@ -19,7 +19,7 @@ import { deconstructExtensions, missingDeconstruct } from './deconstructionError
 import { bindFormattable, type InterpolationParts } from './interpolatedConversions';
 import { discardResult, LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
-import { type BindResult, IMPLICIT_INDEX_VARIABLE, isNonValue, type NonValue } from './memberBinder';
+import { type BindResult, isNonValue, type NonValue } from './memberBinder';
 import { ASSIGNMENT_OPERATOR_NAMES, checkedOperatorName } from './natives';
 import { bindTupleEqualityOperator, isNullableTuple } from './nullableTupleEquality';
 import { variableOperands } from './operands';
@@ -238,7 +238,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     }
   }
 
-  /** `a[i]`: of a pointer, a `dynamic` value, an index from the end or a range, or an array or indexer. */
+  /** `a[i]`: of a pointer, a `dynamic` value, or an array or indexer. */
   private bindElementAccessExpression(
     node: Extract<Expression, { kind: 'elementAccess' }>,
     context: BindContext
@@ -252,36 +252,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
       const index = this.bindValue(node.args[0].value, context);
       return this.dereference(this.bindBinary('+', target, index, node.row), node);
     }
-    // Arguments bound once serve every check below: binding them again in each check, at each level of nested
-    // subscripts, would grow exponentially with their depth.
-    const bound = this.argumentsBoundOnce(target, node, context);
-    const late = this.lateElementAccess(node, target, context, bound);
-    if (late) return late;
-    return (
-      this.bindImplicitIndexOrRange(target, node, context, bound?.[0]) ??
-      this.bindElementAccess(target, node.args, node, context, bound)
-    );
+    return this.lateElementAccess(node, target, context) ?? this.bindElementAccess(target, node.args, node, context);
   }
 
-  /**
-   * The values of an access's arguments, bound before the access is decided, as Roslyn binds an argument list first:
-   * arguments by value, unnamed, and neither `^e` nor a range, which bind as their own syntax, of a receiver other than
-   * an erroneous one or an array of another rank, whose errors bind the arguments themselves. Other arguments bind
-   * once, in the one way the access then takes.
-   */
-  private argumentsBoundOnce(
-    target: BoundExpression,
-    node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext
-  ): BoundExpression[] | undefined {
-    if (this.isLateBinding || target.type.kind === 'error') return undefined;
-    if (node.args.some((arg) => arg.name || arg.modifier || arg.value.kind === 'fromEnd' || arg.value.kind === 'range'))
-      return undefined;
-    if (target.type.kind === 'array' && target.type.rank !== node.args.length) return undefined;
-    return node.args.map((arg) => this.bindValue(arg.value, context));
-  }
-
-  /** The primary expressions beyond the ones learners write first: `await`, `typeof`, pointers, indices and ranges. */
+  /** The primary expressions beyond the ones learners write first: `await`, `typeof`, and pointers. */
   private bindLessCommonPrimary(node: Expression, context: BindContext): BindResult | undefined {
     const row = node.row;
     switch (node.kind) {
@@ -319,36 +293,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
         // A ref local's initializer, a `return ref`, and `r = ref x` take `ref x` apart; elsewhere it is not run.
         return this.unsupported(node, 'この場所の `ref` 式');
       }
-      case 'fromEnd':
-      case 'range': {
-        return this.bindIndexOrRange(node, context);
-      }
       default: {
         return undefined;
       }
     }
-  }
-
-  /** `^n`, a `System.Index` from the end, or `a..b`, a `System.Range` whose omitted ends are the start and the end. */
-  private bindIndexOrRange(
-    node: Extract<Expression, { kind: 'fromEnd' | 'range' }>,
-    context: BindContext
-  ): BoundExpression {
-    const row = node.row;
-    if (node.kind === 'fromEnd') {
-      const operand = this.bindAs(node.operand, this.intType, context);
-      return this.libraryCreation('System.Index', [operand, this.constant(true, this.boolType, row)], node);
-    }
-    const index = namedType(this.library.typeNamed('System.Index'));
-    const end = (written: Expression | undefined, fromEnd: boolean): BoundExpression =>
-      written
-        ? this.bindAs(written, index, context)
-        : this.libraryCreation(
-            'System.Index',
-            [this.constant(0, this.intType, row), this.constant(fromEnd, this.boolType, row)],
-            node
-          );
-    return this.libraryCreation('System.Range', [end(node.start, false), end(node.end, true)], node);
   }
 
   // code-gauge-allow functionNcss -- One case per kind of creation expression: `new`, target-typed forms, `default`, arrays, anonymous objects, and `with`.
@@ -2157,11 +2105,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private lateElementAccess(
     node: Extract<Expression, { kind: 'elementAccess' }>,
     target: BoundExpression,
-    context: BindContext,
-    bound: BoundExpression[] | undefined
+    context: BindContext
   ): BoundExpression | undefined {
     if (!isDynamicType(target.type) || node.args.some((arg) => arg.modifier !== undefined)) return undefined;
-    const indices = bound ?? node.args.map((arg) => this.bindValue(arg.value, context));
+    const indices = node.args.map((arg) => this.bindValue(arg.value, context));
     const syntax: Expression = {
       ...node,
       target: this.lateOperand(0, node.target),
@@ -2635,7 +2582,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     if (bound.kind === 'methodGroup') return { ...bound, isAddressOf: true };
     const value = this.toValue(bound, node.operand);
     if (value.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
-    if (holdingVariable(value).kind === 'implicitIndex') this.unsupported(node, IMPLICIT_INDEX_VARIABLE);
     if (!['local', 'field', 'staticField', 'element', 'deref'].includes(value.kind)) {
       this.error(node, 'CS0211', '式のアドレスを取得できません');
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -2710,295 +2656,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
       type: this.pointerTo(element, node),
       row: node.row,
     };
-  }
-
-  /** `new T(args)` of a library struct whose constructor takes exactly the arguments' types. */
-  private libraryCreation(fullName: string, args: BoundExpression[], node: Position): BoundExpression {
-    const type = namedType(this.library.typeNamed(fullName));
-    const constructor = type.symbol.constructors.find(
-      (candidate) =>
-        candidate.parameters.length === args.length &&
-        candidate.parameters.every((parameter, index) => sameType(parameter.type, args[index].type))
-    );
-    return { kind: 'new', constructor, objectType: type, args, initializer: undefined, type, row: node.row };
-  }
-
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of receiver of the C# rule.
-  /**
-   * The argument of `a[i]` when C# lowers the access by the Index or Range it is (C# spec §12.8.12.3): a target with
-   * a length and an int indexer or a slice method, and no indexer of its own that takes the Index or the Range. A
-   * written range on a target other than an array has no value here, as the lowering binds its ends where they stand.
-   */
-  // code-gauge-allow functionNcss -- The checks follow C#'s conditions for implicit Index and Range support in order: argument type, countable and sliceable target, and no indexer of its own.
-  private implicitIndexArgument(
-    target: BoundExpression,
-    node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext,
-    bound: BoundExpression | undefined
-  ): { value: BoundExpression | undefined; isRange: boolean; countName: 'Length' | 'Count' } | undefined {
-    const [arg] = node.args;
-    // The runtime binder that a `dynamic` access binds by lowers no Index or Range.
-    if (this.isLateBinding) return undefined;
-    if (node.args.length !== 1 || arg.name || arg.modifier || target.type.kind === 'error') return undefined;
-    const syntax = arg.value;
-    const indexType = namedType(this.library.typeNamed('System.Index'));
-    const rangeType = namedType(this.library.typeNamed('System.Range'));
-    const isIndexOrRange = (type: Type): boolean => sameType(type, indexType) || sameType(type, rangeType);
-    let isRangeSyntax = syntax.kind === 'range';
-    // Any argument of type Index or Range takes the lowering, whatever its syntax.
-    if (syntax.kind !== 'fromEnd' && syntax.kind !== 'range') {
-      const peeked = bound ?? this.quietly(() => this.bindValue(syntax, context));
-      if (!peeked || !isIndexOrRange(peeked.type)) return undefined;
-      isRangeSyntax = sameType(peeked.type, rangeType);
-    }
-    // Without a length property and either a slice method or an int indexer, the access binds as written, which
-    // reports the argument's type.
-    const countName =
-      target.type.kind === 'array' || specialOf(target.type) === 'string'
-        ? 'Length'
-        : this.countName(target.type, context);
-    const isSliceable =
-      target.type.kind === 'array' ||
-      specialOf(target.type) === 'string' ||
-      (countName !== undefined &&
-        (isRangeSyntax
-          ? this.hasIntSlice(target.type, context)
-          : this.lookupIndexers(target.type, context.fn.typeContext).some(
-              (indexer) =>
-                indexer.property.parameters.length === 1 && specialOf(indexer.property.parameters[0].type) === 'int'
-            )));
-    if (!isSliceable || countName === undefined) return undefined;
-    // A type whose own indexer takes the Index or the Range uses it.
-    const indexers = target.type.kind === 'array' ? [] : this.lookupIndexers(target.type, context.fn.typeContext);
-    if (
-      indexers.some(
-        (indexer) => indexer.property.parameters.length === 1 && isIndexOrRange(indexer.property.parameters[0].type)
-      )
-    )
-      return undefined;
-    if (bound) return { value: bound, isRange: isRangeSyntax, countName };
-    if (syntax.kind === 'range' && target.type.kind !== 'array') return { value: undefined, isRange: true, countName };
-    const value = this.bindValue(syntax, context);
-    if (!isIndexOrRange(value.type)) return undefined;
-    return { value, isRange: sameType(value.type, rangeType), countName };
-  }
-
-  /**
-   * The property that counts a type for an implicit Index or Range: `Length`, else `Count`, either an instance `int`
-   * returned by value with a getter the code may call, as Roslyn requires of a countable type.
-   */
-  private countName(type: Type, context: BindContext): 'Length' | 'Count' | undefined {
-    return (['Length', 'Count'] as const).find((name) => {
-      const found = this.lookupMember(type, name, context.fn.typeContext).found;
-      if (found?.kind !== 'property') return false;
-      const { property } = found;
-      return (
-        !property.isStatic &&
-        property.returnsByRef === undefined &&
-        !property.isRefReadonly &&
-        property.getter !== undefined &&
-        this.isAccessible(property.getter.access, property.owner, context.fn.typeContext, type) &&
-        // The declared type, as .NET counts by no `T Length` that a base closes to `int`.
-        specialOf(property.type) === 'int'
-      );
-    });
-  }
-
-  /** Whether a type has an instance `Slice` of two `int` values, which a range's lowering calls. */
-  private hasIntSlice(type: Type, context: BindContext): boolean {
-    const found = this.lookupMember(type, 'Slice', context.fn.typeContext, 0, true).found;
-    return (
-      found?.kind === 'methods' &&
-      found.candidates.some(
-        ({ method }) =>
-          !method.isStatic &&
-          method.parameters.length === 2 &&
-          method.parameters.every((parameter) => parameter.refKind === undefined && specialOf(parameter.type) === 'int')
-      )
-    );
-  }
-
-  protected override bindIndexInitializerTarget(
-    placeholder: BoundExpression,
-    member: Extract<MemberInitializer, { kind: 'indexAssign' }>,
-    context: BindContext
-  ): BoundExpression {
-    // `[^1] = v` (C# 13) indexes from the end of the object's member, as `x[^1]` does.
-    const node: Extract<Expression, { kind: 'elementAccess' }> = {
-      kind: 'elementAccess',
-      target: { kind: 'this', row: member.row, column: member.column },
-      args: member.args,
-      row: member.row,
-      column: member.column,
-    };
-    const bound = this.argumentsBoundOnce(placeholder, node, context);
-    return (
-      this.bindImplicitIndexOrRange(placeholder, node, context, bound?.[0]) ??
-      this.bindElementAccess(placeholder, member.args, member, context, bound)
-    );
-  }
-
-  /**
-   * Binds `x[^i]` and `x[a..b]` on a type without an indexer that takes an Index or a Range, by C# spec §12.8.12's
-   * implicit support: the receiver and the index are evaluated once into hidden locals, and the access becomes
-   * `x[i.GetOffset(x.Length)]` (or `Count`), and for a range `x.Slice(offset, length)`, `Substring` on a string, or
-   * `RuntimeHelpers.GetSubArray` on an array.
-   */
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-  private bindImplicitIndexOrRange(
-    target: BoundExpression,
-    node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext,
-    bound: BoundExpression | undefined
-  ): BoundExpression | undefined {
-    const argument = this.implicitIndexArgument(target, node, context, bound);
-    if (!argument) return undefined;
-    const { value, isRange, countName: lengthName } = argument;
-    const scope = new LocalScope(context.scope, context.fn);
-    const inner: BindContext = { scope, fn: context.fn };
-    const locals: LocalSymbol[] = [];
-    const setup: BoundExpression[] = [];
-    const hold = (name: string, held: BoundExpression): Expression => {
-      const local = new LocalSymbol(`\0${name}`, held.type, node.row, node.column);
-      local.isHidden = true;
-      context.fn.addLocal(local);
-      scope.variables.set(local.name, local);
-      locals.push(local);
-      setup.push({
-        kind: 'assign',
-        target: { kind: 'local', local, type: held.type, row: node.row },
-        value: held,
-        type: held.type,
-        row: node.row,
-      });
-      return { kind: 'name', name: local.name, typeArgs: undefined, row: node.row, column: node.column };
-    };
-    // A struct variable is held by reference, so that the indexer or Slice changes it rather than a copy.
-    const holdByReference = (held: BoundExpression): Expression => {
-      const local = new LocalSymbol('\0receiver', held.type, node.row, node.column);
-      local.isHidden = true;
-      local.isRefLocal = true;
-      local.refKind = 'ref';
-      context.fn.addLocal(local);
-      scope.variables.set(local.name, local);
-      locals.push(local);
-      setup.push({ kind: 'refAssign', local, target: held as BoundLValue, type: held.type, row: node.row });
-      return { kind: 'name', name: local.name, typeArgs: undefined, row: node.row, column: node.column };
-    };
-    const position = { row: node.row, column: node.column };
-    const receiver = this.holdsByReference(target, node) ? holdByReference(target) : hold('receiver', target);
-    const written = node.args[0].value;
-    // Roslyn computes the offsets of a written `^e` or range from its int operands, without making an Index or a
-    // Range, so a negative operand fails in the receiver's own check; an array's range still goes through a Range.
-    const isWrittenIndex = !isRange && written.kind === 'fromEnd';
-    const isWrittenRange = isRange && written.kind === 'range' && target.type.kind !== 'array';
-    const index = isWrittenIndex || isWrittenRange ? undefined : hold('index', value as BoundExpression);
-    const member = (on: Expression, name: string): Expression => ({
-      kind: 'memberAccess',
-      target: on,
-      name,
-      typeArgs: undefined,
-      nameRow: node.row,
-      ...position,
-    });
-    const call = (callee: Expression, args: Expression[]): Expression => ({
-      kind: 'invocation',
-      target: callee,
-      args: args.map((argument) => ({ name: undefined, modifier: undefined, value: argument, ...position })),
-      ...position,
-    });
-    const isArray = target.type.kind === 'array';
-    const isString = specialOf(target.type) === 'string';
-    const minus = (left: Expression, right: Expression): Expression => ({
-      kind: 'binary',
-      operator: '-',
-      left,
-      right,
-      operatorRow: node.row,
-      ...position,
-    });
-    let access: BoundExpression;
-    if (!isRange) {
-      const offset =
-        index === undefined
-          ? minus(
-              member(receiver, lengthName),
-              // The operand as `^e` bound it, the first argument of its Index.
-              hold('index', (value as Extract<BoundExpression, { kind: 'new' }>).args[0] as BoundExpression)
-            )
-          : call(member(index, 'GetOffset'), [member(receiver, lengthName)]);
-      access = this.bindValue(
-        {
-          kind: 'elementAccess',
-          target: receiver,
-          args: [{ name: undefined, modifier: undefined, value: offset, ...position }],
-          ...position,
-        },
-        inner
-      );
-    } else if (isArray) {
-      const system: Expression = {
-        kind: 'aliasQualified',
-        alias: 'global',
-        name: 'System',
-        typeArgs: undefined,
-        ...position,
-      };
-      const helpers = member(
-        member(member(member(system, 'Runtime'), 'CompilerServices'), 'RuntimeHelpers'),
-        'GetSubArray'
-      );
-      access = this.bindValue(call(helpers, [receiver, index as Expression]), inner);
-    } else {
-      // Roslyn computes both ends' offsets and passes their difference, leaving a reversed range to the slice method.
-      const length = hold('length', this.bindValue(member(receiver, lengthName), inner));
-      const endOffset = (end: Expression | undefined, missing: Expression): BoundExpression => {
-        if (end === undefined) return this.bindValue(missing, inner);
-        // The written ends bind where the access is, so their variables stay in scope after it.
-        if (end.kind === 'fromEnd')
-          return this.bindValue(minus(length, hold('operand', this.bindAs(end.operand, this.intType, context))), inner);
-        const bound = this.bindValue(end, context);
-        if (this.implicitConversionOf(bound, this.intType) !== undefined) return bound;
-        // Any other end is an Index, as a range's ends are, and gives its offset as Index does.
-        const index = this.convert(bound, namedType(this.library.typeNamed('System.Index')), end);
-        return this.bindValue(call(member(hold('end', index), 'GetOffset'), [length]), inner);
-      };
-      const zero: Expression = {
-        kind: 'literal',
-        value: { type: 'int', value: 0n, suffix: '', text: '0' },
-        ...position,
-      };
-      const start = hold(
-        'start',
-        index === undefined
-          ? endOffset((written as { start: Expression | undefined }).start, zero)
-          : this.bindValue(call(member(member(index, 'Start'), 'GetOffset'), [length]), inner)
-      );
-      const end = hold(
-        'end',
-        index === undefined
-          ? endOffset((written as { end: Expression | undefined }).end, length)
-          : this.bindValue(call(member(member(index, 'End'), 'GetOffset'), [length]), inner)
-      );
-      const difference: Expression = {
-        kind: 'binary',
-        operator: '-',
-        left: end,
-        right: start,
-        operatorRow: node.row,
-        ...position,
-      };
-      access = this.bindValue(call(member(receiver, isString ? 'Substring' : 'Slice'), [start, difference]), inner);
-    }
-    if (access.type.kind === 'error') return access;
-    return { kind: 'implicitIndex', setup, access, locals, type: access.type, row: node.row };
-  }
-
-  /** Whether an implicit Index or Range holds its receiver by reference, as a struct variable; a `^` element has none. */
-  private holdsByReference(target: BoundExpression, position: Position): boolean {
-    if (!isValueType(target.type) || !isVariable(target, true)) return false;
-    if (target.kind === 'implicitIndex') this.unsupported(position, IMPLICIT_INDEX_VARIABLE);
-    return true;
   }
 
   /**
@@ -3704,11 +3361,4 @@ function isUserTyped(operand: BoundExpression): boolean {
     !operand.type.symbol.isLibrary &&
     !isDynamicType(operand.type)
   );
-}
-
-/** The variable that a value lives in, through the struct fields it is in, as `&a[^1].X` points into `a[^1]`. */
-function holdingVariable(value: BoundExpression): BoundExpression {
-  let current = value;
-  while (current.kind === 'field' && isValueType(current.receiver.type)) current = current.receiver;
-  return current;
 }

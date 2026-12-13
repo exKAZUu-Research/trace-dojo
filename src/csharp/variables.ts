@@ -7,7 +7,6 @@ import { isValueType } from './types';
  * local, `this`, an array element, a static field, or a field of a class's instance or of a struct that is itself a
  * variable. With `readonlyIsValue`, a readonly field or reference is a value, which a method call changes a copy of.
  */
-// code-gauge-allow functionNcss -- One case per kind of bound expression that the C# spec classifies as a variable.
 export function isVariable(expression: BoundExpression, readonlyIsValue: boolean): boolean {
   switch (expression.kind) {
     case 'local': {
@@ -30,9 +29,6 @@ export function isVariable(expression: BoundExpression, readonlyIsValue: boolean
     }
     case 'staticField': {
       return !(readonlyIsValue && expression.field.isReadonly);
-    }
-    case 'implicitIndex': {
-      return isVariable(expression.access, readonlyIsValue);
     }
     case 'call': {
       return expression.method.returnsByRef === 'ref';

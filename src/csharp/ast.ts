@@ -300,10 +300,6 @@ export type Expression =
       /** An await the compiler writes for `await foreach`, whose statement reports where it may not be. */
       isLowered?: true;
     } & Position)
-  /** `^n`, an index from the end. */
-  | ({ kind: 'fromEnd'; operand: Expression } & Position)
-  /** `a..b`, a range whose omitted ends are the start and the end. */
-  | ({ kind: 'range'; start: Expression | undefined; end: Expression | undefined } & Position)
   /** `checked(...)` or `unchecked(...)`, which sets whether integral arithmetic inside throws on overflow. */
   | ({ kind: 'checked'; isChecked: boolean; operand: Expression } & Position);
 
@@ -326,10 +322,10 @@ export type Pattern =
   | ({ kind: 'notPattern'; pattern: Pattern } & Position)
   | ({ kind: 'andPattern'; left: Pattern; right: Pattern } & Position)
   | ({ kind: 'orPattern'; left: Pattern; right: Pattern } & Position)
-  /** `[p1, .. rest, p2]`, which matches a countable, indexable value by its elements. */
+  /** `[p1, .., p2]`, which matches a countable, indexable value by its elements. */
   | ({ kind: 'listPattern'; elements: Pattern[]; designation: Designation | undefined } & Position)
-  /** `..` or `.. p` in a list pattern, which matches the elements between the patterns before and after it. */
-  | ({ kind: 'slicePattern'; pattern: Pattern | undefined } & Position)
+  /** `..` in a list pattern, which matches the elements between the patterns before and after it. */
+  | ({ kind: 'slicePattern' } & Position)
   | ({
       kind: 'recursivePattern';
       type: TypeNode | undefined;

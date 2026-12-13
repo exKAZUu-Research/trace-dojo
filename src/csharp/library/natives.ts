@@ -9,7 +9,6 @@ import './nativesGlobalization';
 import './nativesFormatInfo';
 import './nativesTextInfo';
 import './nativesFormattable';
-import './nativesIndex';
 import './nativesMathExtra';
 import './nativesBitConverter';
 import './nativesIterators';

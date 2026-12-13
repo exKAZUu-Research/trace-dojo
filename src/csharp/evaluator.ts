@@ -98,7 +98,6 @@ type AccessExpression = Extract<
       | 'staticField'
       | 'element'
       | 'property'
-      | 'implicitIndex'
       | 'typeOf'
       | 'compoundOperand'
       | 'conditionalAccess'
@@ -472,7 +471,6 @@ export class Evaluator extends PointerEvaluator {
       case 'staticField':
       case 'element':
       case 'property':
-      case 'implicitIndex':
       case 'typeOf':
       case 'compoundOperand':
       case 'conditionalAccess': {
@@ -546,10 +544,6 @@ export class Evaluator extends PointerEvaluator {
       }
       case 'property': {
         return this.propertyPlace(expression, frame).get();
-      }
-      case 'implicitIndex': {
-        for (const step of expression.setup) this.evaluate(step, frame);
-        return this.evaluate(expression.access, frame);
       }
       case 'refAssign': {
         const reference = this.referenceTo(expression.target, frame);

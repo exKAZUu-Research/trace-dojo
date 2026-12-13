@@ -82,9 +82,6 @@ export function operandsOf(expression: BoundExpression): BoundExpression[] {
     case 'deconstructAssign': {
       return [...deconstructionOperands(expression.targets), expression.value];
     }
-    case 'implicitIndex': {
-      return expression.setup;
-    }
     // A ref conditional read as a value takes the variable it chooses, as a ref target does.
     case 'refConditional': {
       return variableOperands(expression);
@@ -128,7 +125,6 @@ type OperandKind =
   | 'makeRef'
   | 'refFieldAssign'
   | 'deconstructAssign'
-  | 'implicitIndex'
   | 'refConditional';
 
 /** The expressions with no operands to run before them, or that order their operands themselves. */
@@ -225,10 +221,8 @@ export function variableOperands(target: BoundLValue): BoundExpression[] {
 function holderOperands(holder: BoundExpression): BoundExpression[] {
   // An object initializer's object is held by the initializer itself, which has no operands to run first.
   if (holder.kind === 'compoundOperand') return [];
-  if (!isValueType(holder.type) || !isVariable(holder, false)) return [holder];
-  // An element indexed from the end is found by its lowering's setup; every other kind that `isVariable` accepts is a
-  // `BoundLValue`.
-  return holder.kind === 'implicitIndex' ? holder.setup : variableOperands(holder as BoundLValue);
+  // Every other kind that `isVariable` accepts is a `BoundLValue`.
+  return isValueType(holder.type) && isVariable(holder, false) ? variableOperands(holder as BoundLValue) : [holder];
 }
 
 /** The operands of a deconstruction's targets, from left to right, nested ones included. */

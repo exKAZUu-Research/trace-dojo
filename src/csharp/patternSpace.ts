@@ -67,9 +67,6 @@ export class PatternSpaces {
         return this.recursiveSpace(pattern, (sub) => this.under(sub)) ?? [];
       }
       case 'list': {
-        // A slice with a pattern of its own may match fewer lists than its lengths allow.
-        if (pattern.slice && !isEverything(this.under(pattern.slice.pattern), pattern.slice.pattern.inputType))
-          return [];
         return [listAtom(pattern, (sub) => this.under(sub))];
       }
     }

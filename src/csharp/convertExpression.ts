@@ -590,16 +590,7 @@ export class ExpressionConverter {
         };
       }
       case 'range_expression': {
-        const children = childrenOf(node);
-        const dots = children.findIndex((child) => child.type === '..');
-        const start = children.slice(0, dots).find((child) => child.isNamed);
-        const end = children.slice(dots + 1).find((child) => child.isNamed);
-        return {
-          kind: 'range',
-          start: start ? this.convertExpression(start) : undefined,
-          end: end ? this.convertExpression(end) : undefined,
-          ...position,
-        };
+        return unsupported(node, '範囲（`..`）');
       }
       case 'checked_expression': {
         return {
@@ -745,7 +736,7 @@ export class ExpressionConverter {
         return { kind: 'unary', operator, operand: this.convertExpression(operand), ...position };
       }
       case '^': {
-        return { kind: 'fromEnd', operand: this.convertExpression(operand), ...position };
+        return unsupported(node, '末尾からの添字（`^`）');
       }
       case '&':
       case '*': {
@@ -1267,7 +1258,8 @@ export class ExpressionConverter {
         };
       }
       case 'slice_pattern': {
-        return { kind: 'slicePattern', pattern: parts[0] ? this.convertPattern(parts[0]) : undefined, ...position };
+        if (parts[0]) return unsupported(node, 'スライス パターンに続くパターン（`.. var rest`）');
+        return { kind: 'slicePattern', ...position };
       }
       default: {
         // An expression in a pattern position, such as a constant without the constant_pattern wrapper.

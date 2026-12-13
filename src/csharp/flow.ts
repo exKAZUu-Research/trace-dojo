@@ -513,7 +513,7 @@ export class FlowAnalyzer {
         if (!matched) return state;
         let current = pattern.local ? assign(state, pattern.local) : state;
         for (const sub of [...pattern.before, ...pattern.after]) current = this.pattern(sub, current, true);
-        return pattern.slice ? this.pattern(pattern.slice.pattern, current, true) : current;
+        return current;
       }
       case 'recursive': {
         if (!matched) return state;
@@ -566,9 +566,6 @@ export class FlowAnalyzer {
       }
       case 'await': {
         return this.expression(expression.operand, state);
-      }
-      case 'implicitIndex': {
-        return this.expression(expression.access, this.expressions(expression.setup, state));
       }
       case 'userLogical': {
         // The right operand runs only when the test fails, so it assigns nothing definitely.

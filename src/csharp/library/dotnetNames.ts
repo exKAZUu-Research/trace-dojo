@@ -2319,8 +2319,6 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.IObservable`1': 'Subscribe',
   'System.IObserver`1': 'OnCompleted,OnError,OnNext',
   'System.IProgress`1': 'Report',
-  'System.Index':
-    'End,Equals,FromEnd,FromStart,GetHashCode,GetOffset,GetType,IsFromEnd,ReferenceEquals,Start,ToString,Value,op_Implicit',
   'System.IndexOutOfRangeException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.InsufficientExecutionStackException':
@@ -2389,7 +2387,6 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.Progress`1': 'Equals,GetHashCode,GetType,ProgressChanged,ReferenceEquals,ToString',
   'System.Random':
     'Equals,GetHashCode,GetHexString,GetItems,GetString,GetType,Next,NextBytes,NextDouble,NextInt64,NextSingle,ReferenceEquals,Shared,Shuffle,ToString',
-  'System.Range': 'All,End,EndAt,Equals,GetHashCode,GetOffsetAndLength,GetType,ReferenceEquals,Start,StartAt,ToString',
   'System.RankException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.ReadOnlySpan`1':
@@ -2439,8 +2436,6 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,ReferenceEquals,ToString,TypeId',
   'System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute':
     'Equals,GetCustomAttribute,GetCustomAttributes,GetHashCode,GetType,IsDefaultAttribute,IsDefined,Match,Priority,ReferenceEquals,ToString,TypeId',
-  'System.Runtime.CompilerServices.RuntimeHelpers':
-    'AllocateTypeAssociatedMemory,Box,CleanupCode,CreateSpan,EnsureSufficientExecutionStack,Equals,ExecuteCodeWithGuaranteedCleanup,GetHashCode,GetObjectValue,GetSubArray,GetType,GetUninitializedObject,InitializeArray,IsReferenceOrContainsReferences,OffsetToStringData,PrepareConstrainedRegions,PrepareConstrainedRegionsNoOP,PrepareContractedDelegate,PrepareDelegate,PrepareMethod,ProbeForSufficientStack,ReferenceEquals,RunClassConstructor,RunModuleConstructor,SizeOf,ToString,TryCode,TryEnsureSufficientExecutionStack',
   'System.Runtime.CompilerServices.SwitchExpressionException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString,UnmatchedValue',
   'System.Runtime.CompilerServices.TaskAwaiter':

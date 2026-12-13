@@ -320,12 +320,6 @@ export type BoundExpression =
   | ({ kind: 'eventAccessor'; target: BoundLValue; isAdd: boolean; value: BoundExpression } & Base)
   | ({ kind: 'sequence'; locals: LocalSymbol[]; sideEffects: BoundExpression[]; value: BoundExpression } & Base)
   /**
-   * `x[^i]` or `x[a..b]` through a type's Length or Count: `setup` stores the receiver and the index in hidden `locals`,
-   * then `access` reads them. Assigning the element or taking a reference to it is refused, but a struct element's
-   * fields stay variables, so `x[^1].F = v` stores through it.
-   */
-  | ({ kind: 'implicitIndex'; setup: BoundExpression[]; access: BoundExpression; locals: LocalSymbol[] } & Base)
-  /**
    * An expression whose type comes from where it is used: a lambda, a method group, `new()`, a collection expression,
    * `default`, or a switch or conditional expression without a natural type. Converting it to a type binds it.
    */
@@ -381,19 +375,15 @@ export type BoundPattern =
   | {
       kind: 'list';
       inputType: Type;
-      /** The hidden locals that `length`, `element`, and `slice` read: the input, an index, and a slice's ends. */
+      /** The hidden locals that `length` and `element` read: the input and an index. */
       list: LocalSymbol;
       index: LocalSymbol;
-      start: LocalSymbol;
-      end: LocalSymbol;
       length: BoundExpression;
       element: BoundExpression;
       /** The patterns before and after a slice pattern, or all of them when there is none. */
       before: BoundPattern[];
       after: BoundPattern[];
       hasSlice: boolean;
-      /** The slice and the pattern it must match, for a slice pattern with a pattern. */
-      slice: { value: BoundExpression; pattern: BoundPattern } | undefined;
       local: LocalSymbol | undefined;
     }
   | { kind: 'type'; testType: Type; local: LocalSymbol | undefined; inputType: Type }

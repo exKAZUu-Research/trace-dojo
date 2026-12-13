@@ -33,7 +33,7 @@ import { displayExtensionMember } from './declarations';
 import type { RefTargetUse } from './expressionBinder';
 import { discardResult } from './lambdaBinder';
 import type { MemberLookup } from './lookup';
-import { type BindResult, IMPLICIT_INDEX_VARIABLE, propertyDisplay } from './memberBinder';
+import { type BindResult, propertyDisplay } from './memberBinder';
 import { operandsOf } from './operands';
 import { PatternBinder } from './patternBinder';
 import type { Space } from './patternSpace';
@@ -227,12 +227,6 @@ export abstract class StatementBinder extends PatternBinder {
     use: 'assign' | 'ref' | 'out' | 'compound' | 'initializer'
   ): BoundLValue {
     switch (target.kind) {
-      case 'implicitIndex': {
-        const errors = this.diagnostics.length;
-        this.checkAssignable(target.access, position, context, use);
-        if (this.diagnostics.length > errors) return { kind: 'discard', type: ERROR_TYPE, row: position.row };
-        return this.unsupported(position, IMPLICIT_INDEX_VARIABLE);
-      }
       case 'deref':
       case 'refValue': {
         return target;
@@ -1706,7 +1700,6 @@ export abstract class StatementBinder extends PatternBinder {
   // code-gauge-allow functionNcss -- Each branch is one kind of ref target with the error Roslyn reports for it, in Roslyn's check order.
   bindRefTarget(operand: Expression, isReadonly: boolean, context: BindContext, use: RefTargetUse): BoundLValue {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
-    if (bound.kind === 'implicitIndex' && isReferable(bound.access)) this.unsupported(operand, IMPLICIT_INDEX_VARIABLE);
     const isVariable = isReferable(bound);
     // A typeless expression, such as `[0]`, `new()`, or `default`, has had no error, as only converting it reports one,
     // so it is reported below as the value it is.
@@ -1930,8 +1923,6 @@ export abstract class StatementBinder extends PatternBinder {
         if (target.field.byRef) return this.valueContextOf(target.receiver, fn);
         // A field of an object lives on the heap; a field of a struct lives where the struct does.
         if (!isValueType(target.receiver.type)) return 'caller';
-        // An element indexed from the end lives where the element its lowering accesses does.
-        const receiver = target.receiver.kind === 'implicitIndex' ? target.receiver.access : target.receiver;
         return [
           'local',
           'field',
@@ -1942,8 +1933,8 @@ export abstract class StatementBinder extends PatternBinder {
           'deref',
           'refConditional',
           'invokeDelegate',
-        ].includes(receiver.kind)
-          ? this.refContextOf(receiver as BoundLValue, fn)
+        ].includes(target.receiver.kind)
+          ? this.refContextOf(target.receiver as BoundLValue, fn)
           : 'local';
       }
       // A pointer's target is memory the program manages, which Roslyn lets go anywhere.

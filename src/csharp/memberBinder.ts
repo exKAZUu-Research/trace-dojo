@@ -87,9 +87,6 @@ export function isNonValue(result: BindResult): result is NonValue {
 /** An index of `dynamic` type into a statically typed receiver's indexer, which the runtime binder would choose. */
 const DYNAMIC_INDEX = '型の決まった値のインデクサーへの `dynamic` の添字';
 
-/** What an element indexed from the end, or by an `Index` value on a type without an `Index` indexer, may not be used as. */
-export const IMPLICIT_INDEX_VARIABLE = '末尾からの添字（`^`）や `Index` 値の添字で指した要素への代入や参照';
-
 /** Binds names, member accesses, calls, indexers, and object creation. */
 export abstract class MemberBinder extends CallBinder {
   /** Set while binding a call's callee, whose member lookup leaves out members that cannot be called. */
@@ -1144,23 +1141,18 @@ export abstract class MemberBinder extends CallBinder {
         const info: ArgumentInfo = { expression, name: arg.name, refKind: arg.modifier, row: arg.row, target };
         return info;
       }
-      return this.valueArgument(arg, this.bindValue(arg.value, context));
+      // An `in` argument passes its variable by reference, which this grader passes by value: the callee cannot assign
+      // it, so only the caller's variable changing during the call, through a lambda, could tell the two apart.
+      return {
+        expression: this.bindValue(arg.value, context),
+        name: arg.name,
+        refKind: undefined,
+        row: arg.row,
+        target: undefined,
+        text: arg.text,
+        ...(arg.modifier === 'in' ? { isIn: true } : {}),
+      };
     });
-  }
-
-  /** An argument passed by value, or by `in`, whose value is bound. */
-  protected valueArgument(arg: Argument, expression: BoundExpression): ArgumentInfo {
-    // An `in` argument passes its variable by reference, which this grader passes by value: the callee cannot assign
-    // it, so only the caller's variable changing during the call, through a lambda, could tell the two apart.
-    return {
-      expression,
-      name: arg.name,
-      refKind: undefined,
-      row: arg.row,
-      target: undefined,
-      text: arg.text,
-      ...(arg.modifier === 'in' ? { isIn: true } : {}),
-    };
   }
 
   /** An `out var x` or `out T x` argument, whose variable the call declares. */
@@ -1967,23 +1959,18 @@ export abstract class MemberBinder extends CallBinder {
     return method;
   }
 
-  /**
-   * Binds `target[args]`: an array element, or an indexer of the target's type; `boundArgs` are the arguments' values
-   * when the caller has already bound them.
-   */
+  /** Binds `target[args]`: an array element, or an indexer of the target's type. */
   bindElementAccess(
     target: BoundExpression,
     argNodes: Argument[],
     node: Position,
-    context: BindContext,
-    boundArgs?: BoundExpression[]
+    context: BindContext
   ): BoundExpression {
     if (target.type.kind === 'error') {
       for (const arg of argNodes) this.bindValue(arg.value, context);
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    if (target.type.kind === 'array')
-      return this.bindArrayElement(target, target.type, argNodes, node, context, boundArgs);
+    if (target.type.kind === 'array') return this.bindArrayElement(target, target.type, argNodes, node, context);
     const indexers = this.lookupIndexers(target.type, context.fn.typeContext);
     if (indexers.length === 0) {
       // .NET names an indexer `Item`, as its library type may have one this grader's lacks.
@@ -1995,9 +1982,7 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    const args = boundArgs
-      ? boundArgs.map((value, position) => this.valueArgument(argNodes[position], value))
-      : this.bindArguments(argNodes, context);
+    const args = this.bindArguments(argNodes, context);
     if (!this.isLateBinding && args.some((arg) => isDynamicType(arg.expression.type)))
       this.unsupported(node, DYNAMIC_INDEX);
     const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
@@ -2021,16 +2006,15 @@ export abstract class MemberBinder extends CallBinder {
     arrayType: Extract<Type, { kind: 'array' }>,
     argNodes: Argument[],
     node: Position,
-    context: BindContext,
-    boundArgs: BoundExpression[] | undefined
+    context: BindContext
   ): BoundExpression {
     if (argNodes.length !== arrayType.rank) {
       this.error(node, 'CS0022', `角かっこ [] 内のインデックス数が正しくありません。正しい数は ${arrayType.rank} です`);
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    const indices = argNodes.map((arg, position) => {
+    const indices = argNodes.map((arg) => {
       if (arg.name) this.error(arg, 'CS1742', '配列のアクセスには名前付き引数の指定子を指定できません');
-      const index = boundArgs?.[position] ?? this.bindValue(arg.value, context);
+      const index = this.bindValue(arg.value, context);
       const special = specialOf(index.type);
       const target = special === 'long' || special === 'ulong' || special === 'uint' ? index.type : this.intType;
       return this.convert(index, target, arg);
@@ -2337,12 +2321,11 @@ export abstract class MemberBinder extends CallBinder {
         return { kind: 'discard', type: ERROR_TYPE, row: member.row };
       } else access = this.memberAccessOn(placeholder, found, member, context);
     } else {
-      access = this.bindIndexInitializerTarget(placeholder, member, context);
+      access = this.bindElementAccess(placeholder, member.args, member, context);
     }
     // An assigned member or indexer is written, so it goes through the assignment's accessor checks, while a nested
     // initializer reads the member and fills what it holds, so the member must be readable.
     if (!isNested) return this.checkAssignable(access, member, context, 'initializer');
-    if (access.kind === 'implicitIndex') this.unsupported(member, IMPLICIT_INDEX_VARIABLE);
     this.checkReadable(access, member, context);
     return access as BoundLValue;
   }
@@ -2401,13 +2384,6 @@ export abstract class MemberBinder extends CallBinder {
       return { kind: 'collectionAdd' as const, call: this.invokeMethodGroup(group, args, element, undefined, true) };
     });
   }
-
-  /** The element that `[i] = v` in an object initializer assigns, of the object that the placeholder stands for. */
-  protected abstract bindIndexInitializerTarget(
-    placeholder: BoundExpression,
-    member: Extract<MemberInitializer, { kind: 'indexAssign' }>,
-    context: BindContext
-  ): BoundExpression;
 
   /** Checks that storage can be assigned, reporting read-only fields, properties without setters, and values that are not variables. */
   abstract checkAssignable(

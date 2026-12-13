@@ -77,7 +77,7 @@ export abstract class PatternMatcher extends EvaluatorBase {
     }
   }
 
-  /** Matches a list pattern: a value of the length it needs whose elements, and slice, match their patterns. */
+  /** Matches a list pattern: a value of the length it needs whose elements match their patterns. */
   private matchesList(pattern: Extract<BoundPattern, { kind: 'list' }>, value: Value, frame: Frame): boolean {
     if (value === undefined) return false;
     this.storeLocal(frame, pattern.list, value);
@@ -90,11 +90,6 @@ export abstract class PatternMatcher extends EvaluatorBase {
     };
     if (!pattern.before.every((sub, index) => elementMatches(sub, index))) return false;
     if (!pattern.after.every((sub, index) => elementMatches(sub, length - pattern.after.length + index))) return false;
-    if (pattern.slice) {
-      this.storeLocal(frame, pattern.start, pattern.before.length);
-      this.storeLocal(frame, pattern.end, length - pattern.after.length);
-      if (!this.matches(pattern.slice.pattern, this.evaluate(pattern.slice.value, frame), frame)) return false;
-    }
     if (pattern.local) this.storeLocal(frame, pattern.local, value);
     return true;
   }
