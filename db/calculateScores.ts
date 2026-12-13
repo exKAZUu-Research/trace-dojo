@@ -1,8 +1,11 @@
 /**
- * 1. `WB_ENV=production bun run db-restore`.
- * 2. Update `deadLines`.
- * 3. `bun run calculate-score <template CSV> <grade CSV>` with the `雛形ダウンロード` and `CSVエクスポート` results
+ * 1. Update `deadLines`.
+ * 2. `WB_ENV=production bun run db-restore`.
+ * 3. On the LMS grade management page, press `CSVエクスポート` to download the grade CSV,
+ *    and press `CSVインポート` -> `雛形ダウンロード` to download the template CSV.
+ * 4. `bun run calculate-score -- <template CSV> <grade CSV>`
  *    (runs against `drizzle/restored.sqlite3` with the production profile and writes `grading.csv`).
+ * 5. Load `grading.csv` via `CSVインポート`, then press `成績を確定` without pressing `集計点を最終点に適用`.
  * */
 
 import { copyFileSync, existsSync, renameSync, rmSync } from 'node:fs';
