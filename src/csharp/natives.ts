@@ -1,5 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
-import type { Frame } from './runtime';
+import type { Frame, Runtime } from './runtime';
 import { displayType, type MethodSymbol, type NamedType, specialOf, type Type } from './types';
 import {
   copyValue,
@@ -38,6 +38,17 @@ export class UnavailableHere extends Error {
   }
 }
 
+/**
+ * An error leaving a native call or a statement, with an {@link UnavailableHere} made the CompileError of its row. A
+ * rejection of unsupported input ends the process as `Environment.Exit` does, here before any cleanup the error passes,
+ * so that no disposal of the library runs the program after it.
+ */
+export function asRejection(runtime: Runtime, error: unknown, row: number): unknown {
+  const thrown = error instanceof UnavailableHere ? new CompileError([{ row, message: error.message }]) : error;
+  if (thrown instanceof CompileError) runtime.isExiting = true;
+  return thrown;
+}
+
 /** A library method implemented in TypeScript. `ref` and `out` arguments arrive as references. */
 export type NativeMethod = (call: NativeCall, receiver: Value, args: (Value | VariableReference)[]) => Value;
 
@@ -56,13 +67,7 @@ export function runNative(
     const drivingRow = frame.method?.owner.isLibrary ? undefined : call.row;
     return frame.runtime.drivenFrom(drivingRow, () => native(call, receiver, args));
   } catch (error) {
-    if (error instanceof UnavailableHere) {
-      // Ending the process here, before the library's own cleanup that the error passes, keeps that cleanup from
-      // running the program, as the statements that see a rejection do.
-      frame.runtime.isExiting = true;
-      throw new CompileError([{ row: call.row ?? frame.statementRow, message: error.message }]);
-    }
-    throw error;
+    throw asRejection(frame.runtime, error, call.row ?? frame.statementRow);
   } finally {
     frame.temporaries.length = start;
   }

@@ -1,6 +1,5 @@
 // code-gauge-allow-file fileNcss -- The statement executor runs every kind of statement, which the suspending executor extends.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
-import { CompileError } from '../interpreter/diagnostics';
 import type {
   BoundBlock,
   BoundCatch,
@@ -13,7 +12,7 @@ import type {
 } from './bound';
 import { NULL_REFERENCE, Reference } from './evaluatorBase';
 import type { Steps } from './iterators';
-import { UnavailableHere } from './natives';
+import { asRejection } from './natives';
 import { PendingException } from './numeric';
 import { PatternMatcher } from './patternMatcher';
 import { CsThrow, type ExceptionState, type Frame, type Resolved, type Slot } from './runtime';
@@ -131,11 +130,7 @@ export abstract class StatementExecutor extends PatternMatcher {
       return this.executeKind(statement, frame);
     } catch (error) {
       // A rejection that no native call caught, as from formatting that an interpolation runs, is the statement's.
-      const thrown =
-        error instanceof UnavailableHere ? new CompileError([{ row: statement.row, message: error.message }]) : error;
-      // A rejection ends the process as `Environment.Exit` does, so that no disposal of the library runs the program.
-      if (thrown instanceof CompileError) this.runtime.isExiting = true;
-      throw thrown;
+      throw asRejection(this.runtime, error, statement.row);
     }
   }
 

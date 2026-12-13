@@ -1,7 +1,6 @@
-import { CompileError } from '../interpreter/diagnostics';
 import type { BoundBlock, BoundExpression, BoundStatement, BoundSwitchSection, LabelSymbol } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
-import { UnavailableHere } from './natives';
+import { asRejection } from './natives';
 import { PendingException } from './numeric';
 import { variableOperands } from './operands';
 import { CsThrow, type Frame } from './runtime';
@@ -132,10 +131,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
       return yield* this.suspendingSteps(statement, frame);
     } catch (error) {
       // As in `execute`, which a statement resumed after a suspension no longer runs under.
-      const thrown =
-        error instanceof UnavailableHere ? new CompileError([{ row: statement.row, message: error.message }]) : error;
-      if (thrown instanceof CompileError) this.runtime.isExiting = true;
-      throw thrown;
+      throw asRejection(this.runtime, error, statement.row);
     }
   }
 
