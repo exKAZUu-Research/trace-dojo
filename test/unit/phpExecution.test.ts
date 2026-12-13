@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { LIMITS } from '../../src/interpreter/limits';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
@@ -2094,13 +2095,24 @@ test('typed property constraints stay bounded under repeated reference binding',
   ).toMatchObject({ kind: 'executed', stdout: '12001' });
 });
 
+const liveObjectProgram = (liveCount: number): string =>
+  `<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<${liveCount};$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);`;
+
 test('temporary releases stay bounded with a large live object collection', () => {
   vi.restoreAllMocks();
-  expect(
-    run(
-      '<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<10000;$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);'
-    )
-  ).toMatchObject({ kind: 'executed', stdout: '10000' });
+  // The same releases without live objects set the deadline, as a fixed one fails on a busy host: the live objects
+  // make the run at most about twice as slow, while scanning them on each release, even by a set lookup apiece, makes
+  // it over 16 times as slow.
+  const { maxMilliseconds } = LIMITS;
+  try {
+    LIMITS.maxMilliseconds = 25_000;
+    const start = performance.now();
+    expect(run(liveObjectProgram(0))).toMatchObject({ kind: 'executed', stdout: '0' });
+    LIMITS.maxMilliseconds = 6 * (performance.now() - start);
+    expect(run(liveObjectProgram(10_000))).toMatchObject({ kind: 'executed', stdout: '10000' });
+  } finally {
+    LIMITS.maxMilliseconds = maxMilliseconds;
+  }
 });
 
 test('destructor-created temporaries do not rescan the remaining object chain', () => {
