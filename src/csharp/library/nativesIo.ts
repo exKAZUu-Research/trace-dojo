@@ -1,3 +1,4 @@
+import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import {
   type FileHandle,
   FileSystemError,
@@ -513,7 +514,16 @@ function textArgument(value: Value): string {
 
 function linesText(call: NativeCall, lines: Value): string {
   if (lines === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'contents');
-  return [...iterate(call, lines, 'contents')].map((line) => `${line === undefined ? '' : valueText(line)}\n`).join('');
+  const parts: string[] = [];
+  let length = 0;
+  for (const line of iterate(call, lines, 'contents')) {
+    const part = `${line === undefined ? '' : valueText(line)}\n`;
+    length += part.length;
+    // Text longer than the files can hold never gets written, so it stops before it is built.
+    if (length > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    parts.push(part);
+  }
+  return parts.join('');
 }
 
 /** The text a path holds, where `/dev/stdin` gives what remains of standard input, as a StreamReader on it does. */
