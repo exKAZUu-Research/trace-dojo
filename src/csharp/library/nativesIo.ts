@@ -379,8 +379,11 @@ function linesOf(call: NativeCall, text: string): string[] {
   return [...readLines(call, text)];
 }
 
-function* readLines(call: NativeCall, text: string): Generator<string> {
-  const reader = call.frame.runtime.io.textReader(text);
+function readLines(call: NativeCall, text: string): Generator<string> {
+  return readerLines(call.frame.runtime.io.textReader(text));
+}
+
+function* readerLines(reader: TextReader): Generator<string> {
   for (let line = reader.readLine(); line !== undefined; line = reader.readLine()) yield line;
 }
 
@@ -581,15 +584,17 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
 
 /**
  * How each enumeration of `ReadLines` or `ReadLinesAsync` reads the file's lines anew, as .NET's reader opens it
- * again; a file that cannot be read fails at the call, as .NET opens it there.
+ * again; a file that cannot be read fails at the call, as .NET opens it there. Standard input is one stream, so its
+ * lines are read only as an enumeration moves, each continuing where reading it has reached.
  */
 function fileLines(call: NativeCall, args: unknown[]): () => Iterable<Value> {
-  const text = readFile(call, args[0] as Value, args);
-  // Standard input is read once, at the call, as a stream cannot be read again.
-  if (call.frame.runtime.io.files.resolveStreamPath(pathArgument(args[0] as Value)) === 'stdin') {
-    const lines = linesOf(call, text);
-    return () => lines;
+  const path = pathArgument(args[0] as Value);
+  if (call.frame.runtime.io.files.resolveStreamPath(path) === 'stdin') {
+    encodingArgument(call, args, 1);
+    const { reader } = openFileReader(call, path);
+    return () => readerLines(reader);
   }
+  readFile(call, args[0] as Value, args);
   return () => readLines(call, readFile(call, args[0] as Value, args));
 }
 
