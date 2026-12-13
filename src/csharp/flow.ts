@@ -408,10 +408,18 @@ export class FlowAnalyzer {
    * intersect states. Computing it once, in a silent visit from an empty state, keeps nested finally blocks from
    * repeating each other's analysis.
    */
-  private finallyEffect(block: BoundStatement): State {
+  private finallyEffect(block: BoundBlock): State {
     let effect = this.finallyEffects.get(block);
     if (effect === undefined) {
-      effect = this.silently(() => this.statement(block, new Set()));
+      // A return inside the block, which CS0157 rejects, passes only the finally blocks outside it.
+      const saved = this.enclosingFinally;
+      const index = saved.indexOf(block);
+      if (index !== -1) this.enclosingFinally = saved.slice(0, index);
+      try {
+        effect = this.silently(() => this.statement(block, new Set()));
+      } finally {
+        this.enclosingFinally = saved;
+      }
       this.finallyEffects.set(block, effect);
     }
     return effect;

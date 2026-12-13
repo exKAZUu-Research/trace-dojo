@@ -1246,3 +1246,10 @@ ref struct R { public ref int F; }
     diagnostics: [{ row: 1, message: 'この位置の `await`は、この採点環境では使えません。' }],
   });
 });
+
+test('a return inside a finally block whose try returns is reported instead of overflowing the stack', () => {
+  expect(executeProgram('csharp', 'try { return; } finally { return; }\n')).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: 'CS0157: コントロールが finally 句の本体から出られません' }],
+  });
+});
