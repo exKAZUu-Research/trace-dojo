@@ -167,7 +167,7 @@ function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): 
   if (remaining === 0) settle();
   for (const task of states)
     task.whenDone(() => {
-      for (const exception of task.exceptions) faulted.push(exception);
+      if (!resultType) for (const exception of task.exceptions) faulted.push(exception);
       if (task.status === 'canceled') canceled ??= task;
       remaining--;
       if (remaining === 0) settle();
