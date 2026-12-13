@@ -4,7 +4,16 @@ import { PendingException } from '../numeric';
 import { runtimeSimpleName, valuesEqual } from '../objects';
 import { isSpecial, type NamedType } from '../types';
 import { type CsArray, CsObject, type CsString, CsStruct, freshString, stringText, type Value } from '../values';
-import { evaluatorOf, fail, libraryType, newArray, stringOfUnits, typeArgument, unsupportedCall } from './support';
+import {
+  evaluatorOf,
+  fail,
+  libraryType,
+  newArray,
+  stepMeter,
+  stringOfUnits,
+  typeArgument,
+  unsupportedCall,
+} from './support';
 
 const SPAN = 'System.ReadOnlySpan`1';
 
@@ -111,7 +120,9 @@ defineNatives({
     const b = viewOf(second as Value);
     if (a.length !== b.length) return false;
     const evaluator = evaluatorOf(call);
+    const step = stepMeter(call);
     for (let index = 0; index < a.length; index++) {
+      step();
       const value = a.values[a.start + index];
       if (!valuesEqual(evaluator, value, b.values[b.start + index], call.frame)) return false;
     }
