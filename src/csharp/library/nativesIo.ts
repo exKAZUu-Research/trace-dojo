@@ -166,15 +166,6 @@ export class FileWriter implements WriterState {
 /** U+FEFF, whose UTF-8 bytes at a file's start mark it as UTF-8 and which .NET's readers skip there. */
 export const BYTE_ORDER_MARK = '\uFEFF';
 
-export function utf8Length(text: string): number {
-  let length = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) as number;
-    length += code < 0x80 ? 1 : code < 0x8_00 ? 2 : code < 0x1_00_00 ? 3 : 4;
-  }
-  return length;
-}
-
 // ---- Errors ----
 
 export function throwException(call: NativeCall, fullName: string, message: string, fileName?: string): never {

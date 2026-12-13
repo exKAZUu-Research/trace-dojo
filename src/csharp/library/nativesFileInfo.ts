@@ -15,7 +15,6 @@ import {
   openFileReader,
   searchOf,
   throwException,
-  utf8Length,
   withFiles,
 } from './nativesIo';
 import { fileNameOf, fullPathOf, pathArgument, trimEnd, valueText } from './nativesPath';
@@ -46,9 +45,9 @@ function refresh(call: NativeCall, state: FileSystemInfoState): void {
     state.length = 0;
     return;
   }
-  const found = files.kindOf(state.fullPath);
-  state.found = found;
-  state.length = found === 'file' ? utf8Length(files.readFile(state.fullPath)) : undefined;
+  const stat = files.stat(state.fullPath);
+  state.found = stat?.kind;
+  state.length = stat?.kind === 'file' ? stat.byteLength : undefined;
 }
 
 function found(call: NativeCall, receiver: Value): 'file' | 'directory' | undefined {
