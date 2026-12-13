@@ -135,9 +135,9 @@ function isEraDate(text: string): boolean {
  * by spaces, which it does only with each number in range; undefined for a text of another form.
  */
 function checkedPartialDate(text: string): boolean | undefined {
-  const yearFirst = /^(\d{4})\s*[/.\s-]\s*(\d{1,2})$/.exec(text) ?? /^(\d{4})\s*年\s*(\d{1,2})\s*月$/.exec(text);
+  const yearFirst = /^(\d{4})(?:\s*[/.-]\s*|\s+)(\d{1,2})$/.exec(text) ?? /^(\d{4})\s*年\s*(\d{1,2})\s*月$/.exec(text);
   if (yearFirst) return isMonth(Number(yearFirst[2]));
-  const monthFirst = /^(\d{1,2})\s*[/.\s-]\s*\d{4}$/.exec(text);
+  const monthFirst = /^(\d{1,2})(?:\s*[/.-]\s*|\s+)\d{4}$/.exec(text);
   if (monthFirst) return isMonth(Number(monthFirst[1]));
   const spaced = /^(\d{4})\s+(\d{1,2})\s+(\d{1,2})$/.exec(text);
   if (!spaced) return undefined;
