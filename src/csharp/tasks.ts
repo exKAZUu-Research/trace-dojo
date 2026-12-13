@@ -191,7 +191,6 @@ export function blockingFailures(runtime: Runtime, state: TaskState): CsThrow[] 
 
 export interface Timer {
   due: number;
-  order: number;
   run: () => void;
 }
 
@@ -205,8 +204,8 @@ export class TaskScheduler {
   /** The virtual time in milliseconds, which only timers advance. */
   now = 0;
   private readonly ready: (() => void)[] = [];
+  /** The timers that have not fired, by due time and then in the order they were set, which is the order they fire in. */
   private readonly timers: Timer[] = [];
-  private timerCount = 0;
   /** Whether Main has returned, after which a wait that needs a timer or never ends ends the process. */
   private isAfterMain = false;
   /** The conditions of the blocking waits in progress, each nested in the ones before it. */
@@ -229,8 +228,16 @@ export class TaskScheduler {
   }
 
   delay(milliseconds: number, run: () => void): Timer {
-    const timer = { due: this.now + milliseconds, order: this.timerCount++, run };
-    this.timers.push(timer);
+    const timer = { due: this.now + milliseconds, run };
+    // A new timer was set last, so it goes after every timer due no later than it.
+    let low = 0;
+    let high = this.timers.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (this.timers[middle].due <= timer.due) low = middle + 1;
+      else high = middle;
+    }
+    this.timers.splice(low, 0, timer);
     return timer;
   }
 
@@ -273,13 +280,8 @@ export class TaskScheduler {
       }
       if (this.waits.slice(0, -1).some((outer) => outer())) throw new BuriedWaitError();
       if (this.isAfterMain) throw new MainEndedError();
-      if (this.timers.length === 0) throw new DeadlockError();
-      let earliest = 0;
-      for (const [index, timer] of this.timers.entries()) {
-        const best = this.timers[earliest];
-        if (timer.due < best.due || (timer.due === best.due && timer.order < best.order)) earliest = index;
-      }
-      const [timer] = this.timers.splice(earliest, 1);
+      const timer = this.timers.shift();
+      if (!timer) throw new DeadlockError();
       this.now = Math.max(this.now, timer.due);
       timer.run();
     }
