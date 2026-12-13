@@ -1,3 +1,5 @@
+import { Heap } from 'heap-js';
+
 import { CsThrow, type ExceptionState, ProgramExit, type Runtime } from './runtime';
 import type { NamedType } from './types';
 import { CsObject, type Value } from './values';
@@ -191,7 +193,6 @@ export function blockingFailures(runtime: Runtime, state: TaskState): CsThrow[] 
 
 export interface Timer {
   due: number;
-  /** The number of timers set before it, which orders timers due at the same time. */
   order: number;
   run: () => void;
   isCanceled?: true;
@@ -207,8 +208,8 @@ export class TaskScheduler {
   /** The virtual time in milliseconds, which only timers advance. */
   now = 0;
   private readonly ready: (() => void)[] = [];
-  /** The timers that have not fired, as a binary heap whose first timer is the one due first, the one set first of ties. */
-  private readonly timers: Timer[] = [];
+  /** The timers that have not fired, the one due first, the one set first of ties, at the top. */
+  private readonly timers = new Heap<Timer>((timer, other) => timer.due - other.due || timer.order - other.order);
   private timerCount = 0;
   /** Whether Main has returned, after which a wait that needs a timer or never ends ends the process. */
   private isAfterMain = false;
@@ -233,16 +234,7 @@ export class TaskScheduler {
 
   delay(milliseconds: number, run: () => void): Timer {
     const timer: Timer = { due: this.now + milliseconds, order: this.timerCount++, run };
-    const { timers } = this;
-    let index = timers.length;
-    timers.push(timer);
-    while (index > 0) {
-      const parent = (index - 1) >> 1;
-      if (!firesBefore(timer, timers[parent])) break;
-      timers[index] = timers[parent];
-      index = parent;
-    }
-    timers[index] = timer;
+    this.timers.push(timer);
     return timer;
   }
 
@@ -284,19 +276,12 @@ export class TaskScheduler {
       }
       if (this.waits.slice(0, -1).some((outer) => outer())) throw new BuriedWaitError();
       if (this.isAfterMain) throw new MainEndedError();
-      const timer = this.nextTimer();
+      let timer = this.timers.pop();
+      while (timer?.isCanceled) timer = this.timers.pop();
       if (!timer) throw new DeadlockError();
       this.now = Math.max(this.now, timer.due);
       timer.run();
     }
-  }
-
-  /** Removes and returns the timer due first that is not canceled. */
-  private nextTimer(): Timer | undefined {
-    for (let first = removeFirst(this.timers); first; first = removeFirst(this.timers)) {
-      if (!first.isCanceled) return first;
-    }
-    return undefined;
   }
 
   /**
@@ -314,24 +299,4 @@ export class TaskScheduler {
       if (!(error instanceof MainEndedError)) throw error;
     }
   }
-}
-
-/** Removes the first timer of a heap of timers, keeping the rest a heap. */
-function removeFirst(timers: Timer[]): Timer | undefined {
-  const first = timers[0];
-  const last = timers.pop();
-  if (!last || timers.length === 0) return first;
-  let index = 0;
-  for (let child = 1; child < timers.length; child = 2 * index + 1) {
-    if (child + 1 < timers.length && firesBefore(timers[child + 1], timers[child])) child++;
-    if (!firesBefore(timers[child], last)) break;
-    timers[index] = timers[child];
-    index = child;
-  }
-  timers[index] = last;
-  return first;
-}
-
-function firesBefore(timer: Timer, other: Timer): boolean {
-  return timer.due < other.due || (timer.due === other.due && timer.order < other.order);
 }
