@@ -10,7 +10,7 @@ import {
   isCancellationException,
   TASK_STATUS,
   taskObject,
-  type TaskState,
+  TaskState,
 } from '../tasks';
 import type { NamedType, Type } from '../types';
 import { type CsArray, CsBox, CsObject, CsStruct, isString, stringText, type Value } from '../values';
@@ -298,20 +298,13 @@ function exceptionThrow(exception: Value): CsThrow {
 }
 
 /** The awaiter natives of a type whose one field holds its task. */
-function awaiterNatives(prefix: string): Record<string, NativeMethod> {
+function awaiterNatives(
+  prefix: string,
+  stateOfAwaiter: (call: NativeCall, receiver: Value) => TaskState = (_call, receiver) => innerTask(receiver)
+): Record<string, NativeMethod> {
   return {
-    [`${prefix}.get_IsCompleted`]: (_call, receiver) => innerTask(receiver).isDone,
-    [`${prefix}.GetResult`]: (call, receiver) => getResult(call, innerTask(receiver)),
-    [`${prefix}.OnCompleted`]: onCompleted,
-    [`${prefix}.UnsafeOnCompleted`]: onCompleted,
-  };
-}
-
-/** The natives of a ValueTask's awaiter, whose one field holds the ValueTask's task, as {@link valueTaskResult} reads it. */
-function valueAwaiterNatives(prefix: string): Record<string, NativeMethod> {
-  return {
-    [`${prefix}.get_IsCompleted`]: (_call, receiver) => valueTaskState(receiver).isDone,
-    [`${prefix}.GetResult`]: valueTaskResult,
+    [`${prefix}.get_IsCompleted`]: (call, receiver) => stateOfAwaiter(call, receiver).isDone,
+    [`${prefix}.GetResult`]: (call, receiver) => getResult(call, stateOfAwaiter(call, receiver)),
     [`${prefix}.OnCompleted`]: onCompleted,
     [`${prefix}.UnsafeOnCompleted`]: onCompleted,
   };
@@ -712,9 +705,10 @@ for (const prefix of ['System.Threading.Tasks.ValueTask', 'System.Threading.Task
       if (task === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'task');
       (receiver as CsStruct).fields[0] = task as Value;
     },
-    [`${prefix}.get_IsCompleted`]: (_call, receiver) => valueTaskState(receiver).isDone,
-    [`${prefix}.get_IsCompletedSuccessfully`]: (_call, receiver) => valueTaskState(receiver).status === 'completed',
-    [`${prefix}.get_IsFaulted`]: (_call, receiver) => valueTaskState(receiver).status === 'faulted',
+    [`${prefix}.get_IsCompleted`]: (call, receiver) => valueTaskState(call, receiver).isDone,
+    [`${prefix}.get_IsCompletedSuccessfully`]: (call, receiver) =>
+      valueTaskState(call, receiver).status === 'completed',
+    [`${prefix}.get_IsFaulted`]: (call, receiver) => valueTaskState(call, receiver).status === 'faulted',
     [`${prefix}.GetAwaiter`]: (call, receiver) =>
       wrapping(
         call,
@@ -744,38 +738,28 @@ defineNatives({
     const resultType = ((receiver as CsStruct).type as NamedType).args[0];
     (receiver as CsStruct).fields[0] = completedTask(call, result as Value, resultType);
   },
-  'System.Threading.Tasks.ValueTask`1.get_Result': valueTaskResult,
+  'System.Threading.Tasks.ValueTask`1.get_Result': (call, receiver) => getResult(call, valueTaskState(call, receiver)),
 });
-
-/**
- * The result of a ValueTask or its awaiter, which keep the task in their one field; a default one holds none and has
- * the default result, without making a task.
- */
-function valueTaskResult(call: NativeCall, receiver: Value): Value {
-  const task = (receiver as CsStruct).fields[0];
-  if (task instanceof CsObject) return getResult(call, task.native as TaskState);
-  const resultType = ((receiver as CsStruct).type as NamedType).args[0];
-  return resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined;
-}
 
 /** The task a ValueTask wraps; `default(ValueTask)` wraps none and is a completed one. */
 export function valueTaskObject(call: NativeCall, receiver: Value): CsObject {
   const task = (receiver as CsStruct).fields[0];
   if (task instanceof CsObject) return task;
   const type = (receiver as CsStruct).type as NamedType;
-  const resultType = type.args[0];
-  return completedTask(
-    call,
-    resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined,
-    resultType
-  );
+  return taskObject(libraryType(call, TASK, type.args), valueTaskState(call, receiver));
 }
 
-function valueTaskState(receiver: Value): TaskState {
+/**
+ * The state of the task a ValueTask or its awaiter keeps in their one field; a default one keeps none and is completed
+ * with the default result, as a state the scheduler does not count, since no work of it can be pending.
+ */
+function valueTaskState(call: NativeCall, receiver: Value): TaskState {
   const task = (receiver as CsStruct).fields[0];
   if (task instanceof CsObject) return task.native as TaskState;
-  const done = { isDone: true, status: 'completed', result: undefined, exceptions: [] } as unknown as TaskState;
-  return done;
+  const state = new TaskState();
+  const resultType = ((receiver as CsStruct).type as NamedType).args[0];
+  state.complete(resultType ? evaluatorOf(call).defaultOf(call.frame.resolve(resultType)) : undefined);
+  return state;
 }
 
 // ---- Awaiters ----
@@ -783,8 +767,8 @@ function valueTaskState(receiver: Value): TaskState {
 defineNatives({
   ...awaiterNatives('System.Runtime.CompilerServices.TaskAwaiter'),
   ...awaiterNatives('System.Runtime.CompilerServices.TaskAwaiter`1'),
-  ...valueAwaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter'),
-  ...valueAwaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter`1'),
+  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter', valueTaskState),
+  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter`1', valueTaskState),
   ...awaiterNatives('System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter'),
   ...awaiterNatives('System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter'),
   'System.Runtime.CompilerServices.ConfiguredTaskAwaitable.GetAwaiter': (call, receiver) =>
