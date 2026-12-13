@@ -325,7 +325,7 @@ function awaiterNatives(
   };
 }
 
-/** A library awaiter's `OnCompleted`, which only `await` calls here: a program's own call of it is unavailable. */
+/** A library awaiter's `OnCompleted`, which `await` does not call (it waits on the task itself): a program's own call of it is unavailable. */
 const onCompleted: NativeMethod = (call) => unsupportedCall(call, '待機オブジェクトの OnCompleted の呼び出し');
 
 function wrapping(call: NativeCall, fullName: string, receiver: Value, args: Type[] = []): CsStruct {
