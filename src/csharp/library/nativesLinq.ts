@@ -712,11 +712,7 @@ function groupIndexOf(
   const index = new GroupIndex(equalityOf(call, comparer, keyType));
   for (const item of items) {
     const key = keyOf(item);
-    let group = index.groupOf(key);
-    if (!group) {
-      call.frame.runtime.retainSlots(1, [key]);
-      group = index.add(key);
-    }
+    const group = index.groupOf(key, () => call.frame.runtime.retainSlots(1, [key]));
     const element = elementOf(item);
     call.frame.runtime.retainSlots(1, [element]);
     group.elements.push(element);
@@ -736,24 +732,25 @@ class GroupIndex {
 
   constructor(private readonly equality: Equality) {}
 
-  groupOf(key: Value): Group | undefined {
-    return this.buckets
-      .get(this.hashOf(key))
-      ?.find((group) =>
-        group.key === undefined ? key === undefined : key !== undefined && this.equality.equals(group.key, key)
-      );
-  }
-
-  add(key: Value): Group {
+  /** The group of a key, or, with `onAdd`, a new one added for it after `onAdd` runs; the key is hashed once. */
+  groupOf(key: Value): Group | undefined;
+  groupOf(key: Value, onAdd: () => void): Group;
+  groupOf(key: Value, onAdd?: () => void): Group | undefined {
+    const hash = key === undefined ? 0 : this.equality.hash(key);
+    let bucket = this.buckets.get(hash);
+    const found = bucket?.find((group) =>
+      group.key === undefined ? key === undefined : key !== undefined && this.equality.equals(group.key, key)
+    );
+    if (found || !onAdd) return found;
+    onAdd();
     const group = { key, elements: [] };
-    const hash = this.hashOf(key);
-    this.buckets.set(hash, [...(this.buckets.get(hash) ?? []), group]);
+    if (!bucket) {
+      bucket = [];
+      this.buckets.set(hash, bucket);
+    }
+    bucket.push(group);
     this.groups.push(group);
     return group;
-  }
-
-  private hashOf(key: Value): number {
-    return key === undefined ? 0 : this.equality.hash(key);
   }
 }
 
