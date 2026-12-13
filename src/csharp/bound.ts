@@ -297,7 +297,7 @@ export type BoundExpression =
   | ({ kind: 'pointerCompare'; operator: string; left: BoundExpression; right: BoundExpression } & Base)
   /** `stackalloc T[n]`, a new buffer of n elements, with an initializer's values. */
   | ({ kind: 'stackalloc'; elementType: Type; length: BoundExpression; values: BoundExpression[] | undefined } & Base)
-  /** A `fixed` statement's array or string, as a pointer to its first element, null for a null or empty one. */
+  /** A `fixed` statement's array or string, as a pointer to its first element: null for a null or empty array or a null string, and for an empty string a pointer to its terminating `\0`. */
   | ({ kind: 'fixedAddress'; value: BoundExpression } & Base)
   | ({
       kind: 'conditionalAccess';
