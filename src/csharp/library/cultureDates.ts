@@ -111,7 +111,7 @@ function namesIn(text: string, culture: Culture, namesOf: (each: Culture) => str
   const lower = text
     .toLowerCase()
     .replaceAll(/(\d\s*[年月日時分秒])\p{L}+/gu, '$1')
-    .replaceAll(/\d+\s*[年月日時分秒]/gu, ' ');
+    .replaceAll(/(?<!\d)\d+\s*[年月日時分秒]/gu, ' ');
   return [culture, INVARIANT].flatMap(namesOf).some((name) => name !== '' && containsName(lower, name.toLowerCase()));
 }
 
@@ -189,12 +189,12 @@ function isNumbersAndMarks(text: string): boolean {
 /** Whether every number of a text is in the range of the date or time mark after it, as .NET checks them. */
 function isInMarkRanges(text: string): boolean {
   const numbersBefore = (pattern: RegExp): number[] => [...text.matchAll(pattern)].map((match) => Number(match[1]));
-  const colonTimes = text.match(/\d+(?:\s*:\s*\d+)+/g) ?? [];
+  const colonTimes = text.match(/(?<!\d)\d+(?:\s*:\s*\d+)+/g) ?? [];
   return (
-    numbersBefore(/(\d+)\s*時/g).every((hour) => hour < 24) &&
-    numbersBefore(/(\d+)\s*[分秒]/g).every((value) => value < 60) &&
-    numbersBefore(/(\d+)\s*月/g).every(isMonth) &&
-    numbersBefore(/(\d+)\s*日/g).every(isDayNumber) &&
+    numbersBefore(/(?<!\d)(\d+)\s*時/g).every((hour) => hour < 24) &&
+    numbersBefore(/(?<!\d)(\d+)\s*[分秒]/g).every((value) => value < 60) &&
+    numbersBefore(/(?<!\d)(\d+)\s*月/g).every(isMonth) &&
+    numbersBefore(/(?<!\d)(\d+)\s*日/g).every(isDayNumber) &&
     numbersBefore(/年\s*(\d+)(?!\s*(?:\d|月))/g).every(isDayNumber) &&
     colonTimes.every((time) => {
       const [hour, ...rest] = time.split(':').map(Number);
