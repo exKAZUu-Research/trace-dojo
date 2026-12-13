@@ -375,7 +375,9 @@ function readLines(call: NativeCall, text: string): Generator<string> {
   return readerLines(call.frame.runtime.io.textReader(text));
 }
 
+/** The lines a reader reads, skipping a byte order mark at its start when it first reads, as .NET's readers do. */
 function* readerLines(reader: TextReader): Generator<string> {
+  if (reader.position === 0 && reader.text.startsWith(BYTE_ORDER_MARK)) reader.position = 1;
   for (let line = reader.readLine(); line !== undefined; line = reader.readLine()) yield line;
 }
 
@@ -575,19 +577,17 @@ export function moveFile(call: NativeCall, from: Value, to: Value, overwrite: bo
 }
 
 /**
- * How each enumeration of `ReadLines` or `ReadLinesAsync` reads the file's lines anew, as .NET's reader opens it
- * again; a file that cannot be read fails at the call, as .NET opens it there. Standard input is one stream, so its
- * lines are read only as an enumeration moves, each continuing where reading it has reached.
+ * How each enumeration of `ReadLines` or `ReadLinesAsync` reads lines as it moves, from a reader it opens anew, as
+ * .NET's does; a file that cannot be opened fails at the call, as .NET opens it there. Standard input is one stream,
+ * so the call reads nothing of it and each enumeration continues where reading it has reached.
  */
 function fileLines(call: NativeCall, args: unknown[]): () => Iterable<Value> {
   const path = pathArgument(args[0] as Value);
-  if (call.frame.runtime.io.files.resolveStreamPath(path) === 'stdin') {
-    encodingArgument(call, args, 1);
-    const { reader } = openFileReader(call, path);
-    return () => readerLines(reader);
-  }
-  readFile(call, args[0] as Value, args);
-  return () => readLines(call, readFile(call, args[0] as Value, args));
+  encodingArgument(call, args, 1);
+  const { io } = call.frame.runtime;
+  const isStdin = withFiles(call, () => io.files.resolveStreamPath(path) === 'stdin');
+  if (!isStdin) withFiles(call, () => io.files.openForReading(path));
+  return () => readerLines(isStdin ? io.stdin.reader : withFiles(call, () => io.openReader(path)));
 }
 
 defineNatives({
