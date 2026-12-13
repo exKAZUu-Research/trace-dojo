@@ -146,6 +146,13 @@ export function linkedSource(call: NativeCall, tokens: Value[]): CsObject {
   return linked;
 }
 
+/** Disposes a source, which then stops listening to the sources it was linked to. */
+export function disposeSource(source: CsObject): void {
+  const state = stateOf(source);
+  for (const unlink of state.parentLinks.splice(0)) unlink();
+  state.isDisposed = true;
+}
+
 /** The exception that `ThrowIfCancellationRequested` throws, which names the token's source. */
 export function canceledException(runtime: Runtime, source: CsObject | undefined): CsThrow {
   const exception = runtime.createException('System.OperationCanceledException', undefined);
@@ -167,10 +174,9 @@ defineNatives({
     cancel(call, receiver as CsObject);
   },
 
-  [`${SOURCE}.Dispose`]: (call, receiver) => {
-    const state = stateOf(receiver as CsObject);
-    for (const unlink of state.parentLinks.splice(0)) unlink();
-    state.isDisposed = true;
+  [`${SOURCE}.Dispose`]: (_call, receiver) => {
+    disposeSource(receiver as CsObject);
+    return;
   },
 
   [`${TOKEN}..ctor(bool)`]: (call, receiver, [canceled]) => {

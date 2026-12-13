@@ -422,14 +422,14 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     try {
       result = this.resumeBody(state.frame, state.steps as Steps<unknown>);
     } catch (error) {
-      state.status = 'after';
+      this.endAsyncIterator(state);
       const thrown = this.asThrow(error);
       if (!thrown) throw error;
       task.fault([thrown]);
       return;
     }
     if (result.done) {
-      state.status = 'after';
+      this.endAsyncIterator(state);
       task.complete(false);
       return;
     }
@@ -448,6 +448,13 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     });
   }
 
+  /** Ends an async iterator, releasing what it holds for its run. */
+  private endAsyncIterator(state: IteratorState): void {
+    state.status = 'after';
+    state.release?.();
+    state.release = undefined;
+  }
+
   /**
    * `DisposeAsync` of an async iterator: runs the finally blocks around the `yield return` it is suspended at, through
    * the awaits in them, and completes the returned task when they end.
@@ -455,7 +462,7 @@ export abstract class AsyncExecutor extends IteratorExecutor {
   disposeAsyncIterator(state: IteratorState): TaskState {
     const task = this.runtime.scheduler.newTask();
     if (state.status !== 'suspended' || !state.steps) {
-      if (state.status !== 'running') state.status = 'after';
+      if (state.status !== 'running') this.endAsyncIterator(state);
       task.complete(undefined);
       return task;
     }
@@ -475,14 +482,14 @@ export abstract class AsyncExecutor extends IteratorExecutor {
     try {
       result = step();
     } catch (error) {
-      state.status = 'after';
+      this.endAsyncIterator(state);
       const thrown = this.asThrow(error);
       if (!thrown) throw error;
       task.fault([thrown]);
       return;
     }
     if (result.done) {
-      state.status = 'after';
+      this.endAsyncIterator(state);
       task.complete(undefined);
       return;
     }

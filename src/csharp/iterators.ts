@@ -53,6 +53,8 @@ export interface IteratorState {
   isTaken: boolean;
   /** For an async iterator, the task of the `MoveNextAsync` whose body is suspended at an `await`. */
   pendingMove?: TaskState;
+  /** For an async iterator, what to release when it ends, as the source linking its two tokens. */
+  release?: () => void;
 }
 
 /**

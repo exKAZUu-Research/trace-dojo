@@ -3,7 +3,7 @@ import { defineNatives, type NativeCall } from '../natives';
 import { taskObject } from '../tasks';
 import { type MethodSymbol, type NamedType, type Type } from '../types';
 import { Cell, CsObject, CsStruct, type Value } from '../values';
-import { isCanceled, linkedSource, tokenOf, tokenSource } from './nativesCancellation';
+import { disposeSource, isCanceled, linkedSource, tokenOf, tokenSource } from './nativesCancellation';
 import { valueTaskObject } from './nativesTasks';
 import { callImplementation, evaluatorOf, failNull, libraryType, nullReference } from './support';
 
@@ -142,6 +142,8 @@ export function passEnumeratorToken(call: NativeCall, state: IteratorState, toke
   const own = tokenSource((slot instanceof Cell ? slot.value : slot) as Value);
   if (own === given) return;
   const source = own === undefined ? given : linkedSource(call, [tokenOf(call, own), token]);
+  // The compiler's enumerator disposes the source it links when the iterator ends.
+  if (source !== given) state.release = () => disposeSource(source);
   const value = tokenOf(call, source as CsObject);
   if (slot instanceof Cell) slot.value = value;
   else state.frame.slots[local.slot] = value;
