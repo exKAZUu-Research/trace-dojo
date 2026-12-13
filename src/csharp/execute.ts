@@ -37,7 +37,7 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
     } finally {
       runtime.frames.pop();
     }
-    finalTurtles = runtime.world.turtleTraces();
+    if (runtime.canCollectTurtles()) finalTurtles = runtime.world.turtleTraces();
   };
   meterStructs((fieldCount) => runtime.meterStructFields(fieldCount));
   let uncaughtException: string | undefined;
