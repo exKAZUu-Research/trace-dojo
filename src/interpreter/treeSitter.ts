@@ -160,7 +160,7 @@ export function commentTokens(parser: LanguageParser, source: string): { index: 
 }
 
 /** Converting, compiling, and running recurse into nested constructs, so deeper nesting would exhaust the stack. */
-const MAX_NESTING_DEPTH = 300;
+export const MAX_NESTING_DEPTH = 300;
 
 export const NESTING_TOO_DEEP = '括弧やブロックなどの入れ子が深すぎます。';
 
