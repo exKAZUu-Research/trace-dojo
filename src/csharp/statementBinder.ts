@@ -1823,7 +1823,10 @@ export abstract class StatementBinder extends PatternBinder {
   bindRefTarget(operand: Expression, isReadonly: boolean, context: BindContext, use: RefTargetUse): BoundLValue {
     const bound = this.toValue(this.bindExpression(operand, context), operand);
     const isVariable = isReferable(bound);
-    if (bound.type.kind === 'error') return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
+    // A typeless expression, such as `[0]`, `new()`, or `default`, has had no error, as only converting it reports one,
+    // so it is reported below as the value it is.
+    if (bound.type.kind === 'error' && bound.kind !== 'unbound')
+      return { kind: 'discard', type: ERROR_TYPE, row: operand.row };
     // A struct's `this` is a variable of its member, which no reference returns; a class's is a value, and so is a
     // readonly struct's outside its constructors, which only a `ref readonly` refers to.
     if (bound.kind === 'this') {
