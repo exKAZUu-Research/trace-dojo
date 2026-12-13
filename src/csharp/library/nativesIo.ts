@@ -76,8 +76,12 @@ class StringWriterState implements WriterState, NativeState {
   }
 
   write(text: string, call: NativeCall): void {
-    if (this.builder) appendToBuilder(call, this.builder, text);
-    else this.ownText += text;
+    if (this.builder) {
+      appendToBuilder(call, this.builder, text);
+      return;
+    }
+    call.frame.runtime.allocateString(this.ownText.length + text.length, text.length);
+    this.ownText += text;
   }
 
   flush(): void {}
