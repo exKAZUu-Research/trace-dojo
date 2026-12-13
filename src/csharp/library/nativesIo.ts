@@ -63,38 +63,25 @@ class ConsoleWriter implements WriterState {
   flush(): void {}
 }
 
+/** A StringWriter, which writes into the StringBuilder it holds, as .NET's does. */
 class StringWriterState implements WriterState, NativeState {
   readonly name = 'StringWriter';
   isClosed = false;
-  private ownText = '';
-  /**
-   * The StringBuilder that `GetStringBuilder` gave, which holds the text from then on, as .NET's writer writes into
-   * one; it is made only then, so that a writer whose builder the program never sees stays a plain text.
-   */
-  private builder: CsObject | undefined;
+
+  constructor(readonly builder: CsObject) {}
 
   get text(): string {
-    return this.builder ? builderText(this.builder) : this.ownText;
+    return builderText(this.builder);
   }
 
   write(text: string, call: NativeCall): void {
-    if (this.builder) {
-      appendToBuilder(call, this.builder, text);
-      return;
-    }
-    call.frame.runtime.allocateString(this.ownText.length + text.length, text.length);
-    this.ownText += text;
+    appendToBuilder(call, this.builder, text);
   }
 
   flush(): void {}
 
-  builderOf(call: NativeCall): CsObject {
-    this.builder ??= newStringBuilder(call, this.ownText);
-    return this.builder;
-  }
-
   references(): Value[] {
-    return this.builder ? [this.builder] : [];
+    return [this.builder];
   }
 }
 
@@ -428,12 +415,12 @@ defineNatives({
     writer.autoFlush = value as boolean;
     if (writer.autoFlush) writer.flush(call, false);
   },
-  'System.IO.StringWriter..ctor': (_call, receiver) => {
-    (receiver as CsObject).native = new StringWriterState();
+  'System.IO.StringWriter..ctor': (call, receiver) => {
+    (receiver as CsObject).native = new StringWriterState(newStringBuilder(call, ''));
   },
   'System.IO.StringWriter.ToString': (_call, receiver) => ((receiver as CsObject).native as StringWriterState).text,
-  'System.IO.StringWriter.GetStringBuilder': (call, receiver) =>
-    ((receiver as CsObject).native as StringWriterState).builderOf(call),
+  'System.IO.StringWriter.GetStringBuilder': (_call, receiver) =>
+    ((receiver as CsObject).native as StringWriterState).builder,
 
   'System.IO.TextReader.ReadLine': (call, receiver) => readLineOf(readerOf(call, receiver).reader),
   'System.IO.TextReader.Read': (call, receiver) => readCharOf(readerOf(call, receiver).reader),
