@@ -1,5 +1,6 @@
 import { Heap } from 'heap-js';
 
+import { CompileError } from '../interpreter/diagnostics';
 import { CsThrow, type ExceptionState, ProgramExit, type Runtime } from './runtime';
 import type { NamedType } from './types';
 import { CsObject, type Value } from './values';
@@ -23,10 +24,12 @@ export class MainEndedError extends Error {}
 
 /**
  * Whether an error ends the process, skipping the finally blocks it passes, as `Environment.Exit` does, or as a
- * deadlock does, whose blocked thread never leaves its wait.
+ * deadlock does, whose blocked thread never leaves its wait; a rejection of unsupported input does too, so that no
+ * cleanup of the program can replace it.
  */
 export function endsProcess(error: unknown): boolean {
   return (
+    error instanceof CompileError ||
     error instanceof ProgramExit ||
     error instanceof UnhandledAsyncException ||
     error instanceof MainEndedError ||
