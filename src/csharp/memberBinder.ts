@@ -1428,7 +1428,8 @@ export abstract class MemberBinder extends CallBinder {
       this.toValue(target, node.target);
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    if (target.type.kind === 'error') return this.failedAccess(target, node);
+    // A typeless expression (a lambda, an anonymous method, `[...]`, `new()`, `default`) has no error reported yet.
+    if (target.type.kind === 'error' && target.kind !== 'unbound') return this.failedAccess(target, node);
     this.checkReadable(target, node.target, context);
     const invoke = this.delegateInvokeOf(target.type);
     if (!invoke) {
