@@ -401,22 +401,13 @@ function joinQuery(
     ? [inners, innerKeyOf, outers, outerKeyOf]
     : [outers, outerKeyOf, inners, innerKeyOf];
   return query(call, call.typeArgs[3], name, [outer, inner], function* () {
-    const keyType = call.typeArgs[2];
-    const equality = equalityOf(call, comparer, keyType);
     // .NET reads the other sequence only once the driving one has an element.
-    let groupsByHash: Map<number, { key: Value; elements: Value[] }[]> | undefined;
+    let index: GroupIndex | undefined;
     for (const item of driving) {
-      groupsByHash ??= Map.groupBy(
-        groupsOf(call, looked, lookedKeyOf, (element) => element, comparer, keyType).filter(
-          (group) => group.key !== undefined
-        ),
-        (group) => equality.hash(group.key)
-      );
+      index ??= groupIndexOf(call, looked, lookedKeyOf, (element) => element, comparer, call.typeArgs[2]);
       const key = drivingKeyOf(item);
-      const group =
-        key === undefined
-          ? undefined
-          : groupsByHash.get(equality.hash(key))?.find((candidate) => equality.equals(candidate.key, key));
+      // A null key matches no element, not even one with a null key.
+      const group = key === undefined ? undefined : index.groupOf(key);
       yield* results(item, group?.elements, resultOf);
     }
   });
@@ -705,29 +696,65 @@ function groupsOf(
   elementOf: (value: Value) => Value,
   comparer: Value,
   keyType: Type | undefined = call.typeArgs[1]
-): { key: Value; elements: Value[] }[] {
-  const equality = equalityOf(call, comparer, keyType);
-  const groups: { key: Value; elements: Value[] }[] = [];
-  const index = new Map<number, { key: Value; elements: Value[] }[]>();
+): Group[] {
+  return groupIndexOf(call, items, keyOf, elementOf, comparer, keyType).groups;
+}
+
+/** The groups of `groupsOf` with the hash index that found each key's group, which a lookup keeps to find keys by. */
+function groupIndexOf(
+  call: NativeCall,
+  items: Iterable<Value>,
+  keyOf: (value: Value) => Value,
+  elementOf: (value: Value) => Value,
+  comparer: Value,
+  keyType: Type | undefined
+): GroupIndex {
+  const index = new GroupIndex(equalityOf(call, comparer, keyType));
   for (const item of items) {
     const key = keyOf(item);
-    const hash = key === undefined ? 0 : equality.hash(key);
-    const bucket = index.get(hash) ?? [];
-    let group = bucket.find((candidate) =>
-      candidate.key === undefined ? key === undefined : key !== undefined && equality.equals(candidate.key, key)
-    );
+    let group = index.groupOf(key);
     if (!group) {
       call.frame.runtime.retainSlots(1, [key]);
-      group = { key, elements: [] };
-      bucket.push(group);
-      index.set(hash, bucket);
-      groups.push(group);
+      group = index.add(key);
     }
     const element = elementOf(item);
     call.frame.runtime.retainSlots(1, [element]);
     group.elements.push(element);
   }
-  return groups;
+  return index;
+}
+
+interface Group {
+  key: Value;
+  elements: Value[];
+}
+
+/** Groups in the order their keys were added, found by a key comparer's hash and equality; a null key has its own. */
+class GroupIndex {
+  readonly groups: Group[] = [];
+  private readonly buckets = new Map<number, Group[]>();
+
+  constructor(private readonly equality: Equality) {}
+
+  groupOf(key: Value): Group | undefined {
+    return this.buckets
+      .get(this.hashOf(key))
+      ?.find((group) =>
+        group.key === undefined ? key === undefined : key !== undefined && this.equality.equals(group.key, key)
+      );
+  }
+
+  add(key: Value): Group {
+    const group = { key, elements: [] };
+    const hash = this.hashOf(key);
+    this.buckets.set(hash, [...(this.buckets.get(hash) ?? []), group]);
+    this.groups.push(group);
+    return group;
+  }
+
+  private hashOf(key: Value): number {
+    return key === undefined ? 0 : this.equality.hash(key);
+  }
 }
 
 function grouping(
@@ -1146,15 +1173,10 @@ const linq: Record<string, NativeMethod> = {
     const { items, keyOf, elementOf, comparer } = groupingArguments(call, args as Value[]);
     const [sourceType, keyType] = call.typeArgs;
     const elementType = call.typeArgs[2] ?? sourceType;
-    const groups = groupsOf(call, source(call, items), keyOf, elementOf, comparer);
+    const index = groupIndexOf(call, source(call, items), keyOf, elementOf, comparer, keyType);
     const lookup = new CsObject(libraryType(call, 'System.Linq.Internal.Lookup', [keyType, elementType]), []);
-    lookup.native = new LookupState(
-      groups.map((group) => grouping(call, keyType, elementType, group)),
-      groups,
-      keyType,
-      elementType,
-      comparer
-    );
+    const groupings = new Map(index.groups.map((group) => [group, grouping(call, keyType, elementType, group)]));
+    lookup.native = new LookupState(groupings, index, keyType, elementType, comparer);
     return lookup;
   },
   [`${ENUMERABLE}.GroupJoin`]: (call, _receiver, args) =>
@@ -1551,30 +1573,23 @@ function setOperationBy(
   );
 }
 
-/** The index of a lookup's group of a key, where a null key has its own group. */
-function groupIndexOf(call: NativeCall, state: LookupState, key: Value): number {
-  const equality = equalityOf(call, state.comparer, state.keyType);
-  return state.groups.findIndex((group) =>
-    group.key === undefined ? key === undefined : key !== undefined && equality.equals(group.key, key)
-  );
-}
-
 class LookupState implements NativeState {
   constructor(
-    readonly groupings: CsObject[],
-    readonly groups: { key: Value; elements: Value[] }[],
+    /** Each group's grouping object, in the order the groups were made. */
+    readonly groupings: Map<Group, CsObject>,
+    /** The groups by key, as the lookup's comparer found them, which its indexer and Contains find keys by. */
+    readonly index: GroupIndex,
     readonly keyType: Type,
     readonly elementType: Type,
-    /** The key comparer that the lookup was made with, which its indexer and Contains find keys by. */
     readonly comparer: Value
   ) {}
 
   enumerate(): Iterable<Value> {
-    return this.groupings;
+    return this.groupings.values();
   }
 
   references(): Value[] {
-    return [...this.groupings, this.comparer];
+    return [...this.groupings.values(), this.comparer];
   }
 }
 
@@ -1606,15 +1621,14 @@ defineNatives({
     return enumerator;
   },
   'System.Linq.Internal.Lookup`2.get_Count': (_call, receiver) =>
-    ((receiver as CsObject).native as LookupState).groupings.length,
+    ((receiver as CsObject).native as LookupState).groupings.size,
   'System.Linq.Internal.Lookup`2.get_Item': (call, receiver, [key]) => {
     const state = (receiver as CsObject).native as LookupState;
-    const index = groupIndexOf(call, state, key as Value);
-    if (index === -1) return newArray(call, state.elementType, []);
-    return state.groupings[index];
+    const group = state.index.groupOf(key as Value);
+    return group ? state.groupings.get(group) : newArray(call, state.elementType, []);
   },
-  'System.Linq.Internal.Lookup`2.Contains': (call, receiver, [key]) =>
-    groupIndexOf(call, (receiver as CsObject).native as LookupState, key as Value) !== -1,
+  'System.Linq.Internal.Lookup`2.Contains': (_call, receiver, [key]) =>
+    ((receiver as CsObject).native as LookupState).index.groupOf(key as Value) !== undefined,
   'System.Linq.Internal.Lookup`2.GetEnumerator': (call, receiver) => {
     const state = (receiver as CsObject).native as LookupState;
     const enumerator = new CsObject(
@@ -1623,7 +1637,7 @@ defineNatives({
       ]),
       []
     );
-    enumerator.native = new LibraryEnumerator(state.groupings[Symbol.iterator](), [receiver]);
+    enumerator.native = new LibraryEnumerator(state.groupings.values(), [receiver]);
     return enumerator;
   },
 });
