@@ -268,7 +268,6 @@ export class TaskScheduler {
     }
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Runs ready work, else reports each way waiting cannot go on (buried wait, main ended, deadlock), else advances to the earliest timer.
   private runWaiting(isDone: () => boolean): void {
     while (!isDone()) {
       this.spend();
