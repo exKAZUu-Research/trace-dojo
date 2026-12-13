@@ -56,8 +56,12 @@ export function runNative(
     const drivingRow = frame.method?.owner.isLibrary ? undefined : call.row;
     return frame.runtime.drivenFrom(drivingRow, () => native(call, receiver, args));
   } catch (error) {
-    if (error instanceof UnavailableHere)
+    if (error instanceof UnavailableHere) {
+      // Ending the process here, before the library's own cleanup that the error passes, keeps that cleanup from
+      // running the program, as the statements that see a rejection do.
+      frame.runtime.isExiting = true;
       throw new CompileError([{ row: call.row ?? frame.statementRow, message: error.message }]);
+    }
     throw error;
   } finally {
     frame.temporaries.length = start;
