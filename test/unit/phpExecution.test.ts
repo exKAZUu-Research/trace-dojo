@@ -2101,8 +2101,8 @@ const liveObjectProgram = (liveCount: number): string =>
 test('temporary releases stay bounded with a large live object collection', () => {
   // The interpreter's clock counts this process's CPU time, which time spent descheduled on a busy host does not
   // advance, and the same releases without live objects set the deadline, as runners differ in speed: the live objects
-  // make the run at most about twice as slow, while scanning them on each release, even by a set lookup apiece, makes
-  // it over 16 times as slow. The test's own timeout is in wall time, so it allows for both runs on a busy host.
+  // make the run up to 1.5 times as slow, while scanning them on each release, even by an array lookup apiece, makes it
+  // over 5 times as slow. The test's own timeout is in wall time, so it allows for both runs on a busy host.
   vi.spyOn(performance, 'now').mockImplementation(() => {
     const { user, system } = process.cpuUsage();
     return (user + system) / 1000;
@@ -2112,7 +2112,7 @@ test('temporary releases stay bounded with a large live object collection', () =
     LIMITS.maxMilliseconds = 25_000;
     const start = performance.now();
     expect(run(liveObjectProgram(0))).toMatchObject({ kind: 'executed', stdout: '0' });
-    LIMITS.maxMilliseconds = 6 * (performance.now() - start);
+    LIMITS.maxMilliseconds = 3 * (performance.now() - start);
     expect(run(liveObjectProgram(10_000))).toMatchObject({ kind: 'executed', stdout: '10000' });
   } finally {
     LIMITS.maxMilliseconds = maxMilliseconds;
