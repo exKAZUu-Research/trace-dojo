@@ -1,8 +1,8 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { type CsObject, type CsString, stringText, type Value } from '../values';
 import {
-  allMatches,
   type CompiledPattern,
+  countMatches,
   groupOf,
   inputOf,
   listOf,
@@ -48,7 +48,7 @@ function collectionPattern(collection: Value): CompiledPattern | undefined {
 }
 
 const count = (call: NativeCall, compiled: CompiledPattern, input: Value): number =>
-  allMatches(call, compiled, inputOf(input)).length;
+  countMatches(call, compiled, inputOf(input));
 
 defineNatives({
   [`${REGEX}.get_CacheSize`]: (call) => cacheSizes.get(call.frame.runtime) ?? DEFAULT_CACHE_SIZE,

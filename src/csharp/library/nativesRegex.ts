@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- The nativesRegex module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
-import { type CompiledRegExp, compileRegExp, execRegExp } from '../../interpreter/regexEngine';
+import { type CompiledRegExp, compileRegExp, execRegExp, type RegExpMatchResult } from '../../interpreter/regexEngine';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import type { NativeState } from '../runtime';
@@ -522,11 +522,7 @@ const STEPS_PER_OPERATION = 8;
 
 function findMatch(call: NativeCall, compiled: CompiledPattern, source: string | CsString, start: number): CsObject {
   const input = stringText(source);
-  let steps = 0;
-  // A step of the matcher costs little next to an operation of the program.
-  const found = execRegExp(compiled.matcher, input, start, false, () => {
-    if (++steps % STEPS_PER_OPERATION === 0) call.frame.runtime.spend();
-  });
+  const found = execAt(call, compiled, input, start);
   if (!found) return emptyMatch(call);
   // A match keeps its groups for as long as the program holds it, so they are charged as an allocation.
   call.frame.runtime.allocateSlots(compiled.names.length);
@@ -543,11 +539,37 @@ function findMatch(call: NativeCall, compiled: CompiledPattern, source: string |
       whole: span?.[0] === 0 && span[1] === input.length ? source : undefined,
     };
   }
-  const whole = groups[0];
-  const nextStart = whole.length === 0 ? whole.index + 1 : whole.index + whole.length;
   const match = new CsObject(libraryType(call, `${NAMESPACE}.Match`), []);
-  match.native = new MatchState(whole, groups, compiled, source, nextStart);
+  match.native = new MatchState(groups[0], groups, compiled, source, nextStart(found));
   return match;
+}
+
+/** The first match at or after `start`, its matcher's steps charged to the program. */
+function execAt(
+  call: NativeCall,
+  compiled: CompiledPattern,
+  input: string,
+  start: number
+): RegExpMatchResult | undefined {
+  let steps = 0;
+  // A step of the matcher costs little next to an operation of the program.
+  return execRegExp(compiled.matcher, input, start, false, () => {
+    if (++steps % STEPS_PER_OPERATION === 0) call.frame.runtime.spend();
+  });
+}
+
+/** Where the search for the next match starts: past an empty match by one character, as .NET does. */
+function nextStart({ spans: [[index, end]] }: RegExpMatchResult): number {
+  return end === index ? index + 1 : end;
+}
+
+/** The number of matches `allMatches` would give, found without making them. */
+export function countMatches(call: NativeCall, compiled: CompiledPattern, source: string | CsString): number {
+  const input = stringText(source);
+  let count = 0;
+  for (let found = execAt(call, compiled, input, 0); found; found = execAt(call, compiled, input, nextStart(found)))
+    count++;
+  return count;
 }
 
 function emptyMatch(call: NativeCall): CsObject {
