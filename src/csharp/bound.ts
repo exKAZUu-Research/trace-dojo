@@ -429,14 +429,6 @@ export type BoundPattern =
  */
 export type PatternMember = FieldSymbol | PropertySymbol | { read: BoundExpression };
 
-/** A label that `goto` statements jump to. */
-export class LabelSymbol {
-  constructor(
-    readonly name: string,
-    readonly row: number
-  ) {}
-}
-
 /** How a statement records its step in a trace. */
 export type StepKind =
   /** It records a step when it completes. */
@@ -557,12 +549,6 @@ export type BoundStatement =
     } & StatementBase)
   | ({ kind: 'throw'; value: BoundExpression | undefined } & StatementBase)
   | ({ kind: 'try'; body: BoundBlock; catches: BoundCatch[]; finally: BoundBlock | undefined } & StatementBase)
-  | ({ kind: 'labeled'; label: LabelSymbol; statement: BoundStatement } & StatementBase)
-  /**
-   * A jump to a label, or with `goto case` and `goto default` to a section of the enclosing switch; undefined for a
-   * `goto case` whose label the switch lacks, which is reported and jumps nowhere.
-   */
-  | ({ kind: 'goto'; target: LabelSymbol | BoundSwitchSection | undefined } & StatementBase)
   | ({ kind: 'lock'; value: BoundExpression; body: BoundStatement } & StatementBase)
   | ({ kind: 'yieldReturn'; value: BoundExpression } & StatementBase)
   | ({ kind: 'yieldBreak' } & StatementBase)

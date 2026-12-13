@@ -1155,7 +1155,7 @@ export class Converter extends ExpressionConverter {
     }
   }
 
-  /** The statements beyond the ones learners write first: `checked`, `lock`, `goto`, labels, `using`, `yield`, `unsafe`. */
+  /** The statements beyond the ones learners write first: `checked`, `lock`, `using`, `yield`, `unsafe`. */
   private convertLessCommonStatement(node: Node): Statement {
     const position = positionOf(node);
     const parts = namedChildren(node);
@@ -1177,19 +1177,10 @@ export class Converter extends ExpressionConverter {
         };
       }
       case 'goto_statement': {
-        if (hasToken(node, 'case'))
-          return { kind: 'goto', target: { kind: 'case', value: this.convertExpression(parts[0]) }, ...position };
-        if (hasToken(node, 'default')) return { kind: 'goto', target: { kind: 'default' }, ...position };
-        return { kind: 'goto', target: { kind: 'label', name: identifierText(parts[0]) }, ...position };
+        return unsupported(node, '`goto` 文');
       }
       case 'labeled_statement': {
-        // A label may stand before a declaration in a block, whose scope the declaration's variables belong to.
-        return {
-          kind: 'labeled',
-          label: identifierText(parts[0]),
-          statement: this.convertStatement(parts[1]),
-          ...position,
-        };
+        return unsupported(node, 'ラベル付きの文');
       }
       case 'using_statement': {
         return this.convertUsingStatement(node);

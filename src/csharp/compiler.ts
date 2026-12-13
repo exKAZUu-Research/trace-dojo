@@ -1009,7 +1009,6 @@ export class Compiler extends AttributeBinder {
           'CS0177',
           `out パラメーター '${local.name}' はコントロールが現在のメソッドを抜ける前に割り当てられる必要があります`
         ),
-      unsettledLabels: (row) => this.unsupported(row, '前へ戻る goto の長い連鎖'),
     });
     const parameters = method.locals.filter((local) => local.isParameter && local.owner === method);
     // An iterator ends by falling off its body, which returns no value, and an async function returns what its task
@@ -1263,10 +1262,6 @@ function markCapturedLocals(block: BoundBlock): void {
       case 'lock':
       case 'using': {
         visit(statement.body);
-        break;
-      }
-      case 'labeled': {
-        visit(statement.statement);
         break;
       }
       case 'for': {

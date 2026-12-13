@@ -1,5 +1,4 @@
 import type { TypeContext } from './binderBase';
-import type { BoundStatement, LabelSymbol } from './bound';
 import { type LocalSymbol, type MethodSymbol, type NamedType, type Type } from './types';
 
 /**
@@ -94,8 +93,6 @@ export class FunctionScope {
   catchDepth = 0;
   /** How many finally blocks enclose the statement being bound, which control may not leave. */
   finallyDepth = 0;
-  /** The scope around each finally block being bound, innermost last, which a `goto` out of the block leaves. */
-  readonly finallyScopes: LocalScope[] = [];
   /** How many unsafe blocks enclose the statement being bound, where `yield return` may not stand. */
   unsafeBlockDepth = 0;
   /** How many lock statements enclose the statement being bound, where `await` may not stand. */
@@ -110,8 +107,6 @@ export class FunctionScope {
   isAnonymousMethod = false;
   /** For an iterator, the type of the values its `yield return` statements produce. */
   iteratorElementType: Type | undefined;
-  /** The switch statements around the statement being bound, innermost last, which `goto case` jumps within. */
-  readonly switches: PendingSwitch[] = [];
 
   // code-gauge-allow functionParameterCount -- The values that the operation needs, which share no object.
   constructor(
@@ -142,14 +137,6 @@ export class FunctionScope {
   }
 }
 
-/** A switch statement being bound, with the `goto case` and `goto default` statements to aim once its sections exist. */
-export interface PendingSwitch {
-  governingType: Type;
-  /** How many finally blocks the switch is in, which a `goto case` stays in. */
-  finallyDepth: number;
-  gotos: { statement: Extract<BoundStatement, { kind: 'goto' }>; value: unknown; row: number; text: string }[];
-}
-
 /** A block's names: its locals and local functions, and the names declared later in it, which may not be used yet. */
 export class LocalScope {
   readonly variables: Map<string, LocalSymbol> = new ScopeMap<string, LocalSymbol>();
@@ -157,8 +144,6 @@ export class LocalScope {
   /** The names a block declares anywhere in it, which hide outer names from its start. */
   readonly declaredLater: Set<string> = new ScopeSet<string>();
   readonly locals: LocalSymbol[] = new ScopeList<LocalSymbol>();
-  /** The labels of the block's statements, which `goto` in the block and the blocks inside it may jump to. */
-  readonly labels: Map<string, LabelSymbol> = new ScopeMap<string, LabelSymbol>();
 
   constructor(
     readonly parent: LocalScope | undefined,

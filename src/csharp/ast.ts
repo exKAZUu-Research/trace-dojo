@@ -436,8 +436,6 @@ export type Statement =
   | ({ kind: 'try'; body: Block; catches: CatchClause[]; finally: Block | undefined } & Position)
   | ({ kind: 'checked'; isChecked: boolean; body: Block } & Position)
   | ({ kind: 'lock'; value: Expression; body: Statement } & Position)
-  | ({ kind: 'goto'; target: GotoTarget } & Position)
-  | ({ kind: 'labeled'; label: string; statement: Statement } & Position)
   /** `yield return value;`, or `yield break;` without a value. */
   | ({ kind: 'yield'; value: Expression | undefined } & Position)
   | ({
@@ -450,8 +448,6 @@ export type Statement =
       isAwait: boolean;
       awaitsUnsafely?: true;
     } & Position);
-
-export type GotoTarget = { kind: 'label'; name: string } | { kind: 'case'; value: Expression } | { kind: 'default' };
 
 export interface TypeParameterDeclaration extends Position, Attributed {
   name: string;

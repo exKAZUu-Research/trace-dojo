@@ -24,7 +24,6 @@ import type {
   ForeachKind,
   StepKind,
 } from './bound';
-import { LabelSymbol } from './bound';
 import { isEnum } from './conversions';
 import type { BindContext } from './convertBinder';
 import { constantText } from './convertBinder';
@@ -37,7 +36,7 @@ import { operandsOf } from './operands';
 import { PatternBinder } from './patternBinder';
 import type { Space } from './patternSpace';
 import { TRANSPARENT_PREFIX } from './queries';
-import { depthOf, FunctionScope, LocalScope, type PendingSwitch } from './scopes';
+import { depthOf, FunctionScope, LocalScope } from './scopes';
 // code-gauge-allow-file fileNcss -- The statementBinder module keeps one stage of the C# interpreter together.
 import { anyStatement, isStatementSyntax } from './statementSearch';
 import {
@@ -713,33 +712,9 @@ export abstract class StatementBinder extends PatternBinder {
 
   /** Makes a block's names known from its start: local functions to call, and locals that may not be used before their declarations. */
   protected predeclare(statements: Statement[], context: BindContext): void {
-    this.declareLabels(statements, context.scope);
-    this.predeclareNames(statements, context);
-  }
-
-  /** Makes a block's local functions and later-declared locals known from its start, as `predeclare` does. */
-  private predeclareNames(statements: Statement[], context: BindContext): void {
     for (const statement of statements) {
       for (const name of namesDeclaredInBlock(statement)) context.scope.declaredLater.add(name);
       if (statement.kind === 'localFunction') this.declareLocalFunction(statement.declaration, context);
-    }
-  }
-
-  /** Declares the labels of a block's statements, reporting one that the block or an enclosing block already has. */
-  private declareLabels(statements: Statement[], scope: LocalScope): void {
-    for (const statement of statements) {
-      for (const labeled of labeledChain(statement)) {
-        const { label } = labeled;
-        const duplicate = [...scope.chain()].some((outer) => outer.owner === scope.owner && outer.labels.has(label));
-        if (duplicate && scope.labels.has(label)) this.error(labeled, 'CS0140', `ラベル '${label}' が重複しています`);
-        else if (duplicate)
-          this.error(
-            labeled,
-            'CS0158',
-            `スコープ内に、ラベル '${label}' と同じ名前のラベルが存在しますが、無視されます`
-          );
-        else scope.labels.set(label, new LabelSymbol(label, labeled.row));
-      }
     }
   }
 
@@ -754,8 +729,6 @@ export abstract class StatementBinder extends PatternBinder {
       Statement,
       { kind: 'localDeclaration' }
     >;
-    // A label of the declaration is before it, where a goto from after it may not jump back to (CS8649).
-    this.reportGotosAcrossUsing(statements.slice(0, index + 1), statements.slice(index + 1));
     const before = statements.slice(0, index).map((statement) => this.bindStatement(statement, context));
     const isAwait = declaration.using === 'await using';
     if (isAwait) this.checkAsyncContext(declaration, context.fn);
@@ -776,36 +749,7 @@ export abstract class StatementBinder extends PatternBinder {
       step: 'none',
     };
     const disposing = this.nestUsings(resources, body, isAwait);
-    const labels = labeledChain(statements[index] as Statement);
-    if (labels.length === 0) return [...before, ...disposing];
-    const block: BoundStatement = {
-      kind: 'block',
-      statements: disposing,
-      capturedLocals: [],
-      locals: [],
-      row: declaration.row,
-      step: 'none',
-    };
-    let labeled: BoundStatement = block;
-    for (const { label, row } of labels.toReversed()) {
-      const symbol = (this.findLabel(label, context) as { label: LabelSymbol }).label;
-      labeled = { kind: 'labeled', label: symbol, statement: labeled, row, step: 'none' };
-    }
-    return [...before, labeled];
-  }
-
-  /**
-   * A `goto` may not jump over a using declaration of its block: from before it to a label after it (CS8648), or from
-   * after it back to a label before it (CS8649).
-   */
-  private reportGotosAcrossUsing(before: Statement[], after: Statement[]): void {
-    const [earlier, later] = [labelsOf(before), labelsOf(after)];
-    for (const jump of gotosIn(before))
-      if (later.has(jump.label))
-        this.error(jump.position, 'CS8648', 'goto は using 宣言より後の位置にはジャンプできません。');
-    for (const jump of gotosIn(after))
-      if (earlier.has(jump.label))
-        this.error(jump.position, 'CS8649', 'goto は同じブロック内の using 宣言より前の位置にはジャンプできません。');
+    return [...before, ...disposing];
   }
 
   private bindUsingStatement(statement: Extract<Statement, { kind: 'using' }>, context: BindContext): BoundStatement {
@@ -1055,29 +999,12 @@ export abstract class StatementBinder extends PatternBinder {
     }
   }
 
-  /** The statements beyond the ones learners write first: labels, `goto`, `lock`, `checked`, `using`, `yield`, `unsafe`. */
+  /** The statements beyond the ones learners write first: `lock`, `checked`, `using`, `yield`, `unsafe`, `fixed`. */
   private bindLessCommonStatement(
-    statement: Extract<
-      Statement,
-      { kind: 'labeled' | 'goto' | 'lock' | 'checked' | 'using' | 'yield' | 'unsafe' | 'fixed' }
-    >,
+    statement: Extract<Statement, { kind: 'lock' | 'checked' | 'using' | 'yield' | 'unsafe' | 'fixed' }>,
     context: BindContext
   ): BoundStatement {
-    const { row } = statement;
     switch (statement.kind) {
-      case 'labeled': {
-        const label = (this.findLabel(statement.label, context) as { label: LabelSymbol }).label;
-        return {
-          kind: 'labeled',
-          label,
-          statement: this.bindStatement(statement.statement, context),
-          row,
-          step: 'none',
-        };
-      }
-      case 'goto': {
-        return this.bindGoto(statement, context);
-      }
       case 'lock': {
         return this.bindLock(statement, context);
       }
@@ -1434,79 +1361,6 @@ export abstract class StatementBinder extends PatternBinder {
     if (name === 'System.Collections.IEnumerable') return { elementType: this.objectType, isEnumerable: true };
     if (name === 'System.Collections.IEnumerator') return { elementType: this.objectType, isEnumerable: false };
     return undefined;
-  }
-
-  /** The label of a name that a `goto` in the context may jump to: one of its block's or an enclosing block's. */
-  private findLabel(name: string, context: BindContext): { label: LabelSymbol; scope: LocalScope } | undefined {
-    for (const scope of context.scope.chain()) {
-      if (scope.owner !== context.fn) return undefined;
-      const label = scope.labels.get(name);
-      if (label) return { label, scope };
-    }
-    return undefined;
-  }
-
-  /** Whether a label's scope is inside the innermost finally block being bound, which a `goto` to it stays in. */
-  private isInFinally(scope: LocalScope, context: BindContext): boolean {
-    const boundary = context.fn.finallyScopes.at(-1);
-    return boundary !== undefined && scope !== boundary && [...scope.chain()].includes(boundary);
-  }
-
-  // code-gauge-allow functionNcss -- Covers the three goto forms (label, `case`, `default`) with the errors each reports (CS0159, CS0157, CS0153, CS0150).
-  private bindGoto(statement: Extract<Statement, { kind: 'goto' }>, context: BindContext): BoundStatement {
-    const { row, target } = statement;
-    const missing = (text: string): BoundStatement => {
-      this.error(
-        target.kind === 'case' ? target.value : { row, column: statement.column + 5 },
-        'CS0159',
-        `goto ステートメントのスコープに '${text}' というラベルはありません`
-      );
-      return { kind: 'empty', row, step: 'none' };
-    };
-    const leavesFinally = (): void => {
-      this.error(statement, 'CS0157', 'コントロールが finally 句の本体から出られません');
-    };
-    if (target.kind === 'label') {
-      const found = this.findLabel(target.name, context);
-      if (!found) return missing(target.name);
-      if (context.fn.finallyDepth > 0 && !this.isInFinally(found.scope, context)) leavesFinally();
-      return { kind: 'goto', target: found.label, row, step: 'none' };
-    }
-    const pending = context.fn.switches.at(-1);
-    if (context.fn.finallyDepth > 0 && pending?.finallyDepth !== context.fn.finallyDepth) leavesFinally();
-    if (!pending) {
-      this.error(statement, 'CS0153', 'goto は switch ステートメント内でのみ有効です');
-      return { kind: 'empty', row, step: 'none' };
-    }
-    const bound: Extract<BoundStatement, { kind: 'goto' }> = { kind: 'goto', target: undefined, row, step: 'none' };
-    if (target.kind === 'default') {
-      pending.gotos.push({ statement: bound, value: undefined, row, text: 'default:' });
-      return bound;
-    }
-    const value = this.gotoCaseValue(target.value, pending.governingType, context);
-    if (value.kind !== 'constant') {
-      if (value.type.kind !== 'error') this.error(target.value, 'CS0150', '定数値が必要です');
-      return { kind: 'empty', row, step: 'none' };
-    }
-    pending.gotos.push({
-      statement: bound,
-      value: value.value,
-      row: target.value.row,
-      text: `case ${labelText(value.value, value.type)}:`,
-    });
-    return bound;
-  }
-
-  /**
-   * The value of `goto case`, converted to the switch's governing type, or, where that type has no constants (as
-   * `object` in a pattern switch), in its own type, which the case labels' constants match by value.
-   */
-  private gotoCaseValue(value: Expression, governingType: Type, context: BindContext): BoundExpression {
-    const underlying = nullableUnderlying(governingType) ?? governingType;
-    const special = specialOf(underlying);
-    if ((special && LITERAL_TYPES.has(special)) || (underlying.kind === 'named' && underlying.symbol.kind === 'enum'))
-      return this.bindAs(value, governingType, context);
-    return this.bindTypedValue(value, context);
   }
 
   private bindLock(statement: Extract<Statement, { kind: 'lock' }>, context: BindContext): BoundStatement {
@@ -2929,7 +2783,6 @@ export abstract class StatementBinder extends PatternBinder {
     return targets.length === 1 ? this.convert(value, targets[0], row) : value;
   }
 
-  // code-gauge-allow functionNcss -- Binds a switch's governing value, label scope, sections, and gotos, which share the pending switch state.
   private bindSwitch(statement: Extract<Statement, { kind: 'switch' }>, context: BindContext): BoundStatement {
     const value = this.governingValue(this.bindTypedValue(statement.value, context), statement.value.row);
     const scope = new LocalScope(context.scope, context.fn);
@@ -2937,19 +2790,15 @@ export abstract class StatementBinder extends PatternBinder {
     temporary.isHidden = true;
     context.fn.addLocal(temporary);
     const seen: SwitchLabelsSeen = { constants: [], hasDefault: false, handled: [] };
-    const pending: PendingSwitch = { governingType: value.type, gotos: [], finallyDepth: context.fn.finallyDepth };
     context.fn.breakDepth++;
-    context.fn.switches.push(pending);
     let sections: BoundSwitchSection[];
-    // Labels in a section belong to the switch block, which every section's `goto` may reach, a later one's included.
-    for (const section of statement.sections) this.declareLabels(section.statements, scope);
     try {
       sections = statement.sections.map((section) => {
         const sectionScope = new LocalScope(scope, context.fn);
         const sectionContext: BindContext = { scope: sectionScope, fn: context.fn };
         const labels = section.labels.map((label) => this.bindSwitchLabel(label, value, sectionContext, seen));
         const patternLocals = new Set(sectionScope.locals);
-        this.predeclareNames(section.statements, sectionContext);
+        this.predeclare(section.statements, sectionContext);
         this.reportSectionUsings(section.statements);
         const statements = this.bindStatements(section.statements, sectionContext);
         // The sections of a switch share one scope for the locals their statements declare (C# spec §13.8.3), while
@@ -2965,9 +2814,7 @@ export abstract class StatementBinder extends PatternBinder {
       });
     } finally {
       context.fn.breakDepth--;
-      context.fn.switches.pop();
     }
-    this.aimSwitchGotos(pending, sections);
     // Roslyn closes a switch without `default` whose unguarded patterns together match every value of its input.
     const isComplete =
       value.type.kind !== 'error' &&
@@ -2984,28 +2831,6 @@ export abstract class StatementBinder extends PatternBinder {
           'CS8647',
           'using 変数を switch セクションで直接使用することはできません (波かっこの使用をご検討ください)。'
         );
-      // Roslyn accepts a labeled one there but never disposes it, which this grader does not follow.
-      else if (statement.kind === 'labeled' && usingDeclarationIn(statement))
-        this.unsupported(statement, 'switch セクションでのラベル付きの using 宣言');
-    }
-  }
-
-  /** Points each `goto case` and `goto default` of a switch at the section with that label. */
-  private aimSwitchGotos(pending: PendingSwitch, sections: BoundSwitchSection[]): void {
-    for (const jump of pending.gotos) {
-      const target = sections.find((section) =>
-        section.labels.some((label) => {
-          if (label === 'default') return jump.value === undefined && jump.text === 'default:';
-          const constant = label.guard ? undefined : this.constantOfPattern(label.pattern);
-          return (
-            constant?.kind === 'constant' &&
-            jump.text !== 'default:' &&
-            constantKey(constant.value) === constantKey(jump.value)
-          );
-        })
-      );
-      if (target) jump.statement.target = target;
-      else this.error(jump.row, 'CS0159', `goto ステートメントのスコープに '${jump.text}' というラベルはありません`);
     }
   }
 
@@ -3185,7 +3010,6 @@ export abstract class StatementBinder extends PatternBinder {
     let finallyBlock: BoundBlock | undefined;
     if (statement.finally) {
       context.fn.finallyDepth++;
-      context.fn.finallyScopes.push(context.scope);
       const savedBreak = context.fn.breakDepth;
       const savedContinue = context.fn.continueDepth;
       context.fn.breakDepth = 0;
@@ -3194,7 +3018,6 @@ export abstract class StatementBinder extends PatternBinder {
         finallyBlock = this.bindBlock(statement.finally, context);
       } finally {
         context.fn.finallyDepth--;
-        context.fn.finallyScopes.pop();
         context.fn.breakDepth = savedBreak;
         context.fn.continueDepth = savedContinue;
       }
@@ -3459,9 +3282,6 @@ function namesDeclaredInBlock(statement: Statement): string[] {
       collectDesignatedNames(statement, names);
       break;
     }
-    case 'labeled': {
-      return namesDeclaredInBlock(statement.statement);
-    }
     case 'expression': {
       collectDesignatedNames(statement.expression, names);
       break;
@@ -3530,46 +3350,9 @@ function escapingLocalName(local: LocalSymbol): string {
   return local.isScoped && local.isParameter ? `scoped ${displayType(local.type)} ${local.name}` : local.name;
 }
 
-/** The labels of a block's own statements. */
-function labelsOf(statements: Statement[]): Set<string> {
-  return new Set(statements.flatMap((statement) => labeledChain(statement).map(({ label }) => label)));
-}
-
-/** The using declaration that a statement is, under any labels. */
+/** The using declaration that a statement is. */
 function usingDeclarationIn(statement: Statement): Extract<Statement, { kind: 'localDeclaration' }> | undefined {
-  const chain = labeledChain(statement);
-  const inner = chain.at(-1)?.statement ?? statement;
-  return inner.kind === 'localDeclaration' && inner.using ? inner : undefined;
-}
-
-/** The labeled statements a statement starts with, as `L: M: statement` declares both labels. */
-function labeledChain(statement: Statement): Extract<Statement, { kind: 'labeled' }>[] {
-  const chain: Extract<Statement, { kind: 'labeled' }>[] = [];
-  for (let current = statement; current.kind === 'labeled'; current = current.statement) chain.push(current);
-  return chain;
-}
-
-/** The `goto label` statements in statements and the statements they nest, outside lambdas and local functions. */
-function gotosIn(statements: Statement[]): { label: string; position: Position }[] {
-  const found: { label: string; position: Position }[] = [];
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) for (const item of node) visit(item);
-    else if (node && typeof node === 'object') visitNode(node as { kind?: string }, found, visit);
-  };
-  visit(statements);
-  return found;
-}
-
-function visitNode(
-  node: { kind?: string },
-  found: { label: string; position: Position }[],
-  visit: (node: unknown) => void
-): void {
-  if (node.kind === 'lambda' || node.kind === 'localFunction') return;
-  const jump = node as Partial<Extract<Statement, { kind: 'goto' }>>;
-  if (node.kind === 'goto' && jump.target?.kind === 'label')
-    found.push({ label: jump.target.name, position: jump as Position });
-  else if (node.kind !== 'goto') for (const value of Object.values(node)) visit(value);
+  return statement.kind === 'localDeclaration' && statement.using ? statement : undefined;
 }
 
 /** Whether a type governs a switch statement without a conversion: an integral, char, string, bool, or enum type, or a nullable one. */

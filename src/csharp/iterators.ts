@@ -1,4 +1,4 @@
-import type { BoundBlock, BoundExpression, BoundStatement, BoundSwitchSection, LabelSymbol } from './bound';
+import type { BoundBlock, BoundExpression, BoundStatement } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
 import { asRejection } from './natives';
 import { PendingException } from './numeric';
@@ -7,10 +7,8 @@ import { CsThrow, type Frame } from './runtime';
 import {
   BREAK,
   type Completion,
-  GotoCompletion,
   type Handler,
   headerStep,
-  labelIndexIn,
   loopOutcome,
   NEXT,
   StatementExecutor,
@@ -165,7 +163,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
           return yield* this.stepSteps(
             statement.row,
             statement.step,
-            this.runStatementSteps(statement.statements, frame, 0)
+            this.runStatementSteps(statement.statements, frame)
           );
         return yield* this.executeBlockSteps(statement, frame);
       }
@@ -199,9 +197,6 @@ export abstract class IteratorExecutor extends StatementExecutor {
       }
       case 'try': {
         return yield* this.trySteps(statement, frame);
-      }
-      case 'labeled': {
-        return yield* this.executeSteps(statement.statement, frame);
       }
       case 'lock': {
         if ((yield* this.valueSteps(statement.value, frame)) === undefined)
@@ -255,7 +250,7 @@ export abstract class IteratorExecutor extends StatementExecutor {
       frame,
       isBody ? [] : block.locals,
       block.capturedLocals,
-      this.runStatementSteps(block.statements, frame, 0)
+      this.runStatementSteps(block.statements, frame)
     );
   }
 
@@ -274,13 +269,10 @@ export abstract class IteratorExecutor extends StatementExecutor {
     }
   }
 
-  private *runStatementSteps(statements: BoundStatement[], frame: Frame, start: number): Steps<Completion> {
-    for (let index = start; index < statements.length; index++) {
-      const completion = yield* this.executeSteps(statements[index], frame);
-      if (completion === undefined) continue;
-      const target = completion instanceof GotoCompletion ? labelIndexIn(statements, completion.target) : undefined;
-      if (target === undefined) return completion;
-      index = target - 1;
+  private *runStatementSteps(statements: BoundStatement[], frame: Frame): Steps<Completion> {
+    for (const statement of statements) {
+      const completion = yield* this.executeSteps(statement, frame);
+      if (completion !== undefined) return completion;
     }
     return undefined;
   }
@@ -368,22 +360,12 @@ export abstract class IteratorExecutor extends StatementExecutor {
     value: Value,
     frame: Frame
   ): Steps<Completion> {
-    let section = yield* this.chooseSectionSteps(statement.sections, value, frame, (guard) =>
+    const section = yield* this.chooseSectionSteps(statement.sections, value, frame, (guard) =>
       this.valueSteps(guard, frame)
     );
-    let start = 0;
-    while (section) {
-      const completion = yield* this.runStatementSteps(section.statements, frame, start);
-      if (completion === BREAK) return undefined;
-      if (!(completion instanceof GotoCompletion)) return completion;
-      const target: LabelSymbol | BoundSwitchSection = completion.target;
-      section = statement.sections.find(
-        (candidate) => candidate === target || labelIndexIn(candidate.statements, target) !== undefined
-      );
-      if (!section) return completion;
-      start = section === target ? 0 : (labelIndexIn(section.statements, target) as number);
-    }
-    return undefined;
+    if (!section) return undefined;
+    const completion = yield* this.runStatementSteps(section.statements, frame);
+    return completion === BREAK ? undefined : completion;
   }
 
   /**

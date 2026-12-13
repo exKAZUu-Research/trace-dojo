@@ -24,8 +24,8 @@ export function markSuspends(node: unknown, seen = new Set<object>()): boolean {
   let suspends =
     record.kind === 'await' || record.kind === 'yieldReturn' || (record.kind === 'using' && record.isAwait === true);
   for (const [key, value] of Object.entries(record)) {
-    // Types, the syntax a node keeps, and a jump's target hold no part of the code that runs here.
-    if (SKIPPED_KEYS.has(key) || (key === 'target' && record.kind === 'goto')) continue;
+    // Types and the syntax a node keeps hold no part of the code that runs here.
+    if (SKIPPED_KEYS.has(key)) continue;
     if (markSuspends(value, seen)) suspends = true;
   }
   if (suspends) record.suspends = true;
@@ -54,7 +54,7 @@ export function unspilledAwaitRow(node: unknown, seen = new Set<object>()): numb
   const held = heldAcrossAwait(record);
   if (held !== undefined) return awaitRow(held);
   for (const [key, value] of Object.entries(record)) {
-    if (SKIPPED_KEYS.has(key) || (key === 'target' && record.kind === 'goto')) continue;
+    if (SKIPPED_KEYS.has(key)) continue;
     const row = unspilledAwaitRow(value, seen);
     if (row !== undefined) return row;
   }

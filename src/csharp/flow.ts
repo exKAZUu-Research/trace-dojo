@@ -26,8 +26,6 @@ export interface FlowDiagnostics {
   lambdaNotAllPathsReturn(delegateType: Type, row: number): void;
   fallsThrough(label: string, isLast: boolean, row: number): void;
   outNotAssigned(local: LocalSymbol, row: number): void;
-  /** Labels whose entries had not settled after the last pass, whose analysis would be partial. */
-  unsettledLabels(row: number): void;
 }
 
 const SILENT: FlowDiagnostics = {
@@ -37,7 +35,6 @@ const SILENT: FlowDiagnostics = {
   lambdaNotAllPathsReturn: () => {},
   fallsThrough: () => {},
   outNotAssigned: () => {},
-  unsettledLabels: () => {},
 };
 
 function union(a: State, b: State): State {
@@ -56,14 +53,6 @@ function intersectAll(first: State, others: State[]): State {
   let result = first;
   for (const other of others) result = intersect(result, other);
   return result;
-}
-
-/** At most how many passes settle a function's labels; each pass can only narrow a label's entry. */
-const MAX_LABEL_PASSES = 32;
-
-function sameState(a: State, b: State): boolean {
-  if (a === 'unreachable' || b === 'unreachable') return a === b;
-  return a.size === b.size && [...a].every((local) => b.has(local));
 }
 
 function copy(state: State): State {
@@ -125,14 +114,7 @@ export class FlowAnalyzer {
   private outParameters: LocalSymbol[] = [];
   /** The locals of the function being analyzed, which a call that never returns leaves assigned. */
   private functionLocals: LocalSymbol[] = [];
-  /** The states that the `goto`s analyzed so far carry to each label or switch section. */
-  private gotoStates = new Map<object, State[]>();
-  /**
-   * The states that every `goto` carried to each label or switch section in the previous pass over the function, so that
-   * a label also takes the `goto`s after it.
-   */
-  private earlierPass = new Map<object, State[]>();
-  private readonly finallyEffects = new Map<BoundStatement, State | 'unsettled'>();
+  private readonly finallyEffects = new Map<BoundStatement, State>();
 
   constructor(private diagnostics: FlowDiagnostics) {}
 
@@ -152,15 +134,9 @@ export class FlowAnalyzer {
     const start: State = new Set([...initiallyAssigned].filter((local) => local.refKind !== 'out'));
     const saved = this.jumps;
     const savedFinally = this.enclosingFinally;
-    const savedGotos = [this.gotoStates, this.earlierPass];
-    this.earlierPass = new Map();
-    // A label's entry depends on the `goto`s after it, so the passes repeat silently until the labels' entries settle.
-    if (labelsWithin(body).size > 0 && !this.settleLabels(body, start)) this.diagnostics.unsettledLabels(body.row);
-    this.gotoStates = new Map();
     this.jumps = { breaks: [], continues: [], returns: [] };
     this.enclosingFinally = [];
     const end = this.statement(body, start);
-    [this.gotoStates, this.earlierPass] = savedGotos;
     if (end !== 'unreachable') {
       if (returnsValue) this.diagnostics.notAllPathsReturn(method.row);
       else this.checkOutParameters(end, endRow);
@@ -169,32 +145,6 @@ export class FlowAnalyzer {
     this.jumps = saved;
     this.enclosingFinally = savedFinally;
     return exit === 'unreachable' ? 'never' : (local) => isAssigned(exit, local);
-  }
-
-  /** Whether the labels' entries settled within the passes allowed. */
-  private settleLabels(body: BoundBlock, start: State): boolean {
-    return this.silently(() => {
-      for (let pass = 0; pass < MAX_LABEL_PASSES; pass++) {
-        this.gotoStates = new Map();
-        this.jumps = { breaks: [], continues: [], returns: [] };
-        this.enclosingFinally = [];
-        this.statement(body, start);
-        const settled = [...this.gotoStates].every(([target, states]) =>
-          sameState(
-            intersectAll('unreachable', states),
-            intersectAll('unreachable', this.earlierPass.get(target) ?? [])
-          )
-        );
-        this.earlierPass = this.gotoStates;
-        if (settled) return true;
-      }
-      return false;
-    });
-  }
-
-  /** The state at a label or switch section: falling into it, and every `goto` to it, before it or after it. */
-  private targetEntry(target: object, state: State): State {
-    return intersectAll(intersectAll(state, this.gotoStates.get(target) ?? []), this.earlierPass.get(target) ?? []);
   }
 
   private checkOutParameters(state: State, row: number): void {
@@ -258,16 +208,6 @@ export class FlowAnalyzer {
       }
       case 'try': {
         return this.tryStatement(statement, state);
-      }
-      case 'labeled': {
-        return this.statement(statement.statement, this.targetEntry(statement.label, state));
-      }
-      case 'goto': {
-        if (!statement.target) return state;
-        const states = this.gotoStates.get(statement.target) ?? [];
-        states.push(state);
-        this.gotoStates.set(statement.target, states);
-        return 'unreachable';
       }
       case 'lock': {
         return this.statement(statement.body, this.expression(statement.value, state));
@@ -353,7 +293,7 @@ export class FlowAnalyzer {
     });
   }
 
-  /** Runs an analysis that reports nothing, as of a finally block again on the way out of a jump. */
+  /** Runs an analysis that reports nothing, as of a finally block for its effect. */
   private silently<T>(run: () => T): T {
     const diagnostics = this.diagnostics;
     // A local the silent run meets unassigned is reported by the run that reports, which must not take it as done.
@@ -388,9 +328,7 @@ export class FlowAnalyzer {
     };
     let hasDefault = false;
     for (const [index, section] of statement.sections.entries()) {
-      const matched = this.sectionEntry(section, afterValue);
-      const { coversAll } = matched;
-      const entry = this.targetEntry(section, matched.entry);
+      const { entry, coversAll } = this.sectionEntry(section, afterValue);
       if (coversAll) hasDefault = true;
       if (this.statements(section.statements, entry) !== 'unreachable') {
         const label = section.labels.at(-1);
@@ -441,21 +379,18 @@ export class FlowAnalyzer {
       if (statement.finally) this.enclosingFinally.pop();
     }
     if (!statement.finally) return end;
-    // The block is visited once from the try's entry, for its diagnostics and, in a silent pass, its labels' gotos; its
-    // effect, computed once, gives every state after it, which keeps nested finally blocks from doubling the work.
+    // The block is visited once from the try's entry, for its diagnostics; its effect, computed once, gives every state
+    // after it, which keeps nested finally blocks from doubling the work.
     this.statement(statement.finally, state);
     const effect = this.finallyEffect(statement.finally);
-    if (this.finallyEffects.get(statement.finally) === 'unsettled' && this.diagnostics !== SILENT)
-      this.diagnostics.unsettledLabels(statement.finally.row);
     // A finally block that cannot end stops every jump that leaves the try too.
     if (effect === 'unreachable') {
-      this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), () => 'unreachable');
+      this.applyToLeavingJumps(jumpsBefore, () => 'unreachable');
       return 'unreachable';
     }
-    // A break, continue, goto, or return that leaves the try runs the finally block on its way out.
+    // A break, continue, or return that leaves the try runs the finally block on its way out.
     const afterFinally = (left: State): State => (left === 'unreachable' ? left : union(left, effect));
-    // Jumps to targets in the try statement itself, its finally block's own among them, do not leave it.
-    this.applyToLeavingJumps(jumpsBefore, labelsWithin(statement), afterFinally);
+    this.applyToLeavingJumps(jumpsBefore, afterFinally);
     if (end === 'unreachable') return 'unreachable';
     return afterFinally(end);
   }
@@ -470,72 +405,29 @@ export class FlowAnalyzer {
   /**
    * What a finally block assigns on every path through it, or unreachable when it cannot end: the state after it from
    * any entry is that entry with these added, since an analysis only adds what is assigned to a state and its joins
-   * intersect states. Computing it once keeps nested finally blocks from repeating each other's analysis; one whose
-   * labels do not settle adds nothing here, and the run that reports rejects it.
+   * intersect states. Computing it once, in a silent visit from an empty state, keeps nested finally blocks from
+   * repeating each other's analysis.
    */
   private finallyEffect(block: BoundStatement): State {
     let effect = this.finallyEffects.get(block);
     if (effect === undefined) {
-      effect = this.silently(() => this.settledRun(block)) ?? 'unsettled';
+      effect = this.silently(() => this.statement(block, new Set()));
       this.finallyEffects.set(block, effect);
     }
-    return effect === 'unsettled' ? new Set() : effect;
-  }
-
-  /**
-   * A finally block run apart from an empty state, its own labels taking only its own gotos, with passes repeated
-   * until their entries settle as `settleLabels` repeats a function's; undefined if they do not within those passes.
-   */
-  private settledRun(block: BoundStatement): State | undefined {
-    const own = labelsWithin(block);
-    const saved = [...own].map(
-      (target) => [target, this.gotoStates.get(target), this.earlierPass.get(target)] as const
-    );
-    try {
-      let earlier = new Map<object, State[]>();
-      for (let pass = 0; pass < MAX_LABEL_PASSES; pass++) {
-        for (const target of own) {
-          this.gotoStates.delete(target);
-          this.earlierPass.set(target, earlier.get(target) ?? []);
-        }
-        const end = this.statement(block, new Set());
-        const current = new Map([...own].map((target) => [target, this.gotoStates.get(target) ?? []]));
-        const settled = [...own].every((target) =>
-          sameState(
-            intersectAll('unreachable', current.get(target) ?? []),
-            intersectAll('unreachable', earlier.get(target) ?? [])
-          )
-        );
-        earlier = current;
-        if (settled) return end;
-      }
-      return undefined;
-    } finally {
-      for (const [target, states, earlier] of saved) {
-        if (states) this.gotoStates.set(target, states);
-        else this.gotoStates.delete(target);
-        if (earlier) this.earlierPass.set(target, earlier);
-        else this.earlierPass.delete(target);
-      }
-    }
+    return effect;
   }
 
   /** How many states each kind of jump has recorded, from which a try statement tells the jumps that left it. */
-  private jumpCounts(): { breaks: number; continues: number; returns: number; gotos: Map<object, number> } {
+  private jumpCounts(): { breaks: number; continues: number; returns: number } {
     return {
       breaks: this.jumps.breaks.length,
       continues: this.jumps.continues.length,
       returns: this.jumps.returns.length,
-      gotos: new Map([...this.gotoStates].map(([target, states]) => [target, states.length])),
     };
   }
 
-  /** Maps the jump states recorded since the counts, except those of a `goto` to a target inside the statement. */
-  private applyToLeavingJumps(
-    before: ReturnType<FlowAnalyzer['jumpCounts']>,
-    inside: Set<object>,
-    apply: (state: State) => State
-  ): void {
+  /** Maps the jump states recorded since the counts. */
+  private applyToLeavingJumps(before: ReturnType<FlowAnalyzer['jumpCounts']>, apply: (state: State) => State): void {
     // Only the states recorded before: applying the finally block may record more, which already passed through it.
     const mapFrom = (states: State[], from: number): void => {
       const end = states.length;
@@ -544,8 +436,6 @@ export class FlowAnalyzer {
     mapFrom(this.jumps.breaks, before.breaks);
     mapFrom(this.jumps.continues, before.continues);
     mapFrom(this.jumps.returns, before.returns);
-    for (const [target, states] of this.gotoStates)
-      if (!inside.has(target)) mapFrom(states, before.gotos.get(target) ?? 0);
   }
 
   /** The states when a boolean expression is true and when it is false. */
@@ -1080,19 +970,12 @@ export class FlowAnalyzer {
     const savedJumps = this.jumps;
     const savedOut = this.outParameters;
     const savedFinally = this.enclosingFinally;
-    const savedGotos = [this.gotoStates, this.earlierPass];
     this.outParameters = [];
     const parameters = method.locals.filter((local) => local.isParameter && local.owner === method);
     const start = state === 'unreachable' ? state : new Set([...state, ...parameters]);
-    // A lambda's labels settle within its own body, as a method's do, its gotos reaching back to them.
-    this.earlierPass = new Map();
-    if (labelsWithin(method.body).size > 0 && !this.settleLabels(method.body, start))
-      this.diagnostics.unsettledLabels(method.body.row);
-    this.gotoStates = new Map();
     this.jumps = { breaks: [], continues: [], returns: [] };
     this.enclosingFinally = [];
     const end = this.statement(method.body, start);
-    [this.gotoStates, this.earlierPass] = savedGotos;
     // An async lambda returns what its task type wraps.
     const returnType = method.async ? method.async.resultType : method.returnType;
     if (end !== 'unreachable' && returnType.kind !== 'void' && returnType.kind !== 'error') {
@@ -1122,31 +1005,4 @@ function caseText(pattern: BoundPattern): string {
     return String(value);
   }
   return '...';
-}
-
-/** The goto targets a statement holds, its labels and switch sections, which a jump to them never leaves it for. */
-function labelsWithin(statement: BoundStatement): Set<object> {
-  const found = new Set<object>();
-  // A goto's target is a reference to a statement elsewhere, which a cycle of `goto case` would revisit.
-  const seen = new Set<object>();
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) for (const item of node) visit(item);
-    else if (isBoundNode(node) && node.kind !== 'lambda' && node.kind !== 'goto' && !seen.has(node)) {
-      seen.add(node);
-      addTargets(node, found);
-      for (const value of Object.values(node)) visit(value);
-    }
-  };
-  visit(statement);
-  return found;
-}
-
-function isBoundNode(node: unknown): node is { kind?: string } {
-  return node !== null && typeof node === 'object' && Object.getPrototypeOf(node) === Object.prototype;
-}
-
-function addTargets(node: { kind?: string }, found: Set<object>): void {
-  if (node.kind === 'labeled') found.add((node as Extract<BoundStatement, { kind: 'labeled' }>).label);
-  if (node.kind === 'switch' && 'sections' in node)
-    for (const section of (node as { sections: object[] }).sections) found.add(section);
 }

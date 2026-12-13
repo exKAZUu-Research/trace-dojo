@@ -25,9 +25,6 @@ export function anyStatement(statement: Statement, test: (statement: Statement) 
     case 'fixed': {
       return visit(statement.body);
     }
-    case 'labeled': {
-      return visit(statement.statement);
-    }
     case 'switch': {
       return statement.sections.some((section) => section.statements.some(visit));
     }
