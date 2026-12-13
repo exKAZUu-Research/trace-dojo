@@ -441,8 +441,9 @@ export class FlowAnalyzer {
       if (statement.finally) this.enclosingFinally.pop();
     }
     if (!statement.finally) return end;
-    // Only the run that reports visits the block from the try's entry; its effect gives every state after it.
-    if (this.diagnostics !== SILENT) this.statement(statement.finally, state);
+    // The block is visited once from the try's entry, for its diagnostics and, in a silent pass, its labels' gotos; its
+    // effect, computed once, gives every state after it, which keeps nested finally blocks from doubling the work.
+    this.statement(statement.finally, state);
     const effect = this.finallyEffect(statement.finally);
     if (this.finallyEffects.get(statement.finally) === 'unsettled' && this.diagnostics !== SILENT)
       this.diagnostics.unsettledLabels(statement.finally.row);
