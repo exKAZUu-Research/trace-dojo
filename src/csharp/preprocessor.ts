@@ -464,8 +464,12 @@ function evaluateCondition(
 }
 
 /** A recursive-descent parser of a directive's condition: `||`, then `&&`, then `==` and `!=`, then `!` and `()`. */
+/** How deep `(` and `!` may nest in a directive's condition, past which recursing would overflow the host's stack. */
+const MAX_CONDITION_DEPTH = 256;
+
 class ConditionParser {
   private index = 0;
+  private depth = 0;
 
   constructor(
     private readonly tokens: string[],
@@ -518,17 +522,22 @@ class ConditionParser {
     const token = this.next();
     if (token === undefined) return this.fail('CS1517', '無効なプリプロセッサの式です');
     this.index++;
-    if (token === '!') return !this.primary();
-    if (token === '(') {
-      const value = this.or();
-      if (this.next() !== ')') return this.fail('CS1026', ') が必要です');
-      this.index++;
-      return value;
-    }
+    if (token === '!' || token === '(') return this.nested(token);
     if (token === 'true' || token === 'false') return token === 'true';
     if (/^[\p{L}_]/u.test(token)) return this.symbols.has(token);
     this.index--;
     return this.fail('CS1517', '無効なプリプロセッサの式です');
+  }
+
+  /** The operand of a `!`, or a parenthesized condition, whose nesting is bounded; a failure ends the whole parse. */
+  private nested(token: '!' | '('): boolean {
+    if (++this.depth > MAX_CONDITION_DEPTH)
+      unsupported({ row: this.row, column: 0 }, 'プリプロセッサの条件式の深い入れ子');
+    const value = token === '!' ? !this.primary() : this.or();
+    if (token === '(' && this.next() !== ')') this.fail('CS1026', ') が必要です');
+    if (token === '(') this.index++;
+    this.depth--;
+    return value;
   }
 }
 
