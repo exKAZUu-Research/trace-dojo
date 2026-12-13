@@ -132,8 +132,10 @@ export abstract class IteratorExecutor extends StatementExecutor {
       return yield* this.suspendingSteps(statement, frame);
     } catch (error) {
       // As in `execute`, which a statement resumed after a suspension no longer runs under.
-      if (error instanceof UnavailableHere) throw new CompileError([{ row: statement.row, message: error.message }]);
-      throw error;
+      const thrown =
+        error instanceof UnavailableHere ? new CompileError([{ row: statement.row, message: error.message }]) : error;
+      if (thrown instanceof CompileError) this.runtime.isExiting = true;
+      throw thrown;
     }
   }
 

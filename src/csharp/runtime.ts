@@ -158,8 +158,8 @@ export class Runtime {
   readonly steps = new StepTracker();
   readonly scheduler = new TaskScheduler(() => this.spend());
   /**
-   * Whether `Environment.Exit` is ending the process, which disposes nothing on the way out: the library's own queries,
-   * which dispose from JavaScript finally blocks that see no error, read it.
+   * Whether `Environment.Exit` or a rejection of unsupported input is ending the process, which disposes nothing on the
+   * way out: the library's own queries, which dispose from JavaScript finally blocks that see no error, read it.
    */
   isExiting = false;
   /** The storage that pointers point into, with the virtual addresses that unsafe code sees. */
