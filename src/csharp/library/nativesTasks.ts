@@ -23,6 +23,7 @@ import {
   failOutOfRange,
   libraryType,
   newArray,
+  nullReference,
   typeArgument,
   unsupportedCall,
 } from './support';
@@ -36,9 +37,19 @@ function stateOf(task: Value): TaskState {
   return ((task instanceof CsBox ? task.value : task) as CsObject).native as TaskState;
 }
 
-/** The task inside a task's awaiter, a `ValueTask`, or a configured awaitable, which keep it in their one field. */
-function innerTask(value: Value): TaskState {
-  return stateOf((value as CsStruct).fields[0]);
+/**
+ * The task inside a task's awaiter or a configured awaiter, which keep it in their one field; a default one holds
+ * none, so using it throws as .NET's null task does.
+ */
+function innerTask(_call: NativeCall, value: Value): TaskState {
+  const task = (value as CsStruct).fields[0];
+  if (task === undefined) nullReference();
+  return stateOf(task);
+}
+
+/** The task inside a ValueTask's awaiter, which a default one, like `default(ValueTask)`, has completed. */
+function valueAwaiterTask(call: NativeCall, value: Value): TaskState {
+  return valueTaskObject(call, value).native as TaskState;
 }
 
 function newTask(call: NativeCall, resultType?: Type): { state: TaskState; object: CsObject } {
@@ -290,10 +301,13 @@ function exceptionThrow(exception: Value): CsThrow {
 }
 
 /** The awaiter natives of a type whose one field holds its task. */
-function awaiterNatives(prefix: string): Record<string, NativeMethod> {
+function awaiterNatives(
+  prefix: string,
+  taskOf: (call: NativeCall, receiver: Value) => TaskState = innerTask
+): Record<string, NativeMethod> {
   return {
-    [`${prefix}.get_IsCompleted`]: (_call, receiver) => innerTask(receiver).isDone,
-    [`${prefix}.GetResult`]: (call, receiver) => getResult(call, innerTask(receiver)),
+    [`${prefix}.get_IsCompleted`]: (call, receiver) => taskOf(call, receiver).isDone,
+    [`${prefix}.GetResult`]: (call, receiver) => getResult(call, taskOf(call, receiver)),
     [`${prefix}.OnCompleted`]: onCompleted,
     [`${prefix}.UnsafeOnCompleted`]: onCompleted,
   };
@@ -754,8 +768,8 @@ function valueTaskState(receiver: Value): TaskState {
 defineNatives({
   ...awaiterNatives('System.Runtime.CompilerServices.TaskAwaiter'),
   ...awaiterNatives('System.Runtime.CompilerServices.TaskAwaiter`1'),
-  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter'),
-  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter`1'),
+  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter', valueAwaiterTask),
+  ...awaiterNatives('System.Runtime.CompilerServices.ValueTaskAwaiter`1', valueAwaiterTask),
   ...awaiterNatives('System.Runtime.CompilerServices.ConfiguredTaskAwaitable+ConfiguredTaskAwaiter'),
   ...awaiterNatives('System.Runtime.CompilerServices.ConfiguredTaskAwaitable`1+ConfiguredTaskAwaiter'),
   'System.Runtime.CompilerServices.ConfiguredTaskAwaitable.GetAwaiter': (call, receiver) =>
