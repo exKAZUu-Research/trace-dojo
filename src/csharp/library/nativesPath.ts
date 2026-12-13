@@ -105,7 +105,7 @@ defineNatives({
     if (text === undefined || text === '' || /^\/+$/u.test(text)) return;
     const slash = text.lastIndexOf('/');
     if (slash === -1) return '';
-    const directory = text.slice(0, slash).replace(/\/+$/u, '');
+    const directory = text.slice(0, slash).replace(/(?<!\/)\/+$/u, '');
     // Repeated separators inside the directory collapse to one, as .NET normalizes them.
     return directory === '' ? '/' : directory.replaceAll(/\/{2,}/gu, '/');
   },

@@ -169,7 +169,7 @@ function parseRadixText(text: string, styles: number, [min, max]: readonly [bigi
 /** The digits of a hexadecimal or binary number, without the white space that its style allows around them. */
 function radixDigits(text: string, styles: number): string {
   let start = 0;
-  let end = text.replace(/\0+$/, '').length;
+  let end = text.replace(/(?<!\0)\0+$/, '').length;
   if ((styles & NumberStyles.AllowLeadingWhite) !== 0) while (start < end && isWhite(text[start])) start++;
   if ((styles & NumberStyles.AllowTrailingWhite) !== 0) while (end > start && isWhite(text[end - 1])) end--;
   return text.slice(start, end);
