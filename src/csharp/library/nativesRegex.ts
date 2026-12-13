@@ -544,18 +544,24 @@ function findMatch(call: NativeCall, compiled: CompiledPattern, source: string |
   return match;
 }
 
-/** The first match at or after `start`, its matcher's steps charged to the program. */
+/** The first match at or after `start`, its matcher's steps charged to the program by `charge`. */
 function execAt(
   call: NativeCall,
   compiled: CompiledPattern,
   input: string,
-  start: number
+  start: number,
+  charge = stepCharge(call)
 ): RegExpMatchResult | undefined {
+  return execRegExp(compiled.matcher, input, start, false, charge);
+}
+
+/** What charges a matcher's steps to the program, counting them across every search it is given to. */
+function stepCharge(call: NativeCall): () => void {
   let steps = 0;
   // A step of the matcher costs little next to an operation of the program.
-  return execRegExp(compiled.matcher, input, start, false, () => {
+  return () => {
     if (++steps % STEPS_PER_OPERATION === 0) call.frame.runtime.spend();
-  });
+  };
 }
 
 /** Where the search for the next match starts: past an empty match by one character, as .NET does. */
@@ -566,8 +572,13 @@ function nextStart({ spans: [[index, end]] }: RegExpMatchResult): number {
 /** The number of matches `allMatches` would give, found without making them. */
 export function countMatches(call: NativeCall, compiled: CompiledPattern, source: string | CsString): number {
   const input = stringText(source);
+  const charge = stepCharge(call);
   let count = 0;
-  for (let found = execAt(call, compiled, input, 0); found; found = execAt(call, compiled, input, nextStart(found)))
+  for (
+    let found = execAt(call, compiled, input, 0, charge);
+    found;
+    found = execAt(call, compiled, input, nextStart(found), charge)
+  )
     count++;
   return count;
 }
