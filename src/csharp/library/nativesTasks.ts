@@ -540,10 +540,16 @@ function continueWith(
   state.token = source;
   state.asyncState = given?.value;
   const args = given ? [receiver, given.value] : [receiver];
-  const id = whenCanceled(source, () => state.cancel(source));
+  // A canceled continuation leaves the antecedent, as .NET removes it, and one canceled already never joins it.
+  let leaveAntecedent: (() => void) | undefined;
+  const id = whenCanceled(source, () => {
+    leaveAntecedent?.();
+    state.cancel(source);
+  });
+  if (state.isDone) return object;
   const evaluator = evaluatorOf(call);
   const frame = call.frame;
-  antecedent.whenDone(() => {
+  leaveAntecedent = antecedent.whenDone(() => {
     if (state.isDone) return;
     if (!continuationRuns(options, antecedent)) {
       unregister(source, id);
