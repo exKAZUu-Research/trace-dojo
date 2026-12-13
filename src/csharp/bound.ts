@@ -552,16 +552,19 @@ export type BoundStatement =
   | ({ kind: 'lock'; value: BoundExpression; body: BoundStatement } & StatementBase)
   | ({ kind: 'yieldReturn'; value: BoundExpression } & StatementBase)
   | ({ kind: 'yieldBreak' } & StatementBase)
-  /** Runs its body, then disposes the resource its local holds, if not null, through `IDisposable.Dispose`. */
+  /**
+   * Runs its body, then disposes the resource its local holds, if not null: through `patternDispose` when there is one,
+   * otherwise through `dispose` of `disposable` (`IDisposable` or `IAsyncDisposable`).
+   */
   | ({
       kind: 'using';
       local: LocalSymbol;
       body: BoundStatement;
       dispose: MethodSymbol;
       disposable: NamedType;
-      /** The call of a ref struct's `Dispose()`, which disposes it in place of `dispose` without `IDisposable`. */
+      /** The call of the resource's own `Dispose()`, or `DisposeAsync()` returning a `Task` or `ValueTask`. */
       patternDispose?: BoundExpression;
-      /** `await using`, which awaits the `ValueTask` of `IAsyncDisposable.DisposeAsync`. */
+      /** `await using`, which awaits the task that disposing returns. */
       isAwait?: true;
     } & StatementBase)
   | ({ kind: 'empty' } & StatementBase);
