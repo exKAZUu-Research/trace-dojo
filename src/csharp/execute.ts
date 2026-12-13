@@ -46,6 +46,9 @@ export function runProgram(evaluator: Evaluator, onMainExit?: (frame: Frame) => 
   } finally {
     meterStructs(undefined);
   }
+  // A run with tasks removes no turtles, and its tasks, as a returned one that Main's caller waits for, can move them
+  // after Main's frame has exited, so its turtles are taken as the board is, once all its work has run.
+  if (!runtime.canCollectTurtles()) finalTurtles = runtime.world.turtleTraces();
   return programRunOf(runtime, uncaughtException, finalTurtles);
 }
 
