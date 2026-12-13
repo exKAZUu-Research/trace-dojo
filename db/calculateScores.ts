@@ -1,12 +1,11 @@
 /**
  * 1. `WB_ENV=production bun run db-restore`.
  * 2. Update `deadLines`.
- * 3. Update `header` via `CSVインポート` -> `雛形ダウンロード`.
- * 4. Put the `CSVエクスポート` result at `students.csv`, or set `STUDENTS_CSV_PATH` to another path.
- * 5. `bun run calculate-score` (runs against `drizzle/restored.sqlite3` with the production profile).
+ * 3. `bun run calculate-score <template CSV> <grade CSV>` with the `雛形ダウンロード` and `CSVエクスポート` results
+ *    (runs against `drizzle/restored.sqlite3` with the production profile and writes `grading.csv`).
  * */
 
-import { copyFileSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, renameSync, rmSync } from 'node:fs';
 
 import SuperTokensNode from 'supertokens-node';
 
@@ -15,16 +14,13 @@ import { getLearningPeriodFilter } from '@/learningPeriod';
 import { courseIdToLectureIndexToProblemIds } from '@/problems/problemData';
 
 import { db } from '../src/infrastructures/database';
-import { loadValidStudentIds } from './loadValidStudentIds';
+import { loadRoster, normalizeStudentId, readCsvFile, studentIdColumn, writeCsvFile } from './scoreCsv';
+import type { CsvFormat, Roster } from './scoreCsv';
 
-const defaultValidStudentIdsCsvPath = 'students.csv';
 const gradingCsvPath = 'grading.csv';
 const previousGradingCsvPath = 'grading.previous.csv';
 const temporaryGradingCsvPath = 'grading.tmp.csv';
-
-// 「雛形ダウンロード」を押して、最新のヘッダーを反映させること。
-const header =
-  '管理ID,単位認定試験_最終点,小テスト_最終点,ディスカッション_最終点,レポート_最終点,英語_最終点,相互評価_最終点,プログラミング_最終点,LTI_最終点,その他1_最終点,その他2_最終点,その他3_最終点,その他4_最終点,その他5_最終点,備考\n';
+const scoreColumn = '単位認定試験_最終点';
 
 const deadLines = {
   tuBeginner1: [
@@ -51,142 +47,106 @@ const deadLines = {
   ],
 };
 
-interface ScoreRecord {
-  shouldWarn: boolean;
-  studentId: string;
-  row: string;
+type CourseId = keyof typeof deadLines;
+
+interface StudentScore {
+  score: number;
   solvedProblems: number;
 }
 
 async function main(): Promise<void> {
+  const [templateCsvPath, rosterCsvPath] = process.argv.slice(2);
+  if (!templateCsvPath || !rosterCsvPath) {
+    throw new Error('Usage: bun run calculate-score <template CSV> <grade CSV>');
+  }
+
+  const template = readCsvFile(templateCsvPath);
+  const roster = loadRoster(rosterCsvPath);
+  const columns = validateTemplateColumns(template.rows[0] ?? [], roster);
+  console.info(`Loaded student IDs from ${rosterCsvPath}:`, roster.size);
+
+  const courseId = selectFinishedCourseId(new Date());
+  console.info('Scoring course:', courseId);
+  const scores = await scoreRosterStudents(courseId, roster);
+
+  const rows = [...roster].map(([studentId, record]) => {
+    const score = scores.get(studentId) ?? { score: 0, solvedProblems: 0 };
+    if (!scores.has(studentId)) console.warn(`No user matched ${studentId}; writing a zero score`);
+    const shouldWarn = score.score < 60;
+    console.log(
+      `${shouldWarn ? '!!! ' : ''}${studentId},${score.score}: ${score.solvedProblems} problems solved${shouldWarn ? ' !!!' : ''}`
+    );
+    return columns.map((column) =>
+      column === studentIdColumn ? studentId : column === scoreColumn ? String(score.score) : (record.get(column) ?? '')
+    );
+  });
+
+  writeGradingCsv([columns, ...rows], template.format);
+  console.info(`Wrote ${gradingCsvPath} (${template.format.encoding})`);
+}
+
+function validateTemplateColumns(header: string[], roster: Roster): string[] {
+  const columns = header.map((column) => column.trim());
+  const rosterColumns = new Set(roster.values().next().value?.keys());
+  for (const column of [studentIdColumn, scoreColumn]) {
+    if (!columns.includes(column)) throw new Error(`No ${column} column found in the template`);
+  }
+  const missingColumns = columns.filter((column) => column !== scoreColumn && !rosterColumns.has(column));
+  if (missingColumns.length > 0) {
+    throw new Error(`Template columns missing from the grade CSV: ${missingColumns.join(', ')}`);
+  }
+  return columns;
+}
+
+function selectFinishedCourseId(now: Date): CourseId {
+  const finishedCourseIds = (Object.keys(deadLines) as CourseId[])
+    .filter((courseId) => finalDeadlineOf(courseId) <= now)
+    .toSorted((a, b) => finalDeadlineOf(b).getTime() - finalDeadlineOf(a).getTime());
+  const courseId = finishedCourseIds[0];
+  if (!courseId) throw new Error('No course has passed its final deadline; update deadLines');
+  return courseId;
+}
+
+async function scoreRosterStudents(courseId: CourseId, roster: Roster): Promise<Map<string, StudentScore>> {
   ensureSuperTokensInit();
-
-  const validStudentIdsCsvPath = process.env.STUDENTS_CSV_PATH ?? defaultValidStudentIdsCsvPath;
-  const validStudentIds = loadValidStudentIds(validStudentIdsCsvPath);
-  console.info(`Loaded valid student IDs from ${validStudentIdsCsvPath}:`, validStudentIds.size);
-
-  const courseId = Object.keys(deadLines)[0] as keyof typeof deadLines;
-  const periodFilter = getLearningPeriodFilter();
+  const periodFilter = getLearningPeriodFilter(deadLines[courseId][0]);
   const users = await db.query.users.findMany({
     where: { problemSessions: { courseId, ...periodFilter } },
   });
   console.info('Fetched users with course activity:', users.length);
-  const finalDeadline = deadLines[courseId][8];
 
-  const records: ScoreRecord[] = [];
+  const scores = new Map<string, StudentScore>();
   const ambiguousStudentIds = new Set<string>();
   const unexpectedActiveStudentIds = new Set<string>();
-
   for (const user of users) {
     const email = await resolveUserEmail(user.id);
-    const atIndex = email.indexOf('@');
-    const studentId = (atIndex > 0 ? email.slice(0, Math.max(0, email.indexOf('@'))) : email).toUpperCase();
+    const studentId = normalizeStudentId(email.split('@')[0]);
     if (!email.toLowerCase().endsWith('@s.internet.ac.jp')) {
-      if (validStudentIds.has(studentId)) {
-        ambiguousStudentIds.add(studentId);
-      }
+      if (roster.has(studentId)) ambiguousStudentIds.add(studentId);
       console.warn(`Skipping course-active user ${user.id} with unsupported email domain: ${email}`);
-      continue;
-    }
-    if (!validStudentIds.has(studentId)) {
+    } else if (roster.has(studentId)) {
+      scores.set(studentId, await scoreUser(courseId, user.id, periodFilter));
+    } else {
       unexpectedActiveStudentIds.add(studentId);
       console.warn(`Skipping course-active student ID not found in the roster: ${studentId}`);
-      continue;
     }
-
-    let totalScore = 0;
-    let solvedProblems = 0;
-    for (const [lectureIndex, problemIds] of courseIdToLectureIndexToProblemIds[courseId].entries()) {
-      const maxProblemScore = 10 / problemIds.length; // Each lesson has 10 points max
-      const lectureDeadline = deadLines[courseId][lectureIndex];
-
-      for (const problemId of problemIds) {
-        const session = await db.query.problemSessions.findFirst({
-          where: {
-            ...periodFilter,
-            courseId,
-            problemId,
-            userId: user.id,
-            completedAt: { isNotNull: true },
-          },
-          orderBy: { completedAt: 'asc' },
-          with: { submissions: { columns: { isCorrect: true } } },
-          columns: {
-            completedAt: true,
-          },
-        });
-
-        if (!session?.completedAt) continue; // No completed session
-
-        const completedAt = session.completedAt;
-
-        // Skip if completed after final deadline
-        if (completedAt > finalDeadline) continue;
-
-        let problemScore = maxProblemScore;
-        const incorrectSubmissions = session.submissions.filter((s) => !s.isCorrect).length;
-
-        let penaltyPercentage = 0;
-
-        // Penalty for incorrect submissions
-        penaltyPercentage += Math.min(30, incorrectSubmissions); // Max 30% reduction
-
-        // Proportional penalty for late submission
-        if (completedAt > lectureDeadline && completedAt <= finalDeadline) {
-          const totalTimeWindow = finalDeadline.getTime() - lectureDeadline.getTime();
-          const submissionDelay = completedAt.getTime() - lectureDeadline.getTime();
-          const delayRatio = submissionDelay / totalTimeWindow;
-          penaltyPercentage += Math.min(30, 30 * delayRatio); // Max 30% reduction, proportional to delay
-        }
-
-        problemScore *= (100 - penaltyPercentage) / 100;
-        totalScore += problemScore;
-        solvedProblems++;
-      }
-    }
-    totalScore = (totalScore / 80) * 100;
-
-    const roundedScore = Math.round(totalScore);
-    const row = createScoreRow(studentId, roundedScore);
-    records.push({ shouldWarn: roundedScore < 60, studentId, row, solvedProblems });
-    process.stdout.write('.');
   }
 
-  const matchedStudentIds = new Set(records.map(({ studentId }) => studentId));
-  const unmatchedStudentIds = [...validStudentIds].filter((studentId) => !matchedStudentIds.has(studentId));
+  const unmatchedStudentIds = [...roster.keys()].filter((studentId) => !scores.has(studentId));
   if (ambiguousStudentIds.size > 0) {
     throw new Error(
       `Cannot safely score roster IDs with course activity under unsupported email domains: ${[...ambiguousStudentIds].join(', ')}`
     );
   }
-
   if (unexpectedActiveStudentIds.size > 0 && unmatchedStudentIds.length > 0) {
     throw new Error(
       `Cannot safely match course-active student IDs outside the roster (${[...unexpectedActiveStudentIds].join(', ')}) while roster IDs lack activity (${unmatchedStudentIds.join(', ')})`
     );
   }
-
-  if (records.length === 0) {
-    throw new Error(`No users with course activity matched student IDs from ${validStudentIdsCsvPath}`);
+  if (scores.size === 0) {
+    throw new Error('No users with course activity matched student IDs from the grade CSV');
   }
-
-  for (const studentId of unmatchedStudentIds) {
-    console.warn(`No user matched ${studentId}; writing a zero score`);
-    records.push({ shouldWarn: true, studentId, row: createScoreRow(studentId, 0), solvedProblems: 0 });
-  }
-
-  console.log(header.trim());
-
-  // Sort records by studentId
-  records.sort((a, b) => a.studentId.localeCompare(b.studentId));
-
-  for (const record of records) {
-    console.log(
-      `${record.shouldWarn ? '!!! ' : ''}${record.row.trim()}: ${record.solvedProblems} problems solved${record.shouldWarn ? ' !!!' : ''}`
-    );
-  }
-
-  writeGradingCsv(records);
+  return scores;
 }
 
 async function resolveUserEmail(userId: string): Promise<string> {
@@ -204,20 +164,53 @@ async function resolveUserEmail(userId: string): Promise<string> {
   return email;
 }
 
-function createScoreRow(studentId: string, score: number): string {
-  return `${studentId},${score},,,,,,,,,,,,,\n`;
-}
+async function scoreUser(
+  courseId: CourseId,
+  userId: string,
+  periodFilter: ReturnType<typeof getLearningPeriodFilter>
+): Promise<StudentScore> {
+  const finalDeadline = finalDeadlineOf(courseId);
+  let totalScore = 0;
+  let solvedProblems = 0;
+  for (const [lectureIndex, problemIds] of courseIdToLectureIndexToProblemIds[courseId].entries()) {
+    const maxProblemScore = 10 / problemIds.length; // Each lesson has 10 points max
+    const lectureDeadline = deadLines[courseId][lectureIndex];
 
-function preservePreviousGradingCsv(): void {
-  if (existsSync(gradingCsvPath)) {
-    copyFileSync(gradingCsvPath, previousGradingCsvPath);
+    for (const problemId of problemIds) {
+      const session = await db.query.problemSessions.findFirst({
+        where: { ...periodFilter, courseId, problemId, userId, completedAt: { isNotNull: true } },
+        orderBy: { completedAt: 'asc' },
+        with: { submissions: { columns: { isCorrect: true } } },
+        columns: { completedAt: true },
+      });
+      const completedAt = session?.completedAt;
+      if (!completedAt || completedAt > finalDeadline) continue;
+
+      const incorrectSubmissions = session.submissions.filter((s) => !s.isCorrect).length;
+      let penaltyPercentage = Math.min(30, incorrectSubmissions); // Max 30% reduction
+      if (lectureDeadline && completedAt > lectureDeadline) {
+        const delayRatio =
+          (completedAt.getTime() - lectureDeadline.getTime()) / (finalDeadline.getTime() - lectureDeadline.getTime());
+        penaltyPercentage += Math.min(30, 30 * delayRatio); // Max 30% reduction, proportional to delay
+      }
+
+      totalScore += (maxProblemScore * (100 - penaltyPercentage)) / 100;
+      solvedProblems++;
+    }
   }
+  return { score: Math.round((totalScore / 80) * 100), solvedProblems };
 }
 
-function writeGradingCsv(records: ScoreRecord[]): void {
+function finalDeadlineOf(courseId: CourseId): Date {
+  const finalDeadline = deadLines[courseId].at(-1);
+  if (!finalDeadline) throw new Error(`No deadlines for ${courseId}`);
+  return finalDeadline;
+}
+
+function writeGradingCsv(rows: string[][], format: CsvFormat): void {
   try {
-    writeFileSync(temporaryGradingCsvPath, `${header}${records.map(({ row }) => row).join('')}`);
-    preservePreviousGradingCsv();
+    writeCsvFile(temporaryGradingCsvPath, rows, format);
+    if (existsSync(gradingCsvPath)) copyFileSync(gradingCsvPath, previousGradingCsvPath);
     renameSync(temporaryGradingCsvPath, gradingCsvPath);
   } finally {
     rmSync(temporaryGradingCsvPath, { force: true });
