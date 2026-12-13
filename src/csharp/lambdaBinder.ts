@@ -852,6 +852,7 @@ function endIsReachable(method: MethodSymbol, body: BoundBlock): boolean {
     lambdaNotAllPathsReturn: ignore,
     fallsThrough: ignore,
     outNotAssigned: ignore,
+    unsettledLabels: ignore,
   }).analyzeFunction(method, body, [], true, method.row);
   return isReachable;
 }

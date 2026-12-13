@@ -26,6 +26,8 @@ export interface FlowDiagnostics {
   lambdaNotAllPathsReturn(delegateType: Type, row: number): void;
   fallsThrough(label: string, isLast: boolean, row: number): void;
   outNotAssigned(local: LocalSymbol, row: number): void;
+  /** Labels whose entries had not settled after the last pass, whose analysis would be partial. */
+  unsettledLabels(row: number): void;
 }
 
 const SILENT: FlowDiagnostics = {
@@ -35,6 +37,7 @@ const SILENT: FlowDiagnostics = {
   lambdaNotAllPathsReturn: () => {},
   fallsThrough: () => {},
   outNotAssigned: () => {},
+  unsettledLabels: () => {},
 };
 
 function union(a: State, b: State): State {
@@ -151,7 +154,7 @@ export class FlowAnalyzer {
     const savedGotos = [this.gotoStates, this.earlierPass];
     this.earlierPass = new Map();
     // A label's entry depends on the `goto`s after it, so the passes repeat silently until the labels' entries settle.
-    if (labelsWithin(body).size > 0) this.settleLabels(body, start);
+    if (labelsWithin(body).size > 0 && !this.settleLabels(body, start)) this.diagnostics.unsettledLabels(body.row);
     this.gotoStates = new Map();
     this.jumps = { breaks: [], continues: [], returns: [] };
     this.enclosingFinally = [];
@@ -167,8 +170,9 @@ export class FlowAnalyzer {
     return exit === 'unreachable' ? 'never' : (local) => isAssigned(exit, local);
   }
 
-  private settleLabels(body: BoundBlock, start: State): void {
-    this.silently(() => {
+  /** Whether the labels' entries settled within the passes allowed. */
+  private settleLabels(body: BoundBlock, start: State): boolean {
+    return this.silently(() => {
       for (let pass = 0; pass < MAX_LABEL_PASSES; pass++) {
         this.gotoStates = new Map();
         this.jumps = { breaks: [], continues: [], returns: [] };
@@ -181,8 +185,9 @@ export class FlowAnalyzer {
           )
         );
         this.earlierPass = this.gotoStates;
-        if (settled) return;
+        if (settled) return true;
       }
+      return false;
     });
   }
 
@@ -1053,7 +1058,8 @@ export class FlowAnalyzer {
     const start = state === 'unreachable' ? state : new Set([...state, ...parameters]);
     // A lambda's labels settle within its own body, as a method's do, its gotos reaching back to them.
     this.earlierPass = new Map();
-    if (labelsWithin(method.body).size > 0) this.settleLabels(method.body, start);
+    if (labelsWithin(method.body).size > 0 && !this.settleLabels(method.body, start))
+      this.diagnostics.unsettledLabels(method.body.row);
     this.gotoStates = new Map();
     this.jumps = { breaks: [], continues: [], returns: [] };
     this.enclosingFinally = [];
