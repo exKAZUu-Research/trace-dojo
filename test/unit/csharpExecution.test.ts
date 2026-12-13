@@ -969,8 +969,7 @@ test("printing a program's iterator is unavailable at the statement that prints 
   });
 });
 
-// A library awaiter's OnCompleted, which only `await` calls here, is rejected where a program calls it itself, while
-// the run goes on until that call.
+// A library awaiter's OnCompleted is rejected where a program calls it itself, while the run goes on until that call.
 test("a program's own call of a library awaiter's OnCompleted is unavailable at its line", () => {
   const call = 'Task.CompletedTask.GetAwaiter().OnCompleted(() => { });';
   expect(executeProgram('csharp', `Console.WriteLine("a");\n${call}\n`)).toEqual({
