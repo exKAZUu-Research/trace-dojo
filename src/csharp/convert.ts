@@ -1283,7 +1283,9 @@ export class Converter extends ExpressionConverter {
     if (!deconstruction) return undefined;
     const parts = namedChildren(deconstruction);
     const pattern = parts.find((part) => part.type === 'tuple_pattern') as Node;
-    const value = parts.find((part) => !sameNode(part, pattern)) as Node;
+    const value = parts.find((part) => !sameNode(part, pattern));
+    // A stray `= value` after a declaration's `;`, as in `int y; = 5;`, recovers as a tuple pattern without a value.
+    if (!value) throw new CompileError([{ row: pattern.startPosition.row, message: "CS1525: '=' は無効です" }]);
     return {
       kind: 'deconstruction',
       designation: this.convertDesignation(pattern),
