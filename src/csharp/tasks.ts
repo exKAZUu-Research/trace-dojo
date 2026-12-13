@@ -92,10 +92,22 @@ export class TaskState {
     return this.status !== 'pending';
   }
 
-  /** Runs a continuation when the task is done: at once when it is, or when it completes or faults. */
-  whenDone(run: () => void): void {
-    if (this.isDone) run();
-    else this.continuations.push(run);
+  /**
+   * Runs a continuation when the task is done: at once when it is, or when it completes or faults. Returns what removes
+   * it before then.
+   */
+  whenDone(run: () => void): () => void {
+    if (this.isDone) {
+      run();
+      return () => {};
+    }
+    // Each registration is its own function, so that removing one keeps the others of the same continuation.
+    const registered = (): void => run();
+    this.continuations.push(registered);
+    return () => {
+      const index = this.continuations.indexOf(registered);
+      if (index !== -1) this.continuations.splice(index, 1);
+    };
   }
 
   complete(result: Value): boolean {
