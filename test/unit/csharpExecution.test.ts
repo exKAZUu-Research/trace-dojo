@@ -594,6 +594,12 @@ test('a class Main returning Task or Task<int> runs as the entry point and is wa
     stderr: 'Unhandled exception. System.InvalidOperationException: boom\n',
   });
   expect(
+    executeProgram(
+      'csharp',
+      'class Program {\n    static async Task Main() {\n        await Task.Delay(1);\n        Console.WriteLine("done");\n    }\n}\n'
+    )
+  ).toMatchObject({ kind: 'executed', stdout: 'done\n', stderr: '' });
+  expect(
     executeProgram('csharp', 'class Program {\n    static async void Main() { await Task.Delay(1); }\n}\n')
   ).toEqual({
     kind: 'compileError',
