@@ -174,13 +174,14 @@ function fixedParts(number: Digits, decimals: number): { integer: string; fracti
  */
 function isGroupBoundary(position: number, sizes: readonly number[]): boolean {
   let boundary = 0;
-  for (let index = 0; ; index++) {
-    const size = sizes[Math.min(index, sizes.length - 1)];
+  for (const [index, size] of sizes.entries()) {
     if (size <= 0) return false;
     boundary += size;
-    if (boundary === position) return true;
-    if (boundary > position) return false;
+    if (boundary >= position) return boundary === position;
+    // The last size repeats, so the remaining boundaries are every `size` digits past this one.
+    if (index === sizes.length - 1) return (position - boundary) % size === 0;
   }
+  return false;
 }
 
 function group(integer: string, symbols: NumberSymbols): string {
