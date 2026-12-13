@@ -1,4 +1,5 @@
 import { defineNatives, type NativeCall } from '../natives';
+import { identityHash } from '../objects';
 import { CsThrow, type Runtime } from '../runtime';
 import { type CancellationExceptionState, type TaskState } from '../tasks';
 import { CsBox, CsObject, CsStruct, type Value } from '../values';
@@ -152,9 +153,6 @@ export function canceledException(runtime: Runtime, source: CsObject | undefined
   return new CsThrow(exception);
 }
 
-const hashCodes = new WeakMap<CsObject, number>();
-let nextHashCode = 1;
-
 defineNatives({
   [`${SOURCE}..ctor()`]: (_call, receiver) => {
     (receiver as CsObject).native = new CancellationState();
@@ -189,15 +187,9 @@ defineNatives({
     tokenSource(receiver) === tokenSource(other as Value),
   [`${TOKEN}.Equals(object?)`]: (call, receiver, [other]) =>
     isToken(call, other as Value) && tokenSource(receiver) === tokenSource(other as Value),
-  [`${TOKEN}.GetHashCode`]: (_call, receiver) => {
+  [`${TOKEN}.GetHashCode`]: (call, receiver) => {
     const source = tokenSource(receiver);
-    if (!source) return 0;
-    let code = hashCodes.get(source);
-    if (code === undefined) {
-      code = nextHashCode++;
-      hashCodes.set(source, code);
-    }
-    return code;
+    return source ? identityHash(call.frame.runtime, source) : 0;
   },
   [`${TOKEN}.op_Equality`]: (_call, _receiver, [left, right]) =>
     tokenSource(left as Value) === tokenSource(right as Value),
