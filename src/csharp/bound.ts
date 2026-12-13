@@ -449,7 +449,7 @@ export type StepKind =
 interface StatementBase {
   row: number;
   step: StepKind;
-  /** Whether a `yield return` inside the statement may suspend it, which then runs as a generator. */
+  /** Whether an `await`, `await using`, or `yield return` inside the statement may suspend it, which then runs as a generator. */
   suspends?: true;
 }
 
