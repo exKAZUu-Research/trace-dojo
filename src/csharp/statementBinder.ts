@@ -1,3 +1,5 @@
+import { CompileError } from '../interpreter/diagnostics';
+import { MAX_NESTING_DEPTH, NESTING_TOO_DEEP } from '../interpreter/treeSitter';
 import type {
   Block,
   Designation,
@@ -113,6 +115,9 @@ const YIELD_IN_FINALLY = 'finally 句の本体で生成することはできま�
 
 /** Binds statements and the storage that assignments write. */
 export abstract class StatementBinder extends PatternBinder {
+  /** How many `using` resources enclose what is being bound, each of which nests the rest in a body of its own. */
+  private usingDepth = 0;
+
   /** Binds a constant field's initializer once, detecting constants that depend on themselves. */
   protected abstract constantValueOf(field: FieldSymbol): unknown;
 
@@ -749,7 +754,7 @@ export abstract class StatementBinder extends PatternBinder {
     const restRow = rest[0]?.row ?? declaration.row;
     const body: BoundBlock = {
       kind: 'block',
-      statements: this.bindStatements(rest, context),
+      statements: this.withinUsings(resources.length, declaration, () => this.bindStatements(rest, context)),
       capturedLocals: [],
       locals: [],
       row: restRow,
@@ -759,12 +764,27 @@ export abstract class StatementBinder extends PatternBinder {
     return [...before, ...disposing];
   }
 
+  /**
+   * Binds what `using` resources enclose, refusing as nesting too deep what more of them would enclose than the syntax's
+   * nesting limit allows: compiling and running recurse into each one's body, as they do into syntax.
+   */
+  private withinUsings<T>(count: number, position: Position, bind: () => T): T {
+    this.usingDepth += count;
+    try {
+      if (this.usingDepth > MAX_NESTING_DEPTH)
+        throw new CompileError([...this.diagnostics, { row: position.row, message: NESTING_TOO_DEEP }]);
+      return bind();
+    } finally {
+      this.usingDepth -= count;
+    }
+  }
+
   private bindUsingStatement(statement: Extract<Statement, { kind: 'using' }>, context: BindContext): BoundStatement {
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
     if (statement.isAwait) this.checkAsyncContext(statement, context.fn);
     const resources = this.bindUsingResources(statement.resource, statement, inner, statement.isAwait);
-    const body = this.bindEmbedded(statement.body, inner);
+    const body = this.withinUsings(resources.length, statement, () => this.bindEmbedded(statement.body, inner));
     return {
       kind: 'block',
       statements: this.nestUsings(resources, body, statement.isAwait),

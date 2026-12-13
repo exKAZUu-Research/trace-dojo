@@ -1225,3 +1225,11 @@ Console.WriteLine(n);
 class C { public int N; }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '42\n\n41\n' });
 });
+
+test('a block with more using declarations than the nesting limit is refused instead of overflowing the stack', () => {
+  const declarations = Array.from({ length: 10_000 }, (_, index) => `using var r${index} = new StringReader("");`);
+  expect(executeProgram('csharp', `using System.IO;\n${declarations.join('\n')}\n`)).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 301, message: '括弧やブロックなどの入れ子が深すぎます。' }],
+  });
+});
