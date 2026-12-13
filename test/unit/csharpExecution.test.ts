@@ -495,7 +495,7 @@ class P
 
 // `?.` and invoking a delegate work on `dynamic` values, a call passes `ref` and `out` variables, and `await` takes a
 // task held as `dynamic`. The runtime binder's messages beyond the common failures, as an argument that does not
-// convert, are unavailable.
+// convert, are unavailable, and so is a `dynamic` index into a statically typed value's indexer.
 test('dynamic invocations, ref arguments, and await bind at run time as .NET binds them', () => {
   const program = String.raw`dynamic c = new C(), none = null, f = (Func<int, int>)(x => x + 1);
 Console.WriteLine($"{c?.Name} {none?.Name == null} {f(2)}");
@@ -527,6 +527,12 @@ class C {
   expect(executeProgram('csharp', 'dynamic d = 1;\nint.TryParse(d, out var n);\n')).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: 1, message: "CS8197: 暗黙的に型指定された out 変数 'n' の型を推論できません。" }],
+  });
+  expect(executeProgram('csharp', 'var l = new List<int> { 1 };\ndynamic d = 0;\nConsole.WriteLine(l[d]);\n')).toEqual({
+    kind: 'compileError',
+    diagnostics: [
+      { row: 2, message: '型の決まった値のインデクサーへの `dynamic` の添字は、この採点環境では使えません。' },
+    ],
   });
 });
 

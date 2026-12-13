@@ -268,7 +268,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
   /**
    * Whether an access binds its arguments whatever it turns out to be, so that they may bind before it is decided: on
    * an array of their number, a `dynamic` value or a type with indexers, with arguments by value, unnamed, and neither
-   * `^e` nor a range, which bind as their own syntax.
+   * `^e` nor a range, which bind as their own syntax. Other arguments bind once, in the one way the access then takes.
    */
   private bindsArgumentsOnce(
     target: BoundExpression,
@@ -2151,17 +2151,17 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return { kind: 'with', value, clone: undefined, assignments, temporary, type, row: node.row };
   }
 
-  /** `d[i]` of a `dynamic` value or with a `dynamic` index, whose indexer is found when it runs. */
+  /**
+   * `d[i]` of a `dynamic` value, whose indexer is found when it runs; a statically typed receiver binds its indexer
+   * now, which refuses `dynamic` indices.
+   */
   private lateElementAccess(
     node: Extract<Expression, { kind: 'elementAccess' }>,
     target: BoundExpression,
     context: BindContext,
     bound: BoundExpression[] | undefined
   ): BoundExpression | undefined {
-    if (target.type.kind === 'error' || node.args.some((arg) => arg.modifier !== undefined)) return undefined;
-    const peek = bound ?? node.args.map((arg) => this.quietly(() => this.bindValue(arg.value, context)));
-    if (!isDynamicType(target.type) && !peek.some((value) => value && isDynamicType(value.type))) return undefined;
-    if (!isDynamicType(target.type) && !this.takesDynamicIndices(target.type, node, context, bound)) return undefined;
+    if (!isDynamicType(target.type) || node.args.some((arg) => arg.modifier !== undefined)) return undefined;
     const indices = bound ?? node.args.map((arg) => this.bindValue(arg.value, context));
     const syntax: Expression = {
       ...node,
@@ -2171,40 +2171,17 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return this.late(syntax, [target, ...indices], context, { receiver: 0 });
   }
 
-  /**
-   * Whether a statically typed receiver's indexers may take `dynamic` indices when the access runs, as Roslyn checks
-   * first: an array's access, and one no indexer can take (CS0021, CS1501), bind statically, as Roslyn's do.
-   */
-  private takesDynamicIndices(
-    type: Type,
-    node: Extract<Expression, { kind: 'elementAccess' }>,
-    context: BindContext,
-    bound: BoundExpression[] | undefined
-  ): boolean {
-    if (type.kind === 'array') return false;
-    const indexers = this.lookupIndexers(type, context.fn.typeContext);
-    const args =
-      (bound
-        ? bound.map((value, index) => this.valueArgument(node.args[index], value))
-        : this.quietly(() => this.bindArguments(node.args, context))) ?? [];
-    const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
-    return this.hasApplicable(candidates, args, undefined);
-  }
-
   /** `d.X = v`, `d[i] += v`: an assignment to a member of a `dynamic` value, which binds when it runs. */
   private lateAssignment(
     node: Extract<Expression, { kind: 'assign' }>,
+    target: Extract<BoundExpression, { kind: 'late' }>,
+    reported: number,
     context: BindContext
-  ): BoundExpression | undefined {
-    if (node.target.kind !== 'memberAccess' && node.target.kind !== 'elementAccess') return undefined;
-    const probe = this.quietly(() => this.bindExpression(node.target, context));
-    if (probe?.kind !== 'late') return undefined;
-    const saved = this.diagnostics.length;
-    const target = this.bindExpression(node.target, context) as Extract<BoundExpression, { kind: 'late' }>;
+  ): BoundExpression {
     // A lambda or method group has no type to bind at run time, which converting it to dynamic reports (CS1660),
     // unless the target already has an error.
     const bound = this.bindValue(node.value, context);
-    const hasTargetError = this.diagnostics.length > saved;
+    const hasTargetError = this.diagnostics.length > reported;
     const value =
       bound.kind !== 'unbound'
         ? bound
@@ -2223,9 +2200,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private bindRefAssignment(
     node: Extract<Expression, { kind: 'assign' }>,
     value: Extract<Expression, { kind: 'refExpression' }>,
-    context: BindContext
+    context: BindContext,
+    boundTarget: BindResult | undefined
   ): BoundExpression {
-    const left = this.toValue(this.bindExpression(node.target, context), node.target);
+    const left = this.toValue(boundTarget ?? this.bindExpression(node.target, context), node.target);
     if (left.kind === 'field' && left.field.byRef) return this.bindRefFieldAssignment(node, left, value, context);
     const local =
       left.kind === 'local' && (left.local.isRefLocal || left.local.refKind !== undefined) ? left.local : undefined;
@@ -2321,18 +2299,33 @@ export abstract class ExpressionBinder extends LambdaBinder {
   private bindAssignment(node: Extract<Expression, { kind: 'assign' }>, context: BindContext): BoundExpression {
     const { operator } = node;
     if (operator === '=' && node.target.kind === 'tuple') return this.bindDeconstructionAssignment(node, context);
-    const lateAssignment = this.lateAssignment(node, context);
-    if (lateAssignment) return lateAssignment;
-    if (operator === '=' && node.value.kind === 'refExpression')
-      return this.bindRefAssignment(node, node.value, context);
-    if (operator === '=') return this.bindSimpleAssignment(node, context);
-    if (operator === '??=') return this.bindCoalesceAssignment(node, context);
-    return this.bindCompoundAssignment(node, context);
+    const binaryOperator = operator.slice(0, -1);
+    const saved = this.subscriptionTarget;
+    this.subscriptionTarget = binaryOperator === '+' || binaryOperator === '-' ? node.target : undefined;
+    try {
+      const reported = this.diagnostics.length;
+      const target =
+        node.target.kind === 'memberAccess' || node.target.kind === 'elementAccess'
+          ? this.bindExpression(node.target, context)
+          : undefined;
+      if (target?.kind === 'late') return this.lateAssignment(node, target, reported, context);
+      if (operator === '=' && node.value.kind === 'refExpression')
+        return this.bindRefAssignment(node, node.value, context, target);
+      if (operator === '=') return this.bindSimpleAssignment(node, context, target);
+      if (operator === '??=') return this.bindCoalesceAssignment(node, context, target);
+      return this.bindCompoundAssignment(node, context, target);
+    } finally {
+      this.subscriptionTarget = saved;
+    }
   }
 
   /** `x = y`, or `_ = y`, which takes the value's own type. */
-  private bindSimpleAssignment(node: Extract<Expression, { kind: 'assign' }>, context: BindContext): BoundExpression {
-    const target = this.bindLValue(node.target, context, 'assign');
+  private bindSimpleAssignment(
+    node: Extract<Expression, { kind: 'assign' }>,
+    context: BindContext,
+    boundTarget: BindResult | undefined
+  ): BoundExpression {
+    const target = this.bindLValue(node.target, context, 'assign', boundTarget);
     const value = this.bindValue(node.value, context);
     if (target.kind === 'discard') {
       discardResult(value, false);
@@ -2372,17 +2365,14 @@ export abstract class ExpressionBinder extends LambdaBinder {
 
   /** `x op= y`: an event's accessor, a C# 14 instance operator, or `x = (T)(x op y)` (C# spec §12.21.4). */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-  private bindCompoundAssignment(node: Extract<Expression, { kind: 'assign' }>, context: BindContext): BoundExpression {
+  private bindCompoundAssignment(
+    node: Extract<Expression, { kind: 'assign' }>,
+    context: BindContext,
+    boundTarget: BindResult | undefined
+  ): BoundExpression {
     const { operator } = node;
     const binaryOperator = operator.slice(0, -1);
-    const saved = this.subscriptionTarget;
-    this.subscriptionTarget = binaryOperator === '+' || binaryOperator === '-' ? node.target : undefined;
-    let target: BoundLValue;
-    try {
-      target = this.bindLValue(node.target, context, 'compound');
-    } finally {
-      this.subscriptionTarget = saved;
-    }
+    const target = this.bindLValue(node.target, context, 'compound', boundTarget);
     const eventAccessors =
       target.kind === 'field' || target.kind === 'staticField'
         ? (target.field.eventAccessors ?? target.field.virtualEventAccessors)
@@ -2737,7 +2727,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one kind of receiver of the C# rule.
   /**
    * The argument of `a[i]` when C# lowers the access by the Index or Range it is (C# spec §12.8.12.3): a target with
-   * a length and an int indexer or a slice method, and no indexer of its own that takes the Index or the Range.
+   * a length and an int indexer or a slice method, and no indexer of its own that takes the Index or the Range. A
+   * written range on a target other than an array has no value here, as the lowering binds its ends where they stand.
    */
   // code-gauge-allow functionNcss -- The checks follow C#'s conditions for implicit Index and Range support in order: argument type, countable and sliceable target, and no indexer of its own.
   private implicitIndexArgument(
@@ -2745,7 +2736,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     node: Extract<Expression, { kind: 'elementAccess' }>,
     context: BindContext,
     bound: BoundExpression | undefined
-  ): { value: BoundExpression; isRange: boolean; isFaulty: boolean; countName: 'Length' | 'Count' } | undefined {
+  ): { value: BoundExpression | undefined; isRange: boolean; countName: 'Length' | 'Count' } | undefined {
     const [arg] = node.args;
     // The runtime binder that a `dynamic` access binds by lowers no Index or Range.
     if (this.isLateBinding) return undefined;
@@ -2786,23 +2777,11 @@ export abstract class ExpressionBinder extends LambdaBinder {
       )
     )
       return undefined;
-    if (bound) return { value: bound, isRange: isRangeSyntax, isFaulty: false, countName };
-    const reported = this.diagnostics.length;
-    // The lowering binds a written range's ends itself, so this binding, which only tells the argument's type, declares
-    // its pattern and `out` variables in a scope of its own.
-    const isWrittenRange = syntax.kind === 'range' && target.type.kind !== 'array';
-    let value = this.bindValue(
-      syntax,
-      isWrittenRange ? { scope: new LocalScope(context.scope, context.fn), fn: context.fn } : context
-    );
-    const isFaulty = this.diagnostics.length > reported;
-    // A faulty range is reported as it binds where it is written, as CS0128 for a name the block already declares.
-    if (isWrittenRange && isFaulty) {
-      this.diagnostics.length = reported;
-      value = this.bindValue(syntax, context);
-    }
+    if (bound) return { value: bound, isRange: isRangeSyntax, countName };
+    if (syntax.kind === 'range' && target.type.kind !== 'array') return { value: undefined, isRange: true, countName };
+    const value = this.bindValue(syntax, context);
     if (!isIndexOrRange(value.type)) return undefined;
-    return { value, isRange: sameType(value.type, rangeType), isFaulty, countName };
+    return { value, isRange: sameType(value.type, rangeType), countName };
   }
 
   /**
@@ -2875,8 +2854,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
     const argument = this.implicitIndexArgument(target, node, context, bound);
     if (!argument) return undefined;
     const { value, isRange, countName: lengthName } = argument;
-    // The lowering binds a written range's ends again, which would report the argument's errors twice.
-    if (argument.isFaulty) return { kind: 'default', type: ERROR_TYPE, row: node.row };
     const scope = new LocalScope(context.scope, context.fn);
     const inner: BindContext = { scope, fn: context.fn };
     const locals: LocalSymbol[] = [];
@@ -2915,7 +2892,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     // Range, so a negative operand fails in the receiver's own check; an array's range still goes through a Range.
     const isWrittenIndex = !isRange && written.kind === 'fromEnd';
     const isWrittenRange = isRange && written.kind === 'range' && target.type.kind !== 'array';
-    const index = isWrittenIndex || isWrittenRange ? undefined : hold('index', value);
+    const index = isWrittenIndex || isWrittenRange ? undefined : hold('index', value as BoundExpression);
     const member = (on: Expression, name: string): Expression => ({
       kind: 'memberAccess',
       target: on,
@@ -2981,10 +2958,10 @@ export abstract class ExpressionBinder extends LambdaBinder {
         if (end.kind === 'fromEnd')
           return this.bindValue(minus(length, hold('operand', this.bindAs(end.operand, this.intType, context))), inner);
         const bound = this.bindValue(end, context);
-        // An end held as an Index gives its offset as Index does.
-        if (sameType(bound.type, namedType(this.library.typeNamed('System.Index'))))
-          return this.bindValue(call(member(hold('end', bound), 'GetOffset'), [length]), inner);
-        return bound;
+        if (this.implicitConversionOf(bound, this.intType) !== undefined) return bound;
+        // Any other end is an Index, as a range's ends are, and gives its offset as Index does.
+        const index = this.convert(bound, namedType(this.library.typeNamed('System.Index')), end);
+        return this.bindValue(call(member(hold('end', index), 'GetOffset'), [length]), inner);
       };
       const zero: Expression = {
         kind: 'literal',
@@ -3141,8 +3118,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return this.convert(operation, type, node);
   }
 
-  private bindCoalesceAssignment(node: Extract<Expression, { kind: 'assign' }>, context: BindContext): BoundExpression {
-    const target = this.bindLValue(node.target, context, 'compound');
+  private bindCoalesceAssignment(
+    node: Extract<Expression, { kind: 'assign' }>,
+    context: BindContext,
+    boundTarget: BindResult | undefined
+  ): BoundExpression {
+    const target = this.bindLValue(node.target, context, 'compound', boundTarget);
     const underlying = nullableUnderlying(target.type);
     if (
       !underlying &&
@@ -3189,14 +3170,13 @@ export abstract class ExpressionBinder extends LambdaBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    if (node.operand.kind === 'memberAccess' || node.operand.kind === 'elementAccess') {
-      const probe = this.quietly(() => this.bindExpression(node.operand, context));
-      if (probe?.kind === 'late') {
-        const late = this.bindExpression(node.operand, context) as Extract<BoundExpression, { kind: 'late' }>;
-        return this.late({ ...node, operand: late.syntax }, late.operands, context, { receiver: 0, isStatement: true });
-      }
-    }
-    const target = this.bindLValue(node.operand, context, 'compound');
+    const bound =
+      node.operand.kind === 'memberAccess' || node.operand.kind === 'elementAccess'
+        ? this.bindExpression(node.operand, context)
+        : undefined;
+    if (bound?.kind === 'late')
+      return this.late({ ...node, operand: bound.syntax }, bound.operands, context, { receiver: 0, isStatement: true });
+    const target = this.bindLValue(node.operand, context, 'compound', bound);
     if (target.type.kind === 'error') return { kind: 'default', type: ERROR_TYPE, row: node.row };
     if (isDynamicType(target.type)) {
       // The runtime binder applies `++` or `--` to the value's own type, as a char stays a char.

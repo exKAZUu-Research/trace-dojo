@@ -84,6 +84,9 @@ export function isNonValue(result: BindResult): result is NonValue {
   );
 }
 
+/** An index of `dynamic` type into a statically typed receiver's indexer, which the runtime binder would choose. */
+const DYNAMIC_INDEX = '型の決まった値のインデクサーへの `dynamic` の添字';
+
 /** What an element indexed from the end, or by an `Index` value on a type without an `Index` indexer, may not be used as. */
 export const IMPLICIT_INDEX_VARIABLE = '末尾からの添字（`^`）や `Index` 値の添字で指した要素への代入や参照';
 
@@ -1206,7 +1209,12 @@ export abstract class MemberBinder extends CallBinder {
   ): BoundMemberInit;
 
   /** Binds an expression as storage that an assignment or a `ref` argument writes. */
-  abstract bindLValue(node: Expression, context: BindContext, use: 'assign' | 'ref' | 'out' | 'compound'): BoundLValue;
+  abstract bindLValue(
+    node: Expression,
+    context: BindContext,
+    use: 'assign' | 'ref' | 'out' | 'compound',
+    boundTarget?: BindResult
+  ): BoundLValue;
 
   /** Converts a method group to a delegate type, choosing the overload that its parameters select. */
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
@@ -1963,7 +1971,6 @@ export abstract class MemberBinder extends CallBinder {
    * Binds `target[args]`: an array element, or an indexer of the target's type; `boundArgs` are the arguments' values
    * when the caller has already bound them.
    */
-  // code-gauge-allow functionNcss -- Covers the three receivers of an element access: an erroneous one, an array, and a type with indexers.
   bindElementAccess(
     target: BoundExpression,
     argNodes: Argument[],
@@ -1975,25 +1982,8 @@ export abstract class MemberBinder extends CallBinder {
       for (const arg of argNodes) this.bindValue(arg.value, context);
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    if (target.type.kind === 'array') {
-      const arrayType = target.type;
-      if (argNodes.length !== arrayType.rank) {
-        this.error(
-          node,
-          'CS0022',
-          `角かっこ [] 内のインデックス数が正しくありません。正しい数は ${arrayType.rank} です`
-        );
-        return { kind: 'default', type: ERROR_TYPE, row: node.row };
-      }
-      const indices = argNodes.map((arg, position) => {
-        if (arg.name) this.error(arg, 'CS1742', '配列のアクセスには名前付き引数の指定子を指定できません');
-        const index = boundArgs?.[position] ?? this.bindValue(arg.value, context);
-        const special = specialOf(index.type);
-        const target = special === 'long' || special === 'ulong' || special === 'uint' ? index.type : this.intType;
-        return this.convert(index, target, arg);
-      });
-      return { kind: 'element', array: target, indices, type: arrayType.element, row: node.row };
-    }
+    if (target.type.kind === 'array')
+      return this.bindArrayElement(target, target.type, argNodes, node, context, boundArgs);
     const indexers = this.lookupIndexers(target.type, context.fn.typeContext);
     if (indexers.length === 0) {
       // .NET names an indexer `Item`, as its library type may have one this grader's lacks.
@@ -2008,6 +1998,8 @@ export abstract class MemberBinder extends CallBinder {
     const args = boundArgs
       ? boundArgs.map((value, position) => this.valueArgument(argNodes[position], value))
       : this.bindArguments(argNodes, context);
+    if (!this.isLateBinding && args.some((arg) => isDynamicType(arg.expression.type)))
+      this.unsupported(node, DYNAMIC_INDEX);
     const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
     const resolved = this.resolveCall(candidates, args, undefined, node.row, { name: 'this', kind: 'indexer' });
     if (!resolved) return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -2022,6 +2014,28 @@ export abstract class MemberBinder extends CallBinder {
       type,
       row: node.row,
     };
+  }
+
+  private bindArrayElement(
+    array: BoundExpression,
+    arrayType: Extract<Type, { kind: 'array' }>,
+    argNodes: Argument[],
+    node: Position,
+    context: BindContext,
+    boundArgs: BoundExpression[] | undefined
+  ): BoundExpression {
+    if (argNodes.length !== arrayType.rank) {
+      this.error(node, 'CS0022', `角かっこ [] 内のインデックス数が正しくありません。正しい数は ${arrayType.rank} です`);
+      return { kind: 'default', type: ERROR_TYPE, row: node.row };
+    }
+    const indices = argNodes.map((arg, position) => {
+      if (arg.name) this.error(arg, 'CS1742', '配列のアクセスには名前付き引数の指定子を指定できません');
+      const index = boundArgs?.[position] ?? this.bindValue(arg.value, context);
+      const special = specialOf(index.type);
+      const target = special === 'long' || special === 'ulong' || special === 'uint' ? index.type : this.intType;
+      return this.convert(index, target, arg);
+    });
+    return { kind: 'element', array, indices, type: arrayType.element, row: node.row };
   }
 
   /** A method that stands for an indexer's parameters, which overload resolution compares. */

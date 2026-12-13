@@ -31,7 +31,7 @@ import { displayExtensionMember } from './declarations';
 import type { RefTargetUse } from './expressionBinder';
 import { discardResult } from './lambdaBinder';
 import type { MemberLookup } from './lookup';
-import { IMPLICIT_INDEX_VARIABLE, propertyDisplay } from './memberBinder';
+import { type BindResult, IMPLICIT_INDEX_VARIABLE, propertyDisplay } from './memberBinder';
 import { operandsOf } from './operands';
 import { PatternBinder } from './patternBinder';
 import type { Space } from './patternSpace';
@@ -660,7 +660,12 @@ export abstract class StatementBinder extends PatternBinder {
     else this.error(position, 'CS0131', '代入式の左辺には変数、プロパティ、またはインデクサーを指定してください');
   }
 
-  bindLValue(node: Expression, context: BindContext, use: 'assign' | 'ref' | 'out' | 'compound'): BoundLValue {
+  bindLValue(
+    node: Expression,
+    context: BindContext,
+    use: 'assign' | 'ref' | 'out' | 'compound',
+    boundTarget?: BindResult
+  ): BoundLValue {
     if (
       node.kind === 'name' &&
       node.name === '_' &&
@@ -669,7 +674,7 @@ export abstract class StatementBinder extends PatternBinder {
     ) {
       return { kind: 'discard', type: ERROR_TYPE, row: node.row };
     }
-    const bound = this.bindExpression(node, context);
+    const bound = boundTarget ?? this.bindExpression(node, context);
     if (bound.kind === 'methodGroup') {
       this.error(node, 'CS1656', `'${bound.name}' は 'メソッド グループ' であるため、これに割り当てることはできません`);
       return { kind: 'discard', type: ERROR_TYPE, row: node.row };
