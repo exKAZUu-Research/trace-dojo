@@ -1,24 +1,9 @@
-import type { Position } from './ast';
 import type { BoundExpression } from './bound';
-import type { BindContext } from './convertBinder';
 import type { ExpressionBinder } from './expressionBinder';
 import { type ArrayType, type MethodSymbol, type Type } from './types';
 
 /** The parts of an interpolated string, its literal texts and its holes bound to their natural types. */
 export type InterpolationParts = Extract<BoundExpression, { kind: 'interpolated' }>['parts'];
-
-/**
- * An interpolated string bound as a `string`, which a conversion to another type (C# spec §10.2.5) binds again from its
- * parts: where it and each hole are, and where it is bound.
- */
-export interface InterpolationSource {
-  parts: InterpolationParts;
-  position: Position;
-  holes: Position[];
-  context: BindContext;
-  /** Whether it is a `+` chain of interpolated strings, which converts to a handler but not to FormattableString. */
-  isChain?: true;
-}
 
 /** The kind of interpolated string conversion to a type: to FormattableString or IFormattable. */
 export function interpolationTargetOf(target: Type): 'formattable' | undefined {
@@ -35,7 +20,7 @@ export function interpolationTargetOf(target: Type): 'formattable' | undefined {
  */
 export function bindFormattable(
   binder: ExpressionBinder,
-  source: InterpolationSource,
+  parts: InterpolationParts,
   target: Type,
   row: number
 ): BoundExpression {
@@ -43,7 +28,7 @@ export function bindFormattable(
   const create = factory.methods.find((method) => method.name === 'Create') as MethodSymbol;
   let format = '';
   const elements: BoundExpression[] = [];
-  for (const part of source.parts) {
+  for (const part of parts) {
     if (typeof part === 'string') {
       format += part.replaceAll('{', '{{').replaceAll('}', '}}');
       continue;

@@ -3,7 +3,7 @@ import type { TypeContext } from './binderBase';
 import type { BoundArgument, BoundExpression } from './bound';
 import { type ConversionKind, INTEGRAL_RANGES, isEnum, isNumeric, isValueTuple } from './conversions';
 import { CsDecimal } from './decimal';
-import { type InterpolationSource, interpolationTargetOf } from './interpolatedConversions';
+import { type InterpolationParts, interpolationTargetOf } from './interpolatedConversions';
 import { LookupBinder } from './lookup';
 import { convertNumeric, type NumericValue, PendingException } from './numeric';
 import type { FunctionScope, LocalScope } from './scopes';
@@ -71,21 +71,22 @@ export abstract class ConversionBinder extends LookupBinder {
   /** The type that a target-typed expression has on its own, if any, such as a lambda's natural delegate type. */
   protected abstract naturalTypeOf(expression: Extract<BoundExpression, { kind: 'unbound' }>): Type | undefined;
 
-  /** The interpolated strings bound as strings, which convert to FormattableString and IFormattable. */
-  protected readonly interpolations = new WeakMap<BoundExpression, InterpolationSource>();
+  /**
+   * The parts of each interpolated string bound as a string, from which its conversion to FormattableString or
+   * IFormattable (C# spec §10.2.5) is bound; a `+` chain of them has none, as it converts to neither.
+   */
+  protected readonly interpolations = new WeakMap<BoundExpression, InterpolationParts>();
 
   /** Binds the interpolated string conversion of an interpolated string to a type that `interpolationTargetOf` names. */
   protected abstract bindInterpolationConversion(
-    source: InterpolationSource,
+    parts: InterpolationParts,
     target: NamedType,
     row: number
   ): BoundExpression;
 
   /** The interpolated string that an expression is, if it converts to the type by an interpolated string conversion. */
-  protected interpolationConvertingTo(expression: BoundExpression, target: Type): InterpolationSource | undefined {
-    const source = this.interpolations.get(expression);
-    const kind = interpolationTargetOf(target);
-    return source && kind && !(source.isChain && kind === 'formattable') ? source : undefined;
+  protected interpolationConvertingTo(expression: BoundExpression, target: Type): InterpolationParts | undefined {
+    return interpolationTargetOf(target) ? this.interpolations.get(expression) : undefined;
   }
 
   isConstant(expression: BoundExpression): expression is Extract<BoundExpression, { kind: 'constant' }> {

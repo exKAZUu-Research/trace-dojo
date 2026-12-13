@@ -16,7 +16,7 @@ import type { BindContext, ConversionMode } from './convertBinder';
 import { CsDecimal } from './decimal';
 import { isDelegateType } from './declarations';
 import { deconstructExtensions, missingDeconstruct } from './deconstructionErrors';
-import { bindFormattable, type InterpolationParts, type InterpolationSource } from './interpolatedConversions';
+import { bindFormattable, type InterpolationParts } from './interpolatedConversions';
 import { discardResult, LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
 import { type BindResult, isNonValue, type NonValue } from './memberBinder';
@@ -632,29 +632,23 @@ export abstract class ExpressionBinder extends LambdaBinder {
   }
 
   /**
-   * A `+` chain of interpolated strings, which C# takes as one interpolated string (C# 10), so that it converts to a
-   * handler as one does; its text is the concatenation's.
+   * A `+` chain of interpolated strings, which C# takes as one interpolated string (C# 10) of the concatenation's text,
+   * and which, unlike one, converts to no FormattableString or IFormattable.
    */
   private bindInterpolatedChain(
     chain: Extract<Expression, { kind: 'interpolated' }>[],
     node: Expression,
     context: BindContext
   ): BoundExpression {
-    const sources = chain.map((part) => {
-      const bound = this.bindInterpolated(part, context);
-      return this.interpolations.get(bound) as InterpolationSource;
-    });
-    const parts = sources.flatMap((source) => source.parts);
-    const holes = sources.flatMap((source) => source.holes);
-    const bound = this.interpolatedValue(parts, node.row);
-    this.interpolations.set(bound, { parts, position: node, holes, context, isChain: true });
-    return bound;
+    const parts = chain.flatMap(
+      (part) => this.interpolations.get(this.bindInterpolated(part, context)) as InterpolationParts
+    );
+    return this.interpolatedValue(parts, node.row);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   private bindInterpolated(node: Extract<Expression, { kind: 'interpolated' }>, context: BindContext): BoundExpression {
     const parts: InterpolationParts = [];
-    const holes: Position[] = [];
     for (const part of node.parts) {
       if (part.text !== undefined) {
         parts.push(part.text);
@@ -689,10 +683,9 @@ export abstract class ExpressionBinder extends LambdaBinder {
         else alignment = bound.value as number;
       }
       parts.push({ value, alignment, format: hole.format });
-      holes.push(hole.expression);
     }
     const bound = this.interpolatedValue(parts, node.row);
-    this.interpolations.set(bound, { parts, position: node, holes, context });
+    this.interpolations.set(bound, parts);
     return bound;
   }
 
@@ -713,8 +706,8 @@ export abstract class ExpressionBinder extends LambdaBinder {
       : { kind: 'interpolated', parts, type: this.stringType, row };
   }
 
-  protected bindInterpolationConversion(source: InterpolationSource, target: NamedType, row: number): BoundExpression {
-    return bindFormattable(this, source, target, row);
+  protected bindInterpolationConversion(parts: InterpolationParts, target: NamedType, row: number): BoundExpression {
+    return bindFormattable(this, parts, target, row);
   }
 
   private isCharSpan(type: Type): boolean {
