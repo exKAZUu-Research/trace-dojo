@@ -438,33 +438,14 @@ namespace System.Collections.Generic {
     public PriorityQueue();
     public PriorityQueue(IComparer<TPriority>? comparer);
     public PriorityQueue(int initialCapacity);
-    public PriorityQueue(IEnumerable<(TElement Element, TPriority Priority)> items);
     public int Count { get; }
-    public IComparer<TPriority> Comparer { get; }
-    public UnorderedItemsCollection UnorderedItems { get; }
     public void Clear();
     public TElement Dequeue();
-    public TElement DequeueEnqueue(TElement element, TPriority priority);
     public void Enqueue(TElement element, TPriority priority);
     public TElement EnqueueDequeue(TElement element, TPriority priority);
-    public void EnqueueRange(IEnumerable<(TElement Element, TPriority Priority)> items);
-    public void EnqueueRange(IEnumerable<TElement> elements, TPriority priority);
-    public int EnsureCapacity(int capacity);
     public TElement Peek();
-    public bool Remove(TElement element, out TElement removedElement, out TPriority priority, IEqualityComparer<TElement>? equalityComparer = null);
-    public void TrimExcess();
     public bool TryDequeue(out TElement element, out TPriority priority);
     public bool TryPeek(out TElement element, out TPriority priority);
-    public sealed class UnorderedItemsCollection : IReadOnlyCollection<(TElement Element, TPriority Priority)>, System.Collections.ICollection {
-      public int Count { get; }
-      public Enumerator GetEnumerator();
-      public struct Enumerator : IEnumerator<(TElement Element, TPriority Priority)> {
-        public (TElement Element, TPriority Priority) Current { get; }
-        public bool MoveNext();
-        public void Dispose();
-        private void Reset();
-      }
-    }
   }
   public class KeyNotFoundException : SystemException {
     public KeyNotFoundException();
