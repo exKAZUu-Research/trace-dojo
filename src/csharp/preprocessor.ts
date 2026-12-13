@@ -635,17 +635,26 @@ class LineScanner {
   }
 
   private scanCodeToken(line: string, index: number, state: Extract<ScanState, { kind: 'code' }>): number {
-    const prefix = /^(\$*)(@?)(\$*)("+)/.exec(line.slice(index));
-    if (prefix) {
-      const dollars = prefix[1].length + prefix[3].length;
-      const quotes = prefix[4].length;
-      if (!prefix[2] && quotes >= 3) {
-        this.stack.push({ kind: 'raw', quotes, dollars });
-        return index + prefix[0].length;
-      }
-      this.stack.push({ kind: prefix[2] ? 'verbatim' : 'regular', interpolated: dollars > 0 });
-      return index + prefix[0].length - quotes + 1;
+    // A string's prefix of `$`s and an `@`, read in one pass; one before no quote, or any part of it, starts nothing.
+    let end = index;
+    while (line[end] === '$') end++;
+    const isVerbatim = line[end] === '@';
+    if (isVerbatim) end++;
+    while (line[end] === '$') end++;
+    let quoteEnd = end;
+    while (line[quoteEnd] === '"') quoteEnd++;
+    if (quoteEnd === end) return end > index ? end : this.scanCodeChar(line, index, state);
+    const dollars = end - index - (isVerbatim ? 1 : 0);
+    const quotes = quoteEnd - end;
+    if (!isVerbatim && quotes >= 3) {
+      this.stack.push({ kind: 'raw', quotes, dollars });
+      return quoteEnd;
     }
+    this.stack.push({ kind: isVerbatim ? 'verbatim' : 'regular', interpolated: dollars > 0 });
+    return end + 1;
+  }
+
+  private scanCodeChar(line: string, index: number, state: Extract<ScanState, { kind: 'code' }>): number {
     const char = line[index];
     if (char === "'") {
       const end = /^'(\\.|[^'\\])*'?/.exec(line.slice(index));
