@@ -2734,7 +2734,7 @@ test.each([
   ['function __autoload($name){}', '__autoload() is no longer supported'],
   ['declare(ticks=$x);', 'declare(ticks) value must be a literal'],
   ['try{}catch(parent $e){}', 'Bad class name in the catch statement'],
-  ['const NULL=1;', "Cannot redeclare constant 'NULL'"],
+  ['const A=1, NULL=2;', "Cannot redeclare constant 'NULL'"],
   ['function f((A&B)|A $x){}', 'Type A&B is redundant as it is more restrictive than type A'],
   ['function f(?A&B $x){}', 'unexpected token "&"'],
   ['function f(){const A=1;}', 'unexpected token "const"'],
@@ -2744,6 +2744,10 @@ test.each([
   const result = run(`<?php echo 'never'; ${source}`);
   expect(result.kind).toBe('compileError');
   if (result.kind === 'compileError') expect(result.diagnostics[0]?.message).toContain(message);
+});
+
+test('a rejected constant declaration prevents earlier statements from running', () => {
+  expect(run("<?php echo 'never'; const NULL=1;")).toMatchObject({ kind: 'compileError' });
 });
 
 test.each([

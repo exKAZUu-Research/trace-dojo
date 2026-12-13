@@ -348,13 +348,15 @@ export class Converter extends ExpressionConverter {
           ? 'struct'
           : 'class'
         : (node.type.replace('_declaration', '') as TypeDeclaration['typeKind']);
+    const children = namedChildren(node);
+    const { name, enumUnderlyingType } = this.typeHeader(node, children);
     const declaration: TypeDeclaration = {
       kind: 'type',
       typeKind,
       isRecord: node.type === 'record_declaration',
       isRefStruct: typeKind === 'struct' && hasToken(node, 'ref'),
       modifiers: this.convertModifiers(node),
-      name: identifierText(requiredField(node, 'name')),
+      name: identifierText(name),
       typeParameters: [],
       constraints: [],
       primaryParameters: undefined,
@@ -362,14 +364,15 @@ export class Converter extends ExpressionConverter {
       baseArguments: undefined,
       members: [],
       enumMembers: [],
-      enumUnderlyingType: undefined,
+      enumUnderlyingType,
       delegateReturnType: undefined,
       delegateParameters: [],
       endRow: node.endPosition.row,
       ...this.attributed(node),
-      ...positionOf(requiredField(node, 'name')),
+      ...positionOf(name),
     };
-    for (const child of namedChildren(node)) {
+    this.validateTypeHeader(children);
+    for (const child of children) {
       switch (child.type) {
         case 'type_parameter_list': {
           declaration.typeParameters = this.convertTypeParameters(child);
@@ -405,14 +408,57 @@ export class Converter extends ExpressionConverter {
     return declaration;
   }
 
-  private convertBaseList(node: Node, declaration: TypeDeclaration): void {
-    const underlying = field(node, 'underlying_type');
-    if (underlying) {
-      declaration.enumUnderlyingType = this.convertType(underlying);
-      return;
+  private typeHeader(node: Node, children: Node[]): { name: Node; enumUnderlyingType?: TypeNode } {
+    if (node.type !== 'enum_declaration') return { name: requiredField(node, 'name') };
+    const header = children.find((child) => child.type === 'enum_header');
+    if (!header) throw new CompileError([{ row: node.startPosition.row, message: 'CS1001: 識別子がありません' }]);
+    const tokens = childrenOf(header);
+    const [name, ...base] = tokens;
+    const trailing = node.children.filter((child) => child.type === ':');
+    const enumUnderlyingType = this.convertEnumUnderlyingType([...base, ...trailing]);
+    if (!field(node, 'body') && !hasToken(node, ';'))
+      throw new CompileError([{ row: header.endPosition.row, message: 'CS1514: { が必要です' }]);
+    return { name, enumUnderlyingType };
+  }
+
+  private convertEnumUnderlyingType([colon, type, ...path]: Node[]): TypeNode | undefined {
+    if (!colon) return undefined;
+    if (colon.type !== ':' || !type)
+      throw new CompileError([{ row: colon.startPosition.row, message: 'CS1031: 型が必要です' }]);
+    let enumUnderlyingType = this.convertType(type);
+    for (let i = 0; i < path.length; i += 2) {
+      const separator = path[i];
+      if (separator.type === '::') unsupported(separator, '`global::` などの別名で修飾した名前');
+      if (separator.type !== '.' || path[i + 1]?.type !== 'identifier')
+        throw new CompileError([{ row: separator.startPosition.row, message: 'CS1514: { が必要です' }]);
+      enumUnderlyingType = {
+        kind: 'qualifiedType',
+        left: enumUnderlyingType,
+        name: path[i + 1].text,
+        typeArgs: undefined,
+        ...positionOf(type),
+      };
     }
+    return enumUnderlyingType;
+  }
+
+  private validateTypeHeader(children: Node[]): void {
+    const parts = ['type_parameter_list', 'parameter_list', 'base_list', 'type_parameter_constraints_clause'];
+    let next = 0;
+    for (const child of children) {
+      const index = parts.indexOf(child.type);
+      if (index === -1) continue;
+      if (index < next) throw new CompileError([{ row: child.startPosition.row, message: 'CS1514: { が必要です' }]);
+      next = child.type === 'type_parameter_constraints_clause' ? index : index + 1;
+    }
+  }
+
+  private convertBaseList(node: Node, declaration: TypeDeclaration): void {
     for (const child of namedChildren(node)) {
-      if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
+      if (child.type === 'primary_constructor_base_type') {
+        declaration.bases.push(this.convertType(requiredField(child, 'type')));
+        declaration.baseArguments = this.convertArguments(namedChildren(child)[1]);
+      } else if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
       else declaration.bases.push(this.convertType(child));
     }
   }
@@ -944,9 +990,13 @@ export class Converter extends ExpressionConverter {
   /** A member of an extension block as methods: a method itself, or a property as its accessors. */
   private extensionMethods(member: MemberDeclaration, node: Node, receiverType: TypeNode): MethodDeclaration[] {
     if (member.kind === 'method') return [member];
-    if (member.kind !== 'property') unsupported(node, '拡張ブロックのメソッド、プロパティ、演算子以外のメンバー');
+    // C# 14 leaves extension indexers in preview.
+    if (member.kind === 'indexer') unsupported(node, '拡張インデクサー');
     // An accessor without a body makes the property keep a field, which an extension block cannot.
-    if (!member.isExpressionBodied && member.accessors.some((accessor) => accessor.body === undefined))
+    if (
+      member.kind !== 'property' ||
+      (!member.isExpressionBodied && member.accessors.some((accessor) => accessor.body === undefined))
+    )
       throw new CompileError([{ row: member.row, message: 'CS9282: このメンバーは拡張ブロックでは使用できません' }]);
     if (member.initializer) unsupported(node, '拡張ブロックのプロパティの初期化子');
     return member.accessors.map((accessor): MethodDeclaration => {
@@ -1081,11 +1131,12 @@ export class Converter extends ExpressionConverter {
           ...position,
         };
       }
-      case 'break_statement': {
-        return { kind: 'break', ...position };
-      }
+      case 'break_statement':
       case 'continue_statement': {
-        return { kind: 'continue', ...position };
+        const label = field(node, 'label');
+        // The grammar accepts a label after `break` and `continue`, which C# does not have.
+        if (label) throw new CompileError([{ row: label.startPosition.row, message: 'CS1002: ; が必要です' }]);
+        return { kind: node.type === 'break_statement' ? 'break' : 'continue', ...position };
       }
       case 'return_statement': {
         return { kind: 'return', value: parts[0] ? this.convertExpression(parts[0]) : undefined, ...position };

@@ -594,7 +594,9 @@ export class Compiler extends StatementCompiler {
     if (this.hasSpecifier(node, 'constexpr') && !this.context.fn) this.unsupported(node.row, 'constexpr の関数');
     if (hasAuto(ret)) this.unsupported(node.row, '戻り値の型の auto');
     if (ret.kind === 'array') this.error(node.row, '関数は配列を返せません。');
-    const params = this.parameters(fieldOf(declarator, 'parameters') as Syntax);
+    const parameters = fieldOf(declarator, 'parameters');
+    if (!parameters) return this.unsupported(declarator.row, '関数宣言と直接初期化を区別できない宣言');
+    const params = this.parameters(parameters);
     const displayName = owner ? `${owner.name}::${name}` : name;
     if ((specifiers.length > 0 || qualifiers.has('const')) && !owner) {
       this.error(

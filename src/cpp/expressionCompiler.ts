@@ -2080,8 +2080,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   /** The value default-initialization gives an object of a type. */
   abstract defaultInitializer(type: Type, row: number): Initializer;
 
+  // code-gauge-allow functionCognitiveComplexity -- Allocation checks and destructor selection depend on the same pointer state.
+  // code-gauge-allow functionNcss -- The execution closure captures the statically resolved destructor and allocation form.
   private deleteExpression(node: Syntax): Expr {
-    const isArray = node.all.some((child) => child.type === '[');
+    const isArray = node.all.some((child) => child.type === '[' || child.type === '[]');
     const operand = this.rvalue(this.compileExpression(node.children[0]));
     if (operand.type.kind !== 'pointer')
       return this.error(node.row, `delete にはポインタを書いてください（${typeName(operand.type)}）。`);

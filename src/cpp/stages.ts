@@ -1,3 +1,4 @@
+import { emptyListItem } from '../interpreter/emptyListItem';
 import { compileError, unsupported } from './errors';
 import { headerFeature } from './library/headers';
 import { fieldOf, type Syntax } from './syntax';
@@ -81,7 +82,7 @@ const UNSUPPORTED_NODES: Record<string, string> = {
   splice_type_specifier: 'リフレクション',
   co_await_expression: 'コルーチン（co_await・co_yield・co_return）',
   co_return_statement: 'コルーチン（co_await・co_yield・co_return）',
-  co_yield_statement: 'コルーチン（co_await・co_yield・co_return）',
+  co_yield_expression: 'コルーチン（co_await・co_yield・co_return）',
   module_declaration: 'モジュール（module・import・export）',
   export_declaration: 'モジュール（module・import・export）',
   import_declaration: 'モジュール（module・import・export）',
@@ -116,38 +117,40 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
     // `catch (...)` writes its parameter as `...`, which is no variadic parameter.
     const feature = isCatchParameters && node.type === 'variadic_parameter' ? undefined : UNSUPPORTED_NODES[node.type];
     if (feature) unsupported(node.row, feature);
-    if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
-    switch (node.type) {
-      case 'preproc_include': {
-        checkInclude(node);
-        return;
-      }
-      case 'preproc_call': {
-        checkDirective(node);
-        return;
-      }
-      case 'storage_class_specifier':
-      case 'type_qualifier': {
-        checkSpecifier(node);
-        break;
-      }
-      case 'noexcept': {
-        if (node.all.some((child) => child.type === '(')) unsupported(node.row, 'noexcept(式)');
-        break;
-      }
-      default: {
-        break;
-      }
-    }
-    for (const child of node.children) {
-      visit(
-        child,
-        (node.type === 'catch_clause' && child.field === 'parameters') ||
-          (isCatchParameters && node.type === 'parameter_list')
-      );
-    }
+    if (node.type === 'preproc_include') return checkInclude(node);
+    if (node.type === 'preproc_call') return checkDirective(node);
+    if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list')
+      return checkParameters(node, visit, isCatchParameters);
+    checkLocalSyntax(node);
+    for (const child of node.children) visit(child, node.type === 'catch_clause' && child.field === 'parameters');
   };
   visit(root);
+}
+
+function checkParameters(node: Syntax, visit: (child: Syntax, isCatch: boolean) => void, isCatch: boolean): void {
+  const comma = emptyListItem(node.all);
+  for (const child of node.all) {
+    if (child === comma) compileError(child.row, 'コンマで区切った項目を空にすることはできません。');
+    if (child.isNamed) visit(child, isCatch);
+  }
+}
+
+function checkLocalSyntax(node: Syntax): void {
+  if (MICROSOFT_PREFIXES.some((prefix) => node.type.startsWith(prefix))) unsupported(node.row, 'Microsoft の拡張');
+  switch (node.type) {
+    case 'storage_class_specifier':
+    case 'type_qualifier': {
+      checkSpecifier(node);
+      break;
+    }
+    case 'noexcept': {
+      if (node.all.some((child) => child.type === '(')) unsupported(node.row, 'noexcept(式)');
+      break;
+    }
+    default: {
+      break;
+    }
+  }
 }
 
 function checkInclude(node: Syntax): void {

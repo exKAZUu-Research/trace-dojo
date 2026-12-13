@@ -1,4 +1,11 @@
-import { Language, type Node, Parser, type Tree } from '@willbooster/web-tree-sitter';
+import {
+  Language,
+  type LogCallback,
+  type Node,
+  type ParseOptions,
+  Parser,
+  type Tree,
+} from '@willbooster/web-tree-sitter';
 
 import { readWasm } from '#interpreterWasm';
 
@@ -7,11 +14,48 @@ import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnos
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
 
-/** @param languageWasmSpecifier One of the grammars that `#interpreterWasm` resolves. */
-export async function loadParser(languageWasmSpecifier: string): Promise<Parser> {
-  const parser = new Parser();
-  parser.setLanguage(await Language.load(await readWasm(languageWasmSpecifier)));
-  return parser;
+export interface LanguageParser {
+  /** Parses one program with an optional per-call logger. Callbacks must finish before starting another parse. */
+  parse(source: string, options?: ParseOptions, logger?: LogCallback): Tree | null;
+}
+
+const parser = new Parser();
+const languages = new Map<string, Promise<Language>>();
+let parsing = false;
+
+/** @param languageWasmSpecifier A grammar specifier supported by both implementations of `#interpreterWasm`. */
+export async function loadParser(languageWasmSpecifier: string): Promise<LanguageParser> {
+  let pending = languages.get(languageWasmSpecifier);
+  if (!pending) {
+    pending = readWasm(languageWasmSpecifier)
+      .then((bytes) => Language.load(bytes))
+      .catch((error: unknown) => {
+        languages.delete(languageWasmSpecifier);
+        throw error;
+      });
+    languages.set(languageWasmSpecifier, pending);
+  }
+  const language = await pending;
+  return { parse: (source, options, logger) => parseLanguage(language, source, options, logger) };
+}
+
+function parseLanguage(language: Language, source: string, options?: ParseOptions, logger?: LogCallback): Tree | null {
+  if (parsing) throw new Error('Cannot start a parse inside a Tree-sitter callback');
+  parsing = true;
+  try {
+    if (parser.language !== language) parser.setLanguage(language);
+    if (logger) parser.setLogger(logger);
+    const tree = parser.parse(source, options);
+    // Tree-sitter would otherwise resume a cancelled parse when this language parses its next program.
+    if (!tree) parser.reset();
+    return tree;
+  } catch (error) {
+    parser.reset();
+    throw error;
+  } finally {
+    if (logger) parser.setLogger(false);
+    parsing = false;
+  }
 }
 
 /**
@@ -22,7 +66,7 @@ export async function loadParser(languageWasmSpecifier: string): Promise<Parser>
  * @param options.isBenignError Tells the error nodes of constructs that the language rejects only when it runs them.
  */
 export function parseSource<T>(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   missingTokenNames: Record<string, string>,
   convert: (root: Node) => T,
@@ -58,7 +102,7 @@ export function parseSource<T>(
   }
 }
 
-export function parseTree(parser: Parser, source: string, progress?: (cost?: number) => void): Tree {
+export function parseTree(parser: LanguageParser, source: string, progress?: (cost?: number) => void): Tree {
   let parsingFailure: { error: unknown } | undefined;
   const tree = parser.parse(
     source,
@@ -77,8 +121,6 @@ export function parseTree(parser: Parser, source: string, progress?: (cost?: num
       : undefined
   );
   if (!tree) {
-    // A cancelled parse retains resumable state, which must not be reused for another program.
-    parser.reset();
     if (parsingFailure) throw parsingFailure.error;
     throw new Error('The parser returned no tree');
   }
@@ -92,7 +134,7 @@ export function parseTree(parser: Parser, source: string, progress?: (cost?: num
  * after converting.
  */
 export function findSyntaxErrors(
-  parser: Parser,
+  parser: LanguageParser,
   source: string,
   missingTokenNames: Record<string, string>,
   includeHidden = true
@@ -107,7 +149,7 @@ export function findSyntaxErrors(
 }
 
 /** The `comment` tokens of `source`, in source order. */
-export function commentTokens(parser: Parser, source: string): { index: number; text: string }[] {
+export function commentTokens(parser: LanguageParser, source: string): { index: number; text: string }[] {
   const tree = parser.parse(source);
   if (!tree) throw new Error('The parser returned no tree');
   try {
@@ -159,7 +201,7 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
  * The syntax errors a tree shows, and with `includeHidden` also where only a node's error flag shows one: a token the
  * parser inserted to recover is invisible when its grammar rule is hidden, like Python's newline and dedent.
  */
-function collectSyntaxErrors(
+export function collectSyntaxErrors(
   root: Node,
   missingTokenNames: Record<string, string>,
   includeHidden: boolean,
@@ -180,7 +222,8 @@ function collectSyntaxErrors(
     progress?.(node.childCount);
     for (const child of node.children) visit(child);
     if (includeHidden && errors.length === found) {
-      errors.push({ row: hiddenErrorRow(node), message: '書き方に誤りがあります。' });
+      const location = hiddenErrorNode(node);
+      errors.push(sourceDiagnostic(location.startPosition.row, location.startIndex, '書き方に誤りがあります。'));
     }
   };
   visit(root);
@@ -211,18 +254,18 @@ function ownError(node: Node, missingTokenNames: Record<string, string>): Source
 }
 
 /**
- * The row of an error the parser recovered from with a hidden token: where two of the node's parts share a line with
- * nothing between them, as two statements do when the newline between them is missing, or else the node's own row.
+ * The node at an error the parser recovered from with a hidden token: where two of the node's parts share a line with
+ * nothing between them, as two statements do when the newline between them is missing, or else the node itself.
  */
-function hiddenErrorRow(node: Node): number {
+function hiddenErrorNode(node: Node): Node {
   const { children } = node;
   for (const [index, part] of children.slice(1).entries()) {
     const previous = children[index];
     if (previous.isNamed && part.isNamed && previous.endPosition.row === part.startPosition.row) {
-      return part.startPosition.row;
+      return part;
     }
   }
-  return node.startPosition.row;
+  return node;
 }
 
 /** The row where the code before a missing token ends, since the parser places that token at the next one. */

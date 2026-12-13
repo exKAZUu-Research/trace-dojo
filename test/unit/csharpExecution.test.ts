@@ -143,12 +143,39 @@ static int Twice(int x) { if (x > 0) return x * 2; }
   ]);
 });
 
-// tree-sitter recovers from a missing `;` differently from Roslyn, which reports the `;` on the line it ends.
-test('a missing semicolon is reported as Roslyn reports it', () => {
-  expect(executeProgram('csharp', 'Console.WriteLine("x")\nConsole.WriteLine("y");\n')).toEqual({
-    kind: 'compileError',
-    diagnostics: [{ row: 0, message: 'CS1002: ; が必要です' }],
-  });
+test.each([
+  'Console.WriteLine("x")\nConsole.WriteLine("y");',
+  'int x = 1, y = 2;\nx + y;',
+  'int x = 1;\nx > 1 ? 1 : 2;',
+  'int x = 1;\nif (x > 0) x * 2;',
+])('reports a syntax error where parsing stops: %s', (program) => {
+  const result = executeProgram('csharp', program);
+  expect(result.kind).toBe('compileError');
+  if (result.kind === 'compileError') expect(result.diagnostics[0]?.row).toBe(1);
+});
+
+test.each([
+  {
+    program: 'Console.WriteLine("x")',
+    expected: { row: 0, message: 'CS1002: ; が必要です' },
+  },
+  { program: 'int x = 5\nint y = 6;\n', expected: { row: 0, message: "CS1003: 構文エラーです。',' が必要です" } },
+  { program: 'if (true {\n  Console.WriteLine(1);\n}\n', expected: { row: 0, message: 'CS1026: ) が必要です' } },
+  {
+    program: 'for (int i = 0; i < 3; i++)\n{\n    Console.WriteLine(i);\n',
+    expected: { row: 2, message: 'CS1513: } が必要です' },
+  },
+  { program: 'int x = 3 +;\n', expected: { row: 0, message: "CS1525: ';' は無効です" } },
+  ...['x switch { _ => 1 };', 'x.ToString;'].map((statement) => ({
+    program: `int x = 1, y = 2;\n${statement}\n`,
+    expected: {
+      row: 1,
+      message:
+        'CS0201: 代入、呼び出し、インクリメント、デクリメント、新しいオブジェクトの式のみがステートメントとして使用できます',
+    },
+  })),
+])('a syntax error is reported as Roslyn reports it: $expected.message', ({ program, expected }) => {
+  expect(executeProgram('csharp', program)).toEqual({ kind: 'compileError', diagnostics: [expected] });
 });
 
 // Learners' programs run in a browser's interpreter worker: work that the host cannot interrupt (a backtracking regex, a lazy
@@ -1102,4 +1129,42 @@ Console.WriteLine(string.Join(" ", people.RightJoin(depts, p => p.Item2, d => d.
     kind: 'compileError',
     diagnostics: [{ row: 0, message: 'HashSet<T>.Capacityは、この採点環境では使えません。' }],
   });
+});
+
+test.each(['break', 'continue'])('a label on %s cannot silently change the loop target', (jump) => {
+  const program = `for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 2; j++) { ${jump} outer; }
+    Console.WriteLine(i);
+  }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+});
+
+test('a C# 14 collection preserves calls named with and their source text', () => {
+  const program = `System.Func<int> with(int n) => () => n + 1;
+int[] values = [with(4)(), with(2)() + 1];
+Console.WriteLine(string.Join(",", values));
+string Make(int[] inputs) => inputs[0] == 3 ? "" : "ok";
+try { ArgumentException.ThrowIfNullOrEmpty(Make([with(2)()])); }
+catch (ArgumentException ex) { Console.WriteLine(ex.ParamName); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '5,4\nMake([with(2)()])\n',
+  });
+});
+
+test('enum storage preserves wide values and rejects competing underlying types', () => {
+  const program = 'Console.WriteLine((long)E.High);\nenum E : long { High = 1L << 40 }';
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '1099511627776\n' });
+  expect(executeProgram('csharp', program.replace(': long', ': long : int')).kind).toBe('compileError');
+});
+
+test('a conditional assignment used as an operand skips the value for a null receiver', () => {
+  const program = `int n = 40;
+C? c = new();
+Console.WriteLine(1 + c?.N = ++n);
+c = null;
+Console.WriteLine(1 + c?.N = ++n);
+Console.WriteLine(n);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '42\n\n41\n' });
 });
