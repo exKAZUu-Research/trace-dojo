@@ -148,10 +148,10 @@ function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): 
   let remaining = states.length;
   // .NET 10 gathers the exceptions of Task<TResult> tasks in the order they were given, and of Tasks in the order they
   // faulted.
-  const faulted: CsThrow[] = [];
+  let faulted: CsThrow[] = [];
   let canceled: TaskState | undefined;
   const settle = (): void => {
-    if (resultType) faulted.splice(0, faulted.length, ...states.flatMap((task) => task.exceptions));
+    if (resultType) faulted = states.flatMap((task) => task.exceptions);
     if (faulted.length > 0) state.fault(faulted);
     else if (canceled) state.settleAs(canceled);
     else
@@ -167,7 +167,7 @@ function whenAll(call: NativeCall, tasks: Value, resultType: Type | undefined): 
   if (remaining === 0) settle();
   for (const task of states)
     task.whenDone(() => {
-      faulted.push(...task.exceptions);
+      for (const exception of task.exceptions) faulted.push(exception);
       if (task.status === 'canceled') canceled ??= task;
       remaining--;
       if (remaining === 0) settle();
