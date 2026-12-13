@@ -888,7 +888,18 @@ function setAggregate(runtime: Runtime, receiver: Value, message: Value, inner: 
   (receiver as CsObject).native = state;
 }
 
-/** An AggregateException's message: its own, then each inner exception's `Message`, a program's override included. */
+/**
+ * An AggregateException's message: its own, then each inner exception's `Message`, a program's override included,
+ * checked against the string limit as it grows.
+ */
 export function aggregateMessage(runtime: Runtime, base: string, inner: CsObject[]): string {
-  return `${base}${inner.map((exception) => ` (${runtime.evaluator.exceptionMessageOf(exception)})`).join('')}`;
+  const parts = [base];
+  let length = base.length;
+  for (const exception of inner) {
+    const part = ` (${runtime.evaluator.exceptionMessageOf(exception)})`;
+    length += part.length;
+    runtime.allocateString(length, part.length);
+    parts.push(part);
+  }
+  return parts.join('');
 }
