@@ -1082,6 +1082,10 @@ function nodesBetween(first: HashNode | undefined, last: HashNode | undefined): 
 
 function isIntegralPermutation(frame: Frame, first: HashNode[], second: HashNode[]): boolean {
   if (first.length !== second.length) return false;
+  if (first.length === 1) {
+    frame.runtime.spend();
+    return (first[0].value as CObject).values[1] === (second[0].value as CObject).values[1];
+  }
   const counts = new Map<Value, number>();
   for (const node of first) {
     frame.runtime.spend();
