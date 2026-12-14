@@ -1,5 +1,6 @@
 import type { Expression, FunctionCall, Query, Span } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
+import { SqlSyntaxError } from '../convert/syntaxError';
 import { flattenChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { SqlSyntax } from '../dialect';
 import { createSequence, CURRENT_VALUE, NEXT_VALUE, sequenceArguments } from './sequences';
@@ -172,6 +173,10 @@ function specialFunctionCall(node: SyntaxNode, c: SyntaxConverter): Expression |
         : { kind: 'literal', value: 1n, ...span };
       const count = cursor.acceptKeyword('FOR') ? [c.expression(cursor.expectNamed())] : [];
       cursor.expectEnd();
+      // PostgreSQL reads a text `FROM` operand without `FOR` as a regular expression, even one that looks like a number.
+      if (start.kind === 'literal' && typeof start.value === 'string' && count.length === 0) {
+        throw new SqlSyntaxError('SUBSTRING の FROM に正規表現を書く形は、この採点環境では使えません。', start);
+      }
       return named('SUBSTRING', [text, start, ...count]);
     }
     case 'POSITION': {

@@ -506,25 +506,33 @@ function castCall(cursor: TokenCursor, c: SyntaxConverter, span: Span): Expressi
     cursor.expectEnd();
     return { kind: 'cast', operand, type, ...span };
   }
-  // Oracle's grammar reads the argument as an expression followed by loose words and a parenthesized group.
-  const inner = TokenCursor.of(first);
+  cursor.expectKeyword(')');
+  cursor.expectEnd();
+  return { kind: 'cast', ...oracleCast(first, c), ...span };
+}
+
+/** The operand and type of a CAST, which Oracle's grammar reads as an expression, loose words and a parenthesized group. */
+function oracleCast(argument: Node, c: SyntaxConverter): { operand: Expression; type: TypeName } {
+  const inner = TokenCursor.of(argument);
   const operand = c.expression(inner.expectNamed());
   inner.expectKeyword('AS');
   const words: string[] = [];
-  const typeStart = inner.peek()?.startIndex ?? first.endIndex;
+  const typeStart = inner.peek()?.startIndex ?? argument.endIndex;
   while (inner.peek()?.type === 'identifier') words.push(inner.next().text.toUpperCase());
   const typeArguments: number[] = [];
   const group = inner.acceptType('token_group');
   if (group) {
     for (const child of namedChildren(group)) {
-      if (child.type !== 'numeric_literal') throw unexpected(child);
-      typeArguments.push(Number(child.text));
+      // A unit may follow a length, as in `VARCHAR2(10 CHAR)`, which joins the name's words as `typeName` reads it.
+      if (child.type === 'identifier' && typeArguments.length > 0) words.push(child.text.toUpperCase());
+      else if (child.type === 'numeric_literal') typeArguments.push(Number(child.text));
+      else throw unexpected(child);
     }
   }
   inner.expectEnd();
-  if (words.length === 0) throw unexpected(first);
-  cursor.expectKeyword(')');
-  cursor.expectEnd();
-  const type: TypeName = { name: words.join(' '), arguments: typeArguments, start: typeStart, end: first.endIndex };
-  return { kind: 'cast', operand, type, ...span };
+  if (words.length === 0) throw unexpected(argument);
+  return {
+    operand,
+    type: { name: words.join(' '), arguments: typeArguments, start: typeStart, end: argument.endIndex },
+  };
 }

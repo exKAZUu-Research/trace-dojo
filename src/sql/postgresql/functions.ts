@@ -19,11 +19,12 @@ export const postgresqlFunctions: SqlFunctions = {
   ...standardFunctions,
   ...postgresqlDateFunctions,
   // `round(double precision)` rounds half to even; `round(numeric, n)` rounds half away from zero.
-  ROUND: strict(1, 2, ([value, places], context) => {
-    if (typeof value === 'number' && places === undefined) return roundHalfEven(value);
-    return standardScalar('ROUND').call(thunks([value, places]), context);
+  ROUND: strict(1, 2, ([value, places], context, kinds) => {
+    if (typeof value === 'number') return places === undefined ? roundHalfEven(value) : noPlacesForFloat('round');
+    return standardScalar('ROUND').call(thunks([value, places]), context, kinds);
   }),
   TRUNC: strict(1, 2, ([value, places]) => {
+    if (typeof value === 'number' && places !== undefined) noPlacesForFloat('trunc');
     const number = numberOf(value);
     if (typeof number === 'bigint' && places === undefined) return number;
     const digits = places === undefined ? 0 : integerOf(places);
@@ -100,10 +101,17 @@ export const postgresqlFunctions: SqlFunctions = {
   ),
   REGEXP_REPLACE: strict(3, 4, ([value, pattern, replacement, flags]) => {
     const flagText = flags === undefined ? '' : postgresqlText(flags);
-    return postgresqlText(value).replace(
-      regex(postgresqlText(pattern), flagText.replace('g', ''), flagText.includes('g')),
-      jsReplacement(postgresqlText(replacement))
-    );
+    const expression = regex(postgresqlText(pattern), flagText.replace('g', ''), flagText.includes('g'));
+    const groups = (new RegExp(`${expression.source}|`, 'u').exec('')?.length ?? 1) - 1;
+    const template = postgresqlText(replacement);
+    // A callback, not a replacement string, so that JavaScript's `$` patterns never apply to PostgreSQL's template.
+    return postgresqlText(value).replace(expression, (match: string, ...rest: unknown[]) => {
+      const captures = rest.slice(0, groups);
+      return template.replaceAll(/\\([1-9&\\])/g, (_escape, escaped: string) => {
+        if (escaped === '\\') return '\\';
+        return escaped === '&' ? match : String(captures[Number(escaped) - 1] ?? '');
+      });
+    });
   }),
   REGEXP_SUBSTR: strict(2, 4, ([value, pattern, start, occurrence]) => {
     const text = codePoints(postgresqlText(value));
@@ -141,24 +149,41 @@ export const postgresqlFunctions: SqlFunctions = {
   BOOL_AND: booleanAggregate(true),
   BOOL_OR: booleanAggregate(false),
   EVERY: booleanAggregate(true),
-  STRING_AGG: aggregate(2, 2, () => {
-    const parts: string[] = [];
-    return {
-      add: ([value, delimiter]) => {
-        if (parts.length > 0) parts.push(outputText(delimiter ?? ''));
-        parts.push(outputText(value ?? ''));
-      },
-      result: () => (parts.length === 0 ? null : parts.join('')),
-    };
-  }),
-  ARRAY_AGG: aggregate(1, 1, () => {
-    const items: string[] = [];
-    return {
-      add: ([value]) => items.push(arrayItem(value ?? null)),
-      result: () => (items.length === 0 ? null : `{${items.join(',')}}`),
-    };
-  }),
+  // A null delimiter joins with nothing, and a null value is left out.
+  STRING_AGG: aggregate(
+    2,
+    2,
+    () => {
+      const parts: string[] = [];
+      return {
+        add: ([value, delimiter]) => {
+          if (value === null) return;
+          if (parts.length > 0 && delimiter !== null) parts.push(outputText(delimiter));
+          parts.push(outputText(value));
+        },
+        result: () => (parts.length === 0 ? null : parts.join('')),
+      };
+    },
+    true
+  ),
+  ARRAY_AGG: aggregate(
+    1,
+    1,
+    () => {
+      const items: string[] = [];
+      return {
+        add: ([value]) => items.push(arrayItem(value)),
+        result: () => (items.length === 0 ? null : `{${items.join(',')}}`),
+      };
+    },
+    true
+  ),
 };
+
+/** PostgreSQL has `round` and `trunc` with places only for `numeric`, as learners meet when rounding an `AVG` of floats. */
+function noPlacesForFloat(name: string): never {
+  throw new SqlRuntimeError(`関数 ${name}(double precision, integer) はありません。numeric に変換してください。`);
+}
 
 function thunks(values: readonly (SqlValue | undefined)[]): (() => SqlValue)[] {
   return values.filter((value) => value !== undefined).map((value) => () => value);
@@ -215,9 +240,11 @@ function position(text: string, search: string): bigint {
 /** A regular expression of PostgreSQL's flavor, whose common forms JavaScript reads alike. */
 function regex(pattern: string, flags: string, global = false): RegExp {
   if (/[^ig]/.test(flags)) throw unsupported(`正規表現のフラグ「${flags}」`);
-  if (/\[\[:|\\[mMyY]|\(\?[#:=!]/.test(pattern)) throw unsupported('この正規表現の書き方');
+  if (/\[\[:|\\(?![dDsSwWnrtfv])[A-Za-z]|\(\?[#:=!]|(?<!\\)\[[^\]]*\\[wW]/.test(pattern))
+    throw unsupported('この正規表現の書き方');
   try {
-    return new RegExp(unicodeEscapes(pattern), `u${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
+    // `s`: PostgreSQL's `.` matches a newline unless newline-sensitive matching is asked for.
+    return new RegExp(unicodeEscapes(pattern), `us${flags.includes('i') ? 'i' : ''}${global ? 'g' : ''}`);
   } catch {
     throw new SqlRuntimeError(`正規表現「${pattern}」に誤りがあります。`);
   }
@@ -225,20 +252,13 @@ function regex(pattern: string, flags: string, global = false): RegExp {
 
 /**
  * A pattern whose escaped punctuation, such as `\-`, the `u` flag accepts: that flag allows escaping only the characters
- * that have a meaning in a pattern, where PostgreSQL allows escaping any character that is not a letter or a digit.
+ * that have a meaning in a pattern, where PostgreSQL allows escaping any character that is not a letter or a digit; and
+ * whose `\w` and `\W` cover Unicode letters and digits as PostgreSQL's do, where JavaScript's cover ASCII only.
  */
 function unicodeEscapes(pattern: string): string {
-  return pattern.replaceAll(/\\(.)/gsu, (escape, character: string) =>
-    /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(character) ? escape : `\\u{${character.codePointAt(0)?.toString(16)}}`
-  );
-}
-
-/** A replacement where PostgreSQL's `\1` and `\&` become JavaScript's `$1` and `$&`. */
-function jsReplacement(replacement: string): string {
-  return replacement.replaceAll(/\$|\\(\d|&|\\)/g, (match, escaped: string | undefined) => {
-    if (match === '$') return '$$';
-    if (escaped === '\\') return '\\';
-    return escaped === '&' ? '$&' : `$${escaped}`;
+  return pattern.replaceAll(/\\(.)/gsu, (escape, character: string) => {
+    if (character === 'w' || character === 'W') return `[${character === 'W' ? '^' : ''}\\p{L}\\p{Nd}\\p{Nl}_]`;
+    return /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(character) ? escape : `\\u{${character.codePointAt(0)?.toString(16)}}`;
   });
 }
 
@@ -249,15 +269,39 @@ function similarToRegex(pattern: string): string {
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index];
     if (character === '\\') {
-      const next = characters[++index];
-      if (next === undefined) throw new SqlRuntimeError('SIMILAR TO のパターンがエスケープ文字で終わっています。');
-      result += next.replaceAll(/[$()*+.?[\\\]^{|}-]/g, String.raw`\$&`);
+      result += escapedCharacter(characters, ++index);
+    } else if (character === '[') {
+      const bracket = bracketExpression(characters, index);
+      result += bracket.text;
+      index = bracket.end;
     } else if (character === '%') result += '.*';
     else if (character === '_') result += '.';
     else if (character === '.' || character === '^' || character === '$') result += `\\${character}`;
     else result += character;
   }
   return `^(${result})$`;
+}
+
+function escapedCharacter(characters: readonly string[], index: number): string {
+  const character = characters[index];
+  if (character === undefined) throw new SqlRuntimeError('SIMILAR TO のパターンがエスケープ文字で終わっています。');
+  return `\\${character}`;
+}
+
+/**
+ * The bracket expression that starts at `start`, whose members copy through unchanged, up to the index of its closing
+ * `]`; a `]` right after `[` or `[^` is a member, as in PostgreSQL.
+ */
+function bracketExpression(characters: readonly string[], start: number): { text: string; end: number } {
+  let index = characters[start + 1] === '^' ? start + 2 : start + 1;
+  let text = characters.slice(start, index).join('');
+  const first = index;
+  for (; index < characters.length; index++) {
+    const character = characters[index];
+    if (character === ']' && index > first) return { text: `${text}]`, end: index };
+    text += character === '\\' ? escapedCharacter(characters, ++index) : character === ']' ? String.raw`\]` : character;
+  }
+  return { text, end: index };
 }
 
 function arrayItem(value: SqlValue): string {
@@ -295,15 +339,19 @@ function booleanAggregate(all: boolean): AggregateFunction {
 function strict(
   minArguments: number,
   maxArguments: number,
-  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue
+  call: (
+    args: Exclude<SqlValue, null>[],
+    context: FunctionContext,
+    kinds: Parameters<ScalarFunction['call']>[2]
+  ) => SqlValue
 ): ScalarFunction {
   return {
     kind: 'scalar',
     minArguments,
     maxArguments,
-    call: (args, context) => {
+    call: (args, context, kinds) => {
       const values = args.map((arg) => arg());
-      return values.every((value) => value !== null) ? call(values as Exclude<SqlValue, null>[], context) : null;
+      return values.every((value) => value !== null) ? call(values as Exclude<SqlValue, null>[], context, kinds) : null;
     },
   };
 }
@@ -319,7 +367,8 @@ function lazy(
 function aggregate(
   minArguments: number,
   maxArguments: number,
-  start: (context: FunctionContext) => Accumulator
+  start: (context: FunctionContext) => Accumulator,
+  keepsNulls?: boolean
 ): AggregateFunction {
-  return { kind: 'aggregate', minArguments, maxArguments, start };
+  return { kind: 'aggregate', minArguments, maxArguments, start, keepsNulls };
 }

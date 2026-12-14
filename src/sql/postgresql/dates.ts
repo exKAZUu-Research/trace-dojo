@@ -4,7 +4,7 @@ import { SqlRuntimeError, unsupported } from '../errors';
 import type { FunctionContext, ScalarFunction, SqlFunctions } from '../functions';
 import type { SqlType, TypedOperand } from '../types';
 import { SqlDecimal, type SqlValue } from '../values';
-import { postgresqlText } from './values';
+import { integerOf, postgresqlText } from './values';
 
 /**
  * Dates and timestamps are text in ISO form (`2024-01-31`, `2024-01-31 09:00:00`). An interval is text in PostgreSQL's
@@ -86,6 +86,7 @@ function parseDateTime(text: string): DateTime | undefined {
 
 /** The seconds since midnight of a matched `hh:mm[:ss]`, up to `24:00:00`. */
 function secondsOfTime(match: RegExpExecArray): number | undefined {
+  if (/\.\d{7}/.test(match[3] ?? '')) throw unsupported('マイクロ秒より細かい秒');
   const [hour, minute, second] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
   if (hour > 24 || minute > 59 || second >= 60 || (hour === 24 && (minute > 0 || second > 0))) return undefined;
   return hour * 3600 + minute * 60 + second;
@@ -98,7 +99,13 @@ function monthIndex(name: string): number | undefined {
   return index === -1 ? undefined : index;
 }
 
+/** Refuses years near 0 to 99, which `Date` reads as 19xx, so that no computation (an ISO week too) reaches them. */
+function checkYear(year: number): void {
+  if (year < 1000) throw unsupported('紀元 1000 年より前の日付');
+}
+
 function isValidDate(year: number, month: number, day: number): boolean {
+  checkYear(year);
   return month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
 }
 
@@ -111,10 +118,22 @@ function dateText({ year, month, day }: DateTime): string {
 }
 
 function timestampText(value: DateTime): string {
-  const whole = Math.floor(value.seconds);
-  const fraction = value.seconds - whole;
-  const fractionText = fraction > 0 ? new SqlDecimal(fraction).toFixed(6).slice(1).replace(/0+$/, '') : '';
-  return `${dateText(value)} ${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fractionText}${value.utc ? '+00' : ''}`;
+  return `${dateText(value)} ${clockText(value.seconds)}${value.utc ? '+00' : ''}`;
+}
+
+/** Seconds rounded to the microseconds PostgreSQL stores, before any decision their printed text depends on. */
+function roundToMicroseconds(seconds: number): number {
+  return Math.round(seconds * 1_000_000) / 1_000_000;
+}
+
+/** `hh:mm:ss[.ffffff]` of non-negative seconds, rounded to the microseconds PostgreSQL stores. */
+function clockText(seconds: number): string {
+  const microseconds = Math.round(seconds * 1_000_000);
+  const whole = Math.floor(microseconds / 1_000_000);
+  const fraction = String(microseconds % 1_000_000)
+    .padStart(6, '0')
+    .replace(/0+$/, '');
+  return `${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fraction && `.${fraction}`}`;
 }
 
 function pad(value: number, length = 2): string {
@@ -148,23 +167,30 @@ export function parseInterval(text: string): Interval | undefined {
   if (tokens.length === 0 || tokens[0] === '') return undefined;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
-    const time = /^([+-]?)(\d+):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(token);
-    if (time) {
-      const sign = time[1] === '-' ? -1 : 1;
-      interval.seconds += sign * (Number(time[2]) * 3600 + Number(time[3]) * 60 + Number(time[4] ?? 0));
+    const time = clockSeconds(token);
+    if (time !== undefined) {
+      interval.seconds += time;
       continue;
     }
     const amount = Number(token);
     const unitName = tokens[index + 1]?.replace(/s$/, '');
-    const unit = unitName === undefined ? undefined : INTERVAL_UNITS[unitName];
+    const unit =
+      unitName !== undefined && Object.hasOwn(INTERVAL_UNITS, unitName) ? INTERVAL_UNITS[unitName] : undefined;
     if (!/^[+-]?\d+(\.\d+)?$/.test(token) || !unit) return undefined;
+    if (!Number.isInteger(amount) && unit.seconds === 0) throw unsupported('日以上の単位の小数を含む期間');
     index++;
     interval.months += amount * unit.months;
     interval.days += amount * unit.days;
     interval.seconds += amount * unit.seconds;
   }
-  if (!Number.isInteger(interval.months) || !Number.isInteger(interval.days)) return undefined;
   return interval;
+}
+
+/** The signed seconds of an interval's `[-]hh:mm[:ss]` token. */
+function clockSeconds(token: string): number | undefined {
+  const time = /^([+-]?)(\d+):(\d{2})(?::(\d{2}(?:\.\d+)?))?$/.exec(token);
+  if (!time) return undefined;
+  return (time[1] === '-' ? -1 : 1) * (Number(time[2]) * 3600 + Number(time[3]) * 60 + Number(time[4] ?? 0));
 }
 
 /** `1 day` and `2 days`, where PostgreSQL writes `-1 days` in the plural. */
@@ -173,23 +199,26 @@ function plural(count: number, unit: string, many: string): string {
 }
 
 /** An interval in PostgreSQL's default output style. */
-export function intervalText({ months, days, seconds }: Interval): string {
+export function intervalText({ months, days, seconds: rawSeconds }: Interval): string {
+  const seconds = roundToMicroseconds(rawSeconds);
   const parts: string[] = [];
+  // A positive field right after a negative one shows its sign, as PostgreSQL writes `-1 days +01:00:00`.
+  const signOf = (value: number): string => (value < 0 ? '-' : value > 0 && parts.at(-1)?.startsWith('-') ? '+' : '');
   const years = Math.trunc(months / 12);
   const restMonths = months % 12;
   if (years !== 0) parts.push(plural(years, 'year', 'years'));
   if (restMonths !== 0) parts.push(plural(restMonths, 'mon', 'mons'));
-  if (days !== 0) parts.push(plural(days, 'day', 'days'));
+  if (days !== 0) parts.push(`${signOf(days) === '+' ? '+' : ''}${plural(days, 'day', 'days')}`);
   if (seconds !== 0 || parts.length === 0) {
-    const sign = seconds < 0 ? '-' : '';
-    const total = Math.abs(seconds);
-    const whole = Math.floor(total);
-    const fraction = total - whole > 0 ? new SqlDecimal(total - whole).toFixed(6).slice(1).replace(/0+$/, '') : '';
-    parts.push(
-      `${sign}${pad(Math.floor(whole / 3600))}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}${fraction}`
-    );
+    parts.push(`${signOf(seconds)}${clockText(Math.abs(seconds))}`);
   }
   return parts.join(' ');
+}
+
+/** An interval's length in seconds, counting a month as 30 days and a day as 24 hours, by which PostgreSQL compares. */
+export function intervalLength(value: Exclude<SqlValue, null>): number {
+  const { months, days, seconds } = readInterval(value);
+  return (months * 30 + days) * 86_400 + seconds;
 }
 
 function readInterval(value: Exclude<SqlValue, null>): Interval {
@@ -202,6 +231,7 @@ function readInterval(value: Exclude<SqlValue, null>): Interval {
 function addInterval(base: DateTime, interval: Interval, sign: 1 | -1): DateTime {
   const totalMonths = base.year * 12 + (base.month - 1) + sign * interval.months;
   const year = Math.floor(totalMonths / 12);
+  checkYear(year);
   const month = totalMonths - year * 12 + 1;
   const day = Math.min(base.day, daysInMonth(year, month));
   const milliseconds =
@@ -229,7 +259,7 @@ export const postgresqlDateArithmetic: DateArithmetic = (operator, left, right) 
     return timestampText(addInterval(readDateTime(right.value), readInterval(left.value), 1));
   }
   if (operator === '-' && left.kind === 'timestamp' && (right.kind === 'timestamp' || right.kind === 'date')) {
-    const seconds = secondsOf(readDateTime(left.value)) - secondsOf(readDateTime(right.value));
+    const seconds = roundToMicroseconds(secondsOf(readDateTime(left.value)) - secondsOf(readDateTime(right.value)));
     const days = Math.trunc(seconds / 86_400);
     return intervalText({ months: 0, days, seconds: seconds - days * 86_400 });
   }
@@ -259,12 +289,8 @@ function isoWeek(value: DateTime): { year: number; week: number } {
   const weekday = (date.getUTCDay() + 6) % 7;
   date.setUTCDate(date.getUTCDate() - weekday + 3);
   const year = date.getUTCFullYear();
-  const firstThursday = new Date(Date.UTC(year, 0, 4));
-  const week =
-    1 +
-    Math.round(
-      (date.getTime() - firstThursday.getTime()) / 86_400_000 / 7 - (((firstThursday.getUTCDay() + 6) % 7) - 3) / 7
-    );
+  // The Thursday of a date's ISO week lies in the ISO year, whose first week holds its first Thursday.
+  const week = Math.floor((date.getTime() - Date.UTC(year, 0, 1)) / 86_400_000 / 7) + 1;
   return { year, week };
 }
 
@@ -296,7 +322,7 @@ function fieldOf(field: string, value: DateTime, isDate: boolean): number {
     }
     case 'second':
     case 'seconds': {
-      return value.seconds % 60;
+      return roundToMicroseconds(value.seconds % 60);
     }
     case 'quarter': {
       return Math.floor((value.month - 1) / 3) + 1;
@@ -326,7 +352,7 @@ function fieldOf(field: string, value: DateTime, isDate: boolean): number {
       return Math.ceil(value.year / 1000);
     }
     case 'epoch': {
-      return secondsOf(value);
+      return roundToMicroseconds(secondsOf(value));
     }
     default: {
       throw unsupported(`日付の要素「${field}」`);
@@ -414,102 +440,32 @@ function age(to: DateTime, from: DateTime): Interval {
 }
 
 /** Formats a date or timestamp by a `TO_CHAR` pattern. */
-// code-gauge-allow functionCognitiveComplexity -- One case per template pattern of TO_CHAR.
 function formatDate(value: DateTime, format: string): string {
-  let result = '';
-  let index = 0;
-  let fill = false;
-  const tokens: [string, (padded: boolean) => string][] = [
-    ['HH24', () => pad(Math.floor(value.seconds / 3600))],
-    ['HH12', () => pad(((Math.floor(value.seconds / 3600) + 11) % 12) + 1)],
-    ['HH', () => pad(((Math.floor(value.seconds / 3600) + 11) % 12) + 1)],
-    ['MI', () => pad(Math.floor(value.seconds / 60) % 60)],
-    ['SS', () => pad(Math.floor(value.seconds) % 60)],
-    ['AM', () => (value.seconds < 43_200 ? 'AM' : 'PM')],
-    ['PM', () => (value.seconds < 43_200 ? 'AM' : 'PM')],
-    ['am', () => (value.seconds < 43_200 ? 'am' : 'pm')],
-    ['pm', () => (value.seconds < 43_200 ? 'am' : 'pm')],
-    ['YYYY', () => pad(value.year, 4)],
-    ['YYY', () => pad(value.year % 1000, 3)],
-    ['YY', () => pad(value.year % 100)],
-    ['Y', () => String(value.year % 10)],
-    ['MONTH', (padded) => name(MONTH_NAMES[value.month - 1], padded, 9).toUpperCase()],
-    ['Month', (padded) => name(MONTH_NAMES[value.month - 1], padded, 9)],
-    ['month', (padded) => name(MONTH_NAMES[value.month - 1], padded, 9).toLowerCase()],
-    ['MON', () => MONTH_NAMES[value.month - 1].slice(0, 3).toUpperCase()],
-    ['Mon', () => MONTH_NAMES[value.month - 1].slice(0, 3)],
-    ['mon', () => MONTH_NAMES[value.month - 1].slice(0, 3).toLowerCase()],
-    ['MM', () => pad(value.month)],
-    ['DAY', (padded) => name(DAY_NAMES[dayOfWeek(value)], padded, 9).toUpperCase()],
-    ['Day', (padded) => name(DAY_NAMES[dayOfWeek(value)], padded, 9)],
-    ['day', (padded) => name(DAY_NAMES[dayOfWeek(value)], padded, 9).toLowerCase()],
-    ['DY', () => DAY_NAMES[dayOfWeek(value)].slice(0, 3).toUpperCase()],
-    ['Dy', () => DAY_NAMES[dayOfWeek(value)].slice(0, 3)],
-    ['dy', () => DAY_NAMES[dayOfWeek(value)].slice(0, 3).toLowerCase()],
-    ['DDD', () => pad(dayOfYear(value), 3)],
-    ['DD', () => pad(value.day)],
-    ['D', () => String(dayOfWeek(value) + 1)],
-    ['Q', () => String(Math.floor((value.month - 1) / 3) + 1)],
-    ['IW', () => pad(isoWeek(value).week)],
-  ];
-  while (index < format.length) {
-    if (format.startsWith('FM', index)) {
-      fill = true;
-      index += 2;
-      continue;
-    }
-    if (format[index] === '"') {
-      const end = format.indexOf('"', index + 1);
-      const stop = end === -1 ? format.length : end;
-      result += format.slice(index + 1, stop);
-      index = stop + 1;
-      continue;
-    }
-    const token = tokens.find(([pattern]) => format.startsWith(pattern, index));
-    if (token) {
-      const text = token[1](!fill);
-      result += fill ? text.replace(/^0+(?=\d)/, '') : text;
-      index += token[0].length;
-      fill = false;
-      continue;
-    }
-    result += format[index];
-    index++;
-  }
-  return result;
-}
-
-function name(text: string, padded: boolean, width: number): string {
-  return padded ? text.padEnd(width) : text;
+  return formatParts('TO_CHAR', format)
+    .map((part) => {
+      if (typeof part === 'string') return part;
+      const text = part.pattern.format(value, !part.fill);
+      return part.fill ? text.replace(/^0+(?=\d)/, '') : text;
+    })
+    .join('');
 }
 
 /** Reads text by a `TO_DATE` pattern of numeric fields and separators. */
-function parseByFormat(text: string, format: string): DateTime {
+function parseByFormat(text: string, format: string, functionName: string): DateTime {
   const fields: Record<string, number> = { YYYY: 1, MM: 1, DD: 1 };
   let position = 0;
-  let index = 0;
-  const fieldPatterns: [string, number][] = [
-    ['YYYY', 4],
-    ['MM', 2],
-    ['DD', 2],
-    ['HH24', 2],
-    ['MI', 2],
-    ['SS', 2],
-  ];
-  while (index < format.length) {
-    const field = fieldPatterns.find(([pattern]) => format.startsWith(pattern, index));
-    if (field) {
-      const digits = /^\s*\d+/.exec(text.slice(position))?.[0] ?? '';
-      const taken = digits.trim().slice(0, field[1]);
-      if (taken === '') throw new SqlRuntimeError(`「${text}」は書式「${format}」に合いません。`);
-      fields[field[0]] = Number(taken);
-      position += digits.length - (digits.trim().length - taken.length);
-      index += field[0].length;
+  for (const part of formatParts(functionName, format)) {
+    if (typeof part === 'string') {
+      position += part.length;
       continue;
     }
-    if (/[A-Za-z]/.test(format[index])) throw unsupported(`書式「${format}」`);
-    position++;
-    index++;
+    const { pattern, width } = part.pattern;
+    if (width === undefined) throw unsupported(`${functionName} の書式「${format}」`);
+    const digits = /^\s*\d+/.exec(text.slice(position))?.[0] ?? '';
+    const taken = digits.trim().slice(0, width);
+    if (taken === '') throw new SqlRuntimeError(`「${text}」は書式「${format}」に合いません。`);
+    fields[pattern] = Number(taken);
+    position += digits.length - (digits.trim().length - taken.length);
   }
   const value: DateTime = {
     year: fields.YYYY,
@@ -523,10 +479,122 @@ function parseByFormat(text: string, format: string): DateTime {
   return value;
 }
 
+interface FormatPattern {
+  readonly pattern: string;
+  /** Whether PostgreSQL reads the pattern in any case, as it does the patterns of numbers but not those of names. */
+  readonly anyCase?: true;
+  readonly format?: (value: DateTime, padded: boolean) => string;
+  /** The digits `TO_DATE` and `TO_TIMESTAMP` read for the pattern. */
+  readonly width?: number;
+}
+
+type FormatPart =
+  | string
+  | { readonly pattern: Required<Pick<FormatPattern, 'format'>> & FormatPattern; readonly fill: boolean };
+
+/**
+ * The literal runs and patterns of a template, whose `FM` prefix marks the pattern after it; a pattern without `format`
+ * or an unknown letter is refused.
+ */
+function formatParts(functionName: string, format: string): FormatPart[] {
+  const parts: FormatPart[] = [];
+  let index = 0;
+  let fill = false;
+  while (index < format.length) {
+    if (format.slice(index, index + 2).toUpperCase() === 'FM') {
+      fill = true;
+      index += 2;
+      continue;
+    }
+    if (format[index] === '"') {
+      const end = format.indexOf('"', index + 1);
+      const stop = end === -1 ? format.length : end;
+      parts.push(format.slice(index + 1, stop));
+      index = stop + 1;
+      continue;
+    }
+    const pattern = patternAt(format, index);
+    if (pattern?.format) {
+      parts.push({ pattern: { ...pattern, format: pattern.format }, fill });
+      index += pattern.pattern.length;
+      fill = false;
+    } else if (pattern || /[A-Za-z]/.test(format[index])) {
+      throw unsupported(`${functionName} の書式「${format}」`);
+    } else {
+      parts.push(format[index]);
+      index++;
+    }
+  }
+  return parts;
+}
+
+function patternAt(format: string, index: number): FormatPattern | undefined {
+  return FORMAT_PATTERNS.find(({ pattern, anyCase }) => {
+    const written = format.slice(index, index + pattern.length);
+    return anyCase ? written.toUpperCase() === pattern : written === pattern;
+  });
+}
+
+const hour12 = (value: DateTime): string => pad(((Math.floor(value.seconds / 3600) + 11) % 12) + 1);
+const meridiem = (value: DateTime): string => (value.seconds < 43_200 ? 'AM' : 'PM');
+const monthName = (value: DateTime): string => MONTH_NAMES[value.month - 1];
+const dayName = (value: DateTime): string => DAY_NAMES[dayOfWeek(value)];
+
+/**
+ * The template patterns, longest first. A pattern without `format` is refused and stays listed so that a shorter
+ * pattern never reads part of it, as `SS` would read `SSSS`.
+ */
+const FORMAT_PATTERNS: readonly FormatPattern[] = [
+  { pattern: 'HH24', anyCase: true, format: (value) => pad(Math.floor(value.seconds / 3600)), width: 2 },
+  { pattern: 'HH12', anyCase: true, format: hour12 },
+  { pattern: 'HH', anyCase: true, format: hour12 },
+  { pattern: 'MI', anyCase: true, format: (value) => pad(Math.floor(value.seconds / 60) % 60), width: 2 },
+  { pattern: 'SSSSS', anyCase: true },
+  { pattern: 'SSSS', anyCase: true },
+  { pattern: 'SS', anyCase: true, format: (value) => pad(Math.floor(value.seconds) % 60), width: 2 },
+  { pattern: 'AM', format: meridiem },
+  { pattern: 'PM', format: meridiem },
+  { pattern: 'am', format: (value) => meridiem(value).toLowerCase() },
+  { pattern: 'pm', format: (value) => meridiem(value).toLowerCase() },
+  { pattern: 'Y,YYY', anyCase: true },
+  { pattern: 'YYYY', anyCase: true, format: (value) => pad(value.year, 4), width: 4 },
+  { pattern: 'YYY', anyCase: true },
+  { pattern: 'YY', anyCase: true, format: (value) => pad(value.year % 100) },
+  { pattern: 'Y', anyCase: true },
+  { pattern: 'MONTH', format: (value, padded) => name(monthName(value), padded, 9).toUpperCase() },
+  { pattern: 'Month', format: (value, padded) => name(monthName(value), padded, 9) },
+  { pattern: 'month', format: (value, padded) => name(monthName(value), padded, 9).toLowerCase() },
+  { pattern: 'MON', format: (value) => monthName(value).slice(0, 3).toUpperCase() },
+  { pattern: 'Mon', format: (value) => monthName(value).slice(0, 3) },
+  { pattern: 'mon', format: (value) => monthName(value).slice(0, 3).toLowerCase() },
+  { pattern: 'MM', anyCase: true, format: (value) => pad(value.month), width: 2 },
+  { pattern: 'DAY', format: (value, padded) => name(dayName(value), padded, 9).toUpperCase() },
+  { pattern: 'Day', format: (value, padded) => name(dayName(value), padded, 9) },
+  { pattern: 'day', format: (value, padded) => name(dayName(value), padded, 9).toLowerCase() },
+  { pattern: 'DY', format: (value) => dayName(value).slice(0, 3).toUpperCase() },
+  { pattern: 'Dy', format: (value) => dayName(value).slice(0, 3) },
+  { pattern: 'dy', format: (value) => dayName(value).slice(0, 3).toLowerCase() },
+  { pattern: 'DDD', anyCase: true },
+  { pattern: 'DD', anyCase: true, format: (value) => pad(value.day), width: 2 },
+  { pattern: 'D', anyCase: true },
+];
+
+function name(text: string, padded: boolean, width: number): string {
+  return padded ? text.padEnd(width) : text;
+}
+
+function refuseInterval(kind: SqlType['kind'] | undefined, name: string): void {
+  if (kind === INTERVAL_KIND) throw unsupported(`${name} で期間（interval）から値を取り出すこと`);
+}
+
 function strict(
   minArguments: number,
   maxArguments: number,
-  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue,
+  call: (
+    args: Exclude<SqlValue, null>[],
+    context: FunctionContext,
+    kinds: readonly (SqlType['kind'] | undefined)[]
+  ) => SqlValue,
   resultKind?: SqlType['kind']
 ): ScalarFunction {
   return {
@@ -534,9 +602,9 @@ function strict(
     minArguments,
     maxArguments,
     resultKind,
-    call: (thunks, context) => {
+    call: (thunks, context, kinds) => {
       const args = thunks.map((thunk) => thunk());
-      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context) : null;
+      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context, kinds) : null;
     },
   };
 }
@@ -550,13 +618,20 @@ function isDateValue(value: Exclude<SqlValue, null>): boolean {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
 }
 
+/** `NOW()` and `CURRENT_TIMESTAMP`: a `timestamp with time zone` in the session's zone, UTC, which shows as `+00`. */
+const currentTimestamp = strict(0, 0, (_args, context) => `${context.now}+00`, 'timestamp');
+
 /** PostgreSQL's functions of dates, timestamps and intervals. */
 export const postgresqlDateFunctions: SqlFunctions = {
-  EXTRACT: strict(2, 2, ([field, value]) => {
+  EXTRACT: strict(2, 2, ([field, value], _context, kinds) => {
+    refuseInterval(kinds[1], 'EXTRACT');
     const result = fieldOf(fieldName(field), readDateTime(value), isDateValue(value));
     return new SqlDecimal(result);
   }),
-  DATE_PART: strict(2, 2, ([field, value]) => fieldOf(fieldName(field), readDateTime(value), false)),
+  DATE_PART: strict(2, 2, ([field, value], _context, kinds) => {
+    refuseInterval(kinds[1], 'DATE_PART');
+    return fieldOf(fieldName(field), readDateTime(value), false);
+  }),
   DATE_TRUNC: strict(
     2,
     2,
@@ -569,8 +644,12 @@ export const postgresqlDateFunctions: SqlFunctions = {
     },
     'timestamp'
   ),
-  AGE: strict(2, 2, ([to, from]) => intervalText(age(readDateTime(to), readDateTime(from)))),
-  NOW: strict(0, 0, (_args, context) => `${context.now}+00`, 'timestamp'),
+  AGE: strict(2, 2, ([to, from]) => intervalText(age(readDateTime(to), readDateTime(from))), INTERVAL_KIND),
+  NOW: currentTimestamp,
+  CURRENT_TIMESTAMP: currentTimestamp,
+  CURRENT_TIME: strict(0, 0, () => {
+    throw unsupported('CURRENT_TIME（time with time zone 型）');
+  }),
   TO_CHAR: strict(2, 2, ([value, format]) => {
     if (typeof value !== 'string') throw unsupported('数の TO_CHAR');
     return formatDate(readDateTime(value), postgresqlText(format));
@@ -578,20 +657,21 @@ export const postgresqlDateFunctions: SqlFunctions = {
   TO_DATE: strict(
     2,
     2,
-    ([text, format]) => dateText(parseByFormat(postgresqlText(text), postgresqlText(format))),
+    ([text, format]) => dateText(parseByFormat(postgresqlText(text), postgresqlText(format), 'TO_DATE')),
     'date'
   ),
   TO_TIMESTAMP: strict(
     2,
     2,
-    ([text, format]) => timestampText({ ...parseByFormat(postgresqlText(text), postgresqlText(format)), utc: true }),
+    ([text, format]) =>
+      timestampText({ ...parseByFormat(postgresqlText(text), postgresqlText(format), 'TO_TIMESTAMP'), utc: true }),
     'timestamp'
   ),
   MAKE_DATE: strict(
     3,
     3,
     ([year, month, day]) => {
-      const [y, m, d] = [Number(year), Number(month), Number(day)];
+      const [y, m, d] = [integerOf(year), integerOf(month), integerOf(day)];
       if (!isValidDate(y, m, d)) throw new SqlRuntimeError('日付として正しくありません。');
       return dateText({ year: y, month: m, day: d, seconds: 0 });
     },

@@ -22,9 +22,10 @@ export interface ColumnSchema {
 export interface AutoIncrement {
   /**
    * What the next number follows: the last number given, ignoring written values (`sequence`); the largest number
-   * given or written (`afterLargest`); or the largest value the table holds now (`afterCurrentLargest`).
+   * given or written (`afterLargest`), or the same kept after `ROLLBACK` as `sequence` keeps it (`afterLargestKept`);
+   * or the largest value the table holds now (`afterCurrentLargest`).
    */
-  next: 'sequence' | 'afterLargest' | 'afterCurrentLargest';
+  next: 'sequence' | 'afterLargest' | 'afterLargestKept' | 'afterCurrentLargest';
   /** Whether a written value is numbered as if left out, as null is in SQLite and MySQL. */
   numbers: (value: SqlValue) => boolean;
 }
@@ -86,6 +87,11 @@ interface CatalogState {
   readonly views: ReadonlyMap<string, View>;
   readonly indexes: ReadonlyMap<string, Index>;
   readonly lastNumbers: ReadonlyMap<string, bigint>;
+  readonly counters: ReadonlyMap<string, Counter>;
+}
+
+interface Counter {
+  last: bigint;
 }
 
 /** A sequence and the number it gave last, which is `undefined` until it gives one. */
@@ -96,12 +102,21 @@ export interface Sequence {
   current: bigint | undefined;
 }
 
+/** The numbering that keeps a table's counter outside the transactions' state. */
+const KEPT_NUMBERING = new Set<AutoIncrement['next'] | undefined>(['sequence', 'afterLargestKept']);
+
 export class Database {
   private tables = new Map<string, Table>();
   private views = new Map<string, View>();
   private indexes = new Map<string, Index>();
-  /** The last number each table's auto-increment column gave or took, by the table's key. */
+  /** The last number each table's `afterLargest` column gave or took, by the table's key. */
   private lastNumbers = new Map<string, bigint>();
+  /**
+   * The last number each table's `sequence` or `afterLargestKept` column gave or took, by the table's key. The snapshots
+   * share each table's counter, which changes in place, so a number stays used after `ROLLBACK`, while a table created
+   * in the rolled-back work takes its own counter away with it.
+   */
+  private counters = new Map<string, Counter>();
   private generated: bigint | undefined;
   /**
    * The sequences by key, outside the transactions' state: a number a sequence gave stays used after `ROLLBACK`, as
@@ -133,7 +148,12 @@ export class Database {
   }
 
   setTable(table: Table): void {
-    this.tables.set(table.schema.key, table);
+    const { key, columns } = table.schema;
+    this.tables.set(key, table);
+    // The counter exists from the table's creation, so that the snapshot of a later `BEGIN` shares it.
+    if (!this.counters.has(key) && columns.some((column) => KEPT_NUMBERING.has(column.autoIncrement?.next))) {
+      this.counters.set(key, { last: 0n });
+    }
   }
 
   /** Replaces a table under a new key, keeping its place among the tables, and moves its indexes to the new key. */
@@ -148,11 +168,15 @@ export class Database {
     const lastNumber = this.lastNumbers.get(oldKey);
     this.lastNumbers.delete(oldKey);
     if (lastNumber !== undefined) this.lastNumbers.set(table.schema.key, lastNumber);
+    const counter = this.counters.get(oldKey);
+    this.counters.delete(oldKey);
+    if (counter) this.counters.set(table.schema.key, counter);
   }
 
   dropTable(key: string): void {
     this.tables.delete(key);
     this.lastNumbers.delete(key);
+    this.counters.delete(key);
     for (const [indexKey, index] of this.indexes) if (index.table === key) this.indexes.delete(indexKey);
   }
 
@@ -162,6 +186,23 @@ export class Database {
 
   setLastNumber(tableKey: string, value: bigint): void {
     this.lastNumbers.set(tableKey, value);
+  }
+
+  nextCountedNumber(tableKey: string): bigint {
+    const counter = this.counter(tableKey);
+    counter.last += 1n;
+    return counter.last;
+  }
+
+  noteCountedNumber(tableKey: string, value: bigint): void {
+    const counter = this.counter(tableKey);
+    if (value > counter.last) counter.last = value;
+  }
+
+  private counter(tableKey: string): Counter {
+    const counter = this.counters.get(tableKey);
+    if (!counter) throw new Error(`No counter for table ${tableKey}`);
+    return counter;
   }
 
   /**
@@ -287,6 +328,7 @@ export class Database {
       views: new Map(this.views),
       indexes: new Map(this.indexes),
       lastNumbers: new Map(this.lastNumbers),
+      counters: new Map(this.counters),
     };
   }
 
@@ -295,5 +337,6 @@ export class Database {
     this.views = new Map(state.views);
     this.indexes = new Map(state.indexes);
     this.lastNumbers = new Map(state.lastNumbers);
+    this.counters = new Map(state.counters);
   }
 }

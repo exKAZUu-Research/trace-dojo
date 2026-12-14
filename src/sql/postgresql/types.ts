@@ -1,5 +1,5 @@
 import type { TypeName } from '../ast';
-import { SqlRuntimeError } from '../errors';
+import { SqlRuntimeError, unsupported } from '../errors';
 import { booleanType, decimalType, floatType, type SqlType, standardColumnType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
 import { INTERVAL_KIND, intervalText, parseDate, parseInterval, parseTimestamp } from './dates';
@@ -21,10 +21,22 @@ const INTEGER_BITS: Readonly<Record<string, number>> = {
 /** The types that number rows: `SERIAL` is an integer whose default takes the next number of its own sequence. */
 export const SERIAL_TYPES: ReadonlySet<string> = new Set(['SMALLSERIAL', 'SERIAL', 'BIGSERIAL']);
 
+/** The types PostgreSQL refuses a modifier on, as in `TEXT(3)`. */
+const UNMODIFIABLE_TYPES: ReadonlySet<string> = new Set([
+  'TEXT',
+  'BOOL',
+  'BOOLEAN',
+  'FLOAT4',
+  'FLOAT8',
+  'REAL',
+  'DOUBLE PRECISION',
+  'DATE',
+]);
+
 /** A column's type in PostgreSQL, or `undefined` for one this runtime does not model. */
 // code-gauge-allow functionNcss -- One case per type name that PostgreSQL accepts.
 export function postgresqlColumnType(type: TypeName | undefined): SqlType | undefined {
-  if (!type) return undefined;
+  if (!type || (UNMODIFIABLE_TYPES.has(type.name) && type.arguments.length > 0)) return undefined;
   const bits = INTEGER_BITS[type.name];
   if (bits !== undefined) return type.arguments.length === 0 ? integerType(type.name, bits) : undefined;
   const [first] = type.arguments;
@@ -177,6 +189,7 @@ function intervalType(name: string): SqlType {
     name,
     kind: INTERVAL_KIND,
     coerce: (value) => {
+      if (typeof value === 'string' && /\.\d{7}/.test(value)) throw unsupported('マイクロ秒より細かい秒');
       const parsed = typeof value === 'string' ? parseInterval(value) : undefined;
       if (!parsed) throw invalidInput(value, name);
       return intervalText(parsed);

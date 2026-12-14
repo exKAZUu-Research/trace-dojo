@@ -24,7 +24,7 @@ export interface InterpreterRunner {
   ) => Promise<ProgramExecution>;
   /**
    * Runs the learner's SQL `query` after each of `setups`, each against a new database, as `prepare(query).run(setup)`
-   * of `../../sql/execute` does.
+   * of `../../sql/execute` does. Without `timeoutMs`, the runner allows the default time for each setup.
    */
   executeSql: (
     dialect: SqlDialectName,
@@ -91,8 +91,13 @@ export function createInterpreterRunner(createWorker: () => Worker): Interpreter
     traceProgram: (language, program, displayProgram, input, options) =>
       run({ kind: 'trace', language, program, displayProgram, input }, options),
     executeProgram: (language, source, input, options) => run({ kind: 'execute', language, source, input }, options),
-    executeSql: (dialect, setups, query, { timeoutMs, ...options } = {}) =>
-      run({ kind: 'sql', dialect, setups, query, options }, { timeoutMs }),
+    // Each setup runs the query under its own limits, so the default bound grows with the number of setups.
+    executeSql: (
+      dialect,
+      setups,
+      query,
+      { timeoutMs = DEFAULT_TIMEOUT_MS * Math.max(setups.length, 1), ...options } = {}
+    ) => run({ kind: 'sql', dialect, setups, query, options }, { timeoutMs }),
     terminate: () => {
       if (stopRunning) stopRunning('terminated');
       else worker?.terminate();

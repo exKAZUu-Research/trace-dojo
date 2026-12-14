@@ -61,6 +61,11 @@ export interface SqlSyntax {
   selectClauses: Readonly<
     Record<string, (node: SyntaxNode, select: SelectBody, converter: SyntaxConverter) => boolean>
   >;
+  /**
+   * Reads the options after a table's columns, such as MySQL's `ENGINE=InnoDB`, throwing for one that changes what the
+   * table does; without it, any option is rejected.
+   */
+  tableOptions?: (node: SyntaxNode, converter: SyntaxConverter) => void;
 }
 
 export type NodeConverter<T> = (node: SyntaxNode, converter: SyntaxConverter) => T | undefined;
@@ -92,11 +97,18 @@ export interface SqlSemantics {
   aliasesInHaving: boolean;
   /**
    * Which columns outside `GROUP BY` and aggregates a grouped query may name: none; those of a table whose primary key
-   * it groups by, as the standard allows; or any, which takes the value of one of the group's rows.
+   * it groups by, as the standard allows; or any, which takes the value of the first row holding the value of the one
+   * `MIN` or `MAX` that the select list, `HAVING` and `ORDER BY` call, or of the group's first row without one, as
+   * SQLite does. Beside two or more, whose row SQLite leaves unspecified, a column outside `GROUP BY` is rejected.
    */
   ungroupedColumns: 'none' | 'primaryKey' | 'any';
   /** Whether a whole number in `GROUP BY` names an item of the select list by its position. */
   groupByPosition: boolean;
+  /**
+   * Whether an aggregate with `DISTINCT` and no `ORDER BY` takes its values in ascending order, nulls last, as PostgreSQL
+   * and MySQL sort them to drop duplicates; otherwise in the order its rows come, as SQLite does.
+   */
+  sortsDistinctAggregates?: boolean;
   /**
    * What `ORDER BY` under `SELECT DISTINCT` may sort by: only what the select list outputs, as the standard says, or
    * any expression, as SQLite allows.
@@ -118,10 +130,25 @@ export interface SqlSemantics {
    * applies a column's affinity to the other operand.
    */
   comparisonOperands?: (left: TypedOperand, right: TypedOperand) => readonly [SqlValue, SqlValue];
+  /**
+   * The kind of a literal written without a type, as MySQL types `'x'` as text and `1` as an integer; by default none,
+   * so that the literal's context decides it, as in PostgreSQL.
+   */
+  literalKind?: (value: SqlValue) => SqlType['kind'] | undefined;
   /** A key that is equal for texts that {@link compareText} finds equal, for grouping and unique keys. */
   textKey: (text: string) => string;
+  /**
+   * The text that `LIKE` reads of a value that is not text, such as a number, as MySQL shows a quotient to its scale;
+   * by default, the value's plain text.
+   */
+  valueText?: (value: Exclude<SqlValue, null>) => string;
   /** Whether `LIKE` ignores the case of letters. */
   caseInsensitiveLike: boolean;
+  /**
+   * The key by which `LIKE` matches each character of the text and the pattern, as MySQL's collation ignores accents;
+   * by default, the character itself. `_` matches one character of the text, so a key is best one character long.
+   */
+  likeCharacterKey?: (character: string) => string;
   /** Whether `ORDER BY ... ASC` puts nulls first when the term does not say `NULLS FIRST` or `NULLS LAST`. */
   nullsFirstWhenAscending: boolean;
   /** Whether dividing two integers truncates (`7 / 2 = 3`) or gives the exact quotient (`3.5`). */
@@ -130,6 +157,7 @@ export interface SqlSemantics {
   exactQuotient: (dividend: SqlDecimal, divisor: SqlDecimal) => SqlDecimal;
   /**
    * Adjusts the result of `+`, `-`, `*` or `/` on numbers, as MySQL gives a product of decimals the sum of their scales.
+   * Negation `-x` comes here as `0 - x`.
    */
   arithmeticResult?: (operator: ArithmeticOperator, left: SqlNumber, right: SqlNumber, result: SqlNumber) => SqlNumber;
   /**
@@ -137,6 +165,8 @@ export interface SqlSemantics {
    * text that is no number is an error, and text is no condition.
    */
   textToNumber?: (text: string) => SqlNumber;
+  /** Whether arithmetic reads truth values as the integers 1 and 0, as MySQL does, instead of rejecting them. */
+  truthValuesAreNumbers: boolean;
   /** Whether dividing by zero is an error or gives null. */
   divisionByZero: 'error' | 'null';
   /** What `a || b` gives. */
@@ -150,10 +180,16 @@ export interface SqlSemantics {
   /** The type that `CAST` converts to, where it converts otherwise than a column of the type stores a value. */
   castType?: (type: TypeName) => SqlType | undefined;
   /**
-   * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
-   * without an auto-increment constraint. SQLite also numbers an `INTEGER PRIMARY KEY`.
+   * The type of a column of a table made from a query, by the kind of the query's column, where the database gives
+   * another than the standard type name of the kind, as Oracle gives an unconstrained NUMBER for every number.
    */
-  autoIncrement: (column: ColumnDefinition) => AutoIncrement | undefined;
+  queryColumnType?: (kind: SqlType['kind']) => SqlType | undefined;
+  /**
+   * How a column numbers the rows that give it no value, or `undefined` for a column that does not, such as one
+   * without an auto-increment constraint. `primaryKey` tells whether the column alone is the table's primary key, by
+   * its own constraint or the table's, as SQLite numbers an `INTEGER` column that is.
+   */
+  autoIncrement: (column: ColumnDefinition, primaryKey: boolean) => AutoIncrement | undefined;
   /** Whether a common table may refer to itself only after `WITH RECURSIVE`; SQLite and Oracle need no keyword. */
   recursionNeedsKeyword: boolean;
   /** Whether primary key columns accept null, as SQLite's do. */
@@ -210,6 +246,7 @@ export const standardDialect = (grammar: SqlGrammar): SqlDialect => ({
     integerDivision: 'truncate',
     exactQuotient,
     divisionByZero: 'error',
+    truthValuesAreNumbers: false,
     concatenate: (left, right) => (left === null || right === null ? null : textOf(left) + textOf(right)),
     dateArithmetic: standardDateArithmetic,
     functions: standardFunctions,
