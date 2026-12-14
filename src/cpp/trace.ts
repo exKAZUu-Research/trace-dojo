@@ -255,6 +255,11 @@ class Snapshotter {
     if (targetType?.kind === 'array' && held?.value instanceof Ptr && !held.value.isNull) {
       try {
         const store = held.value.target();
+        if (targetType.length !== undefined) {
+          const items = elementsFrom(held.value, targetType.length);
+          this.take(items.length);
+          return this.arrayNode(items, targetType.of, seen);
+        }
         if (store instanceof ArrayStore && store.allocation === 'newArray' && held.value.index === 0) {
           this.take(store.values.length);
           return this.arrayNode(store.values, store.allocatedElementType ?? targetType.of, seen);
