@@ -17,6 +17,8 @@ export interface ConceptInfo extends ProgramTemplate {
   readonly kind: 'concept';
 }
 
+const BINARY_LIBRARY_CONCEPTS = new Set(['same_as', 'derived_from', 'convertible_to']);
+
 /** The named child in a field, which the grammar may also give to the parentheses around it. */
 function namedField(node: Syntax, name: string): Syntax {
   return node.children.find((child) => child.field === name) as Syntax;
@@ -134,7 +136,12 @@ export function conceptNamed(
 
 /** A concept of `LIBRARY_CONCEPTS`, never a property every object inherits (`toString`). */
 function libraryConcept(name: string): ((compiler: Compiler, args: Type[], row: number) => boolean) | undefined {
-  return Object.hasOwn(LIBRARY_CONCEPTS, name) ? LIBRARY_CONCEPTS[name] : undefined;
+  if (!Object.hasOwn(LIBRARY_CONCEPTS, name)) return undefined;
+  const arity = BINARY_LIBRARY_CONCEPTS.has(name) ? 2 : 1;
+  return (compiler, args, row) =>
+    args.length === arity
+      ? LIBRARY_CONCEPTS[name](compiler, args, row)
+      : compiler.error(row, `コンセプト ${name} のテンプレート引数の数が違います。`);
 }
 
 export function satisfiesConcept(
