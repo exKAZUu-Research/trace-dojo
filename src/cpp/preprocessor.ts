@@ -245,8 +245,12 @@ class Preprocessor {
       case 'error': {
         return this.fail(`#error ${rest}`);
       }
+      case 'pragma': {
+        // Packing changes the layout that sizeof and offsetof report; other pragmas leave the output unchanged.
+        if (/^pack\b/.test(rest)) return unsupported(this.row, '#pragma pack');
+        return false;
+      }
       case 'warning':
-      case 'pragma':
       case '': {
         return false;
       }
