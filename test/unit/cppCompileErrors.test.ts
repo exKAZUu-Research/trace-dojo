@@ -2617,3 +2617,11 @@ ${levels.join('\n')}
 int main() { A39 d; R& r = d; std::cout << d.x << r.x; }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '11' });
 });
+
+test.each([
+  ['#include <cstdlib>\nint main() { std::atexit(nullptr); }', 'nullptr（NULL）のポインタ'],
+  ['#include <optional>\nint main() { std::optional<int> o; return *o; }', '値の入っていない std::optional'],
+])('stops a program that uses what is empty with a runtime error: %s', (program, message) => {
+  const execution = executeProgram('cpp', program);
+  expect(execution).toMatchObject({ kind: 'executed', uncaughtException: expect.stringContaining(message) });
+});

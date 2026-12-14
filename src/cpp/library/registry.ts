@@ -515,7 +515,17 @@ export class Library {
       const text = cStringText(feature as Ptr, frame.runtime);
       throw new CppRuntimeError('custom', unsupportedMessage(text));
     });
-    this.addFunctions(new Map([['__builtin_unsupported', [unsupported]]]), this.stdNames);
+    // It stops a program the library's C++ source finds doing what C++ leaves undefined, with a message naming it.
+    const undefinedBehavior = native('__builtin_undefined', [CONST_CHAR_PTR], VOID, ([message], { frame }) => {
+      throw new CppRuntimeError('custom', cStringText(message as Ptr, frame.runtime));
+    });
+    this.addFunctions(
+      new Map([
+        ['__builtin_unsupported', [unsupported]],
+        ['__builtin_undefined', [undefinedBehavior]],
+      ]),
+      this.stdNames
+    );
     const exit = native('exit', [INT], VOID, ([status]) => {
       throw new ProgramExit(asNumber(status));
     });
@@ -703,6 +713,7 @@ function arrayBound(length: number): Type {
 const HANDLER: Type = pointerTo({ kind: 'function', ret: VOID, params: [] });
 
 function callHandler(frame: Frame, handler: unknown, row: number): void {
+  if ((handler as FunctionRef).isNull) throw new CppRuntimeError('nullAccess');
   const [fn] = (handler as FunctionRef).candidates;
   if (fn) invoke(frame, fn, [], undefined, row);
 }

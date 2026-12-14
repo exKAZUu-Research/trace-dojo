@@ -167,13 +167,29 @@ public:
     return __engaged ? std::move(__storage.__value) : static_cast<T>(std::forward<U>(fallback));
   }
 
-  T& operator*() & { return __storage.__value; }
-  const T& operator*() const& { return __storage.__value; }
-  T&& operator*() && { return std::move(__storage.__value); }
-  T* operator->() { return &__storage.__value; }
-  const T* operator->() const { return &__storage.__value; }
+  T& operator*() & {
+    if (!__engaged) __empty();
+    return __storage.__value;
+  }
+  const T& operator*() const& {
+    if (!__engaged) __empty();
+    return __storage.__value;
+  }
+  T&& operator*() && {
+    if (!__engaged) __empty();
+    return std::move(__storage.__value);
+  }
+  T* operator->() {
+    if (!__engaged) __empty();
+    return &__storage.__value;
+  }
+  const T* operator->() const {
+    if (!__engaged) __empty();
+    return &__storage.__value;
+  }
 
 private:
+  static void __empty() { std::__builtin_undefined("値の入っていない std::optional の中身を読み書きしました。"); }
   template <class... Args>
   void __construct(Args&&... args) {
     new (&__storage.__value) T(std::forward<Args>(args)...);
