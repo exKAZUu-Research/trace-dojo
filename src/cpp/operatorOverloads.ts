@@ -40,7 +40,9 @@ export function overloadedOperator(
   operands: Expr[],
   row: number,
   isPostfix = false,
-  implicitAssignment?: ConversionSequence
+  implicitAssignment?: ConversionSequence,
+  /** The library's or the built-in operator, which beats declared ones that all convert an operand by a constructor. */
+  standardOperator?: () => Expr | undefined
 ): { expr: Expr; ranks: Rank[] } | undefined {
   if (!operands.some((operand) => hasUserType(operand.type))) return undefined;
   const name = `operator${symbol}`;
@@ -62,7 +64,13 @@ export function overloadedOperator(
   if (implicitAssignment) candidates.push({ isMember: true, sequences: [undefined, implicitAssignment] });
   const best = bestOf(candidates, compareCandidates);
   if (!best) {
-    const functions = unbeaten(candidates, compareCandidates).flatMap((candidate) => candidate.match?.fn ?? []);
+    const tied = unbeaten(candidates, compareCandidates);
+    const allConvertByUser = tied.every((candidate) =>
+      candidate.sequences.some((sequence) => sequence !== undefined && sequence.rank >= Rank.UserDefined)
+    );
+    const standard = allConvertByUser ? standardOperator?.() : undefined;
+    if (standard) return { expr: standard, ranks: operands.map(() => Rank.Exact) };
+    const functions = tied.flatMap((candidate) => candidate.match?.fn ?? []);
     if (needsSubsumption(functions)) return compiler.unsupported(row, SUBSUMPTION);
     return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
   }
@@ -122,14 +130,23 @@ export function withOverloads(
   builtin: () => Expr,
   isPostfix = false
 ): Expr {
-  const overloaded = overloadedOperator(compiler, symbol, operands, row, isPostfix);
-  if (!overloaded) return builtin();
-  const { expr, ranks } = overloaded;
   // The built-in operator converts an operand of a program's class by a conversion function, and the rest by
   // standard conversions.
   const isProgramClass = operands.map(
     ({ type }) => type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource
   );
+  const standardOperator = (): Expr | undefined => {
+    if (isProgramClass.includes(true)) return undefined;
+    try {
+      return builtin();
+    } catch (error) {
+      if (error instanceof CompileError) return undefined;
+      throw error;
+    }
+  };
+  const overloaded = overloadedOperator(compiler, symbol, operands, row, isPostfix, undefined, standardOperator);
+  if (!overloaded) return builtin();
+  const { expr, ranks } = overloaded;
   const convertsByUser = ranks.some((rank) => rank >= Rank.UserDefined);
   const isBetterOnEach = ranks.every(
     (rank, index) => rank === Rank.Exact || (isProgramClass[index] && rank < Rank.UserDefined)

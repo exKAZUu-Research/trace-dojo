@@ -823,13 +823,18 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /** The object `p->` designates: what a pointer points to, or what an iterator's `->` gives. */
-  arrow(pointer: Expr, row: number): Expr {
+  arrow(pointer: Expr, row: number, visited: ReadonlySet<ClassInfo> = new Set()): Expr {
     const type = pointer.type;
     if (type.kind === 'class' && !type.cls.library) {
+      if (visited.has(type.cls))
+        return this.error(
+          row,
+          `operator-> の結果をたどると ${typeName(type)} に戻ってしまい、ポインタに行き着きません。`
+        );
       // `p->m` calls `p.operator->()` and applies `->` again to its result (C++20 [over.ref]).
       const overloaded = overloadedOperator(this, '->', [pointer], row);
       if (!overloaded) return this.error(row, `${typeName(type)} には operator-> がありません。`);
-      return this.arrow(overloaded.expr, row);
+      return this.arrow(overloaded.expr, row, new Set([...visited, type.cls]));
     }
     if (type.kind === 'class' && type.cls.library?.operator) {
       const result = type.cls.library.operator(this, '->', [pointer], row);
@@ -1147,22 +1152,29 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    * `a != b` as `!(a == b)` and `a == b` as `b == a` when only those are declared (C++20 [over.match.oper]p3).
    */
   private withComparisonRewrites(operator: string, left: Expr, right: Expr, row: number): Expr {
-    const builtin = (): Expr => this.builtinBinary(operator, left, right, row);
-    const direct = overloadedOperator(this, operator, [left, right], row);
-    if (direct) return withOverloads(this, operator, [left, right], row, builtin);
+    const isComparison = operator === '==' || operator === '!=' || RELATIONAL_OPERATORS.includes(operator);
+    if (!isComparison || overloadedOperator(this, operator, [left, right], row))
+      return this.withoutRewrites(operator, left, right, row);
     if (operator === '==' || operator === '!=') {
       const equal =
         overloadedOperator(this, '==', [left, right], row) ?? overloadedOperator(this, '==', [right, left], row);
       if (equal) return operator === '==' ? equal.expr : this.unary('!', equal.expr, row);
     }
     if (RELATIONAL_OPERATORS.includes(operator)) {
-      // `a < b` compares `a <=> b` with 0, or `b <=> a` the other way (C++20 [over.match.oper]p3).
+      // `a < b` compares `a <=> b` with 0, or `b <=> a` the other way, with no further rewrite of that comparison
+      // (C++20 [over.match.oper]p3, p8).
       const forward = overloadedOperator(this, '<=>', [left, right], row);
-      if (forward) return this.binary(operator, forward.expr, zeroLiteral(row), row);
+      if (forward) return this.withoutRewrites(operator, forward.expr, zeroLiteral(row), row);
       const reversed = overloadedOperator(this, '<=>', [right, left], row);
-      if (reversed) return this.binary(operator, zeroLiteral(row), reversed.expr, row);
+      if (reversed) return this.withoutRewrites(operator, zeroLiteral(row), reversed.expr, row);
     }
-    return builtin();
+    return this.builtinBinary(operator, left, right, row);
+  }
+
+  /** A binary operator with the operator functions the program declares and the built-in one, rewriting none. */
+  private withoutRewrites(operator: string, left: Expr, right: Expr, row: number): Expr {
+    const builtin = (): Expr => this.builtinBinary(operator, left, right, row);
+    return withOverloads(this, operator, [left, right], row, builtin);
   }
 
   /**
