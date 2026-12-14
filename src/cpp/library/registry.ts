@@ -1,7 +1,7 @@
 import { FileSystemError } from '../../interpreter/programIo';
 import type { ConceptInfo } from '../concepts';
 import { coroutineFunctions } from '../coroutines';
-import { CppRuntimeError, ProgramAbort, ProgramExit, unsupportedMessage } from '../errors';
+import { CppRuntimeError, ProgramExit, unsupportedMessage } from '../errors';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { invoke } from '../objectCompiler';
 import type { ClassTemplateInfo } from '../programTemplates';
@@ -634,13 +634,13 @@ function assertFailure(): FunctionInfo {
       const [caller, fileName, text] = [fn, file, condition].map((ptr) => cStringText(ptr as Ptr, frame.runtime));
       const message = `Assertion failed: (${text}), function ${caller}, file ${fileName}, line ${asNumber(line)}.`;
       frame.runtime.write('stderr', `${message}\n`);
-      throw new ProgramAbort(message);
+      throw frame.runtime.abort(message);
     }
   );
 }
 
-function abort(): never {
-  throw new ProgramAbort('std::abort でプログラムが止まりました。');
+function abort(_args: unknown[], { frame }: { frame: Frame }): never {
+  throw frame.runtime.abort('std::abort でプログラムが止まりました。');
 }
 
 /**
