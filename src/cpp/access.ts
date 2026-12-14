@@ -12,7 +12,9 @@ export function isMemberAccessible(
   naming: ClassInfo,
   here: ClassInfo | undefined,
   objectClass?: ClassInfo,
-  name?: string
+  name?: string,
+  // A class reached along several paths of a lattice of bases is refused once.
+  refused = new Set<ClassInfo>()
 ): boolean {
   // Lookup finds a using-declaration of the naming class as that class's member (C++20 [namespace.udecl]p19).
   const declared = name === undefined || naming === owner ? undefined : naming.usingAccess.get(name);
@@ -28,13 +30,16 @@ export function isMemberAccessible(
   ) {
     return true;
   }
-  return [naming.base, ...naming.secondaryBases.map((secondary) => secondary.cls)].some(
+  const accessible = [naming.base, ...naming.secondaryBases.map((secondary) => secondary.cls)].some(
     (base) =>
       base !== undefined &&
+      !refused.has(base) &&
       base.isDerivedFrom(owner) &&
       isBaseAccessible(naming, base, here) &&
-      isMemberAccessible(access, owner, base, here, objectClass, name)
+      isMemberAccessible(access, owner, base, here, objectClass, name, refused)
   );
+  if (!accessible) refused.add(naming);
+  return accessible;
 }
 
 /** Whether `base` is an accessible base class of `derived` in `here` (C++20 [class.access.base]p4). */
