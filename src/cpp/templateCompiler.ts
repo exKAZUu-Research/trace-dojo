@@ -64,7 +64,7 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
     case 'function_definition':
     case 'declaration':
     case 'field_declaration': {
-      if (isFunctionDeclaration(inner) && declareDeductionGuide(compiler, parameters, inner)) return;
+      if (isFunctionDeclaration(inner) && rejectDeductionGuide(compiler, inner)) return;
       if (isFunctionDeclaration(inner)) {
         declareFunctionTemplate(compiler, parameters, outer, inner, owner, access, constraint);
         return;
@@ -222,10 +222,10 @@ function classTemplate(
 }
 
 /**
- * Declares a deduction guide (`template <class T> Box(T) -> Box<T>;`) when a declaration is one: a function
- * declaration without a return type, named after a class template, with a trailing result.
+ * Detects a deduction guide (`template <class T> Box(T) -> Box<T>;`): skips it in library source and rejects it as
+ * unsupported in user code.
  */
-export function declareDeductionGuide(compiler: Compiler, _parameters: TemplateParameter[], node: Syntax): boolean {
+export function rejectDeductionGuide(compiler: Compiler, node: Syntax): boolean {
   if (node.type !== 'declaration' || fieldOf(node, 'type')) return false;
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const name = declarator && fieldOf(declarator, 'declarator');

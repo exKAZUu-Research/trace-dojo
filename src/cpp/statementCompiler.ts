@@ -432,13 +432,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     node: Syntax,
     recordStep = true
   ): { exec: Exec; recordsStep: boolean; enter?: Exec | false } {
-    return this.localDeclarationOf(node, recordStep);
-  }
-
-  private localDeclarationOf(
-    node: Syntax,
-    recordStep: boolean
-  ): { exec: Exec; recordsStep: boolean; enter?: Exec | false } {
     // A thread_local variable of a program with one thread is a static one.
     const isStatic =
       this.hasSpecifier(node, 'static') ||

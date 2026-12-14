@@ -285,10 +285,7 @@ export class Runtime implements TracedRuntime<Frame> {
 
   private stdinStream: StreamValue | undefined;
 
-  /**
-   * Standard input as a stream of the bytes the run reads, which `std::cin` and the C functions (`scanf`, `getchar`)
-   * read from in turn, as when they are synchronized (C++20 [ios.members.static]).
-   */
+  /** Standard input as a stream of the bytes the run reads, which `std::cin` reads from. */
   standardInput(): StreamValue {
     if (!this.stdinStream) {
       this.stdinStream = new StreamValue('istream', 'buffer', OPEN_MODE.in);

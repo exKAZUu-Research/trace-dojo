@@ -84,13 +84,13 @@ import {
 import {
   completeBindings,
   declareAbbreviatedTemplate,
-  declareDeductionGuide,
   declareFunctionTemplate,
   declareTemplate,
   functionDeclarator,
   type FunctionTemplateInfo,
   inventParameters,
   parameterListSpecificity,
+  rejectDeductionGuide,
   withDeclaredDefaults,
   withDeclaredName,
 } from './templateCompiler';
@@ -3766,7 +3766,7 @@ export class Compiler extends CoroutineCompiler {
   // Global variables ------------------------------------------------------------------------------------------------
 
   private globalDeclaration(node: Syntax): void {
-    if (declareDeductionGuide(this, [], node)) return;
+    if (rejectDeductionGuide(this, node)) return;
     const typeNode = fieldOf(node, 'type');
     const declarators = fieldsOf(node, 'declarator');
     if (declarators.length === 0) {
