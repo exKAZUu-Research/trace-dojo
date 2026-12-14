@@ -638,12 +638,15 @@ test.each([
   });
 });
 
-test.each([['struct S { int a : 3; int : 5; int b : 4; };']])('rejects a narrowed member declaration: %s', (declarations) => {
-  expect(executeProgram('cpp', `${declarations}\nint main() { S s{}; return 0; }`)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
-  });
-});
+test.each([['struct S { int a : 3; int : 5; int b : 4; };']])(
+  'rejects a narrowed member declaration: %s',
+  (declarations) => {
+    expect(executeProgram('cpp', `${declarations}\nint main() { S s{}; return 0; }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
+    });
+  }
+);
 
 test.each([['struct S { S() {} S(S&) {} S(const S&) {} };'], ['struct S { S() {} S(S&) {} S(const S&) = default; };']])(
   'rejects a class declaring more than one copy constructor: %s',
@@ -2802,22 +2805,17 @@ test.each([
   });
 });
 
-test('passes a braced list to a compound assignment operator as its argument', () => {
-  const program = `#include <iostream>
-#include <utility>
-struct P {
+test('rejects a braced list on the right of a compound assignment to a class', () => {
+  const program = `struct P {
   int r, c;
   P& operator+=(const P& o) { r += o.r; c += o.c; return *this; }
-  P& operator-=(std::pair<int, int> o) { r -= o.first; c -= o.second; return *this; }
 };
-int main() {
-  P p{1, 2};
-  p += {3, 4};
-  p -= {1, 1};
-  std::cout << p.r << p.c << '\\n';
-}`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '35\n' });
-  expect(executeProgram('cpp', 'struct Q { int v; };\nint main() { Q q{1}; q += {2}; }')).toMatchObject({
+int main() { P p{1, 2}; p += {3, 4}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 4, message: '{...} を右に書いた複合代入（a += {...} など）は、この採点環境では使えません。' }],
+  });
+  expect(executeProgram('cpp', 'int main() { int x = 0;\nx += {2}; }')).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: 1, message: '+= の右に {...} は書けません。' }],
   });
@@ -2960,30 +2958,31 @@ int main() {
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '2011\ncopy \nmove \na\n' });
 });
 
-test('assigns a braced list through the operator= a class declares', () => {
-  const program = `#include <initializer_list>
-#include <iostream>
-#include <optional>
+test('assigns a braced list to a class through an object made from it', () => {
+  const program = `#include <iostream>
 #include <utility>
 #include <vector>
-struct W {
-  int v = 0;
-  W() {}
-  W(int a, int b) : v(a * 100 + b) {}
-  W& operator=(std::initializer_list<int> l) { std::cout << "list "; v = l.size(); return *this; }
-};
-struct P { int a, b; };
-struct Q { int s = 0; Q& operator=(P p) { s = p.a * 10 + p.b; return *this; } };
 struct R { int a = 5, b = 6; };
+struct C { int a, b; C(int x, int y) : a(x), b(y) {} C& operator=(const C& o) { a = o.a; b = o.b; return *this; } };
 int main() {
-  W w; w = {1, 2}; std::cout << w.v << '\\n';
-  Q q; q = {1, 2}; std::cout << q.s << '\\n';
-  std::optional<std::pair<int, int>> o; o = {1, 2}; std::cout << o->second << '\\n';
   R r; r = {1, 2}; std::cout << r.a << r.b; r = {}; std::cout << r.a << r.b << '\\n';
+  C c{0, 0}; c = {7, 8}; std::cout << c.a << c.b << '\\n';
   std::vector<int> v; v = {1, 2, 3}; std::cout << v.size(); v = {}; std::cout << v.size() << '\\n';
   std::pair<int, int> p; p = {3, 4}; std::cout << p.first << p.second << '\\n';
 }`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: 'list 2\n12\n2\n1256\n30\n34\n' });
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '1256\n78\n30\n34\n' });
+});
+
+test.each([
+  'struct W { int v = 0; W& operator=(std::initializer_list<int> l) { v = l.size(); return *this; } };',
+  'struct P { int a, b; };\nstruct W { int s = 0; W& operator=(P p) { s = p.a; return *this; } };',
+  'struct W { int s = 0; template <class U> W& operator=(U u) { s = u; return *this; } };',
+])('rejects a braced list passed to an operator= a class declares: %s', (declarations) => {
+  const program = `#include <initializer_list>\n${declarations}\nint main() { W w;\nw = {1, 2}; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'クラスで宣言した operator= に {...} を渡す代入は、この採点環境では使えません。' }],
+  });
 });
 
 test('takes a braced list as the fallback of std::optional::value_or', () => {

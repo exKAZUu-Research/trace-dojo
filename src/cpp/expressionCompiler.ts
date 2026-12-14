@@ -89,6 +89,7 @@ import {
   isCharType,
   isConstType,
   isCopyConstructor,
+  isCopyParameter,
   isInteger,
   isReferenceRelated,
   isScopedEnum,
@@ -1957,13 +1958,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const isStringAppend =
         normalized === '+=' && target.type.kind === 'class' && target.type.cls.library?.kind === 'string';
       if (isStringAppend) return this.assignList(normalized, target, rightNode);
-      // A class's assignment operators take the list as their argument (C++20 [expr.assign]p9).
-      if (normalized === '=')
-        return this.declaredListAssignment(target, rightNode) ?? this.assignList('=', target, rightNode);
-      const refuse = (): Expr => this.error(node.row, `${normalized} の右に {...} は書けません。`);
-      return hasUserType(target.type)
-        ? withOverloads(this, normalized, [target, this.argument(rightNode)], node.row, refuse)
-        : refuse();
+      const type = unqualified(target.type);
+      if (normalized === '=') {
+        if (type.kind === 'class' && declaresNonCopyAssignment(type.cls))
+          return this.unsupported(node.row, 'クラスで宣言した operator= に {...} を渡す代入');
+        return this.assignList('=', target, rightNode);
+      }
+      if (type.kind === 'class') return this.unsupported(node.row, '{...} を右に書いた複合代入（a += {...} など）');
+      return this.error(node.row, `${normalized} の右に {...} は書けません。`);
     }
     const source = this.compileExpression(rightNode);
     return this.assign(normalized, target, source, node.row);
@@ -2087,22 +2089,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           return place;
         }),
     };
-  }
-
-  /**
-   * The operator= a program class declares that takes `list` as its argument, or undefined when resolution fails.
-   * Ranking leaves out the preference of an rvalue reference for the temporary a list makes, so the class's copy and
-   * move assignments tie; the caller then makes the list into an object and moves it, which that preference selects.
-   */
-  private declaredListAssignment(target: Expr, list: Syntax): Expr | undefined {
-    if (target.type.kind !== 'class' || target.type.cls.library || !target.type.cls.methods.get('operator=')?.length)
-      return undefined;
-    try {
-      return overloadedOperator(this, '=', [target, this.argument(list)], list.row)?.expr;
-    } catch (error) {
-      if (error instanceof CompileError) return undefined;
-      throw error;
-    }
   }
 
   private assignList(operator: string, target: Expr, list: Syntax): Expr {
@@ -3855,6 +3841,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.error(row, `auto* の初期値にポインタを書いてください（${typeName(actual)}）。`);
     return pointerTo(this.deduceAutoPattern(declared.to, actual.to, row), isConst);
   }
+}
+
+function declaresNonCopyAssignment(cls: ClassInfo): boolean {
+  if (cls.library || cls.isLibrarySource) return false;
+  return (
+    cls.memberTemplates.has('operator=') ||
+    (cls.methods.get('operator=') ?? []).some(
+      (fn) => fn.params.length !== 1 || !isCopyParameter(fn.params[0].type, cls)
+    )
+  );
 }
 
 function fma(a: FloatingValue, b: FloatingValue, c: FloatingValue, isFloat: boolean): FloatingValue {

@@ -114,6 +114,7 @@ import {
   isArithmetic,
   isConstType,
   isCopyConstructor,
+  isCopyParameter,
   isInteger,
   isReferenceRelated,
   isWide,
@@ -978,10 +979,7 @@ export class Compiler extends CoroutineCompiler {
   private memberDeclaration(cls: ClassInfo, node: Syntax, access: Access): void {
     const declarators = fieldsOf(node, 'declarator');
     const type = fieldOf(node, 'type');
-    if (
-      declarators.length === 0 &&
-      (type?.type === 'class_specifier' || type?.type === 'struct_specifier')
-    ) {
+    if (declarators.length === 0 && (type?.type === 'class_specifier' || type?.type === 'struct_specifier')) {
       // Only a declaration of the class alone sets it; a class body compiles its own members with it unset.
       this.isClassMemberDeclaration = !fieldOf(type, 'body');
       let declared: Type;
@@ -5459,11 +5457,6 @@ function specialDefinition(node: Syntax): 'default' | 'delete' | undefined {
   if (node.children.some((child) => child.type === 'default_method_clause')) return 'default';
   if (node.children.some((child) => child.type === 'delete_method_clause')) return 'delete';
   return undefined;
-}
-
-function isCopyParameter(type: Type, cls: ClassInfo): boolean {
-  const target = type.kind === 'reference' ? type.to : type;
-  return target.kind === 'class' && target.cls === cls;
 }
 
 function innermostFunctionDeclarator(declarator: Syntax): Syntax | undefined {

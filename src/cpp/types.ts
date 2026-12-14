@@ -408,6 +408,11 @@ export function isCopyConstructor(fn: FunctionInfo, cls: ClassInfo): boolean {
   );
 }
 
+export function isCopyParameter(type: Type, cls: ClassInfo): boolean {
+  const target = type.kind === 'reference' ? type.to : type;
+  return target.kind === 'class' && target.cls === cls;
+}
+
 export function sameSignature(a: FunctionInfo, b: FunctionInfo): boolean {
   return a.refQualifier === b.refQualifier && sameParameters(a, b);
 }
