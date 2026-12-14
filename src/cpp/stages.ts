@@ -51,9 +51,8 @@ const UNSUPPORTED_SPECIFIERS: Record<string, string> = {
  * the grammar accepts.
  */
 export function rejectUnsupportedSyntax(root: Syntax): void {
-  const visit = (node: Syntax, isCatchParameters = false): void => {
-    // `catch (...)` writes its parameter as `...`, which is no variadic parameter.
-    const feature = isCatchParameters && node.type === 'variadic_parameter' ? undefined : UNSUPPORTED_NODES[node.type];
+  const visit = (node: Syntax): void => {
+    const feature = UNSUPPORTED_NODES[node.type];
     if (feature) unsupported(node.row, feature);
     const later = LATER_STANDARD_NODES[node.type];
     if (later) compileError(node.row, `${later[0]} は ${later[1]} の書き方なので、C++20 では使えません。`);
@@ -68,18 +67,18 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
     if (node.type === 'macro_specifier')
       return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
     if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list')
-      return checkParameters(node, visit, isCatchParameters);
+      return checkParameters(node, visit);
     checkLocalSyntax(node);
-    for (const child of node.children) visit(child, node.type === 'catch_clause' && child.field === 'parameters');
+    for (const child of node.children) visit(child);
   };
   visit(root);
 }
 
-function checkParameters(node: Syntax, visit: (child: Syntax, isCatch: boolean) => void, isCatch: boolean): void {
+function checkParameters(node: Syntax, visit: (child: Syntax) => void): void {
   const comma = emptyListItem(node.all);
   for (const child of node.all) {
     if (child === comma) compileError(child.row, 'コンマで区切った項目を空にすることはできません。');
-    if (child.isNamed) visit(child, isCatch);
+    if (child.isNamed) visit(child);
   }
 }
 
