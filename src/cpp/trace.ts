@@ -14,7 +14,6 @@ import { byteArray } from './bytes';
 import type { CompiledProgram } from './compiler';
 import { CppRuntimeError } from './errors';
 import { compileCpp, runProgram } from './execute';
-import { hasMemberNamed, hasOwnMemberNamed } from './expressionCompiler';
 import { MapValue, SequenceValue } from './library/containerValues';
 import { StringValue } from './library/string';
 import { type Frame, Runtime } from './runtime';
@@ -407,16 +406,7 @@ function readLocation(pointer: Ptr): Value {
 }
 
 function shownFields(cls: ClassInfo): FieldInfo[] {
-  return cls.fields.filter((field) => {
-    if (field.owner.isLibrarySource || field.name.startsWith('\0')) return false;
-    for (let o: ClassInfo | undefined = cls; o && o !== field.owner; o = o.base) {
-      const used = o.usingMembers.get(field.name);
-      if (used?.kind === 'field' && used.field === field) return true;
-      if (hasOwnMemberNamed(o, field.name) || o.secondaryBases.some((s) => hasMemberNamed(s.cls, field.name)))
-        return false;
-    }
-    return true;
-  });
+  return cls.isLibrarySource ? [] : cls.ownFields.filter((field) => !field.name.startsWith('\0'));
 }
 
 function isShownAsChar(type: Type): boolean {

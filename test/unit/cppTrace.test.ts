@@ -100,7 +100,7 @@ int main() { Derived d; int n = d.Base::x; }`;
   expect(derivedLast?.vars).toEqual({ n: 1 });
   expect(derivedLast?.referenceVars.d).toEqual({
     kind: 'object',
-    entries: { y: { kind: 'value', value: 3 }, z: { kind: 'value', value: 4 } },
+    entries: { z: { kind: 'value', value: 4 } },
   });
 
   const lambdaProgram = `#include <cstdio>

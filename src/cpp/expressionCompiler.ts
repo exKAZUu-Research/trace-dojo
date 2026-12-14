@@ -4022,7 +4022,7 @@ function promoteBitField(expr: Expr): Expr {
   return { ...convertArithmetic(expr, promotion), bitFieldPromotion: undefined };
 }
 
-export function hasOwnMemberNamed(cls: ClassInfo, name: string): boolean {
+function hasOwnMemberNamed(cls: ClassInfo, name: string): boolean {
   return (
     [...cls.ownFields, ...cls.anonymousFields].some((f) => f.name === name) ||
     [cls.usingMembers, cls.methods, cls.staticFields, cls.constants, cls.memberTypes, cls.memberTemplates].some((m) =>

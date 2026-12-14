@@ -202,7 +202,6 @@ export class Runtime implements TracedRuntime<Frame> {
    */
   readonly removedTurtles = new Set<TurtleState>();
   deleteDepth = 0;
-  hasCapturedFinalTurtles = false;
   readonly frames: Frame[] = [];
   private programDepth = 0;
   /** The coroutines whose frames are live, by the storage of their promises, which their handles' addresses point to. */
