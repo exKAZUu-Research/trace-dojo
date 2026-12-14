@@ -375,7 +375,8 @@ class Preprocessor {
     const result: Token[] = [];
     for (let index = 0; index < tokens.length; index++) {
       if (tokens[index].text === '_Pragma' && tokens[index + 1]?.text === '(') {
-        if (isPackPragma(tokens[index + 2]?.text.replaceAll(/^L?"|"$/g, '') ?? '')) unsupported(this.row, '#pragma pack');
+        if (isPackPragma(tokens[index + 2]?.text.replaceAll(/^L?"|"$/g, '') ?? ''))
+          unsupported(this.row, '#pragma pack');
         index += 3;
         continue;
       }
