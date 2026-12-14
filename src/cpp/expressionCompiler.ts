@@ -1546,8 +1546,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     }
     if (COMPARISONS.has(operator) && (isPointerLike(lt) || isPointerLike(rt)))
       return this.pointerComparison(operator, left, right, row);
-    if (isSourceReverseIterator(lt) && isNativeReverseIterator(rt))
-      return this.unsupported(row, REVERSE_ITERATOR_COMPARISON);
     return this.error(row, `演算子 ${operator} は ${typeName(lt)} と ${typeName(rt)} には使えません。`);
   }
 
