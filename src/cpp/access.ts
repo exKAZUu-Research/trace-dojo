@@ -12,9 +12,7 @@ export function isMemberAccessible(
   naming: ClassInfo,
   here: ClassInfo | undefined,
   objectClass?: ClassInfo,
-  name?: string,
-  // A class reached along several paths of a lattice of bases is refused once.
-  refused = new Set<ClassInfo>()
+  name?: string
 ): boolean {
   // Lookup finds a using-declaration of the naming class as that class's member (C++20 [namespace.udecl]p19).
   const declared = name === undefined || naming === owner ? undefined : naming.usingAccess.get(name);
@@ -30,16 +28,13 @@ export function isMemberAccessible(
   ) {
     return true;
   }
-  const accessible = [naming.base, ...naming.secondaryBases.map((secondary) => secondary.cls)].some(
+  return [naming.base, ...naming.secondaryBases.map((secondary) => secondary.cls)].some(
     (base) =>
       base !== undefined &&
-      !refused.has(base) &&
       base.isDerivedFrom(owner) &&
       isBaseAccessible(naming, base, here) &&
-      isMemberAccessible(access, owner, base, here, objectClass, name, refused)
+      isMemberAccessible(access, owner, base, here, objectClass, name)
   );
-  if (!accessible) refused.add(naming);
-  return accessible;
 }
 
 /** Whether `base` is an accessible base class of `derived` in `here` (C++20 [class.access.base]p4). */
@@ -57,31 +52,19 @@ export function isBaseAccessible(derived: ClassInfo, base: ClassInfo, here: Clas
  * The access a member declared in `owner` has as a member of the derived class `cls`, or undefined when none: the
  * access of the section a using-declaration of the member's `name` in `cls` stands in, if there is one.
  */
-export function accessAsMemberOf(
-  access: Access,
-  owner: ClassInfo,
-  cls: ClassInfo,
-  name?: string,
-  // A class reached along several paths of a lattice of bases is searched once.
-  searched = new Map<ClassInfo, Access | undefined>()
-): Access | undefined {
+export function accessAsMemberOf(access: Access, owner: ClassInfo, cls: ClassInfo, name?: string): Access | undefined {
   if (cls === owner) return access;
   const declared = name === undefined ? undefined : cls.usingAccess.get(name);
   if (declared) return declared;
-  // A virtual base reaches `secondaryBases` only once the class's members are declared.
   const paths: { cls: ClassInfo; access: Access }[] = [
     ...(cls.base ? [{ cls: cls.base, access: cls.baseAccess }] : []),
     ...cls.secondaryBases,
-    ...cls.directVirtualBases,
     ...(cls.library?.additionalPublicBases ?? []).map((base) => ({ cls: base, access: 'public' as const })),
   ];
   // Of several paths to the member, the most accessible one gives its access (C++20 [class.paths]).
   let found: Access | undefined;
   for (const path of paths) {
-    const inherited = searched.has(path.cls)
-      ? searched.get(path.cls)
-      : accessAsMemberOf(access, owner, path.cls, name, searched);
-    searched.set(path.cls, inherited);
+    const inherited = accessAsMemberOf(access, owner, path.cls, name);
     if (!inherited || inherited === 'private') continue;
     const through = path.access === 'public' ? inherited : path.access;
     if (through === 'public') return through;

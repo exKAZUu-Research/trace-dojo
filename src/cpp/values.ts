@@ -307,11 +307,9 @@ export class CObject extends Store {
   receiver(asClass = this.cls): Ptr {
     if (this.completeClass === asClass)
       return new CompleteObjectPointer(this.receiverLocation, this.fallbackReceiver());
-    // A base off the chain of first bases is a member's subobject, which knows the object it is a base of; a virtual
-    // base's subobject is the complete object's.
+    // A base off the chain of first bases is a member's subobject, which knows the object it is a base of.
     if (!isFirstBase(this.completeClass, asClass)) {
       const secondary = secondaryBaseReaching(this.completeClass, asClass);
-      if (secondary?.isVirtual && this.secondaryOwner) return completeObject(this).receiver(asClass);
       const subobject = secondary && this.values[secondary.field.index];
       if (subobject instanceof CObject) return subobject.receiver(asClass);
     }
@@ -818,15 +816,9 @@ export function isFirstBase(cls: ClassInfo, base: ClassInfo): boolean {
 }
 
 function secondaryBaseReaching(cls: ClassInfo, base: ClassInfo): SecondaryBase | undefined {
-  // A virtual base reached through any path is the complete object's one subobject.
-  for (const virtual of cls.virtualBases) {
-    const field = cls.virtualBaseField(virtual);
-    if (field && (virtual === base || virtual.isDerivedFrom(base)))
-      return { cls: virtual, access: 'public', field, isVirtual: true };
-  }
   for (let current: ClassInfo | undefined = cls; current; current = current.base) {
     const found = current.secondaryBases.find((secondary) => secondary.cls.isDerivedFrom(base));
-    if (found) return found.isVirtual ? { ...found, field: cls.virtualBaseField(found.cls) ?? found.field } : found;
+    if (found) return found;
   }
   return undefined;
 }

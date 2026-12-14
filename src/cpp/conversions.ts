@@ -578,7 +578,7 @@ function memberPointerConversion(
   const throughFirstBases = firstBaseChain(to.cls).includes(from.cls);
   const convert = throughFirstBases
     ? apply
-    : (e: Expr): Expr => unsupported(e.row, 'メンバへのポインタの、2 番目以降の基底クラスや仮想基底クラスをまたぐ変換');
+    : (e: Expr): Expr => unsupported(e.row, 'メンバへのポインタの、2 番目以降の基底クラスをまたぐ変換');
   return sequence(Rank.Conversion, convert, { qualificationTarget });
 }
 

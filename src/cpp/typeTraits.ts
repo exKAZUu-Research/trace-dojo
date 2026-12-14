@@ -8,8 +8,8 @@ import { isNothrowMoveConstructible } from './library/elements';
 import { isSubstitutionFailure } from './programTemplates';
 import {
   type ClassInfo,
-  classType,
   type FunctionInfo,
+  heldClassTypes,
   isArithmetic,
   isConstType,
   isSigned,
@@ -150,36 +150,30 @@ function isEmpty(cls: ClassInfo): boolean {
     !cls.library &&
     !cls.isUnion &&
     !cls.isPolymorphic &&
-    cls.virtualBases.length === 0 &&
     cls.ownFields.every((field) => field.isBase && field.type.kind === 'class' && isEmpty(field.type.cls)) &&
     (!cls.base || isEmpty(cls.base))
   );
 }
 
 function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = false): boolean {
-  if (type.kind === 'array') return isTriviallyCopyable(type.of, row, answersLibrarySource);
-  if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
-  if (type.kind !== 'class') return true;
-  const { cls } = type;
-  if (cls.library)
-    return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row, answersLibrarySource);
-  // The library's C++ source writes its classes' copies by hand where libc++ makes them trivial for some arguments.
-  if (cls.isLibrarySource && !answersLibrarySource)
-    return unsupported(row, `${typeName(type)} のトリビアルなコピーの判定`);
-  return (
-    !cls.isPolymorphic &&
-    // A class with a virtual base has no trivial copy or move constructor (C++20 [class.copy.ctor]p12).
-    cls.virtualBases.length === 0 &&
-    (!cls.hasUserDestructor || cls.destructor?.isDefaulted === true) &&
-    !cls.constructors.some((fn) => !fn.native && isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
-    !(cls.methods.get('operator=') ?? []).some((fn) => isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
-    (!cls.base || isTriviallyCopyable(classType(cls.base), row, answersLibrarySource)) &&
-    cls.secondaryBases.every(({ cls: base }) => isTriviallyCopyable(classType(base), row, answersLibrarySource)) &&
-    // A reference member is copied as the reference, which keeps the copy trivial (C++20 [class.copy.ctor]p11).
-    cls.ownFields.every(
-      (field) => field.type.kind === 'reference' || isTriviallyCopyable(field.type, row, answersLibrarySource)
-    )
-  );
+  let element = type;
+  while (element.kind === 'array') element = element.of;
+  if (element.kind === 'reference' || element.kind === 'void' || element.kind === 'function') return false;
+  // A reference member is copied as the reference, which keeps the copy trivial (C++20 [class.copy.ctor]p11).
+  return heldClassTypes(type).every((held) => {
+    const { cls } = held;
+    if (cls.library)
+      return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row, answersLibrarySource);
+    // The library's C++ source writes its classes' copies by hand where libc++ makes them trivial for some arguments.
+    if (cls.isLibrarySource && !answersLibrarySource)
+      return unsupported(row, `${typeName(held)} のトリビアルなコピーの判定`);
+    return (
+      !cls.isPolymorphic &&
+      (!cls.hasUserDestructor || cls.destructor?.isDefaulted === true) &&
+      !cls.constructors.some((fn) => !fn.native && isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
+      !(cls.methods.get('operator=') ?? []).some((fn) => isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls))
+    );
+  });
 }
 
 function isUserProvided(fn: FunctionInfo): boolean {

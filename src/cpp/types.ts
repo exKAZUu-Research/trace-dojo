@@ -115,16 +115,15 @@ export interface FieldInfo {
   /** The anonymous union or struct members through which a member of one of them is reached from the class. */
   path?: readonly FieldInfo[];
   bitWidth?: number;
-  /** Whether the member holds the subobject of a base after the first or of a virtual base. */
+  /** Whether the member holds the subobject of a base after the first. */
   isBase?: boolean;
 }
 
-/** A base that the objects of a class hold in a member: a base after the first, or a virtual base. */
+/** A base after the first, which the objects of a class hold in a member. */
 export interface SecondaryBase {
   cls: ClassInfo;
   access: Access;
   field: FieldInfo;
-  isVirtual?: boolean;
 }
 
 export type UsingMember =
@@ -350,43 +349,6 @@ export class ClassInfo {
   secondaryBases: SecondaryBase[] = [];
   usingAccess = new Map<string, Access>();
   usingMembers = new Map<string, UsingMember>();
-  /** The virtual bases the class's base clause names, whose members the class adds once its members are declared. */
-  directVirtualBases: { cls: ClassInfo; access: Access }[] = [];
-
-  /**
-   * The virtual bases of the class and of its bases (`class B : virtual public A`), each of which only the complete
-   * object holds, in a member of the class whose objects are complete.
-   */
-  get virtualBases(): ClassInfo[] {
-    const found = new Set<ClassInfo>();
-    // A class reached along several paths of a lattice of bases is walked once.
-    const walked = new Set<ClassInfo>();
-    const walk = (cls: ClassInfo): void => {
-      if (walked.has(cls)) return;
-      walked.add(cls);
-      for (const current of firstBaseChain(cls)) {
-        for (const { cls: base } of current.directVirtualBases) {
-          walk(base);
-          found.add(base);
-        }
-        for (const secondary of current.secondaryBases) {
-          walk(secondary.cls);
-          if (secondary.isVirtual) found.add(secondary.cls);
-        }
-      }
-    };
-    walk(this);
-    return [...found];
-  }
-
-  virtualBaseField(base: ClassInfo): FieldInfo | undefined {
-    for (const current of firstBaseChain(this)) {
-      const secondary = current.secondaryBases.find((candidate) => candidate.isVirtual && candidate.cls === base);
-      if (secondary) return secondary.field;
-    }
-    return undefined;
-  }
-
   anonymousFields: FieldInfo[] = [];
 
   constructor(
@@ -414,29 +376,18 @@ export class ClassInfo {
     return this.distanceToBase(other) !== undefined;
   }
 
-  distanceToBase(
-    other: ClassInfo,
-    // A class reached along several paths of a lattice of bases is searched once.
-    searched = new Map<ClassInfo, number | undefined>()
-  ): number | undefined {
+  distanceToBase(other: ClassInfo): number | undefined {
     if (this === other) return 0;
-    if (searched.has(this)) return searched.get(this);
-    let distance: number | undefined;
     const bases = [
-      ...this.directVirtualBases.map(({ cls }) => cls),
       ...(this.base ? [this.base] : []),
       ...this.secondaryBases.map(({ cls }) => cls),
       ...(this.library?.additionalPublicBases ?? []),
     ];
     for (const base of bases) {
-      const through = base.distanceToBase(other, searched);
-      if (through !== undefined) {
-        distance = through + 1;
-        break;
-      }
+      const through = base.distanceToBase(other);
+      if (through !== undefined) return through + 1;
     }
-    searched.set(this, distance);
-    return distance;
+    return undefined;
   }
 }
 
@@ -476,18 +427,26 @@ export function classType(cls: ClassInfo, isConst = false): ClassType {
 }
 
 export function allowsConstantCopy(type: Type): boolean {
-  if (type.kind === 'class') {
-    const { cls } = type;
-    if (cls.library) return cls.library.allowsConstantCopy === true;
+  const copiesAsValue = (type: Type): boolean => {
+    const element = elementType(type);
     return (
-      !cls.isNoncopyable &&
-      !cls.constructors.some((constructor) => isCopyConstructor(constructor, cls)) &&
-      (!cls.base || allowsConstantCopy(classType(cls.base))) &&
-      cls.ownFields.every((field) => allowsConstantCopy(field.type))
+      element.kind === 'class' ||
+      isArithmetic(element) ||
+      element.kind === 'pointer' ||
+      element.kind === 'nullptr' ||
+      element.kind === 'reference'
     );
-  }
-  if (type.kind === 'array') return allowsConstantCopy(type.of);
-  return isArithmetic(type) || type.kind === 'pointer' || type.kind === 'nullptr' || type.kind === 'reference';
+  };
+  return (
+    copiesAsValue(type) &&
+    heldClassTypes(type).every(({ cls }) =>
+      cls.library
+        ? cls.library.allowsConstantCopy === true
+        : !cls.isNoncopyable &&
+          !cls.constructors.some((constructor) => isCopyConstructor(constructor, cls)) &&
+          cls.ownFields.every((field) => copiesAsValue(field.type))
+    )
+  );
 }
 
 export function allowsMemberAssignment(type: Type): boolean {
@@ -546,20 +505,18 @@ export function isLibraryClass(type: Type, name?: string): type is ClassType {
 }
 
 export function hasVacuousInitialization(type: Type): boolean {
-  if (type.kind === 'array') return hasVacuousInitialization(type.of);
-  if (type.kind !== 'class') return true;
-  const { cls } = type;
-  if (cls.library) {
-    const array = cls.library.aggregateArray?.type;
-    return array ? array.length === 0 || hasVacuousInitialization(array.of) : cls.library.kind === 'functor';
-  }
-  return (
-    cls.constructors.length === 0 &&
-    !cls.isPolymorphic &&
-    !cls.hasUserDestructor &&
-    (!cls.base || hasVacuousInitialization(classType(cls.base))) &&
-    cls.ownFields.every((field) => !field.initializer && hasVacuousInitialization(field.type))
-  );
+  return heldClassTypes(type).every(({ cls }) => {
+    if (cls.library) {
+      const array = cls.library.aggregateArray?.type;
+      return array ? array.length === 0 || hasVacuousInitialization(array.of) : cls.library.kind === 'functor';
+    }
+    return (
+      cls.constructors.length === 0 &&
+      !cls.isPolymorphic &&
+      !cls.hasUserDestructor &&
+      cls.ownFields.every((field) => !field.initializer)
+    );
+  });
 }
 
 export function isCharType(type: Type): boolean {
@@ -817,30 +774,21 @@ export function fieldSubobjectOffset(derived: ClassInfo, field: FieldInfo): numb
 }
 
 /**
- * Whether an object of a type holds a subobject of a class with virtual bases, whose Itanium layout (a vtable pointer
- * and the virtual bases placed once at the end of the complete object) `classLayout` does not follow.
- */
-export function holdsVirtualBases(type: Type): boolean {
-  while (type.kind === 'array') type = type.of;
-  if (type.kind !== 'class' || type.cls.library) return false;
-  const { cls } = type;
-  if (cls.virtualBases.length > 0) return true;
-  if (cls.base && holdsVirtualBases(classType(cls.base))) return true;
-  if (cls.secondaryBases.some((secondary) => holdsVirtualBases(classType(secondary.cls)))) return true;
-  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsVirtualBases(field.type));
-}
-
-/**
- * Whether an object of the type holds a `std::tuple`, whose element layout follows its leaf bases rather than libc++'s
- * (padding differs, `sizeof(std::tuple<char, char, int>)` among them).
+ * Whether an object of the type is a `std::tuple` or holds one in a class of the program, whose element layout follows
+ * its leaf bases rather than libc++'s (padding differs, `sizeof(std::tuple<char, char, int>)` among them). A tuple the
+ * library's C++ source holds (`std::bind`'s bound arguments) is left out, since `std::function` takes its callable's
+ * `sizeof` only to choose its storage.
  */
 export function holdsTuple(type: Type): boolean {
-  while (type.kind === 'array') type = type.of;
-  if (type.kind !== 'class' || type.cls.library) return false;
-  const { cls } = type;
-  if (cls.isLibrarySource) return typeName(type).startsWith('std::tuple<');
-  if (cls.base && holdsTuple(classType(cls.base))) return true;
-  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsTuple(field.type));
+  const isTuple = (type: Type): boolean =>
+    type.kind === 'class' && type.cls.isLibrarySource && typeName(type).startsWith('std::tuple<');
+  const holdsDirectly = (cls: ClassInfo): boolean =>
+    !cls.library &&
+    !cls.isLibrarySource &&
+    [...(cls.base ? [classType(cls.base)] : []), ...cls.ownFields.map((field) => elementType(field.type))].some(
+      isTuple
+    );
+  return heldClassTypes(type).some((held, index) => (index === 0 && isTuple(held)) || holdsDirectly(held.cls));
 }
 
 /**
@@ -848,34 +796,25 @@ export function holdsTuple(type: Type): boolean {
  * start of the object while `classLayout` gives it a byte of its own.
  */
 export function holdsEmptySecondaryBase(type: Type): boolean {
-  while (type.kind === 'array') type = type.of;
-  if (type.kind !== 'class' || type.cls.library) return false;
-  const { cls } = type;
-  if (cls.secondaryBases.some(({ cls: base }) => !base.library && !base.isPolymorphic && base.fields.length === 0))
-    return true;
-  if (cls.base && holdsEmptySecondaryBase(classType(cls.base))) return true;
-  if (cls.secondaryBases.some((secondary) => holdsEmptySecondaryBase(classType(secondary.cls)))) return true;
-  return cls.ownFields.some((field) => field.type.kind !== 'reference' && holdsEmptySecondaryBase(field.type));
+  return heldClassTypes(type).some(({ cls }) =>
+    cls.secondaryBases.some(({ cls: base }) => !base.library && !base.isPolymorphic && base.fields.length === 0)
+  );
 }
 
 /**
- * A base class an object of the class holds more than one subobject of, counting a virtual base once, if any
- * (`struct C : A, B {}` with `struct B : A {}`).
+ * A base class an object of the class holds more than one subobject of, if any (`struct C : A, B {}` with
+ * `struct B : A {}`).
  */
 export function repeatedBase(cls: ClassInfo): ClassInfo | undefined {
   const subobjects: ClassInfo[] = [];
-  const addNonVirtual = (current: ClassInfo): void => {
-    for (const base of [current.base, ...current.secondaryBases.filter((s) => !s.isVirtual).map((s) => s.cls)]) {
+  const add = (current: ClassInfo): void => {
+    for (const base of [current.base, ...current.secondaryBases.map((secondary) => secondary.cls)]) {
       if (!base || base.library) continue;
       subobjects.push(base);
-      addNonVirtual(base);
+      add(base);
     }
   };
-  addNonVirtual(cls);
-  for (const base of cls.virtualBases) {
-    subobjects.push(base);
-    addNonVirtual(base);
-  }
+  add(cls);
   return subobjects.find((base, index) => subobjects.indexOf(base) !== index);
 }
 
@@ -970,23 +909,53 @@ function typesAtOrigin(type: Type): ReadonlySet<ClassInfo> | undefined {
 
 /** Whether the ABI lays out a class as POD, which arm64 macOS decides by the C++11 definition ([class]p10). */
 function isPodForLayout(cls: ClassInfo): boolean {
-  if (cls.library) return cls.library.kind === 'array' && isPodType(cls.library.args[0]);
-  if (cls.isPolymorphic || cls.constructors.length > 0 || cls.destructor) return false;
-  // A standard-layout class declares all its data members in one class of its hierarchy, with the same access.
-  if (cls.base && (!isPodForLayout(cls.base) || (cls.base.fields.length > 0 && cls.ownFields.length > 0))) return false;
-  const [first] = cls.fields;
-  return cls.fields.every((field) => field.access === first.access && !field.initializer && isPodType(field.type));
+  return isPodType(classType(cls));
 }
 
 function isPodType(type: Type): boolean {
-  if (type.kind === 'array') return isPodType(type.of);
-  if (type.kind === 'class') return isPodForLayout(type.cls);
-  return type.kind !== 'reference';
+  return (
+    type.kind !== 'reference' &&
+    heldClassTypes(type).every(({ cls }) => {
+      if (cls.library) return cls.library.kind === 'array' && isPodType(cls.library.args[0]);
+      if (cls.isPolymorphic || cls.constructors.length > 0 || cls.destructor) return false;
+      // A standard-layout class declares all its data members in one class of its hierarchy, with the same access.
+      if (cls.base && cls.base.fields.length > 0 && cls.ownFields.length > 0) return false;
+      const [first] = cls.fields;
+      return cls.fields.every(
+        (field) => field.access === first.access && !field.initializer && field.type.kind !== 'reference'
+      );
+    })
+  );
+}
+
+/**
+ * The class types an object of a type holds, each class once as it is first met, depth-first in declaration order: its
+ * class, then the classes its base and its members that are not references hold, which include the subobjects of its
+ * bases after the first. The classes a library class holds are left out.
+ */
+export function heldClassTypes(type: Type): ClassType[] {
+  const found = new Map<ClassInfo, ClassType>();
+  const visit = (type: Type): void => {
+    const element = elementType(type);
+    if (element.kind !== 'class' || found.has(element.cls)) return;
+    const { cls } = element;
+    found.set(cls, element);
+    if (cls.library) return;
+    if (cls.base) visit(classType(cls.base));
+    for (const field of cls.ownFields) if (field.type.kind !== 'reference') visit(field.type);
+  };
+  visit(type);
+  return [...found.values()];
+}
+
+function elementType(type: Type): Type {
+  while (type.kind === 'array') type = type.of;
+  return type;
 }
 
 /**
  * A class and every class it derives from, each once, in the order a lookup through the bases visits them: the class
- * and its first bases, then the bases after the first, each with its own bases, and the virtual bases.
+ * and its first bases, then the bases after the first, each with its own bases.
  */
 export function selfAndBases(cls: ClassInfo): ClassInfo[] {
   const found: ClassInfo[] = [];
@@ -994,7 +963,7 @@ export function selfAndBases(cls: ClassInfo): ClassInfo[] {
     const chain = firstBaseChain(start).filter((current) => !found.includes(current));
     found.push(...chain);
     for (const current of chain) {
-      for (const { cls: base } of [...current.secondaryBases, ...current.directVirtualBases]) visit(base);
+      for (const { cls: base } of current.secondaryBases) visit(base);
     }
   };
   visit(cls);

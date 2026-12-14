@@ -443,7 +443,7 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
 }
 
 const THIS_CAPTURE = '\0capture \0this';
-const SUBOBJECT_FIELD = /^\0(?:base |virtual base |anonymous#)/;
+const SUBOBJECT_FIELD = /^\0(?:base |anonymous#)/;
 const ANONYMOUS_FIELD = '\0anonymous#';
 
 function shownFieldName(name: string): string | undefined {

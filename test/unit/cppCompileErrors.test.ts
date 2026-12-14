@@ -1143,15 +1143,13 @@ int main() {}`;
   });
 });
 
-test('rejects sizeof of a class with virtual bases', () => {
-  const program = `struct Base { int id; };
-struct L : virtual Base {};
-struct R : virtual Base {};
-struct D : L, R {};
-int main() { return sizeof(D); }`;
+test('rejects virtual inheritance', () => {
+  const program = `struct B {};
+struct D : virtual B {};
+int main() {}`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 4, message: expect.stringContaining('この採点環境では使えません') }],
+    diagnostics: [{ row: 1, message: '仮想継承（virtual で継承すること）は、この採点環境では使えません。' }],
   });
 });
 
@@ -2604,42 +2602,10 @@ test.each(['void Holder::::get() {}', 'int main() { Holder::::get(); }'])(
   }
 );
 
-const LATTICE = Array.from(
-  { length: 39 },
-  (_, index) =>
-    `struct A${index + 1} : virtual A${index}, virtual B${index} {}; struct B${index + 1} : virtual A${index}, virtual B${index} {};`
-).join('\n');
-
-test('compiles a deep lattice of virtual bases at once', () => {
-  // A base that is not one, a protected member, and a field without an initializer search every path, unlike a base
-  // found on the first.
-  const program = `#include <iostream>
-#include <type_traits>
-class R { public: int x = 1; int w; protected: int y = 2; };
-struct X {};
-struct A0 : virtual R {}; struct B0 : virtual R {};
-${LATTICE}
-struct S : A39 { int get() { return y; } };
-int main() { S d; R& r = d; std::cout << d.x << r.x << std::is_base_of_v<X, A39> << d.get(); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '1102' });
-});
-
 test('compiles a union of a class whose members repeat a class along many paths at once', () => {
   const nested = Array.from({ length: 29 }, (_, index) => `struct S${index + 1} { S${index} a; S${index} b; };`);
   const program = `struct S0 { int x; };\n${nested.join('\n')}\nunion U { S29 s; int i; };\nint main() {}`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
-});
-
-test('refuses a protected member of another object through a deep lattice of virtual bases at once', () => {
-  const program = `class R { protected: int y = 2; };
-struct A0 : virtual R {}; struct B0 : virtual R {};
-${LATTICE}
-struct S : A39 { int get(A39& other) { return other.y; } };
-int main() {}`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 41, message: 'y は R の protected のメンバなので、ここでは使えません。' }],
-  });
 });
 
 test.each([

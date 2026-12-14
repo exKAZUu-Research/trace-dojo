@@ -84,7 +84,6 @@ import {
   type GlobalInfo,
   holdsEmptySecondaryBase,
   holdsTuple,
-  holdsVirtualBases,
   INT,
   isArithmetic,
   isCharType,
@@ -734,24 +733,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     let current = object;
     for (;;) {
       if (current.type.kind !== 'class') return current;
-      let found: ClassInfo['secondaryBases'][number] | undefined;
+      let found: SecondaryBase | undefined;
       for (let cls: ClassInfo | undefined = current.type.cls; cls && !found; cls = cls.base) {
         if (cls === owner) return current;
         found = cls.secondaryBases.find((secondary) => secondary.cls.isDerivedFrom(owner));
       }
       if (!found) return current;
-      current = this.baseSubobject(current, found, row);
+      current = this.fieldAccess(current, found.field, row);
     }
-  }
-
-  /**
-   * The subobject of a secondary base that an object holds; a virtual base's is the complete object's, which only
-   * converting the object at run time reaches.
-   */
-  private baseSubobject(object: Expr, secondary: SecondaryBase, row: number): Expr {
-    if (!secondary.isVirtual) return this.fieldAccess(object, secondary.field, row);
-    const view = classLocation(this.materialize(object), secondary.cls);
-    return { ...view, type: classType(secondary.cls, isConstType(object.type)), isLvalue: true };
   }
 
   /** `this` as the object it points to, for a member a member function names without `this->`. */
@@ -963,28 +952,20 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     row: number,
     access: { naming: ClassInfo; objectClass: ClassInfo }
   ): Expr | undefined {
-    // A virtual base is one subobject, listed as a secondary base of each class on the chain that inherits it, so a
-    // member of a virtual base is reached only through that base's own first entry.
     const candidates: { owner: ClassInfo; secondary: SecondaryBase }[] = [];
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
       for (const secondary of owner.secondaryBases) {
-        if (!hasMemberNamed(secondary.cls, name, false)) continue;
-        if (secondary.isVirtual && candidates.some((other) => other.secondary.cls === secondary.cls)) continue;
-        candidates.push({ owner, secondary });
+        if (hasMemberNamed(secondary.cls, name)) candidates.push({ owner, secondary });
       }
     }
-    // A class that derives from a virtual base hides the base's member of the same name (C++20 [class.member.lookup]).
-    const visible = candidates.filter(
-      ({ secondary }) =>
-        !secondary.isVirtual || !candidates.some((other) => other.secondary.cls.virtualBases.includes(secondary.cls))
-    );
-    if (visible.length > 1) return this.error(row, `${name} は複数の親クラスにあるので、どれを指すのか決まりません。`);
-    const [chosen] = visible;
+    if (candidates.length > 1)
+      return this.error(row, `${name} は複数の親クラスにあるので、どれを指すのか決まりません。`);
+    const [chosen] = candidates;
     if (!chosen) return undefined;
     // A using-declaration on the way makes the member one of its class's, which names it with its own access.
     if (declaresUsing(cls, chosen.owner, name)) this.checkAccess('public', chosen.secondary.cls, cls, row, name);
     else this.checkBaseConversion(cls, chosen.secondary.cls, row);
-    return this.member(this.baseSubobject(object, chosen.secondary, row), name, row, undefined, access);
+    return this.member(this.fieldAccess(object, chosen.secondary.field, row), name, row, undefined, access);
   }
 
   private staticMemberExpr(field: StaticFieldInfo, row: number, object?: Expr): Expr {
@@ -2798,7 +2779,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private rejectUnsupportedLayout(type: Type, row: number, operator: string, property: string): void {
-    if (holdsVirtualBases(type)) this.unsupported(row, `${operator} による、仮想基底クラスを持つクラスの${property}`);
     if (holdsEmptySecondaryBase(type))
       this.unsupported(row, `${operator} による、2 番目以降に空の基底クラスを持つクラスの${property}`);
     if (holdsTuple(type)) this.unsupported(row, `${operator} による、std::tuple を持つ型の${property}`);
@@ -4044,24 +4024,12 @@ function promoteBitField(expr: Expr): Expr {
   return { ...convertArithmetic(expr, promotion), bitFieldPromotion: undefined };
 }
 
-/** Whether a class or one of its bases declares a member of a name, through its virtual bases only `withVirtual`. */
-export function hasMemberNamed(
-  cls: ClassInfo,
-  name: string,
-  withVirtual = true,
-  // A class reached along several paths of a lattice of bases is searched once.
-  searched = new Set<ClassInfo>()
-): boolean {
+/** Whether a class or one of its bases declares a member of a name. */
+export function hasMemberNamed(cls: ClassInfo, name: string): boolean {
   for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
-    if (searched.has(owner)) return false;
-    searched.add(owner);
     if (owner.ownFields.some((field) => field.name === name) || owner.methods.has(name)) return true;
     if (owner.staticFields.has(name) || owner.constants.has(name) || owner.memberTypes.has(name)) return true;
-    for (const secondary of owner.secondaryBases)
-      if ((withVirtual || !secondary.isVirtual) && hasMemberNamed(secondary.cls, name, withVirtual, searched))
-        return true;
-    if (withVirtual && owner.directVirtualBases.some((base) => hasMemberNamed(base.cls, name, true, searched)))
-      return true;
+    if (owner.secondaryBases.some((secondary) => hasMemberNamed(secondary.cls, name))) return true;
   }
   return false;
 }

@@ -99,6 +99,7 @@ import {
   type FieldInfo,
   type FunctionInfo,
   type GlobalInfo,
+  heldClassTypes,
   INT,
   intMax,
   intMin,
@@ -755,7 +756,6 @@ export class Compiler extends CoroutineCompiler {
       hideUsingDeclaredOverloads(cls);
       const [, second] = cls.isUnion ? cls.ownFields.filter((field) => field.initializer) : [];
       if (second) this.error(second.row, '共用体の2つ以上のメンバに、既定の初期値は書けません。');
-      this.completeVirtualBases(cls);
       const repeated = repeatedBase(cls);
       if (repeated) this.unsupported(node.row, `基底クラス ${repeated.name} を複数の経路で継承するクラス`);
       this.rejectSpecialMemberVariants(cls, node.row);
@@ -879,13 +879,7 @@ export class Compiler extends CoroutineCompiler {
   private baseClause(cls: ClassInfo, node: Syntax, defaultAccess: Access): void {
     const clause = node.children.find((child) => child.type === 'base_class_clause');
     if (!clause) return;
-    const written = this.writtenBases(clause, defaultAccess);
-    for (const { type, access, node: base } of written.filter((candidate) => candidate.isVirtual)) {
-      if (type.kind !== 'class' || type.cls.library)
-        return this.error(base.row, `${base.text} は、virtual で継承できるクラスではありません。`);
-      cls.directVirtualBases.push({ cls: type.cls, access });
-    }
-    const [first, ...others] = written.filter((candidate) => !candidate.isVirtual);
+    const [first, ...others] = this.writtenBases(clause, defaultAccess);
     if (!first) return;
     for (const { type, access, node: written } of others) this.secondaryBase(cls, clause, written, type, access);
     const baseType = first.type;
@@ -929,55 +923,26 @@ export class Compiler extends CoroutineCompiler {
       if (count > 1) this.unsupported(row, `複数の${member}（= default のものを含む）を宣言するクラス`);
   }
 
-  private writtenBases(
-    clause: Syntax,
-    defaultAccess: Access
-  ): { node: Syntax; type: Type; access: Access; isVirtual: boolean }[] {
-    const bases: { node: Syntax; type: Type; access: Access; isVirtual: boolean }[] = [];
+  private writtenBases(clause: Syntax, defaultAccess: Access): { node: Syntax; type: Type; access: Access }[] {
+    if (hasToken(clause, 'virtual')) return this.unsupported(clause.row, '仮想継承（virtual で継承すること）');
+    const bases: { node: Syntax; type: Type; access: Access }[] = [];
     let access = defaultAccess;
-    let isVirtual = false;
     for (const [index, child] of clause.all.entries()) {
       if (child.type === 'access_specifier') access = child.text as Access;
-      if (child.type === 'virtual') isVirtual = true;
-      if (child.type === ',') {
-        access = defaultAccess;
-        isVirtual = false;
-      }
-      if (!child.isNamed || child.type === 'access_specifier' || child.type === 'virtual') continue;
+      if (child.type === ',') access = defaultAccess;
+      if (!child.isNamed || child.type === 'access_specifier') continue;
       if (clause.all[index + 1]?.type === '...') {
         if (!isBarePackName(child))
           return this.unsupported(child.row, `親クラスのパック展開 ${child.text}...（Ts... の形だけ使えます）`);
         for (const element of packElements(this, child, child.row)) {
           const type = withPackElement(this, element, (pattern) => this.resolveTypeSpecifier(pattern, false, true));
-          bases.push({ node: child, type, access, isVirtual });
+          bases.push({ node: child, type, access });
         }
         continue;
       }
-      bases.push({ node: child, type: this.resolveTypeSpecifier(child, false, true), access, isVirtual });
+      bases.push({ node: child, type: this.resolveTypeSpecifier(child, false, true), access });
     }
     return bases;
-  }
-
-  /**
-   * Adds a member for each virtual base of a class that no first base already holds, once the class's own members
-   * are declared, so that the complete objects of the class hold its subobject after their other members.
-   */
-  private completeVirtualBases(cls: ClassInfo): void {
-    for (const base of cls.virtualBases) {
-      if (cls.virtualBaseField(base)) continue;
-      const access = cls.directVirtualBases.find((direct) => direct.cls === base)?.access ?? 'public';
-      const field: FieldInfo = {
-        name: `\0virtual base ${base.name}`,
-        type: classType(base),
-        index: cls.fields.length,
-        access: 'public',
-        owner: cls,
-        row: cls.row,
-        isBase: true,
-      };
-      cls.fields.push(field);
-      cls.secondaryBases.push({ cls: base, access, field, isVirtual: true });
-    }
   }
 
   /**
@@ -1460,11 +1425,7 @@ export class Compiler extends CoroutineCompiler {
    */
   private comparedSubobjects(cls: ClassInfo, left: Expr, right: Expr, row: number): [Expr, Expr][] {
     const pairs: [Expr, Expr][] = [];
-    const bases = [
-      ...(cls.base ? [cls.base] : []),
-      ...cls.secondaryBases.filter((secondary) => !secondary.isVirtual).map((secondary) => secondary.cls),
-      ...cls.directVirtualBases.map((direct) => direct.cls),
-    ];
+    const bases = [...(cls.base ? [cls.base] : []), ...cls.secondaryBases.map((secondary) => secondary.cls)];
     for (const base of bases) pairs.push([asBase(left, base), asBase(right, base)]);
     const addElements = (a: Expr, b: Expr): void => {
       if (a.type.kind !== 'array') {
@@ -2077,8 +2038,6 @@ export class Compiler extends CoroutineCompiler {
   private memberInitialization(cls: ClassInfo, fn: FunctionInfo, list: Syntax | undefined): Exec | undefined {
     const initializers = new Map<string, Syntax>();
     let initializedVariant: string | undefined;
-    const virtualInitializers = new Map<ClassInfo, Syntax>();
-    const virtualBases = cls.virtualBases;
     let baseInitializer: Syntax | undefined;
     let delegate: Syntax | undefined;
     for (const initializer of this.fieldInitializers(list)) {
@@ -2086,12 +2045,6 @@ export class Compiler extends CoroutineCompiler {
       const names = (candidate: ClassInfo): boolean => this.namesClass(initializer.children[0], candidate);
       if (name === cls.name) {
         delegate = initializer;
-        continue;
-      }
-      // A virtual base, direct or not, takes the initializer of the constructor of the complete object's class.
-      const virtualBase = virtualBases.find(names);
-      if (virtualBase) {
-        virtualInitializers.set(virtualBase, initializer);
         continue;
       }
       if (cls.base && names(cls.base)) {
@@ -2129,24 +2082,13 @@ export class Compiler extends CoroutineCompiler {
     }
     const parts: Exec[] = [];
     const base = cls.base;
-    const virtualPart = this.virtualBaseInitialization(cls, virtualInitializers);
-    if (base) {
-      const baseInitialization = this.baseInitialization(base, baseInitializer, baseInitializer?.row ?? cls.row);
-      parts.push(
-        virtualPart
-          ? (frame) => {
-              virtualPart(frame);
-              return baseInitialization(frame);
-            }
-          : baseInitialization
-      );
-    } else if (baseInitializer) this.error(baseInitializer.row, `${cls.name} には親クラスがありません。`);
-    else if (virtualPart) parts.push(virtualPart);
+    if (base) parts.push(this.baseInitialization(base, baseInitializer, baseInitializer?.row ?? cls.row));
+    else if (baseInitializer) this.error(baseInitializer.row, `${cls.name} には親クラスがありません。`);
     parts.push((frame) => {
       (frame.self?.read() as CObject).cls = cls;
       return;
     });
-    let hasWork = base !== undefined || virtualPart !== undefined;
+    let hasWork = base !== undefined;
     for (const field of cls.ownFields) {
       const explicit = initializers.get(field.name);
       // A union makes a member with a constructor only when told to, since its other members share the room, and a
@@ -2155,7 +2097,6 @@ export class Compiler extends CoroutineCompiler {
         initializedVariant !== undefined || (!field.initializer && !isTrivialUnionMember(field.type));
       if (cls.isUnion && !explicit && isLeftOut()) continue;
       const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
-      if (secondary?.isVirtual) continue;
       const part = secondary
         ? this.secondaryBaseInitialization(secondary, explicit)
         : this.fieldInitialization(field, explicit);
@@ -2188,30 +2129,8 @@ export class Compiler extends CoroutineCompiler {
   }
 
   /**
-   * Initializes the virtual bases of a class's complete object, before its other bases, from the initializers of the
-   * constructor of the complete object's class; a constructor for a subobject leaves them (C++20 [class.base.init]).
-   */
-  private virtualBaseInitialization(cls: ClassInfo, initializers: ReadonlyMap<ClassInfo, Syntax>): Exec | undefined {
-    const bases = cls.virtualBases;
-    if (bases.length === 0) return undefined;
-    const parts = bases.map((base) =>
-      this.secondaryBaseInitialization(
-        { cls: base, access: 'public', field: cls.virtualBaseField(base) as FieldInfo, isVirtual: true },
-        initializers.get(base)
-      )
-    );
-    return (frame) => {
-      const object = frame.self?.read() as CObject;
-      if (object.completeClass !== cls || object.secondaryOwner) return;
-      for (const part of parts) part(frame);
-      return;
-    };
-  }
-
-  /**
-   * Initializes the subobject of a base after the first, or of a virtual base, in the member that holds it, as a base
-   * is initialized: an abstract base and a protected constructor are allowed, and the subobject initializes no virtual
-   * base of its own.
+   * Initializes the subobject of a base after the first in the member that holds it, as a base is initialized: an
+   * abstract base and a protected constructor are allowed.
    */
   private secondaryBaseInitialization(secondary: SecondaryBase, initializer: Syntax | undefined): Exec {
     const { cls: base, field } = secondary;
@@ -2242,31 +2161,24 @@ export class Compiler extends CoroutineCompiler {
    * constructor before the object is complete (C++20 [except.ctor]).
    */
   private undoConstruction(cls: ClassInfo): (frame: Frame, isBaseComplete: boolean, target?: CObject) => void {
-    const toDestroyer = (field: FieldInfo): { field: FieldInfo; destroy: ReturnType<Compiler['destroyerOf']> } => ({
+    const destroyers = (cls.isUnion ? [] : cls.ownFields).map((field) => ({
       field,
       destroy: this.destroyerOf(field.type),
-    });
-    const members = (cls.isUnion ? [] : ownNonVirtualFields(cls)).map(toDestroyer);
-    // The complete object's virtual bases, made before every other base, are destroyed last.
-    const virtualBases = cls.virtualBases.map((base) => toDestroyer(cls.virtualBaseField(base) as FieldInfo));
+    }));
     const base = cls.base;
-    const destroyAll = (frame: Frame, object: CObject, destroyers: typeof members): void => {
+    return (frame, isBaseComplete, target) => {
+      const object = target ?? (frame.self?.read() as CObject);
       for (let index = destroyers.length - 1; index >= 0; index--) {
         const { field, destroy } = destroyers[index];
         const member = object.values[field.index];
         if (member !== UNINIT) destroy?.(frame, member);
         endLifetime(member);
       }
-    };
-    return (frame, isBaseComplete, target) => {
-      const object = target ?? (frame.self?.read() as CObject);
-      destroyAll(frame, object, members);
       const baseDestroy = base?.operations?.destroy;
       if (baseDestroy && base && isBaseComplete) {
         object.cls = base;
         baseDestroy(frame, object);
       }
-      if (object.completeClass === cls && !object.secondaryOwner) destroyAll(frame, object, virtualBases);
     };
   }
 
@@ -2650,15 +2562,8 @@ export class Compiler extends CoroutineCompiler {
   /** Destroys an object of a class: its destructor's body, then its members, the last first, then its base. */
   private destructionOf(cls: ClassInfo): ((frame: Frame, value: Value) => void) | undefined {
     // A union leaves destroying its member in use to the code that knows which one it is.
-    const members = (cls.isUnion ? [] : ownNonVirtualFields(cls))
+    const members = (cls.isUnion ? [] : cls.ownFields)
       .map((field) => ({ index: field.index, destroy: this.destroyerOf(field.type) }))
-      .toReversed();
-    // The complete object's virtual bases are destroyed last, after every other base (C++20 [class.dtor]).
-    const virtualBases = cls.virtualBases
-      .map((base) => ({
-        index: (cls.virtualBaseField(base) as FieldInfo).index,
-        destroy: this.destroyerOf(classType(base)),
-      }))
       .toReversed();
     const baseDestroy = cls.base?.operations?.destroy;
     const destructor = cls.destructor;
@@ -2666,13 +2571,7 @@ export class Compiler extends CoroutineCompiler {
     const mayOwnReferenceTemporaries =
       cls.ownFields.some((field) => field.type.kind === 'reference') ||
       (this.isInitializerList(cls) && this.destroyerOf(unqualified(cls.templateArgs?.[0] as Type)) !== undefined);
-    if (
-      !destructor &&
-      !members.some((member) => member.destroy) &&
-      !virtualBases.some((member) => member.destroy) &&
-      !baseDestroy &&
-      !mayOwnReferenceTemporaries
-    )
+    if (!destructor && !members.some((member) => member.destroy) && !baseDestroy && !mayOwnReferenceTemporaries)
       return undefined;
     return (frame, value) => {
       const object = value as CObject;
@@ -2687,13 +2586,6 @@ export class Compiler extends CoroutineCompiler {
           endLifetime(member);
         }
         if (baseDestroy) baseDestroy(frame, object);
-        if (object.completeClass === cls && !object.secondaryOwner) {
-          for (const { index, destroy } of virtualBases) {
-            const member = object.values[index];
-            if (member !== UNINIT) destroy?.(frame, member);
-            endLifetime(member);
-          }
-        }
       } finally {
         object.basesInProgress--;
       }
@@ -5293,13 +5185,6 @@ export class Compiler extends CoroutineCompiler {
 
 class TemporaryConstructorReferenceError extends CompileError {}
 
-/** The fields of a class but those that hold its virtual bases, which only the complete object constructs. */
-function ownNonVirtualFields(cls: ClassInfo): FieldInfo[] {
-  return cls.ownFields.filter(
-    (field) => !cls.secondaryBases.some((secondary) => secondary.isVirtual && secondary.field === field)
-  );
-}
-
 /**
  * Drops the base functions that using-declarations brought into a class where the class declares a member function of
  * the same parameters and qualifiers, which hides it wherever either is written (C++20 [namespace.udecl]p14).
@@ -5625,24 +5510,15 @@ function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonl
   return given === -1 ? Math.max(defaulted, 0) : given;
 }
 
-// A member's class is complete, so its answer never changes, and nested members repeat classes along many paths.
-const trivialUnionMembers = new WeakMap<ClassInfo, boolean>();
-
 function isTrivialUnionMember(type: Type): boolean {
-  if (type.kind === 'array') return isTrivialUnionMember(type.of);
-  if (type.kind !== 'class') return true;
-  const { cls } = type;
-  const known = trivialUnionMembers.get(cls);
-  if (known !== undefined) return known;
-  const trivial =
-    !cls.library &&
-    cls.constructors.length === 0 &&
-    !cls.destructor &&
-    !cls.isPolymorphic &&
-    cls.virtualBases.length === 0 &&
-    cls.fields.every((field) => !field.initializer && isTrivialUnionMember(field.type));
-  trivialUnionMembers.set(cls, trivial);
-  return trivial;
+  return heldClassTypes(type).every(
+    ({ cls }) =>
+      !cls.library &&
+      cls.constructors.length === 0 &&
+      !cls.destructor &&
+      !cls.isPolymorphic &&
+      cls.fields.every((field) => !field.initializer)
+  );
 }
 
 const parsedSources = new WeakMap<LibrarySource, Syntax>();
