@@ -52,9 +52,6 @@ int main() {
   for (int x : tens) std::cout << x << ",";
   std::cout << "\n";
 
-  std::istringstream numbers("4 5 6 x 7");
-  std::vector<int> read{std::istream_iterator<int>(numbers), std::istream_iterator<int>()};
-  std::cout << read.size() << " " << read.back() << "\n";
   std::istringstream sum("1 2 3 4");
   std::cout << std::accumulate(std::istream_iterator<int>(sum), std::istream_iterator<int>(), 0) << "\n";
   std::istringstream words("hello world foo");
@@ -72,25 +69,16 @@ int main() {
   std::cout << (it == end) << *it;
   ++it;
   std::cout << (it == end) << (it != end) << "\n";
-  std::istringstream all("3 1 3"), unique("3 1 3"), again("7 8");
-  std::vector<int> whole(std::istream_iterator<int>(all), {});
-  std::set<int> distinct(std::istream_iterator<int>(unique), {});
-  whole.assign(std::istream_iterator<int>(again), {});
-  std::cout << whole.size() << whole[1] << distinct.size() << "\n";
   std::istringstream counted("the quick brown fox"), stepped("4 5 6 7");
   std::cout << std::distance(std::istream_iterator<std::string>(counted), std::istream_iterator<std::string>());
   std::istream_iterator<int> step(stepped);
   std::advance(step, 1);
   std::cout << *step << *std::next(step, 2) << "\n";
 
-  std::vector<std::string> from{"aa", "bb", "cc"};
-  std::vector<std::string> moved(std::make_move_iterator(from.data()), std::make_move_iterator(from.data() + from.size()));
-  std::cout << moved[2] << "[" << from[0] << "]" << from.size() << "\n";
-  std::vector<std::string> source{"p", "q"}, target{"z"};
-  target.insert(target.begin(), std::make_move_iterator(source.data()), std::make_move_iterator(source.data() + 2));
+  std::vector<std::string> target{"p", "q", "z"};
   std::copy(std::make_move_iterator(target.data()), std::make_move_iterator(target.data() + target.size()),
             std::ostream_iterator<std::string>(std::cout, " "));
-  std::cout << "[" << source[0] << "]\n";
+  std::cout << "\n";
   std::move_iterator<int*> m(v.data());
   std::cout << *m << m[3] << *(m + 1) << (std::make_move_iterator(v.data() + 4) - m) << "\n";
   std::cout << std::distance(m, std::make_move_iterator(v.data() + 4)) << *std::next(m) << *std::prev(m + 2) << "\n";

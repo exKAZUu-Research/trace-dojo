@@ -33,8 +33,12 @@ int main() { int sum = fixed + folded + Settings::value; }`;
   expect(trace.traceItems.some(({ vars }) => Object.hasOwn(vars, 'folded'))).toBe(false);
 });
 
-test('shows the library classes written in C++ by what they hold, without their implementation', () => {
-  const program = `#include <memory>
+test('hides implementation fields of library classes written in C++', () => {
+  const program = `#include <bitset>
+#include <forward_list>
+#include <functional>
+#include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <tuple>
@@ -44,50 +48,31 @@ int main() {
   std::optional<int> empty = std::nullopt;
   std::optional<int> held = 5;
   auto shared = std::make_shared<Node>();
+  std::weak_ptr<Node> weak = shared;
   std::variant<int, double> either = 2.5;
   std::tuple<int, char> pair{1, 'c'};
   std::string_view view = std::string_view("hello world").substr(0, 5);
-  int end = 0;
-}`;
-  const last = traceProgram('cpp', program, program).traceItems.at(-1);
-  expect(last?.vars).toEqual({ view: 'hello', end: 0 });
-  expect(last?.referenceVars).toEqual({
-    // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents an empty optional as null.
-    empty: { kind: 'value', value: null },
-    held: { kind: 'value', value: 5 },
-    shared: { kind: 'object', entries: { value: { kind: 'value', value: 7 } } },
-    either: { kind: 'value', value: 2.5 },
-    pair: {
-      kind: 'array',
-      entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 'c' } },
-    },
-  });
-});
-
-test('shows the containers and values of the library classes written in C++ by what they hold', () => {
-  const program = `#include <bitset>
-#include <forward_list>
-#include <functional>
-#include <initializer_list>
-#include <memory>
-int main() {
   std::forward_list<int> items{1, 2};
   std::bitset<70> bits(5);
   int target = 3;
   std::reference_wrapper<int> wrapper = std::ref(target);
-  auto shared = std::make_shared<int>(4);
-  std::weak_ptr<int> weak = shared;
   std::initializer_list<int> list = {4, 5};
   int end = 0;
 }`;
   const last = traceProgram('cpp', program, program).traceItems.at(-1);
-  expect(last?.vars).toEqual({ bits: `${'0'.repeat(67)}101`, target: 3, end: 0 });
+  expect(last?.vars).toEqual({ target: 3, end: 0 });
   expect(last?.referenceVars).toEqual({
-    items: { kind: 'array', entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 2 } } },
-    wrapper: { kind: 'value', value: 3 },
-    shared: { kind: 'value', value: 4 },
-    weak: { kind: 'value', value: 4 },
-    list: { kind: 'array', entries: { 0: { kind: 'value', value: 4 }, 1: { kind: 'value', value: 5 } } },
+    empty: { kind: 'object', entries: {} },
+    held: { kind: 'object', entries: {} },
+    shared: { kind: 'object', entries: {} },
+    weak: { kind: 'object', entries: {} },
+    either: { kind: 'object', entries: {} },
+    pair: { kind: 'object', entries: {} },
+    view: { kind: 'object', entries: {} },
+    items: { kind: 'object', entries: {} },
+    bits: { kind: 'object', entries: {} },
+    wrapper: { kind: 'object', entries: {} },
+    list: { kind: 'object', entries: {} },
   });
 });
 

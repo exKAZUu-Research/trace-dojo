@@ -158,7 +158,7 @@ export function addRangeMembers<T extends Store, Position>(
       const range = rangeOf(args);
       if (!range) return;
       return nativeConstructor(cls, range.params, ([first, last], { frame }) =>
-        range.use(frame, first, last, (source) => constructEntries(frame, cls, table, source))
+        constructEntries(frame, cls, table, range.read(first, last))
       );
     },
     isTemplate: true,
@@ -172,8 +172,9 @@ export function addRangeMembers<T extends Store, Position>(
         'insert',
         range.params,
         VOID,
-        ([first, last], { self, frame }) =>
-          range.use(frame, first, last, (source) => insertRange(table, frame, self as T, source)),
+        ([first, last], { self, frame }) => {
+          insertRange(table, frame, self as T, range.read(first, last));
+        },
         { owner: cls }
       );
     },

@@ -3329,3 +3329,35 @@ test.each([
     diagnostics: [{ message: expect.stringContaining('は、この採点環境では使えません。') }],
   });
 });
+
+test.each([
+  [
+    'vector construct',
+    '#include <iterator>\n#include <sstream>\n#include <vector>\nint main() { std::istringstream s("1 2"); std::vector<int> v(std::istream_iterator<int>(s), std::istream_iterator<int>()); }',
+  ],
+  [
+    'vector braced end',
+    '#include <iterator>\n#include <sstream>\n#include <vector>\nint main() { std::istringstream s("1 2"); std::vector<int> v(std::istream_iterator<int>(s), {}); }',
+  ],
+  [
+    'vector assign',
+    '#include <iterator>\n#include <sstream>\n#include <vector>\nint main() { std::istringstream s("1 2"); std::vector<int> v; v.assign(std::istream_iterator<int>(s), {}); }',
+  ],
+  [
+    'vector insert',
+    '#include <iterator>\n#include <string>\n#include <vector>\nint main() { std::vector<std::string> a{"p"}, b{"z"}; b.insert(b.begin(), std::make_move_iterator(a.data()), std::make_move_iterator(a.data() + 1)); }',
+  ],
+  [
+    'set construct',
+    '#include <iterator>\n#include <set>\n#include <sstream>\nint main() { std::istringstream s("1 2"); std::set<int> v(std::istream_iterator<int>(s), {}); }',
+  ],
+  [
+    'priority_queue construct',
+    '#include <iterator>\n#include <queue>\n#include <sstream>\nint main() { std::istringstream s("1 2"); std::priority_queue<int> q(std::istream_iterator<int>(s), std::istream_iterator<int>()); }',
+  ],
+])('rejects class-iterator range operations on native containers (%s)', (_name, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('は、この採点環境では使えません。') }],
+  });
+});

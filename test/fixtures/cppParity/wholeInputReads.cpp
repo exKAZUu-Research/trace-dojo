@@ -65,10 +65,6 @@ int main() {
   std::string blank((std::istreambuf_iterator<char>(none)), std::istreambuf_iterator<char>());
   std::cout << blank.size() << "\n";
 
-  std::ifstream chars("lines.txt");
-  std::vector<char> bytes{std::istreambuf_iterator<char>(chars), std::istreambuf_iterator<char>()};
-  std::cout << bytes.size() << "\n";
-
   std::ifstream counted("lines.txt");
   std::cout << std::count(std::istreambuf_iterator<char>(counted), std::istreambuf_iterator<char>(), 'l') << "\n";
 

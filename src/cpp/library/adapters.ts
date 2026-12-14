@@ -256,12 +256,12 @@ export function adapterClass(
           return nativeConstructor(
             cls,
             params,
-            ([first, last, comparison], { frame }) =>
-              range.use(frame, first, last, (source) => {
-                frame.runtime.reserve(source.length);
-                const sequence = editor.constructRange(frame, make([]), source);
-                return heapify(frame, sequence, comparison);
-              }),
+            ([first, last, comparison], { frame }) => {
+              const source = range.read(first, last);
+              frame.runtime.reserve(source.length);
+              const sequence = editor.constructRange(frame, make([]), source);
+              return heapify(frame, sequence, comparison);
+            },
             { uses }
           );
         },

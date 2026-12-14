@@ -40,7 +40,6 @@ const NOT_SCALAR = Symbol('notScalar');
 type Scalar = TraceItemVariable[string];
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
-const WRAPPED_MEMBERS = new Map([['forward_list', '__items']]);
 
 /** Reads the program's variables as learners see them, leaving out values the program never wrote. */
 class Snapshotter {
@@ -140,10 +139,7 @@ class Snapshotter {
     if (typeof value !== 'object' || seen.has(value)) return undefined;
     seen.add(value);
     try {
-      if (value instanceof CObject) {
-        if (value.cls.isLibrarySource) return this.libraryObjectNode(value, seen);
-        return this.objectNode(value, receiverClass ?? value.cls, seen);
-      }
+      if (value instanceof CObject) return this.objectNode(value, receiverClass ?? value.cls, seen);
       if (value instanceof ArrayStore && type.kind === 'array') return this.arrayNode(value.values, type.of, seen);
       if (value instanceof SequenceValue) return this.arrayNode(value.items, value.elementType, seen);
       if (value instanceof MapValue)
@@ -178,101 +174,6 @@ class Snapshotter {
     if (value.message === undefined) return {};
     this.take(TRACE_NODE_COST + value.message.length);
     return { message: { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) } };
-  }
-
-  // code-gauge-allow functionCognitiveComplexity -- One case per library class.
-  private libraryObjectNode(value: CObject, seen: Set<unknown>): DisplayNode {
-    const wrapped = WRAPPED_MEMBERS.get(value.cls.name);
-    if (wrapped) return this.heldNode(memberOf(value, wrapped), seen);
-    switch (value.cls.name) {
-      case 'unique_ptr':
-      case 'shared_ptr': {
-        return this.smartPointerNode(value, seen);
-      }
-      case 'weak_ptr': {
-        const count = memberOf(value, '__count')?.value;
-        const block = count instanceof Ptr && !count.isNull ? readLocation(count) : undefined;
-        const uses = block instanceof CObject ? Number(memberOf(block, '__uses')?.value ?? 0) : 0;
-        return uses > 0 ? this.smartPointerNode(value, seen) : NULL_NODE;
-      }
-      case 'reference_wrapper': {
-        const pointer = memberOf(value, '__pointer');
-        if (!(pointer?.value instanceof Ptr) || pointer.value.isNull || pointer.type.kind !== 'pointer')
-          return NULL_NODE;
-        return this.nodeOf(readLocation(pointer.value), pointer.type.to, seen) ?? NULL_NODE;
-      }
-      case 'optional': {
-        if (!memberOf(value, '__engaged')?.value) return NULL_NODE;
-        const storage = memberOf(value, '__storage');
-        const held = storage?.value instanceof CObject ? memberOf(storage.value, '__value') : undefined;
-        return this.heldNode(held, seen);
-      }
-      case 'initializer_list':
-      case 'span': {
-        const data = memberOf(value, '__data');
-        if (!(data?.value instanceof Ptr) || data.type.kind !== 'pointer') break;
-        const items = elementsFrom(data.value, Number(memberOf(value, '__size')?.value ?? 0));
-        return this.arrayNode(items, data.type.to, seen);
-      }
-      case 'tuple': {
-        return this.tupleNode(value, seen);
-      }
-      case 'variant': {
-        let storage = memberOf(value, '__storage');
-        for (let index = Number(memberOf(value, '__index')?.value); index > 0 && storage; index--)
-          storage = storage?.value instanceof CObject ? memberOf(storage.value, '__tail') : undefined;
-        const held = storage?.value instanceof CObject ? memberOf(storage.value, '__head') : undefined;
-        return this.heldNode(held, seen);
-      }
-      case 'any': {
-        const holder = memberOf(value, '__held')?.value;
-        const object = holder instanceof Ptr && !holder.isNull ? readLocation(holder) : undefined;
-        const held = object instanceof CObject ? memberOf(object, '__value') : undefined;
-        return this.heldNode(held, seen);
-      }
-    }
-    return { kind: 'object', entries: this.messageEntries(value) };
-  }
-
-  /** A tuple, which holds its first element in its first base and derives secondarily from the tuple of the rest. */
-  private tupleNode(value: CObject, seen: Set<unknown>): DisplayNode {
-    const entries: Record<string, DisplayNode> = {};
-    let rest: CObject | undefined = value;
-    for (let index = 0; rest; index++) {
-      const head = memberOf(rest, '__head');
-      if (!head) break;
-      entries[index] = this.heldNode(head, seen);
-      const tail: FieldInfo | undefined = rest.cls.secondaryBases[0]?.field;
-      const tailValue: Value | undefined = tail && rest.values[tail.index];
-      rest = tailValue instanceof CObject ? tailValue : undefined;
-    }
-    return { kind: 'array', entries };
-  }
-
-  private smartPointerNode(value: CObject, seen: Set<unknown>): DisplayNode {
-    const held = memberOf(value, '__ptr');
-    const targetType = value.cls.templateArgs?.[0];
-    if (targetType?.kind === 'array' && held?.value instanceof Ptr && !held.value.isNull) {
-      try {
-        const store = held.value.target();
-        if (targetType.length !== undefined) {
-          const items = elementsFrom(held.value, targetType.length);
-          this.take(items.length);
-          return this.arrayNode(items, targetType.of, seen);
-        }
-        if (store instanceof ArrayStore && store.allocation === 'newArray' && held.value.index === 0) {
-          this.take(store.values.length);
-          return this.arrayNode(store.values, store.allocatedElementType ?? targetType.of, seen);
-        }
-      } catch (error) {
-        if (!(error instanceof CppRuntimeError)) throw error;
-      }
-    }
-    return this.heldNode(held, seen);
-  }
-
-  private heldNode(held: { value: Value; type: Type } | undefined, seen: Set<unknown>): DisplayNode {
-    return (held && this.nodeOf(held.value, held.type, seen)) ?? NULL_NODE;
   }
 
   private arrayNode(items: readonly Value[], type: Type, seen: Set<unknown>): DisplayNode {
@@ -321,7 +222,6 @@ class Snapshotter {
   }
 
   private scalarOfClass(value: Value, cls: ClassInfo): Scalar | typeof NOT_SCALAR | undefined {
-    if (cls.isLibrarySource) return value instanceof CObject ? this.libraryScalar(value) : NOT_SCALAR;
     const scalar = cls.library?.scalarValue;
     if (scalar) {
       try {
@@ -338,33 +238,6 @@ class Snapshotter {
     if (value instanceof SequenceValue && value.isArrayLike && hasScalarElements(value.elementType))
       return this.scalarArray(value.items, value.elementType);
     return NOT_SCALAR;
-  }
-
-  private libraryScalar(value: CObject): Scalar | typeof NOT_SCALAR | undefined {
-    if (value.cls.name === 'bitset') return this.bitsOf(value);
-    if (value.cls.name !== 'string_view') return NOT_SCALAR;
-    const data = memberOf(value, '__data')?.value;
-    const size = Number(memberOf(value, '__size')?.value ?? 0);
-    if (size === 0) return '';
-    if (!(data instanceof Ptr) || data.isNull) return;
-    this.take(size);
-    const bytes = elementsFrom(data, size);
-    if (bytes.length !== size || !bytes.every((byte) => typeof byte === 'number' || typeof byte === 'bigint')) return;
-    return new TextDecoder().decode(Uint8Array.from(bytes, (byte) => Number(byte) & 0xff));
-  }
-
-  private bitsOf(bitset: CObject): Scalar | typeof NOT_SCALAR {
-    const size = bitset.cls.templateArgs?.[0];
-    const words = memberOf(bitset, '__w')?.value;
-    if (size?.kind !== 'int' || size.templateValue === undefined || !(words instanceof ArrayStore)) return NOT_SCALAR;
-    const count = Number(size.templateValue);
-    this.take(count);
-    let bits = '';
-    for (let index = count - 1; index >= 0; index--) {
-      const word = words.values[Math.floor(index / 64)];
-      bits += typeof word === 'bigint' || typeof word === 'number' ? (BigInt(word) >> BigInt(index % 64)) & 1n : 0;
-    }
-    return bits;
   }
 
   private scalarArray(items: readonly Value[], type: Type): Scalar {
@@ -401,30 +274,6 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
     if (slot !== undefined) locals.set(local.name, { slot, type: local.type });
   }
   return locals;
-}
-
-/** The value of an object's member of a name, the last one of that name its class has. */
-function memberOf(object: CObject, name: string): { value: Value; type: Type } | undefined {
-  const field = object.cls.fields.findLast((candidate) => candidate.name === name);
-  return field && { value: object.values[field.index], type: field.type };
-}
-
-/** The elements a pointer and a count reach, up to the end of the storage the pointer points into. */
-function elementsFrom(pointer: Ptr, count: number): Value[] {
-  let reachable = 0;
-  try {
-    reachable = Math.max(0, Math.min(count, pointer.target().length - pointer.index));
-  } catch (error) {
-    if (!(error instanceof CppRuntimeError)) throw error;
-  }
-  return Array.from({ length: reachable }, (_, index) => {
-    try {
-      return readLocation(pointer.offset(index));
-    } catch (error) {
-      if (error instanceof CppRuntimeError) return UNINIT;
-      throw error;
-    }
-  });
 }
 
 function readLocation(pointer: Ptr): Value {

@@ -19,7 +19,7 @@ import {
   unqualified,
   withConst,
 } from '../types';
-import { type CObject, NULL_PTR, Ptr, type Store, type Value } from '../values';
+import { type CObject, NULL_PTR, Ptr, type Store } from '../values';
 import type { BitReferences } from './bitReference';
 import type { IteratorCategory } from './libraryClass';
 import { nativeConstructor } from './support';
@@ -389,9 +389,7 @@ export function classIteratorWalk(
       const values: unknown[] = [];
       while (notEnd(frame)) {
         frame.runtime.spend();
-        const item = element(frame);
-        values.push(item);
-        frame.pending.push(item as Value);
+        values.push(element(frame));
         advance(frame);
       }
       return values;
