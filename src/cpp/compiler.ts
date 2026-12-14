@@ -4915,25 +4915,14 @@ export class Compiler extends CoroutineCompiler {
     const initializeBase = base && (elements[0] ?? this.initializeList(classType(base), [], row));
     const destroyBase = base && this.destroyerOf(classType(base), row);
     const supplied = base ? elements.slice(1) : elements;
-    const made = fields.map((_, index) => index);
-    if (
-      this.noexceptProbe &&
-      fields.some((field, index) => !supplied[index] && made.includes(index) && field.initializer)
-    )
+    if (this.noexceptProbe && fields.some((field, index) => !supplied[index] && field.initializer))
       this.unsupported(row, 'noexcept 演算子の中での、既定のメンバ初期化子を使う集成体初期化');
     const defaults = fields.map((field, index) =>
-      supplied[index] || !made.includes(index)
-        ? undefined
-        : (this.aggregateDefaults.get(field)?.() ?? this.bindAggregateDefault(field, row))
+      supplied[index] ? undefined : (this.aggregateDefaults.get(field)?.() ?? this.bindAggregateDefault(field, row))
     );
     const destroyers = fields.map((field) => this.destroyerOf(field.type));
     const isConstant =
-      (!initializeBase || initializeBase.isConstant === true) &&
-      this.constantAggregate(
-        made.map((index) => fields[index]),
-        made.map((index) => supplied[index]),
-        made.map((index) => defaults[index])
-      );
+      (!initializeBase || initializeBase.isConstant === true) && this.constantAggregate(fields, supplied, defaults);
     return initializerWithConstancy((frame, target, zeroInitialize, referenceLifetime) => {
       const object = newObject(frame, cls, zeroInitialize, asObject(target));
       const owner = referenceLifetime === 'full-expression' ? referenceLifetime : object;
@@ -4951,9 +4940,8 @@ export class Compiler extends CoroutineCompiler {
         object.cls = cls;
         makeEach(
           frame,
-          made.length,
-          (position) => {
-            const index = made[position];
+          fields.length,
+          (index) => {
             const init = supplied[index];
             const field = fields[index];
             return initializeAt(
@@ -4969,7 +4957,7 @@ export class Compiler extends CoroutineCompiler {
                     )
             );
           },
-          (position) => destroyers[made[position]]
+          (index) => destroyers[index]
         );
         object.needsConstruction = false;
         return object;
