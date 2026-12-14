@@ -3109,6 +3109,7 @@ export class Compiler extends CoroutineCompiler {
     if (adaptsNativeIterator(info, bindings.args))
       return this.unsupported(row, `コンテナのイテレータを包む std::${info.name}`);
     const key = argumentsKey(bindings.args);
+    if (info.failedInstances.has(key)) throw info.failedInstances.get(key);
     const cached = info.instances.get(key);
     if (cached) return cached;
     if (!this.satisfies(info, bindings))
@@ -3198,17 +3199,23 @@ export class Compiler extends CoroutineCompiler {
     const template: ProgramTemplate = chosen
       ? { ...info, enclosing: chosen.spec.enclosing, namespace: chosen.spec.namespace }
       : info;
-    this.inTemplate(template, instanceBindings, () => {
-      cls.templateScopes = [...this.templateScopes];
-      const savedDefers = this.defersBodies;
-      this.defersBodies = true;
-      try {
-        this.defineClass(cls, node, body);
-        for (const member of info.outOfClassMembers) this.defineTemplateMember(cls, member);
-      } finally {
-        this.defersBodies = savedDefers;
-      }
-    });
+    try {
+      this.inTemplate(template, instanceBindings, () => {
+        cls.templateScopes = [...this.templateScopes];
+        const savedDefers = this.defersBodies;
+        this.defersBodies = true;
+        try {
+          this.defineClass(cls, node, body);
+          for (const member of info.outOfClassMembers) this.defineTemplateMember(cls, member);
+        } finally {
+          this.defersBodies = savedDefers;
+        }
+      });
+    } catch (error) {
+      info.instances.delete(key);
+      info.failedInstances.set(key, error);
+      throw error;
+    }
     return type;
   }
 

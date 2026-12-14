@@ -670,6 +670,7 @@ export interface ClassSpecialization {
 export interface ClassTemplateInfo extends ProgramTemplate {
   readonly kind: 'class' | 'alias' | 'variable';
   readonly instances: Map<string, Type>;
+  readonly failedInstances: Map<string, unknown>;
   readonly variables: Map<string, Entity>;
   readonly specializations: ClassSpecialization[];
   readonly outOfClassMembers: {

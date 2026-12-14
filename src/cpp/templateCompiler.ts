@@ -215,6 +215,7 @@ function classTemplate(
     enclosing: [...compiler.templateScopes],
     stdNames: compiler.stdNamesInEffect,
     instances: new Map(),
+    failedInstances: new Map(),
     variables: new Map(),
     specializations: [],
     outOfClassMembers: [],

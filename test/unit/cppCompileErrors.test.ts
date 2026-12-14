@@ -3240,3 +3240,34 @@ struct Whole { Part member; auto operator<=>(const Whole&) const = default; };
 int main() { Whole a, b; auto r = a <=> b; }`;
   expect(executeProgram('cpp', compare)).toMatchObject({ kind: 'compileError' });
 });
+
+test.each([
+  [
+    'undeclared type',
+    `#include <iostream>
+template <class T> struct Math { static T square(T v) { return v * v; } static string name() { return "math"; } };
+int main() { std::cout << Math<int>::square(3); }`,
+    'string は宣言されていません。',
+  ],
+  [
+    'unsupported member type',
+    `#include <iostream>
+#include <mutex>
+template <class T> struct Math { static T square(T v) { return v * v; } std::mutex mutex_; };
+int main() { std::cout << Math<int>::square(3); }`,
+    '排他制御（std::mutex）は、この採点環境では使えません。',
+  ],
+  [
+    'requires probe before direct instantiation',
+    `#include <iostream>
+template <class T> struct Math { static T square(T v) { return v * v; } static string name() { return "math"; } };
+template <class T> concept Squarable = requires(T v) { Math<T>::square(v); };
+int main() { bool ok = Squarable<int>; Math<int> m; (void)ok; (void)m; }`,
+    'string は宣言されていません。',
+  ],
+])('rethrows the original class template instantiation error (%s)', (_name, program, message) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message }],
+  });
+});

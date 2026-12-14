@@ -411,10 +411,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     return parseAsDeclaration(node);
   }
 
-  /**
-   * The type a variable declaration's specifiers give, where a class template's name without arguments takes the
-   * arguments its only declarator's initializer deduces.
-   */
   protected declarationType(node: Syntax): Type {
     const typeNode = fieldOf(node, 'type');
     if (typeNode && this.namedClassTemplate(typeNode))
