@@ -43,7 +43,7 @@ export interface SqlChoice {
   correct: boolean;
 }
 
-/** Runs learners' SQL so that its attempts can show how each clause changes the tables. */
+/** Runs SQL so that how each of its clauses changes the tables can be shown. */
 const TRACED: SqlRunOptions = { traceClauses: true };
 
 /** Rejects a problem whose own SQL fails, which only its author can fix. */
@@ -115,6 +115,15 @@ export async function prepareChoices(
     choices.push({ sql, outcome, correct: false });
   }
   return shuffled(choices, `${problem.id}/${datasetIndex}`);
+}
+
+/**
+ * The tables that the clauses of the model answer leave on the dataset that learners see, which learners who chose a
+ * wrong table see; none when no single SELECT gives the answer's result, as with `UNION` or `UPDATE`.
+ */
+export async function prepareTrace(execute: ExecuteSql, problem: SqlChoiceProblem): Promise<SqlClauseTable[]> {
+  const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), problem.answer, TRACED);
+  return executedOf(problem, problem.answer, execution).clauses ?? [];
 }
 
 function setupsOf(problem: SqlProblem): string[] {
