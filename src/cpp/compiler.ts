@@ -1,6 +1,6 @@
 import { CRuntimeError } from '../c/errors';
 import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError } from '../interpreter/limits';
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import { isBaseAccessible, isMemberAccessible } from './access';
 import { byteAt } from './bytes';
@@ -4878,6 +4878,8 @@ export class Compiler extends CoroutineCompiler {
       }
       if (first < 0 || last >= limit || first > last)
         return this.error(node.row, `配列の添字の指定 ${node.text.split('=')[0].trim()} が範囲を超えています。`);
+      // An unsized array has no limit, and an array of more elements than a program may allocate never runs.
+      if (last >= LIMITS.maxSlots) return this.error(node.row, '配列の大きさが大きすぎます。');
       for (let index = first; index <= last; index++) {
         slots[index] = this.takeClauses(element, { nodes: [value], next: 0, compiled: clauses.compiled }, row);
       }

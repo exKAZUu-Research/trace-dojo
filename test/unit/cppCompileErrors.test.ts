@@ -2567,3 +2567,13 @@ test('rejects an old-style field designator in an array initializer', () => {
     diagnostics: [{ row: 0, message: '配列の初期値に .名前 は書けません。' }],
   });
 });
+
+test.each(['{[9007199254740992LL] = 0}', '{[1 ... 49999999] = 1}'])(
+  'rejects a designated index beyond the arrays a program may allocate: %s',
+  (initializer) => {
+    expect(executeProgram('cpp', `int main() { static int a[] = ${initializer}; }`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: '配列の大きさが大きすぎます。' }],
+    });
+  }
+);
