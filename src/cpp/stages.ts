@@ -68,6 +68,10 @@ export function rejectUnsupportedSyntax(root: Syntax): void {
       return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
     if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list')
       return checkParameters(node, visit);
+    // The grammar takes `A::::b` as a qualified name whose name is a qualified one without a scope, as `::b` is.
+    const inner = node.type === 'qualified_identifier' ? fieldOf(node, 'name') : undefined;
+    if (inner?.type === 'qualified_identifier' && !fieldOf(inner, 'scope'))
+      compileError(node.row, `${inner.text} の :: の前に名前を書いてください。`);
     checkLocalSyntax(node);
     for (const child of node.children) visit(child);
   };
