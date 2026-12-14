@@ -503,6 +503,7 @@ test.each([
       answerTurtles: [],
       answerVariables: { x: answer },
       initialVariables: {},
+      programmingLanguageId: 'zig',
     });
   expect(grade(expected).status).toBe('correct');
   expect(grade('1').status).toBe('incorrect');

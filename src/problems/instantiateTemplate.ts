@@ -1,4 +1,5 @@
 import { Random } from '../app/utils/random';
+import type { BrowserReadyLanguage } from '../interpreter/browserReadyInterpreters';
 import type { ProgramTrace } from '../interpreter/interpreter';
 import { extractBlanks, removeBlankMarkers } from './fillInBlank/blanks';
 import type { ProblemRunner } from './problemRunner';
@@ -20,6 +21,7 @@ const randomNumberRegex = /<(\d+)-(\d+)>/g;
 /** @param variableSeed Decides the random numbers, so a session shows the same program whenever it is opened. */
 export async function instantiateTemplate(
   runner: ProblemRunner,
+  language: BrowserReadyLanguage,
   template: string,
   variableSeed: string
 ): Promise<InstantiatedProblem> {
@@ -30,7 +32,7 @@ export async function instantiateTemplate(
   const displayBlanks = extractBlanks(displayProgramTemplate);
   return {
     ...(await runner.traceProgram(
-      'java',
+      language,
       removeBlankMarkers(displayProgramTemplate),
       displayBlanks.programWithPlaceholders
     )),

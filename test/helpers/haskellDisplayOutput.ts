@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { Variables } from '../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/Variables';
+import { Variables } from '../../src/components/problem/Variables';
 import { traceProgram } from '../../src/interpreter/program';
 
 const scenarios = [
@@ -39,7 +39,9 @@ main=do
   assert.equal(result.stdout, '1\n2\n');
   const references = last.referenceVars ?? {};
   const serialized = JSON.stringify(references);
-  const html = renderToStaticMarkup(createElement(Variables, { traceItemVars: last.vars, referenceVars: references }));
+  const html = renderToStaticMarkup(
+    createElement(Variables, { programmingLanguageId: 'haskell', traceItemVars: last.vars, referenceVars: references })
+  );
   return {
     name,
     stdout: result.stdout,

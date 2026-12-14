@@ -8,7 +8,7 @@ import {
   TURTLE_GRAPHICS_BOARD_COLUMNS as COLUMNS,
   TURTLE_GRAPHICS_BOARD_ROWS as ROWS,
   TURTLE_GRAPHICS_DEFAULT_COLOR as DEFAULT_COLOR,
-} from '../../../../../../../../constants';
+} from '@/constants';
 import {
   Box,
   Button,
@@ -30,15 +30,13 @@ import {
   Tooltip,
   Tr,
   VStack,
-} from '../../../../../../../../infrastructures/useClient/chakra';
-import type { InstantiatedProblem } from '../../../../../../../../problems/instantiateTemplate';
-import {
-  gradeRegularAnswers,
-  parseBoard,
-  type RegularGradingResult,
-} from '../../../../../../../../problems/regular/grade';
-import type { TraceItemVariable, TurtleTrace } from '../../../../../../../../problems/trace';
-import type { ColorChar, ProblemType, SelectedCell } from '../../../../../../../../types';
+} from '@/infrastructures/useClient/chakra';
+import type { BrowserReadyLanguage } from '@/interpreter/browserReadyInterpreters';
+import type { InstantiatedProblem } from '@/problems/instantiateTemplate';
+import { gradeRegularAnswers, parseBoard, type RegularGradingResult } from '@/problems/regular/grade';
+import type { TraceItemVariable, TurtleTrace } from '@/problems/trace';
+import type { ColorChar, ProblemType, SelectedCell } from '@/types';
+
 import { BoardViewer } from './BoardViewer';
 
 const DIRECTIONS = ['N', 'E', 'S', 'W'];
@@ -52,6 +50,7 @@ interface TurtleGraphicsProps {
   previousTraceItemIndex: number;
   handleSubmit: () => Promise<void>;
   problem: InstantiatedProblem;
+  programmingLanguageId: BrowserReadyLanguage;
   problemType: ProblemType;
   isDisabled?: boolean;
 }
@@ -111,6 +110,7 @@ export const BoardEditor = forwardRef<TurtleGraphicsHandle, TurtleGraphicsProps>
       answerTurtles: turtles,
       answerVariables: variables,
       initialVariables: props.initialVariables,
+      programmingLanguageId: props.programmingLanguageId,
       sourceLine: props.problem.displayProgram.split('\n')[(currentLine ?? -1) - 1],
     });
   };

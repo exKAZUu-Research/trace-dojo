@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { practiceDefinitions } from '../../src/problems/practice/definitions';
 import { problemIdToProgram } from '../../src/problems/problemData';
+import { publicProblems } from '../../src/problems/publicProblems';
 import { browserEngines, openBrowserInterpreterPage } from '../helpers/browserInterpreterSession';
 import { nodeRunner } from '../helpers/nodeProblems';
 import { type ProblemJob, runProblemJob } from '../helpers/problemJobs';
@@ -53,14 +54,19 @@ describe.each(browserEngines)('%s', (engine) => {
 
 /** What the pages ask of the interpreter for the problems the product serves, with two seeds for random numbers. */
 function productJobs(): ProblemJob[] {
-  const templates = [
+  const javaTemplates = [
     ...Object.values(problemIdToProgram),
     ...practiceDefinitions.map(({ program }) => program),
     ...challengeBases.map(({ java }) => java),
   ];
-  const jobs: ProblemJob[] = templates.flatMap((template) =>
+  const programs = [
+    ...javaTemplates.map((template) => ({ language: 'java' as const, template })),
+    ...publicProblems.map(({ programTemplate }) => ({ language: 'python' as const, template: programTemplate })),
+  ];
+  const jobs: ProblemJob[] = programs.flatMap(({ language, template }) =>
     (/<\d+-\d+>/.test(template) ? ['browser-seed-1', 'browser-seed-2'] : ['']).map((seed): ProblemJob => ({
       kind: 'instantiate',
+      language,
       template,
       seed,
     }))

@@ -3,6 +3,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 
 import { Box, Card, Flex, Heading, HStack, Tag, VStack } from '@/infrastructures/useClient/chakra';
+import type { BrowserReadyLanguage } from '@/interpreter/browserReadyInterpreters';
 import type { InstantiatedProblem } from '@/problems/instantiateTemplate';
 import type { TraceItemVariable } from '@/problems/trace';
 import type { ProblemType } from '@/types';
@@ -20,6 +21,7 @@ export interface RegularProblemView {
 
 interface Props {
   problem: InstantiatedProblem;
+  programmingLanguageId: BrowserReadyLanguage;
   view: RegularProblemView;
   viewingTraceItemIndex: number;
   setViewingTraceItemIndex: Dispatch<SetStateAction<number>>;
@@ -29,6 +31,7 @@ interface Props {
 
 export const RegularProblemPresentation: React.FC<Props> = ({
   problem,
+  programmingLanguageId,
   view,
   viewingTraceItemIndex,
   setViewingTraceItemIndex,
@@ -78,7 +81,7 @@ export const RegularProblemPresentation: React.FC<Props> = ({
         <SyntaxHighlighter
           code={problem.displayProgram}
           enableSyntaxHints={enableSyntaxHints}
-          programmingLanguageId="java"
+          programmingLanguageId={programmingLanguageId}
           callerLines={
             view.problemType === 'step' ? problem.traceItems[view.currentTraceItemIndex].callLines : undefined
           }
@@ -97,6 +100,7 @@ export const RegularProblemPresentation: React.FC<Props> = ({
         currentTraceItemIndex={view.currentTraceItemIndex}
         previousTraceItemIndex={view.previousTraceItemIndex}
         problem={problem}
+        programmingLanguageId={programmingLanguageId}
         setViewingTraceItemIndex={setViewingTraceItemIndex}
         viewingTraceItemIndex={viewingTraceItemIndex}
       />

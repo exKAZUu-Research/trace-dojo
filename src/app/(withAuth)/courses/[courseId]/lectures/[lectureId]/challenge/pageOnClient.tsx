@@ -3,6 +3,8 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { ReloadNotice } from '@/components/problem/ReloadNotice';
+import type { CompletionAction } from '@/components/problem/ResultAlertDialog';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
 import { Center, Spinner, VStack } from '@/infrastructures/useClient/chakra';
@@ -17,8 +19,6 @@ import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
 import { FillInBlankBody } from '../problems/[problemId]/FillInBlankBody';
 import { ProblemPageHeader } from '../problems/[problemId]/ProblemPageHeader';
-import { ReloadNotice } from '../problems/[problemId]/ReloadNotice';
-import type { CompletionAction } from '../problems/[problemId]/ResultAlertDialog';
 import { type ChallengeProblemFormat } from './ChallengeSelection';
 import { ChallengeSelectionModal } from './ChallengeSelectionModal';
 import { RegularChallengeBody } from './RegularChallengeBody';

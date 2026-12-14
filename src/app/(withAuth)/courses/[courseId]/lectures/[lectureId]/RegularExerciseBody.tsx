@@ -3,6 +3,10 @@
 import { useMemo, useRef, useState } from 'react';
 import { useImmer } from 'use-immer';
 
+import { BoardEditor, type TurtleGraphicsHandle } from '@/components/problem/BoardEditor';
+import { ProblemPreparation } from '@/components/problem/ProblemPreparation';
+import { deriveRegularProblemView, RegularProblemPresentation } from '@/components/problem/RegularProblemPresentation';
+import { ResultAlertDialog } from '@/components/problem/ResultAlertDialog';
 import {
   AlertDialog,
   AlertDialogBody,
@@ -18,14 +22,7 @@ import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
 
-import { BoardEditor, type TurtleGraphicsHandle } from './problems/[problemId]/BoardEditor';
 import { ProblemPageHeader } from './problems/[problemId]/ProblemPageHeader';
-import { ProblemPreparation } from './problems/[problemId]/ProblemPreparation';
-import {
-  deriveRegularProblemView,
-  RegularProblemPresentation,
-} from './problems/[problemId]/RegularProblemPresentation';
-import { ResultAlertDialog } from './problems/[problemId]/ResultAlertDialog';
 
 export type ExerciseMode = 'challenge' | 'practice';
 interface SubmitInput {
@@ -76,7 +73,7 @@ const RegularExerciseSession: React.FC<Props> = ({
   const editor = useRef<TurtleGraphicsHandle>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [viewing, setViewing] = useImmer<{ contextKey: string; index: number } | undefined>(undefined);
-  const instantiation = useInstantiatedProblem(display);
+  const instantiation = useInstantiatedProblem('java', display);
   const problem = instantiation.status === 'ready' ? instantiation.problem : undefined;
   // The editor resets its draft whenever the view's variables change identity.
   const view = useMemo(
@@ -177,6 +174,7 @@ const RegularExerciseSession: React.FC<Props> = ({
       <RegularProblemPresentation
         enableSyntaxHints
         problem={problem}
+        programmingLanguageId="java"
         view={view}
         viewingTraceItemIndex={viewingIndex}
         setViewingTraceItemIndex={setViewingIndex}
@@ -189,6 +187,7 @@ const RegularExerciseSession: React.FC<Props> = ({
             initialVariables={view.initialVariables}
             previousTraceItemIndex={previousIndex}
             problem={problem}
+            programmingLanguageId="java"
             problemType={display.problemType}
             isDisabled={display.completed}
             handleSubmit={submit}

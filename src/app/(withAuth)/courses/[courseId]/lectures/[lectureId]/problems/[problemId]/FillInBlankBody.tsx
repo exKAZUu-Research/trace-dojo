@@ -6,6 +6,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { MdRedo, MdUndo } from 'react-icons/md';
 import { useImmer } from 'use-immer';
 
+import { BoardViewer } from '@/components/problem/BoardViewer';
+import { type CompletionAction, ResultAlertDialog } from '@/components/problem/ResultAlertDialog';
 import {
   AlertDialog,
   AlertDialogBody,
@@ -37,10 +39,8 @@ import { hasIncompleteJavaPlaceholders } from '@/problems/fillInBlank/javaSource
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { TurtleTrace } from '@/problems/trace';
 
-import { BoardViewer } from './BoardViewer';
 import { type EditorHistoryAvailability, JavaCodeEditor, type JavaCodeEditorHandle } from './JavaCodeEditor';
 import { JavaDiagnosticList } from './JavaDiagnosticList';
-import { type CompletionAction, ResultAlertDialog } from './ResultAlertDialog';
 
 interface Props {
   draftContext: JavaDraftContext;

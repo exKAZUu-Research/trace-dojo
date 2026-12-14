@@ -4,20 +4,21 @@ import { notFound, useParams } from 'next/navigation';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
 
+import { ProblemPreparation } from '@/components/problem/ProblemPreparation';
+import { ReloadNotice } from '@/components/problem/ReloadNotice';
+import { StepModeButton } from '@/components/problem/StepModeButton';
 import { MAX_ACTIVE_DURATION_MS_AFTER_LAST_EVENT, MIN_INTERVAL_MS_OF_ACTIVE_EVENTS } from '@/constants';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
-import { Button, HStack, Tooltip, VStack } from '@/infrastructures/useClient/chakra';
+import { Button, HStack, VStack } from '@/infrastructures/useClient/chakra';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
-import { isTraceProblemType } from '@/types';
+import { isTraceProblemType, type ProblemType } from '@/types';
 import { isProblemSessionExpired } from '@/utils/problemSessionError';
 
 import type { ProblemSession } from '../../../../../../../../../db/schema';
 import { ProblemPageHeader } from './ProblemPageHeader';
-import { ProblemPreparation } from './ProblemPreparation';
 import { ProblemBody } from './ProblmBody';
-import { ReloadNotice } from './ReloadNotice';
 
 interface Props {
   initialProblemSession: ProblemSession;
@@ -46,7 +47,7 @@ const ProblemSessionPage: React.FC<Props> = (props) => {
   const isAdmin = useAuthContextSelector((c) => c.isAdmin);
 
   const params = useParams<{ courseId: CourseId; lectureId: string; problemId: ProblemId }>();
-  const instantiation = useInstantiatedProblem({
+  const instantiation = useInstantiatedProblem('java', {
     programTemplate: props.programTemplate,
     seed: props.initialProblemSession.problemVariablesSeed,
   });
@@ -142,20 +143,15 @@ const StepModeActions: React.FC<{
   traceItemCount: number;
   updateProblemSession: (problemType: string, traceItemIndex: number) => Promise<void>;
 }> = ({ isAdmin, problemSession, traceItemCount, updateProblemSession }) => {
-  const isExecutionResult = problemSession.problemType === 'executionResult';
   return (
     <HStack spacing={2}>
-      <Tooltip label={isExecutionResult ? '減点になりますが、確実に問題を解けます。' : undefined}>
-        <Button
-          colorScheme="blue"
-          variant="outline"
-          onClick={() => {
-            void updateProblemSession('step', 1);
-          }}
-        >
-          {isExecutionResult ? '諦めてステップ実行モードに移る' : 'ステップ実行モードで最初からやり直す'}
-        </Button>
-      </Tooltip>
+      <StepModeButton
+        problemType={problemSession.problemType as ProblemType}
+        tooltip="減点になりますが、確実に問題を解けます。"
+        onClick={() => {
+          void updateProblemSession('step', 1);
+        }}
+      />
       {isAdmin && (
         <Button
           colorScheme="blue"

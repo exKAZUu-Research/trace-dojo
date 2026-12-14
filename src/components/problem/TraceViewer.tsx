@@ -3,8 +3,9 @@
 import type React from 'react';
 
 import { Box, Button, Card, Heading, HStack, VStack } from '@/infrastructures/useClient/chakra';
+import type { BrowserReadyLanguage } from '@/interpreter/browserReadyInterpreters';
+import type { InstantiatedProblem } from '@/problems/instantiateTemplate';
 
-import type { InstantiatedProblem } from '../../../../../../../../problems/instantiateTemplate';
 import { BoardViewer } from './BoardViewer';
 import { Variables } from './Variables';
 
@@ -13,6 +14,7 @@ interface Props {
   viewingTraceItemIndex: number;
   previousTraceItemIndex: number;
   problem: InstantiatedProblem;
+  programmingLanguageId: BrowserReadyLanguage;
   setViewingTraceItemIndex: React.Dispatch<React.SetStateAction<number>>;
 }
 
@@ -74,6 +76,7 @@ export const TraceViewer: React.FC<Props> = (props: Props) => {
         </HStack>
         <Box mt={4} w="100%">
           <Variables
+            programmingLanguageId={props.programmingLanguageId}
             traceItemVars={props.problem.traceItems[props.viewingTraceItemIndex].vars}
             referenceVars={props.problem.traceItems[props.viewingTraceItemIndex].referenceVars}
           />

@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { expect, test } from 'vitest';
 
-import { SyntaxHighlighter } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/SyntaxHighlighter';
+import { SyntaxHighlighter } from '../../../src/components/problem/SyntaxHighlighter';
 
 type Props = ComponentProps<typeof SyntaxHighlighter> & { enableSyntaxHints?: boolean };
 

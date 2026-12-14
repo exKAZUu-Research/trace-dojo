@@ -11,10 +11,10 @@ import {
   TURTLE_GRAPHICS_BOARD_GAP_PX as GAP_PX,
   TURTLE_GRAPHICS_BOARD_PADDING_PX as PADDING_PX,
   TURTLE_GRAPHICS_BOARD_ROWS as ROWS,
-} from '../../../../../../../../constants';
-import { Box, Grid, GridItem, Img } from '../../../../../../../../infrastructures/useClient/chakra';
-import type { TurtleTrace } from '../../../../../../../../problems/trace';
-import { charToColor } from '../../../../../../../../problems/trace';
+} from '@/constants';
+import { Box, Grid, GridItem, Img } from '@/infrastructures/useClient/chakra';
+import type { TurtleTrace } from '@/problems/trace';
+import { charToColor } from '@/problems/trace';
 
 const CHAR_TO_BG_COLOR = {
   '#': 'gray.600',

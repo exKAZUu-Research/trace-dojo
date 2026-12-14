@@ -6,6 +6,16 @@ A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed
 
 The challenge bank for the two Java beginner courses lives in `src/problems/catalog/java/tuBeginner1/` and `tuBeginner2/`. Each lecture file defines correct programs with an ID, title, course, lecture index, and Java source. All three challenge formats draw exclusively from the corresponding lecture's bank.
 
+## Python problems
+
+The public problem pages under `/public-problems`, which need no sign-in and record nothing, offer Python counterparts of the Java problems from `src/problems/catalog/python/`. The directory mirrors `src/problems/catalog/java/`: `regular.ts` holds the ordinary templates, and `tuBeginner1/` and `tuBeginner2/` hold the challenge bank, which the public pages show as tracing problems. Register each ordinary problem's name and lecture in `regularLectures.ts`, not in `src/problems/courses/definitions.ts`, whose problems appear in the courses that require signing in.
+
+Prefix every ID with `python`, and give each lecture as many problems as its Java counterpart. Keep the learning objective and a similar number of trace steps, but change the route, the values, and the title, so that the answer to the Java problem does not solve the Python one.
+
+- Use only black turtles, and never put two turtles on one cell: the board editor can enter neither.
+- Give module-level variables names that start with a lowercase letter. Step mode takes a capitalized name for a class variable, whose value it does not carry over a function call.
+- Avoid values of type `float`: learners would have to enter `2.0` as `2`.
+
 ## Generated exercises
 
 Configure candidate selectors per course and lecture in `src/problems/courses/generationPolicies.ts`. The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`; selection and resource-limit contracts are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
@@ -16,7 +26,7 @@ The browser worker generates a new challenge from the offered sources. Start and
 
 ## Trace annotations
 
-Add `// atomic` at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
+Add `// atomic` (`# atomic` in Python) at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
 
 ```java
 void turnTwice() { // atomic
@@ -36,6 +46,6 @@ The interpreter records traces using these rules:
 
 ## Validation
 
-Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
+Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/pythonCatalog.test.ts` checks the Python problems, `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
 
 Open the applicable lecture and check both tracing and challenge displays. Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.

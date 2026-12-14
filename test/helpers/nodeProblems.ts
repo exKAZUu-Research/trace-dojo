@@ -16,7 +16,7 @@ export const nodeRunner: ProblemRunner = {
 
 /** Instantiates a problem as a browser does from the template the server sends for it. */
 export async function instantiateProblem(problemId: string, variableSeed: string): Promise<InstantiatedProblem> {
-  return await instantiateTemplate(nodeRunner, getProgramTemplate(problemId), variableSeed);
+  return await instantiateTemplate(nodeRunner, 'java', getProgramTemplate(problemId), variableSeed);
 }
 
 export function getProgramTemplate(problemId: string): string {

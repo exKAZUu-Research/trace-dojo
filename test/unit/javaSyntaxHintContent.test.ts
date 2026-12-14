@@ -1,7 +1,7 @@
 import { refractor } from 'refractor/all';
 import { expect, test } from 'vitest';
 
-import { getJavaSyntaxHint } from '../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/javaSyntaxHintContent';
+import { getJavaSyntaxHint } from '../../src/components/problem/javaSyntaxHintContent';
 import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { practiceDefinitions } from '../../src/problems/practice/definitions';
 
