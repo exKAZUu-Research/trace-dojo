@@ -85,27 +85,25 @@ export function containerTemplates(library: Library): LibraryTemplate[] {
       },
     });
   }
-  for (const kind of ['unordered_map', 'unordered_multimap'] as const) {
-    templates.push({
-      name: kind,
+  templates.push(
+    {
+      name: 'unordered_map',
       instantiate: (args, row) => {
-        arity(kind, args, 2, 4, row);
-        if (args.length > 2) compiler().unsupported(row, `std::${kind} のカスタムハッシュ・等価比較`);
-        return classType(unorderedClass(library, kind, args[0], args[1]));
+        arity('unordered_map', args, 2, 4, row);
+        if (args.length > 2) compiler().unsupported(row, 'std::unordered_map のカスタムハッシュ・等価比較');
+        return classType(unorderedClass(library, 'unordered_map', args[0], args[1]));
       },
-    });
-  }
-  for (const kind of ['unordered_set', 'unordered_multiset'] as const) {
-    templates.push({
-      name: kind,
+    },
+    {
+      name: 'unordered_set',
       instantiate: (args, row) => {
-        arity(kind, args, 1, 3, row);
-        if (args.length > 1) compiler().unsupported(row, `std::${kind} のカスタムハッシュ・等価比較`);
-        checkContainerElement(compiler(), `std::${kind}<${typeName(args[0])}>`, args[0], row);
-        return classType(unorderedClass(library, kind, args[0], undefined));
+        arity('unordered_set', args, 1, 3, row);
+        if (args.length > 1) compiler().unsupported(row, 'std::unordered_set のカスタムハッシュ・等価比較');
+        checkContainerElement(compiler(), `std::unordered_set<${typeName(args[0])}>`, args[0], row);
+        return classType(unorderedClass(library, 'unordered_set', args[0], undefined));
       },
-    });
-  }
+    }
+  );
   templates.push({
     name: 'pair',
     instantiate: (args, row) => {

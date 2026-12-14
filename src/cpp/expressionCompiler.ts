@@ -505,13 +505,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (suffix !== 's' && suffix !== 'sv') return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
     const args = this.narrowStringArguments(suffix, literal, row);
     const view = suffix === 'sv' ? this.findStdName('string_view') : undefined;
-    if (suffix === 'sv' && view?.kind !== 'class')
-      return this.error(row, 'リテラル演算子 operator""sv を使うには #include <string_view> を書いてください。');
-    if (!this.hasStdLiterals)
-      return this.error(
-        row,
-        `リテラル演算子 operator""${suffix} は宣言されていません（using namespace std::literals; を書くと使えます）。`
-      );
+    if (!this.hasStdLiterals || (suffix === 'sv' && view?.kind !== 'class'))
+      return this.error(row, `リテラル演算子 operator""${suffix} は宣言されていません。`);
     return this.constructObject(view?.kind === 'class' ? view.cls : this.library.stringClass, args, row, false);
   }
 
