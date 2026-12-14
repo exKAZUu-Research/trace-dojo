@@ -3175,8 +3175,8 @@ test.each([
     '#include <unordered_map>\nint f(){return 1;}\nint main(){ std::unordered_map<int(*)(), int> m; m[&f] = 1; }',
   ],
   [
-    'requires probe then iterator',
-    '#include <unordered_set>\nusing F = int(*)();\ntemplate <class T> concept C = requires { typename std::unordered_set<T>::value_type; };\nint main() { C<F>; auto x = std::unordered_set<F>::iterator(); }',
+    'requires probe',
+    '#include <unordered_set>\nusing F = int(*)();\ntemplate <class T> concept C = requires { typename std::unordered_set<T>::value_type; };\nint main() { C<F>; }',
   ],
 ])('rejects unsupported unordered container key policy (%s)', (_name, program) => {
   expect(executeProgram('cpp', program)).toMatchObject({
