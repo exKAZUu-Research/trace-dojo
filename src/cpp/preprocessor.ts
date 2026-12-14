@@ -2,7 +2,7 @@ import type { PPToken } from '../c/lexer';
 import { evaluatePreprocessorCondition } from '../c/preprocessorCondition';
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { ExecutionBudget } from '../interpreter/limits';
-import { unsupported } from './errors';
+import { isHostStackOverflow, unsupported } from './errors';
 import { isLibcHeaderMacro } from './library/libcGlobals';
 
 interface Token {
@@ -318,7 +318,13 @@ class Preprocessor {
       row: this.row,
       space: token.space,
     }));
-    return evaluatePreprocessorCondition(pp, this.row) !== 0n;
+    try {
+      return evaluatePreprocessorCondition(pp, this.row) !== 0n;
+    } catch (error) {
+      // How deep the condition may nest depends on the host's stack, as it does for compilation.
+      if (isHostStackOverflow(error)) unsupported(this.row, '#if の条件の式を、ここまで深く入れ子にすること');
+      throw error;
+    }
   }
 
   private isDefined(name: string): boolean {

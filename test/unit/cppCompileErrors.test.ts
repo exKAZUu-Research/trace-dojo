@@ -2628,3 +2628,12 @@ test.each(['int&', 'int', 'std::string'])('reports a defaulted <=> returning %s 
     ],
   });
 });
+
+test('reports an #if condition nested deeper than the host stack allows instead of crashing', () => {
+  expect(executeProgram('cpp', `#if ${'!'.repeat(100_000)}1\n#endif\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      { row: 0, message: '#if の条件の式を、ここまで深く入れ子にすることは、この採点環境では使えません。' },
+    ],
+  });
+});
