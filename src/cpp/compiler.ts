@@ -1071,9 +1071,9 @@ export class Compiler extends CoroutineCompiler {
       row,
     };
     cls.fields.push(field);
-    for (const inner of [...member.ownFields, ...member.anonymousFields]) {
+    for (const inner of member.ownFields) {
       if (this.memberEntity(cls, inner.name)) this.error(row, `メンバ ${inner.name} はすでに宣言されています。`);
-      cls.anonymousFields.push({ ...inner, owner: cls, access, path: [field, ...(inner.path ?? [])] });
+      cls.anonymousFields.push({ ...inner, owner: cls, access, container: field });
     }
   }
 

@@ -1026,14 +1026,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** The data member of an object, as an lvalue that is const when the object is. */
   fieldAccess(object: Expr, field: FieldInfo, row: number): Expr {
-    if (field.path) {
-      const [first, ...rest] = field.path;
-      return this.fieldAccess(
-        this.fieldAccess(object, first, row),
-        { ...field, path: rest.length > 0 ? rest : undefined },
-        row
-      );
-    }
+    if (field.container)
+      return this.fieldAccess(this.fieldAccess(object, field.container, row), { ...field, container: undefined }, row);
     const { index } = field;
     const type = isConstType(object.type) && !field.isMutable ? withConst(field.type) : field.type;
     if (field.type.kind === 'reference') {
