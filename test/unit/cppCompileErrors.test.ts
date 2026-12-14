@@ -3307,3 +3307,10 @@ int main() { int (*p)() = ${init}; std::printf("%p", p); }`;
     uncaughtException: '関数ポインタの %p 出力は、この採点環境では使えません。',
   });
 });
+
+test('rejects a deleted main function at compile time instead of crashing', () => {
+  expect(executeProgram('cpp', 'int main() = delete;')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: 'main 関数には = delete を付けられません。' }],
+  });
+});
