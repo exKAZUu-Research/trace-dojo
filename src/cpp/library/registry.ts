@@ -18,6 +18,7 @@ import {
   pointerTo,
   referenceTo,
   sameParameters,
+  sameType,
   SCHAR,
   SHORT,
   type Type,
@@ -318,7 +319,9 @@ export class Library {
   cLibraryFunction(declaration: FunctionInfo): FunctionInfo | undefined {
     const entity = this.globalNames.get(declaration.name);
     if (entity?.kind !== 'functions') return undefined;
-    return entity.functions.find((fn) => fn.native && fn.libcGlobal && sameParameters(fn, declaration));
+    return entity.functions.find(
+      (fn) => fn.native && fn.libcGlobal && sameParameters(fn, declaration) && sameType(fn.ret, declaration.ret)
+    );
   }
 
   sameCFunction(declaration: FunctionInfo, library: FunctionInfo): boolean {
