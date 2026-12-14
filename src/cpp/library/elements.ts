@@ -278,7 +278,12 @@ export function constructElementFromRvalue(frame: Frame, type: Type, source: Val
     target.moveFrom(source as StringValue);
     return target;
   }
-  if (construction.kind === 'sequence') return (source as SequenceValue).moveStorage();
+  if (construction.kind === 'sequence') {
+    const moved = (source as SequenceValue).moveStorage();
+    // libc++ copies the comparator of a moved priority_queue, leaving the source's usable.
+    copyFunctionObject(moved, source as SequenceValue);
+    return moved;
+  }
   if (construction.kind === 'library') return cls.operations?.move?.(source) ?? source;
   if (construction.kind === 'array')
     return constructMovedArray(frame, construction.array, (source as SequenceValue).items);
