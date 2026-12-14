@@ -4,5 +4,11 @@
     "repository": "https://github.com/dterei/Scraps",
     "commit": "2827fb076c884e366b279df7bfd4904d29bf73e2",
     "path": "cpp/templated_superclass.cpp"
+  },
+  {
+    "file": "factorial.cpp",
+    "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
+    "commit": "5e904bf1ac164e32fd891a1caf53ca8af2619d3e",
+    "path": "math/factorial.cpp"
   }
 ]

@@ -365,7 +365,10 @@ export class Library {
   global(name: string): Entity | undefined {
     const cOverload = this.cOverload(name);
     if (cOverload) return { kind: 'functions', functions: [cOverload] };
-    const visible = name === 'Turtle' || isVisible(name, this.headers, 'global');
+    const visible =
+      name === 'Turtle' ||
+      (name === ASSERT_FAILURE && this.isFunctionMacro('assert')) ||
+      isVisible(name, this.headers, 'global');
     return (visible ? this.globalNames.get(name) : undefined) ?? this.unsupportedCName(name);
   }
 
@@ -529,6 +532,7 @@ export class Library {
     const exit = native('exit', [INT], VOID, ([status]) => {
       throw new ProgramExit(asNumber(status));
     });
+    this.addFunctions(new Map([[ASSERT_FAILURE, [assertFailure()]]]), this.globalNames);
     for (const [name, functions] of [['exit', [exit]], ...programEndings()] as const) {
       this.addFunctions(new Map([[name, [...functions]]]), this.stdNames);
       this.addFunctions(new Map([[name, [...functions]]]), this.globalNames);
@@ -719,6 +723,23 @@ function callHandler(frame: Frame, handler: unknown, row: number): void {
 }
 
 const INTERNAL_PREFIX = '__builtin_';
+
+export const ASSERT_FAILURE = '__assert_rtn';
+
+/** The function the macOS SDK's `assert` calls with the caller's name, the file, the line, and the condition's text. */
+function assertFailure(): FunctionInfo {
+  return native(
+    ASSERT_FAILURE,
+    [CONST_CHAR_PTR, CONST_CHAR_PTR, INT, CONST_CHAR_PTR],
+    VOID,
+    ([fn, file, line, condition], { frame }) => {
+      const [caller, fileName, text] = [fn, file, condition].map((ptr) => cStringText(ptr as Ptr, frame.runtime));
+      const message = `Assertion failed: (${text}), function ${caller}, file ${fileName}, line ${asNumber(line)}.`;
+      frame.runtime.write('stderr', `${message}\n`);
+      throw new ProgramAbort(message);
+    }
+  );
+}
 
 function abort(): never {
   throw new ProgramAbort('std::abort でプログラムが止まりました。');

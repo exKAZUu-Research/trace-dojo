@@ -4,6 +4,7 @@ import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics'
 import { ExecutionBudget } from '../interpreter/limits';
 import { isHostStackOverflow, unsupported } from './errors';
 import { isLibcHeaderMacro } from './library/libcGlobals';
+import { ASSERT_FAILURE } from './library/registry';
 
 interface Token {
   kind: 'identifier' | 'number' | 'string' | 'char' | 'punctuator' | 'other';
@@ -71,7 +72,7 @@ const PREDEFINED_MACROS: Record<string, string> = { __cplusplus: '202002L' };
 
 const DYNAMIC_MACROS = ['__LINE__', '__FILE__', '__DATE__', '__TIME__'];
 const PREDEFINED = new RegExp(
-  `\\b(?:${[...Object.keys(PREDEFINED_MACROS), ...DYNAMIC_MACROS, '_Pragma'].join('|')})\\b`
+  `\\b(?:${[...Object.keys(PREDEFINED_MACROS), ...DYNAMIC_MACROS, '_Pragma', 'assert'].join('|')})\\b`
 );
 
 /**
@@ -104,7 +105,7 @@ const SPACED_SPLICE = /\\[ \t]+\r?$/m;
 /**
  * Runs the C++ preprocessor (C++20 [cpp]) on a program, keeping every line on its row: directives and the lines that
  * conditional inclusion leaves out become empty, and the lines that use macros take their expansion. A program
- * without directives besides `#include` and without a line spliced after spaces stays as written. `#include` lines
+ * without directives besides `#include`, without `assert`, and without a line spliced after spaces stays as written. `#include` lines
  * stay for the compiler to read.
  */
 export function preprocessCpp(source: string): string {
@@ -240,6 +241,13 @@ class Preprocessor {
       case 'include': {
         const header = /^<([^>]+)>/.exec(rest)?.[1]?.trim();
         if (header) this.headers.add(header);
+        // Like the SDK's <assert.h>, each inclusion defines assert by whether NDEBUG is defined at that point.
+        if (header === 'cassert' || header === 'assert.h')
+          this.define(
+            this.macros.has('NDEBUG')
+              ? 'assert(e) ((void)0)'
+              : `assert(e) ((e) ? (void)0 : ${ASSERT_FAILURE}(__func__, __FILE__, __LINE__, #e))`
+          );
         return true;
       }
       case 'define': {

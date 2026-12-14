@@ -1,6 +1,10 @@
-import { expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 test.each(['auto value = value;', 'static auto value = value;', 'auto& value = value;', 'static auto& value = value;'])(
   'rejects a self-reference before deduction in %s',
@@ -309,7 +313,6 @@ test.each([
   ['ctime', 'time_t start = 0;', 'time_t'],
   ['cstdlib', 'double value = atof("1.5");', 'atof'],
   ['cstdlib', 'double value = std::atof("1.5");', 'std::atof'],
-  ['cassert', 'assert(true);', 'assert'],
   ['cerrno', 'errno = 0;', 'errno'],
 ])('an SDK declaration in <%s> gets an unsupported diagnostic for %s', (header, statement, name) => {
   const program = `#include <${header}>
@@ -2635,6 +2638,8 @@ test.each([
 ])(
   'reports macros or an #if condition nested deeper than the host stack allows instead of crashing',
   (program, row) => {
+    // Expanding deeply nested macro arguments takes long enough that a loaded host would hit the time limit first.
+    vi.spyOn(performance, 'now').mockReturnValue(0);
     expect(executeProgram('cpp', program)).toMatchObject({
       kind: 'compileError',
       diagnostics: [
@@ -2643,3 +2648,22 @@ test.each([
     });
   }
 );
+
+test('reports a failed assert as libc does and skips assert under NDEBUG', () => {
+  const program = `#include <cstdio>
+#define NDEBUG
+#include <assert.h>
+void quiet() { assert(false); std::puts("skipped"); }
+#undef NDEBUG
+#include <cassert>
+int main() {
+  quiet();
+  auto f = [](int x) { assert(x < 0); };
+  f(1);
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'skipped\n',
+    stderr: 'Assertion failed: (x < 0), function operator(), file main.cpp, line 9.\n',
+  });
+});
