@@ -324,9 +324,11 @@ function emplaceEntry<T, Position>(
     return [looked.at, false];
   }
   const entry = make();
-  const [at, inserted] = table.insert(frame, self, entry, hint, looked?.at);
-  if (!inserted) table.ops().destroy?.(frame, entry);
-  return [at, inserted];
+  return holdValues(frame, [entry], () => {
+    const [at, inserted] = table.insert(frame, self, entry, hint, looked?.at);
+    if (!inserted) table.ops().destroy?.(frame, entry);
+    return [at, inserted];
+  });
 }
 
 /**

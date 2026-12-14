@@ -34,10 +34,7 @@ export type Type =
   | ({ kind: 'array'; of: Type; length?: number; variableLength?: Eval<unknown> } & Qualified)
   | ({ kind: 'class'; cls: ClassInfo } & Qualified)
   | ({ kind: 'memberPointer'; cls: ClassInfo; to: Type } & Qualified)
-  /**
-   * The type of a function's name, which only a call or a library algorithm's argument may use; a member function's
-   * type, which a pointer to a member has, says whether the function is const.
-   */
+  /** The type of a function's name or a member function; `isConstMember` records a const qualifier on a member function. */
   | { kind: 'function'; ret: Type; params: Type[]; isConstMember?: boolean; isVariadic?: boolean };
 
 export type CharacterTypeName = 'wchar_t' | 'char8_t' | 'char16_t' | 'char32_t';

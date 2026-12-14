@@ -209,9 +209,10 @@ export function adapterClass(
     }),
   ];
   if (compareType) {
-    const heapify = (frame: Frame, sequence: SequenceValue): SequenceValue => {
+    const heapify = (frame: Frame, sequence: SequenceValue, comparison?: unknown): SequenceValue => {
       return holdAll(frame, [() => sequence], () => {
         try {
+          if (comparison !== undefined) keep(frame, sequence, comparison);
           new Heap(frame, sequence, ops(), lessIn(sequence)).build();
           return sequence;
         } catch (error) {
@@ -236,7 +237,7 @@ export function adapterClass(
         cls,
         [constRef(compareType), constRef(storage)],
         ([comparison, from], { frame }) =>
-          heapify(frame, keep(frame, copyItems(frame, (from as Ptr).read() as SequenceValue), comparison)),
+          heapify(frame, copyItems(frame, (from as Ptr).read() as SequenceValue), comparison),
         {
           uses: (row) => {
             requireElementUse(compiler, element, row, 'copy');
@@ -259,7 +260,7 @@ export function adapterClass(
               range.use(frame, first, last, (source) => {
                 frame.runtime.reserve(source.length);
                 const sequence = editor.constructRange(frame, make([]), source);
-                return heapify(frame, comparison === undefined ? sequence : keep(frame, sequence, comparison));
+                return heapify(frame, sequence, comparison);
               }),
             { uses }
           );
