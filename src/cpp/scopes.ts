@@ -19,7 +19,7 @@ export interface ConstantReference {
   constantLocation?: ConstantLocation;
 }
 
-export type Entity =
+export type Entity = (
   | {
       kind: 'local';
       local: LocalInfo;
@@ -52,7 +52,8 @@ export type Entity =
   | { kind: 'namespace'; name: string; ns?: NamespaceInfo }
   | { kind: 'pack'; items: Entity[] }
   /** A library name the interpreter leaves out, such as `std::thread`. */
-  | { kind: 'unsupported'; feature: string };
+  | { kind: 'unsupported'; feature: string }
+) & { packLength?: number };
 
 /**
  * A declaration of automatic variables in a block, with what makes its variables when a jump passes it: false when

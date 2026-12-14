@@ -2755,8 +2755,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (node.all.some((child) => child.type === '...')) {
       const name = fieldOf(node, 'value') as Syntax;
       const entity = this.findName(name.text);
-      if (entity?.kind !== 'pack') return this.error(node.row, `${name.text} はパラメータパックではありません。`);
-      return constantExpr(SIZE_T, BigInt(entity.items.length), node.row);
+      const length = entity?.kind === 'pack' ? entity.items.length : entity?.packLength;
+      if (length === undefined) return this.error(node.row, `${name.text} はパラメータパックではありません。`);
+      return constantExpr(SIZE_T, BigInt(length), node.row);
     }
     const type = this.sizeofOperandType(node);
     if (type.kind === 'array' && type.variableLength) {

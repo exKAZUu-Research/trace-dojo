@@ -49,7 +49,7 @@ export function packElements(compiler: CompilerBase, pattern: Syntax, row: numbe
   const [length] = lengths;
   return Array.from({ length }, (_, index) => {
     const bindings = new Map<string, Entity>();
-    for (const [name, items] of packs) bindings.set(name, items[index]);
+    for (const [name, items] of packs) bindings.set(name, { ...items[index], packLength: items.length });
     return { ...pattern, type: PACK_ELEMENT, field: pattern.field, all: [pattern], children: [pattern], bindings };
   });
 }
