@@ -219,6 +219,8 @@ export class Runtime implements TracedRuntime<Frame> {
   libcOverrides: ReadonlyMap<string, FunctionInfo> = new Map();
   private allocatedSlots = 0;
   private readonly writers: Record<'stdout' | 'stderr', ByteStream>;
+  /** Whether the program wrote to standard output, which may still be in libc++'s buffer. */
+  hasWrittenStdout = false;
   /** The functions `at_quick_exit` registered, which `quick_exit` calls, the last registered first. */
   readonly quickExitHandlers: FunctionRef[] = [];
   terminateHandler: { ref: FunctionRef; call: (frame: Frame) => void } | undefined;
@@ -391,6 +393,7 @@ export class Runtime implements TracedRuntime<Frame> {
   write(stream: 'stdout' | 'stderr', bytes: string): void {
     this.refuseInConstantEvaluation();
     if (bytes.length === 0) return;
+    if (stream === 'stdout') this.hasWrittenStdout = true;
     // oxlint-disable-next-line no-control-regex -- ASCII text decodes to itself.
     if (/^[\u0000-\u007F]*$/.test(bytes)) {
       this.writers[stream].flush();

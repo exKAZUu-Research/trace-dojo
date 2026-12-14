@@ -713,6 +713,16 @@ function abort(): never {
   throw new ProgramAbort('std::abort でプログラムが止まりました。');
 }
 
+/**
+ * Ends the program without flushing standard output, which loses what libc++ still buffers: how much that is depends
+ * on whether the output is a terminal and on the buffer's size, so an ending after output is unsupported.
+ */
+function quickExit(frame: Frame, status: number, name: string): never {
+  if (frame.runtime.hasWrittenStdout)
+    throw new CppRuntimeError('custom', unsupportedMessage(`標準出力に書いた後の ${name}`));
+  throw new ProgramExit(status, true);
+}
+
 function programEndings(): [string, FunctionInfo[]][] {
   return [
     ['abort', [native('abort', [], VOID, abort)]],
@@ -744,18 +754,11 @@ function programEndings(): [string, FunctionInfo[]][] {
         native('quick_exit', [INT], VOID, ([status], { frame, row }) => {
           const handlers = frame.runtime.quickExitHandlers;
           while (handlers.length > 0) callHandler(frame, handlers.pop(), row);
-          throw new ProgramExit(asNumber(status), true);
+          return quickExit(frame, asNumber(status), 'quick_exit');
         }),
       ],
     ],
-    [
-      '_Exit',
-      [
-        native('_Exit', [INT], VOID, ([status]) => {
-          throw new ProgramExit(asNumber(status), true);
-        }),
-      ],
-    ],
+    ['_Exit', [native('_Exit', [INT], VOID, ([status], { frame }) => quickExit(frame, asNumber(status), '_Exit'))]],
     [
       'set_terminate',
       [
