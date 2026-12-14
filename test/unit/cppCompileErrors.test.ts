@@ -3092,3 +3092,15 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '444\n' });
 });
+
+test('reports an inaccessible base at the end of a deep chain of private bases promptly', () => {
+  const depth = 40;
+  const bases = Array.from({ length: depth }, (_, index) => `struct A${index + 1} : private A${index} {};`).join('\n');
+  const program = `struct A0 {};
+${bases}
+int main() { A${depth} x; A0* p = &x; (void)p; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: `A0 は A${depth} の public な親クラスではないので、A${depth} から変換できません。` }],
+  });
+});

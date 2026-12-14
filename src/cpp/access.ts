@@ -39,13 +39,28 @@ export function isMemberAccessible(
 
 /** Whether `base` is an accessible base class of `derived` in `here` (C++20 [class.access.base]p4). */
 export function isBaseAccessible(derived: ClassInfo, base: ClassInfo, here: ClassInfo | undefined): boolean {
+  // Each split of the chain asks again about its shorter parts, so answers are kept for the query.
+  const answers = new Map<ClassInfo, Map<ClassInfo, boolean>>();
+  const accessible = (from: ClassInfo, to: ClassInfo): boolean => {
+    const known = answers.get(from)?.get(to);
+    if (known !== undefined) return known;
+    const answer = isDirectlyAccessible(from, to, here) || splitsAccessibly(from, to);
+    answers.set(from, (answers.get(from) ?? new Map<ClassInfo, boolean>()).set(to, answer));
+    return answer;
+  };
+  const splitsAccessibly = (from: ClassInfo, to: ClassInfo): boolean => {
+    for (let middle = from.base; middle && middle !== to; middle = middle.base) {
+      if (accessible(from, middle) && accessible(middle, to)) return true;
+    }
+    return false;
+  };
+  return accessible(derived, base);
+}
+
+function isDirectlyAccessible(derived: ClassInfo, base: ClassInfo, here: ClassInfo | undefined): boolean {
   const asMember = accessAsMemberOf('public', base, derived);
   if (asMember === 'public' || (asMember && here === derived)) return true;
-  if (here && here !== derived && here.isDerivedFrom(derived) && accessAsMemberOf('public', base, here)) return true;
-  for (let middle = derived.base; middle && middle !== base; middle = middle.base) {
-    if (isBaseAccessible(derived, middle, here) && isBaseAccessible(middle, base, here)) return true;
-  }
-  return false;
+  return !!here && here !== derived && here.isDerivedFrom(derived) && !!accessAsMemberOf('public', base, here);
 }
 
 /**
