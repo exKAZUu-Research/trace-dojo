@@ -68,16 +68,18 @@ export function adapterClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
+  // libc++ calls the queue's comparator as a non-const member with the elements it holds, unlike the associative
+  // containers, which call theirs as const with const keys.
   // The program may declare the elements' `<` after naming the queue's type, before a member that compares them.
   let less =
     kind === 'priority_queue' && (comparator !== undefined || lessThan(unqualified(element)) !== undefined)
-      ? comparatorLess(compiler, element, comparator, 0)
+      ? comparatorLess(compiler, element, comparator, 0, false)
       : undefined;
   // A comparing member instantiates the comparison at the end of the translation unit too, so `<` may follow it.
   const requireOrder = (compiler_: ExpressionCompiler, row: number): void => {
     if (kind !== 'priority_queue' || less) return;
     if (comparator === undefined) less = lessOperator(unqualified(element));
-    if (!less) compiler_.checkWhenUsed(() => (less ??= comparatorLess(compiler_, element, comparator, row)));
+    if (!less) compiler_.checkWhenUsed(() => (less ??= comparatorLess(compiler_, element, comparator, row, false)));
   };
   const lessIn =
     (self: SequenceValue): ValueComparison<boolean> =>

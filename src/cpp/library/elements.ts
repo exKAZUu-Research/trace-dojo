@@ -858,26 +858,28 @@ export function swapFunctionObjects(a: Store, b: Store): void {
 
 /**
  * Calls a function object of a class the program writes with keys: the object the container was given
- * (`containerFunctionObjects`), or for a class that holds nothing, any object of it.
+ * (`containerFunctionObjects`), or for a class that holds nothing, any object of it. With `isConst`, the object and the
+ * keys are const lvalues, as the associative containers pass them; otherwise both are modifiable lvalues.
  */
 export function functionObjectCall(
   compiler: ExpressionCompiler,
   keyType: Type,
   cls: ClassInfo,
   arity: number,
+  isConst: boolean,
   row = 0
 ): (keys: Value[], frame: Frame, container?: Store) => Value {
   const empty = new CObject(cls, []);
   const objects: Value[] = [];
   const callee: Expr = {
-    type: classType(cls, true),
+    type: classType(cls, isConst),
     isLvalue: true,
     row,
     run: () => new Ptr(new Box(objects.at(-1) as Value), 0),
   };
   const operands: Value[][] = [];
   const operand = (index: number): Expr => ({
-    type: withConst(keyType),
+    type: isConst ? withConst(keyType) : keyType,
     isLvalue: true,
     row,
     run: () => new Ptr(new Box((operands.at(-1) as Value[])[index]), 0),

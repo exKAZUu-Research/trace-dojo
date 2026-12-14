@@ -2687,3 +2687,32 @@ int main() {
     diagnostics: [{ row: 0, message: 'A はすでに宣言されています。' }],
   });
 });
+
+test('calls a priority_queue comparator as libc++ does, as a non-const object with the elements it holds', () => {
+  const program = `#include <iostream>
+#include <queue>
+#include <tuple>
+#include <vector>
+struct ByLater {
+  bool operator()(int a, int b) { return a > b; }
+};
+struct ByBurst {
+  bool operator()(std::tuple<int, int>& x, std::tuple<int, int>& y) {
+    return std::get<1>(x) > std::get<1>(y);
+  }
+};
+int main() {
+  std::priority_queue<int, std::vector<int>, ByLater> numbers;
+  for (int n : {3, 1, 2}) numbers.push(n);
+  std::priority_queue<std::tuple<int, int>, std::vector<std::tuple<int, int>>, ByBurst> jobs;
+  jobs.push({1, 8});
+  jobs.push({2, 3});
+  jobs.push({3, 5});
+  while (!jobs.empty()) {
+    std::cout << std::get<0>(jobs.top());
+    jobs.pop();
+  }
+  std::cout << numbers.top() << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '2311\n' });
+});
