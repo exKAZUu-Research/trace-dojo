@@ -964,10 +964,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     access: { naming: ClassInfo; objectClass: ClassInfo }
   ): Expr | undefined {
     const found: Expr[] = [];
+    // A virtual base is one subobject, listed as a secondary base of each class on the chain that inherits it, so a
+    // member of a virtual base is reached only through that base's own first entry.
+    const virtualBases = new Set<ClassInfo>();
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
       for (const secondary of owner.secondaryBases) {
-        // A member of a virtual base is one member, which the virtual base's own entry reaches.
-        if (!hasMemberNamed(secondary.cls, name, secondary.isVirtual === true)) continue;
+        if (!hasMemberNamed(secondary.cls, name, false)) continue;
+        if (secondary.isVirtual && virtualBases.has(secondary.cls)) continue;
+        if (secondary.isVirtual) virtualBases.add(secondary.cls);
         // A using-declaration on the way makes the member one of its class's, which names it with its own access.
         if (declaresUsing(cls, owner, name)) this.checkAccess('public', secondary.cls, cls, row, name);
         else this.checkBaseConversion(cls, secondary.cls, row);
