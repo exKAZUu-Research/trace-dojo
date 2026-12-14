@@ -91,8 +91,7 @@ class Snapshotter {
   }
 
   private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
-    for (const field of owner.fields) {
-      if (field.owner !== owner || field.owner.isLibrarySource || field.name.startsWith('\0')) continue;
+    for (const field of shownFields(owner)) {
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       const name = `this->${field.name}`;
@@ -173,8 +172,7 @@ class Snapshotter {
       };
     }
     const entries = this.messageEntries(value);
-    for (const field of cls.fields) {
-      if (field.owner !== cls || field.owner.isLibrarySource || field.name.startsWith('\0')) continue;
+    for (const field of shownFields(cls)) {
       const node = this.nodeOf(value.values[field.index], field.type, seen);
       if (!node) continue;
       this.take(field.name.length);
@@ -405,6 +403,15 @@ function readLocation(pointer: Ptr): Value {
   } catch {
     return UNINIT;
   }
+}
+
+/** The non-synthetic fields along the primary-base chain, keeping the most-derived declaration of each name. */
+function shownFields(cls: ClassInfo): FieldInfo[] {
+  const byName = new Map<string, FieldInfo>();
+  for (const field of cls.fields) {
+    if (!field.owner.isLibrarySource && !field.name.startsWith('\0')) byName.set(field.name, field);
+  }
+  return [...byName.values()];
 }
 
 function isShownAsChar(type: Type): boolean {
