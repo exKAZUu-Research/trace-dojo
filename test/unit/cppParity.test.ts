@@ -4,9 +4,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+import { fetchOssProgram, OSS_DIR, ossPrograms } from '../helpers/ossPrograms';
 
 const FIXTURE_DIR = path.join(import.meta.dirname, '..', 'fixtures', 'cppParity');
-const OSS_DIR = path.join(import.meta.dirname, '..', 'fixtures', 'oss');
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
 beforeEach(() => {
@@ -1902,20 +1902,29 @@ int main() {
 // Each `.out` file holds what a program built with Apple clang++ 21 (`-std=c++20`, libc++) printed, followed by the
 // line libc++abi wrote when an uncaught exception ended it, if one did.
 test.each(
-  [FIXTURE_DIR, OSS_DIR].flatMap((dir) =>
-    fs
-      .readdirSync(dir)
-      .filter((name) => name.endsWith('.cpp'))
-      .map((name) => [name, path.join(dir, name)])
-  )
+  fs
+    .readdirSync(FIXTURE_DIR)
+    .filter((name) => name.endsWith('.cpp'))
+    .map((name) => [name, path.join(FIXTURE_DIR, name)])
 )('%s prints what clang++ prints', (name, file) => {
-  const program = fs.readFileSync(file, 'utf8');
-  const expected = fs.readFileSync(file.replace(/\.cpp$/, '.out'), 'utf8');
+  expectClangOutput(name, fs.readFileSync(file, 'utf8'), fs.readFileSync(file.replace(/\.cpp$/, '.out'), 'utf8'));
+});
+
+test.each(ossPrograms.map((program) => [`${program.repository}/${program.path}`, program] as const))(
+  '%s prints what clang++ prints',
+  { timeout: 60_000 },
+  async (name, program) => {
+    const expected = fs.readFileSync(path.join(OSS_DIR, `${program.name}.out`), 'utf8');
+    expectClangOutput(name, await fetchOssProgram(program), expected);
+  }
+);
+
+function expectClangOutput(name: string, program: string, expected: string): void {
   const execution = executeProgram('cpp', program);
   if (execution.kind !== 'executed') throw new Error(`${name} did not run: ${JSON.stringify(execution)}`);
   const uncaught = execution.uncaughtException ? `[uncaught] ${execution.uncaughtException}\n` : '';
   expect(execution.stdout + uncaught).toBe(expected);
-});
+}
 
 test.each([
   ['fputc', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fclose(f);'],

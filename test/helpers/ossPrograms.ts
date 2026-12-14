@@ -1,41 +1,28 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { expect, test } from 'vitest';
 import { z } from 'zod';
 
-const OssDir = path.join(import.meta.dirname, '..', 'fixtures', 'oss');
+export const OSS_DIR = path.join(import.meta.dirname, '..', 'fixtures', 'oss');
 
-const manifest = z
+/** Real-world programs, pinned to a commit and fetched when a test runs instead of being kept in this repository. */
+export const ossPrograms = z
   .array(
     z.strictObject({
-      file: z.string(),
+      name: z.string().regex(/^\w+$/),
       repository: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/),
       // A commit ID, unlike a tag or a branch, always names the same content.
       commit: z.string().regex(/^[\da-f]{40}$/),
       // A `..` segment would let the URL leave the commit.
       path: z.string().refine((value) => value.split('/').every((segment) => !['', '.', '..'].includes(segment))),
+      license: z.string(),
     })
   )
-  .parse(JSON.parse(readFileSync(path.join(OssDir, 'manifest.json'), 'utf8')));
+  .parse(JSON.parse(readFileSync(path.join(OSS_DIR, 'manifest.json'), 'utf8')));
 
-test('every OSS fixture is what its origin publishes', { timeout: 180_000 }, async () => {
-  const differing = await Promise.all(
-    manifest.map(async (entry) => {
-      const published = await fetchPublishedFile(entry.repository, entry.commit, entry.path);
-      const kept = readFileSync(path.join(OssDir, entry.file));
-      return withLfLineEndings(kept).equals(withLfLineEndings(published)) ? [] : [entry.file];
-    })
-  );
-  expect(differing.flat()).toEqual([]);
-});
+export type OssProgram = (typeof ossPrograms)[number];
 
-// Git stores text files with LF line endings here, so a copy may differ from its origin in line endings alone.
-function withLfLineEndings(content: Buffer): Buffer {
-  return Buffer.from(content.toString('latin1').replaceAll('\r\n', '\n'), 'latin1');
-}
-
-async function fetchPublishedFile(repository: string, commit: string, filePath: string): Promise<Buffer> {
+export async function fetchOssProgram({ repository, commit, path: filePath }: OssProgram): Promise<string> {
   const url = `${repository}/raw/${commit}/${filePath
     .split('/')
     .map((segment) => encodeURIComponent(segment))
@@ -43,9 +30,9 @@ async function fetchPublishedFile(repository: string, commit: string, filePath: 
   for (let attempt = 1; ; attempt++) {
     // The deadline covers the body too: a stalled download counts as an unreachable host.
     const outcome = await fetch(url, { signal: AbortSignal.timeout(15_000) })
-      .then(async (response) => (response.ok ? Buffer.from(await response.arrayBuffer()) : response.status))
+      .then(async (response) => (response.ok ? { text: await response.text() } : response.status))
       .catch(() => 'unreachable' as const);
-    if (Buffer.isBuffer(outcome)) return outcome;
+    if (typeof outcome === 'object') return outcome.text;
     // A missing file is an answer; only an unreachable or overloaded host is worth another attempt.
     const retryable = outcome === 'unreachable' || outcome === 429 || outcome >= 500;
     if (!retryable || attempt === 3) throw new Error(`${url}: ${outcome}`);
