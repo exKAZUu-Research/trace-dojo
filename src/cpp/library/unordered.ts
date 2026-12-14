@@ -593,12 +593,14 @@ export class HashValue extends MapValue {
     return node.value;
   }
 
-  /** Takes another table's entries, leaving it empty, as moving a container does. */
+  /**
+   * Takes another table's nodes, leaving it empty, as moving a container does: iterators into the source follow its
+   * elements here.
+   */
   takeFrom(frame: Frame, source: HashValue, destroy: ElementOperations['destroy']): void {
     if (this === source) return;
     destroyElements(frame, this.clear(frame), destroy);
-    this.copyStructure(frame, source, (value) => value);
-    source.clear(frame);
+    this.swap(frame, source);
   }
 
   copyStructure(

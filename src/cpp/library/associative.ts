@@ -450,12 +450,14 @@ export class OrderedValue extends MapValue {
     }
   }
 
-  /** Takes another container's entries and comparator, leaving it empty, as moving a container does. */
-  takeFrom(frame: Frame, source: OrderedValue, operations: ElementOperations): void {
+  /**
+   * Takes another container's nodes and comparator, leaving it empty, as moving a container does: iterators into the
+   * source follow its elements here.
+   */
+  takeFrom(frame: Frame, source: OrderedValue, destroy: ElementOperations['destroy']): void {
     if (this === source) return;
-    this.clear(frame, operations.destroy);
-    this.assignFrom(frame, source, { ...operations, copy: (_frame, value) => value });
-    source.clear(frame, undefined);
+    this.clear(frame, destroy);
+    this.swap(source);
   }
 
   assignFrom(frame: Frame, source: OrderedValue, operations: ElementOperations): void {
@@ -859,7 +861,7 @@ export function orderedClass(
     },
     move: (source, target, frame) => {
       const to = (target as OrderedValue | undefined) ?? make();
-      to.takeFrom(frame, source as OrderedValue, ops());
+      to.takeFrom(frame, source as OrderedValue, ops().destroy);
       return to;
     },
     destroy: (frame, value) => (value as OrderedValue).clear(frame, ops().destroy),

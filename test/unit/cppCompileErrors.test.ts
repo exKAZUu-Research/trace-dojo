@@ -3131,3 +3131,25 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '98955215034\n' });
 });
+
+test('keeps iterators into a moved ordered or unordered container pointing at its elements', () => {
+  const program = `#include <iostream>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+int main() {
+  std::map<int, int> m{{1, 2}, {3, 4}}; auto it = m.find(1); auto n = std::move(m);
+  std::cout << it->second << m.size() << n.size(); ++it; std::cout << it->first;
+  std::set<int> s{4}; auto si = s.begin(); std::vector<std::set<int>> v; v.push_back(std::move(s)); std::cout << *si << s.size();
+  std::unordered_set<int> u{4, 5}; auto ui = u.find(4); auto w = std::move(u); std::cout << *ui << u.size() << w.size();
+  std::unordered_map<int, int> um{{7, 8}}; auto umi = um.begin(); std::unordered_map<int, int> t{{1, 1}}; t = std::move(um);
+  std::cout << umi->second << t.size() << um.size();
+  std::map<int, int> target{{9, 9}}; std::map<int, int> src{{5, 6}}; auto srci = src.begin(); target = std::move(src);
+  std::cout << srci->second << target.size() << target.begin()->first << '\\n';
+  u.insert(1); m[2] = 3; std::cout << u.size() << m.size() << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '202340402810615\n11\n' });
+});
