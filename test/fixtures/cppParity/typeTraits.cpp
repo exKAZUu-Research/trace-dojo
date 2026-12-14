@@ -4,7 +4,6 @@
 struct A { virtual ~A() {} };
 struct B : A {};
 struct E {};
-union U { int i; };
 enum class C { X };
 struct NoDestroy { ~NoDestroy() = delete; };
 struct DefaultedDestructor { int x; ~DefaultedDestructor() = default; };
@@ -55,8 +54,8 @@ int main() {
   std::cout << describe<int*>() << " " << describe<std::string>() << " " << describe<int>() << "\n";
   std::cout << std::is_same_v<std::remove_reference_t<int&>, int> << std::is_same_v<std::decay_t<const int&>, int>
             << std::is_same_v<std::decay_t<int[3]>, int*> << "\n";
-  std::cout << std::is_base_of_v<A, B> << std::is_base_of_v<B, A> << std::is_polymorphic_v<A> << std::is_class_v<U>
-            << std::is_union_v<U> << std::is_enum_v<C> << std::is_empty_v<E> << "\n";
+  std::cout << std::is_base_of_v<A, B> << std::is_base_of_v<B, A> << std::is_polymorphic_v<A> << std::is_class_v<E>
+            << std::is_union_v<E> << std::is_enum_v<C> << std::is_empty_v<E> << "\n";
   std::cout << std::is_convertible_v<int, double> << std::is_convertible_v<std::string, int> << "\n";
   std::cout << std::is_same_v<std::common_type_t<int, double>, double> << std::is_signed_v<int>
             << std::is_unsigned_v<unsigned> << std::is_const_v<const int> << "\n";

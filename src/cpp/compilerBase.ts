@@ -107,11 +107,6 @@ export abstract class CompilerBase {
     return this.error(row, unsupportedMessage(feature));
   }
 
-  protected rejectAnonymousUnion(node: Syntax): void {
-    if (node.type === 'union_specifier' && !fieldOf(node, 'name') && fieldOf(node, 'body'))
-      this.unsupported(node.row, 'クラスの外の無名共用体');
-  }
-
   // Names ----------------------------------------------------------------------------------------------------------
 
   /** The class whose members an unqualified name may name: the class of the member function being compiled. */

@@ -112,7 +112,7 @@ export interface FieldInfo {
   isMutable?: boolean;
   alignment?: number;
   directInitializer?: boolean;
-  /** The anonymous union or struct members through which a member of one of them is reached from the class. */
+  /** The anonymous struct members through which a member of one of them is reached from the class. */
   path?: readonly FieldInfo[];
   bitWidth?: number;
   /** Whether the member holds the subobject of a base after the first. */

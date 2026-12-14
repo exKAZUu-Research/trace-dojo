@@ -328,12 +328,15 @@ int main() { ${statement} }`;
 });
 
 test.each([
-  'int main() { union { int a; long b; }; a = 4; }',
-  'static union { int a; long b; };\nint main() { a = 4; }',
-])('an anonymous union outside a class gets an unsupported diagnostic: %s', (program) => {
+  'union U { int i; float f; };\nint main() {}',
+  'struct S { union { int i; float f; }; };\nint main() {}',
+  'static union { int a; };\nint main() {}',
+  'int main() { union U; }',
+  'template <class T> union U { T t; };\nint main() {}',
+])('rejects a union written in a program: %s', (program) => {
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: 'クラスの外の無名共用体は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 0, message: '共用体（union）は、この採点環境では使えません。' }],
   });
 });
 
@@ -635,10 +638,7 @@ test.each([
   });
 });
 
-test.each([
-  ['struct S { int a : 3; int : 5; int b : 4; };'],
-  ['struct S { struct { union { int i; float f; }; int j; }; int k; };'],
-])('rejects a narrowed member declaration: %s', (declarations) => {
+test.each([['struct S { int a : 3; int : 5; int b : 4; };']])('rejects a narrowed member declaration: %s', (declarations) => {
   expect(executeProgram('cpp', `${declarations}\nint main() { S s{}; return 0; }`)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: 0, message: expect.stringContaining('この採点環境では使えません') }],
@@ -815,26 +815,6 @@ int main() { int n = 0; pick(&n); }`;
   });
 });
 
-test.each([
-  'struct S { int kind; union { int i; float f; }; S(int v) : kind(0), i(v) {} };\nint main() { S s(9); }',
-  'struct S { int kind; union { int i; float f; }; };\nint main() { S s{.kind = 1, .i = 2}; }',
-])('rejects naming an anonymous union member in a constructor initializer or a designator: %s', (program) => {
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ message: expect.stringContaining('この採点環境では使えません') }],
-  });
-});
-
-test.each([
-  ['union U { int i; float f; U() : i(1), f(2) {} };\nint main() { U u; }', '共用体のメンバ i と f を両方とも初期化'],
-  ['union U { int i; float f; };\nint main() { U u{.i = 1, .f = 2}; }', '共用体の2つ以上のメンバを'],
-])('rejects initializing two members of a union: %s', (program, message) => {
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ message: expect.stringContaining(message) }],
-  });
-});
-
 test.each(['std::vector<int> v{s};', 'int a[] = {s};', 'int i{s};', 'P p{s};'])(
   'rejects narrowing the result of a conversion function in braces: %s',
   (statement) => {
@@ -845,18 +825,6 @@ int main() { Sz s; ${statement} }`;
     expect(executeProgram('cpp', program)).toMatchObject({
       kind: 'compileError',
       diagnostics: [{ row: 3, message: expect.stringContaining('縮小変換') }],
-    });
-  }
-);
-
-test.each(['union U { int i = 1; float f = 2; };', 'struct S { int kind; union { int i = 1; float f = 2; }; };'])(
-  'rejects default member initializers on two members of one union: %s',
-  (declaration) => {
-    expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [
-        { row: 0, message: expect.stringContaining('共用体の2つ以上のメンバに、既定の初期値は書けません') },
-      ],
     });
   }
 );
@@ -2605,14 +2573,11 @@ test.each(['void Holder::::get() {}', 'int main() { Holder::::get(); }'])(
   }
 );
 
-test.each(['union U { S29 s; int i; };', '#include <optional>\nstd::optional<S29>* p = nullptr;'])(
-  'compiles a union of a class whose members repeat a class along many paths at once: %s',
-  (declaration) => {
-    const nested = Array.from({ length: 29 }, (_, index) => `struct S${index + 1} { S${index} a; S${index} b; };`);
-    const program = `struct S0 { int x; };\n${nested.join('\n')}\n${declaration}\nint main() {}`;
-    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
-  }
-);
+test('compiles an optional of a class whose members repeat a class along many paths at once', () => {
+  const nested = Array.from({ length: 29 }, (_, index) => `struct S${index + 1} { S${index} a; S${index} b; };`);
+  const program = `#include <optional>\nstruct S0 { int x; };\n${nested.join('\n')}\nstd::optional<S29>* p = nullptr;\nint main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
+});
 
 test.each([
   ['#include <cstdlib>\nint main() { std::atexit(nullptr); }', 'nullptr（NULL）のポインタ'],
@@ -2673,7 +2638,6 @@ test('lets a typedef or an alias declare the name of a class again for the same 
 typedef struct node { int value; struct node* next; } node;
 typedef struct Pair Pair;
 struct Pair { int first; };
-typedef union U { int i; } U;
 int main() {
   typedef struct L { int q; } L;
   node n{1, nullptr};
@@ -2857,40 +2821,6 @@ int main() {
     kind: 'compileError',
     diagnostics: [{ row: 1, message: '+= の右に {...} は書けません。' }],
   });
-});
-
-test('writes a trivial array or struct member of a union whose constructor initialized another member', () => {
-  const program = `#include <iostream>
-#include <string>
-union U { int n; int i[2]; U() : n(0) {} };
-union V { int n; struct P { int x, y; } p; V() : n(0) {} };
-union W { int n = 5; char c; W() : c('a') {} };
-int main() {
-  U u; u.i[0] = 1; u.i[1] = 2;
-  V v; v.p.x = 3; v.p.y = 4;
-  W w;
-  std::cout << u.i[0] + u.i[1] << v.p.x + v.p.y << w.c << '\\n';
-}`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '37a\n' });
-});
-
-test('moves the member a union last wrote along with its value', () => {
-  const program = `#include <iostream>
-#include <utility>
-#include <vector>
-union U { int n; float f; };
-struct S { int tag; U u; };
-U make() { U u; u.n = 1; return u; }
-S makeS() { S s; s.tag = 0; s.u.n = 4; return s; }
-int main() {
-  U w; w.f = 2; w = make(); std::cout << w.n;
-  w.f = 2; w = U{5}; std::cout << w.n;
-  U v; v.n = 3; w.f = 2; w = std::move(v); std::cout << w.n;
-  S s; s.u.f = 1; s = makeS(); std::cout << s.u.n;
-  std::vector<U> us(3); us[0].f = 1; us[1].n = 6; us[2].n = 7;
-  us.erase(us.begin()); std::cout << us[0].n << us[1].n << '\\n';
-}`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '153467\n' });
 });
 
 test('moves the entries of ordered and unordered containers, leaving the source empty', () => {
@@ -3103,33 +3033,6 @@ int main() { A${depth} x; A0* p = &x; (void)p; }`;
     kind: 'compileError',
     diagnostics: [{ message: `A0 は A${depth} の public な親クラスではないので、A${depth} から変換できません。` }],
   });
-});
-
-test('move-constructs the member a union last wrote along with its value', () => {
-  const program = `#include <iostream>
-#include <optional>
-#include <utility>
-#include <vector>
-struct Pt { int x, y; };
-union U { int n; int i[2]; };
-union P { int n; Pt p; };
-union C { int n; int a[2]; C() : n(0) {} };
-struct H { int tag; U u; };
-struct N { union { int i; Pt p; int a[2]; }; };
-U make() { U u; u.n = 5; return u; }
-U pass(U u) { return u; }
-int main() {
-  U a; a.n = 9; U b = std::move(a); std::cout << b.n;
-  P pa; pa.n = 8; P pb = std::move(pa); std::cout << pb.n;
-  std::vector<U> v; v.push_back(std::move(b)); v.push_back(make()); std::cout << v[0].n << v[1].n;
-  std::cout << pass(make()).n;
-  U s1; s1.n = 1; U s2; s2.n = 2; std::swap(s1, s2); std::cout << s1.n << s2.n;
-  std::optional<U> o = make(); std::cout << o->n;
-  C c; C d = std::move(c); std::cout << d.n;
-  H h; h.u.n = 3; H h2 = std::move(h); std::cout << h2.u.n;
-  N m; m.i = 4; N m2 = std::move(m); std::cout << m2.i << '\\n';
-}`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '98955215034\n' });
 });
 
 test('keeps iterators into a moved ordered or unordered container pointing at its elements', () => {

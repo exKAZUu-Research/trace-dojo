@@ -97,7 +97,7 @@ class Snapshotter {
   private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
     if (owner.isLambda) return this.addCaptures(variables, self, owner, withReferences);
     for (const field of owner.fields) {
-      if (field.owner.isLibrarySource || isInactiveUnionMember(self, field)) continue;
+      if (field.owner.isLibrarySource) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       const shown = shownFieldName(field.name);
@@ -233,7 +233,7 @@ class Snapshotter {
     anonymousOwner?: ClassInfo
   ): void {
     for (const field of cls.fields) {
-      if (field.owner.isLibrarySource || isInactiveUnionMember(value, field)) continue;
+      if (field.owner.isLibrarySource) continue;
       const item = value.values[field.index];
       // An anonymous member's members are members of the class that holds it, as the program names them.
       const owner = anonymousOwner ?? field.owner;
@@ -511,7 +511,7 @@ export type { Store };
 /**
  * The object a member function runs on, undefined when its lifetime has ended: a frame may stay on the stack after
  * that, as `await_suspend` does when resuming a continuation destroys its coroutine, as long as it reads no member.
- * It is read raw, since a program's read of a union member would make that member the active one.
+ * It is read raw, since reading a member of a union would make that member the active one.
  */
 function aliveReceiver(frame: Frame): CObject | undefined {
   try {
@@ -522,9 +522,4 @@ function aliveReceiver(frame: Frame): CObject | undefined {
     if (error instanceof CppRuntimeError) return undefined;
     throw error;
   }
-}
-
-/** Whether a member of a union is not the one in use, whose bytes the member written last has taken over. */
-function isInactiveUnionMember(object: CObject, field: FieldInfo): boolean {
-  return object.completeClass.isUnion && object.activeMember !== undefined && object.activeMember !== field.index;
 }

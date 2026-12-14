@@ -321,7 +321,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private compileProgram(root: Syntax): CompiledProgram {
-    for (const [index, item] of root.children.entries()) this.topLevel(item, root.children[index + 1]);
+    for (const item of root.children) this.topLevel(item);
     const objectUses = this.pendingObjectUses;
     this.pendingObjectUses = undefined;
     for (const check of objectUses ?? []) check();
@@ -427,8 +427,7 @@ export class Compiler extends CoroutineCompiler {
     }
   }
 
-  /** @param next The item after `node`, which a storage class without a declaration (`static union { ... };`) leads. */
-  private topLevel(node: Syntax, next?: Syntax): void {
+  private topLevel(node: Syntax): void {
     if (node.row >= 0) this.userRow = node.row;
     switch (node.type) {
       case 'preproc_include': {
@@ -443,7 +442,6 @@ export class Compiler extends CoroutineCompiler {
       case 'struct_specifier':
       case 'union_specifier':
       case 'enum_specifier': {
-        this.rejectAnonymousUnion(node);
         this.resolveTypeSpecifier(node);
         return;
       }
@@ -492,7 +490,6 @@ export class Compiler extends CoroutineCompiler {
         return;
       }
       default: {
-        if (node.type === 'storage_class_specifier' && next) this.rejectAnonymousUnion(next);
         this.error(node.row, `${node.text.split('\n')[0]} は、関数の外には書けません。`);
       }
     }
@@ -507,8 +504,7 @@ export class Compiler extends CoroutineCompiler {
     const saved = this.namespace;
     try {
       for (const name of names) this.namespace = this.openNamespace(name, hasToken(node, 'inline'), node.row);
-      const items = fieldOf(node, 'body')?.children ?? [];
-      for (const [index, item] of items.entries()) this.topLevel(item, items[index + 1]);
+      for (const item of fieldOf(node, 'body')?.children ?? []) this.topLevel(item);
     } finally {
       this.namespace = saved;
     }
@@ -762,8 +758,6 @@ export class Compiler extends CoroutineCompiler {
         }
       }
       hideUsingDeclaredOverloads(cls);
-      const [, second] = cls.isUnion ? cls.ownFields.filter((field) => field.initializer) : [];
-      if (second) this.error(second.row, '共用体の2つ以上のメンバに、既定の初期値は書けません。');
       const repeated = repeatedBase(cls);
       if (repeated) this.unsupported(node.row, `基底クラス ${repeated.name} を複数の経路で継承するクラス`);
       this.rejectSpecialMemberVariants(cls, node.row);
@@ -986,7 +980,7 @@ export class Compiler extends CoroutineCompiler {
     const type = fieldOf(node, 'type');
     if (
       declarators.length === 0 &&
-      (type?.type === 'class_specifier' || type?.type === 'struct_specifier' || type?.type === 'union_specifier')
+      (type?.type === 'class_specifier' || type?.type === 'struct_specifier')
     ) {
       // Only a declaration of the class alone sets it; a class body compiles its own members with it unset.
       this.isClassMemberDeclaration = !fieldOf(type, 'body');
@@ -1085,7 +1079,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private anonymousMember(cls: ClassInfo, member: ClassInfo, access: Access, row: number): void {
-    if (member.anonymousFields.length > 0) this.unsupported(row, '無名の構造体や共用体の中の、無名の構造体や共用体');
+    if (member.anonymousFields.length > 0) this.unsupported(row, '無名の構造体の中の、無名の構造体');
     const field: FieldInfo = {
       name: `\0anonymous#${cls.fields.length}`,
       type: classType(member),
@@ -2075,17 +2069,12 @@ export class Compiler extends CoroutineCompiler {
         continue;
       }
       if (cls.anonymousFields.some((field) => field.name === name)) {
-        this.unsupported(initializer.row, 'コンストラクタの初期化子で、無名の共用体や構造体のメンバを初期化すること');
+        this.unsupported(initializer.row, 'コンストラクタの初期化子で、無名の構造体のメンバを初期化すること');
       }
       if (!cls.ownFields.some((field) => field.name === name)) {
         this.error(initializer.row, `${name} は ${cls.name} のメンバでも親クラスでもありません。`);
       }
       if (initializers.has(name)) this.error(initializer.row, `メンバ ${name} の初期化が重複しています。`);
-      if (cls.isUnion && initializedVariant !== undefined && initializedVariant !== name)
-        this.error(
-          initializer.row,
-          `共用体のメンバ ${initializedVariant} と ${name} を両方とも初期化することはできません。`
-        );
       if (cls.isUnion) initializedVariant ??= name;
       initializers.set(name, initializer);
     }
@@ -2501,7 +2490,6 @@ export class Compiler extends CoroutineCompiler {
             this.copyMember(frame, field.type, member, destination, cls.implicitCopyFromConst)
           );
         }
-        target.activeMember = source.activeMember;
       } catch (error) {
         if (error instanceof CppException) undo(frame, isBaseComplete, target);
         throw error;
@@ -2530,7 +2518,6 @@ export class Compiler extends CoroutineCompiler {
           source.values[field.index]
         );
       }
-      target.activeMember = source.activeMember;
     };
     const destroy = this.destructionOf(cls);
     return {
@@ -3773,10 +3760,8 @@ export class Compiler extends CoroutineCompiler {
       if (
         typeNode?.type === 'class_specifier' ||
         typeNode?.type === 'struct_specifier' ||
-        typeNode?.type === 'union_specifier' ||
         typeNode?.type === 'enum_specifier'
       ) {
-        this.rejectAnonymousUnion(typeNode);
         this.resolveTypeSpecifier(typeNode);
         return;
       }
@@ -4592,8 +4577,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private aggregateElementTypes(cls: ClassInfo): Type[] {
-    // Braces without designators initialize the first member of a union.
-    const members = cls.ownFields.slice(0, cls.isUnion ? 1 : undefined).map((field) => field.type);
+    const members = cls.ownFields.map((field) => field.type);
     return cls.base ? [classType(cls.base), ...members] : members;
   }
 
@@ -4849,7 +4833,6 @@ export class Compiler extends CoroutineCompiler {
     const fields = cls.ownFields;
     const grouped: Syntax[][] = fields.map(() => []);
     const direct = new Map<number, Syntax>();
-    let designatedVariant: string | undefined;
     let position = 0;
     for (const node of clauses.nodes.slice(clauses.next)) {
       const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
@@ -4865,11 +4848,8 @@ export class Compiler extends CoroutineCompiler {
         const name = designator.children[0].text;
         index = fields.findIndex((field) => field.name === name);
         if (cls.anonymousFields.some((field) => field.name === name))
-          return this.unsupported(node.row, '指示付きの {...} で、無名の共用体や構造体のメンバを初期化すること');
+          return this.unsupported(node.row, '指示付きの {...} で、無名の構造体のメンバを初期化すること');
         if (index < 0) return this.error(node.row, `${cls.name} に ${name} というメンバはありません。`);
-        designatedVariant ??= name;
-        if (cls.isUnion && designatedVariant !== undefined && designatedVariant !== name)
-          return this.error(node.row, '共用体の2つ以上のメンバを、指示付きの初期値で初期化することはできません。');
       }
       if (index >= fields.length) return this.error(node.row, `${cls.name} を初期化する {...} の値が多すぎます。`);
       if (inner.length > 0) {
@@ -4922,11 +4902,7 @@ export class Compiler extends CoroutineCompiler {
     const initializeBase = base && (elements[0] ?? this.initializeList(classType(base), [], row));
     const destroyBase = base && this.destroyerOf(classType(base), row);
     const supplied = base ? elements.slice(1) : elements;
-    const made = cls.isUnion
-      ? fields.length > 0
-        ? [unionMemberToInitialize(fields, supplied)]
-        : []
-      : fields.map((_, index) => index);
+    const made = fields.map((_, index) => index);
     if (
       this.noexceptProbe &&
       fields.some((field, index) => !supplied[index] && made.includes(index) && field.initializer)
@@ -4982,17 +4958,6 @@ export class Compiler extends CoroutineCompiler {
           },
           (position) => destroyers[made[position]]
         );
-        if (cls.isUnion) {
-          for (const field of fields) {
-            if (
-              object.values[field.index] === UNINIT &&
-              (field.type.kind === 'class' || field.type.kind === 'array') &&
-              isTrivialUnionMember(field.type)
-            )
-              object.values[field.index] = staticZero(frame.runtime, field.type, object.location(field.index));
-          }
-          object.activeMember = fields[made[0]]?.index;
-        }
         object.needsConstruction = false;
         return object;
       } catch (error) {
@@ -5513,13 +5478,6 @@ function innermostFunctionDeclarator(declarator: Syntax): Syntax | undefined {
 function classKey(node: Syntax): ClassInfo['key'] {
   if (node.type === 'struct_specifier') return 'struct';
   return node.type === 'union_specifier' ? 'union' : 'class';
-}
-
-function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonly unknown[]): number {
-  const given = fields.findIndex((_, index) => supplied[index] !== undefined);
-  // With no value given, the member a default member initializer names is the one made ([dcl.init.aggr]p5).
-  const defaulted = fields.findIndex((field) => field.initializer !== undefined);
-  return given === -1 ? Math.max(defaulted, 0) : given;
 }
 
 function isTrivialUnionMember(type: Type): boolean {

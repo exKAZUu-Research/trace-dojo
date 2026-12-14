@@ -93,8 +93,8 @@ int main() {
 
 test.each([
   'struct A { int x = 1; }; struct B : A { int x = 2; };',
-  'struct A { union { int x = 1; }; }; struct B : A { int x = 2; };',
-  'struct A { int x = 1; }; struct B : A { union { int x; }; B() { x = 2; } };',
+  'struct A { struct { int x = 1; }; }; struct B : A { int x = 2; };',
+  'struct A { int x = 1; }; struct B : A { struct { int x; }; B() { x = 2; } };',
 ])('shows a shadowed base member qualified and the member `s.x` reads plain in %s', (classes) => {
   const program = `${classes}
 struct S : B {};
@@ -286,25 +286,6 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', uncaughtException: message });
 });
-
-test.each(['u.i = 65; std::cout << u.c[0];', 'u.s.a = 1; u.i = 5; std::cout << u.s.a;'])(
-  'rejects reading an element of a union member that took over from another member in %s',
-  (body) => {
-    const program = `#include <iostream>
-struct S { int a; int b; };
-union U { int i; char c[4]; S s; };
-int main() {
-  U u;
-  ${body}
-}`;
-    expect(executeProgram('cpp', program)).toMatchObject({
-      kind: 'executed',
-      stdout: '',
-      uncaughtException:
-        '共用体で、最後に書き込んだのとは別のメンバーを読むこと（値のメモリ上の表し方は、CPU や OS によって違います）は、この採点環境では使えません。',
-    });
-  }
-);
 
 test.each(['P p{7}; void* q = &p + 1;', 'P* p = new P{7}; void* q = p + 1;'])(
   'rejects reading a first member through a one-past object pointer after %s',
@@ -2359,52 +2340,6 @@ test.each(['coroutineTasks.cpp', 'coroutineNestedResumeTemporaries.cpp'])(
     });
   }
 );
-
-test('traces a member function of a union member that makes another member active, as it runs', () => {
-  const program = `#include <iostream>
-union U;
-struct A { int v; void change(U& u); };
-union U { A a; int i; };
-void A::change(U& u) {
-  u.i = 5;
-  std::cout << "changed\\n";
-}
-int main() {
-  U u{A{1}};
-  u.a.change(u);
-  std::cout << u.i << '\\n';
-}`;
-  expect(traceProgram('cpp', program, program)).toMatchObject({ uncaughtException: undefined, stdout: 'changed\n5\n' });
-});
-
-test('shows only the member of a union in use', () => {
-  const program = `union U {
-  int number;
-  char letter;
-  void show() {
-    int shown = 0;
-  }
-};
-struct V { int tag; union { int number; char letter; }; };
-int main() {
-  U u;
-  u.number = 65;
-  u.letter = 'z';
-  u.show();
-  V v;
-  v.tag = 1;
-  v.number = 65;
-  v.letter = 'z';
-  int end = 0;
-}`;
-  const items = traceProgram('cpp', program, program).traceItems;
-  expect(items.map(({ vars }) => vars)).toContainEqual({ shown: 0, 'this->letter': 'z' });
-  const letter = { kind: 'value', value: 'z' };
-  expect(items.at(-1)?.referenceVars).toEqual({
-    u: { kind: 'object', entries: { letter } },
-    v: { kind: 'object', entries: { tag: { kind: 'value', value: 1 }, letter } },
-  });
-});
 
 test('shows the members of an element that a container constructs in place', () => {
   const program = `#include <vector>

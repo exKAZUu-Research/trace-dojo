@@ -354,7 +354,6 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       case 'class_specifier':
       case 'struct_specifier':
       case 'union_specifier': {
-        this.rejectAnonymousUnion(node);
         this.resolveTypeSpecifier(node);
         return () => {};
       }

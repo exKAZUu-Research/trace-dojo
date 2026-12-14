@@ -9,6 +9,7 @@ const UNSUPPORTED_NODES: Record<string, string> = {
   atomic_type_specifier: '_Atomic',
   gnu_asm_expression: 'インラインアセンブリ（asm）',
   builtin_available_expression: '__builtin_available',
+  union_specifier: '共用体（union）',
 };
 
 /**
