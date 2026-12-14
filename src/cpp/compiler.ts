@@ -5625,18 +5625,24 @@ function unionMemberToInitialize(fields: readonly FieldInfo[], supplied: readonl
   return given === -1 ? Math.max(defaulted, 0) : given;
 }
 
+// A member's class is complete, so its answer never changes, and nested members repeat classes along many paths.
+const trivialUnionMembers = new WeakMap<ClassInfo, boolean>();
+
 function isTrivialUnionMember(type: Type): boolean {
   if (type.kind === 'array') return isTrivialUnionMember(type.of);
   if (type.kind !== 'class') return true;
   const { cls } = type;
-  return (
+  const known = trivialUnionMembers.get(cls);
+  if (known !== undefined) return known;
+  const trivial =
     !cls.library &&
     cls.constructors.length === 0 &&
     !cls.destructor &&
     !cls.isPolymorphic &&
     cls.virtualBases.length === 0 &&
-    cls.fields.every((field) => !field.initializer && isTrivialUnionMember(field.type))
-  );
+    cls.fields.every((field) => !field.initializer && isTrivialUnionMember(field.type));
+  trivialUnionMembers.set(cls, trivial);
+  return trivial;
 }
 
 const parsedSources = new WeakMap<LibrarySource, Syntax>();
