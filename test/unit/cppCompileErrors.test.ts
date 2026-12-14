@@ -3116,3 +3116,20 @@ test.each([
 ])('reports a type trait given the wrong number of types: %s', (program, message) => {
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ message }] });
 });
+
+test.each([
+  ['va_start on an int', 'int x = 0; va_start(x, n);', 'va_start の引数には va_list の変数を書いてください。'],
+  ['va_start on a struct', 'S s{1}; va_start(s, n);', 'va_start の引数には va_list の変数を書いてください。'],
+  [
+    'va_copy from an int',
+    'va_list ap; int x = 0; va_copy(ap, x);',
+    'va_copy の引数には va_list の変数を書いてください。',
+  ],
+  ['va_arg on an int', 'int x = 0; va_arg(x, int);', 'va_arg の最初の引数には va_list の変数を書いてください。'],
+])('rejects %s', (_name, body, message) => {
+  const program = `#include <cstdarg>
+struct S { int v; };
+void f(int n, ...) { ${body} }
+int main() { f(1, 2); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2, message }] });
+});

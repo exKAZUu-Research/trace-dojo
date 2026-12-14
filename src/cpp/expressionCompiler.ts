@@ -2934,7 +2934,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private variadicMacro(name: string, argNodes: readonly Syntax[], row: number): Expr {
     const args = argNodes.map((arg) => this.compileExpression(arg));
     const [list, other] = args;
-    if (!list?.isLvalue) return this.error(row, `${name} の最初の引数には va_list の変数を書いてください。`);
+    if (!isVaListVariable(list) || (name === 'va_copy' && other && !isVaList(other.type)))
+      return this.error(row, `${name} の引数には va_list の変数を書いてください。`);
     if (name === 'va_start' && !this.context.fn?.isVariadic)
       return this.error(row, 'va_start は、可変長引数（...）をとる関数の中でしか使えません。');
     const location = list.run;
@@ -2955,7 +2956,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private vaArgExpression(node: Syntax): Expr {
     const list = this.compileExpression(fieldOf(node, 'value') as Syntax);
     const type = unqualified(this.typeDescriptor(fieldOf(node, 'type') as Syntax));
-    if (!list.isLvalue) return this.error(node.row, 'va_arg の最初の引数には va_list の変数を書いてください。');
+    if (!isVaListVariable(list))
+      return this.error(node.row, 'va_arg の最初の引数には va_list の変数を書いてください。');
     const location = list.run;
     return {
       type,
@@ -3853,6 +3855,16 @@ function declaresNonCopyAssignment(cls: ClassInfo): boolean {
       (fn) => fn.params.length !== 1 || !isCopyParameter(fn.params[0].type, cls)
     )
   );
+}
+
+/** Whether `list` names a modifiable `va_list`, which arm64 macOS defines as `char *`. */
+function isVaListVariable(list: Expr | undefined): list is Expr {
+  return list?.isLvalue === true && !isConstType(list.type) && isVaList(list.type);
+}
+
+function isVaList(type: Type): boolean {
+  const unqualifiedType = unqualified(type);
+  return unqualifiedType.kind === 'pointer' && sameType(unqualifiedType.to, CHAR);
 }
 
 function fma(a: FloatingValue, b: FloatingValue, c: FloatingValue, isFloat: boolean): FloatingValue {
