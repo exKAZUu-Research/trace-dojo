@@ -49,6 +49,7 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
     if (!finalTurtles) {
       runtime.collectGarbage();
       finalTurtles = runtime.world.currentTurtles();
+      runtime.hasCapturedFinalTurtles = true;
     }
     return finalTurtles;
   };
