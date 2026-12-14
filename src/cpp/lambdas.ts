@@ -175,6 +175,11 @@ class LambdaCaptures implements CaptureLookup {
     let usesThis = false;
     const visit = (node: Syntax, parent: Syntax | undefined): void => {
       if (node.type === 'this') usesThis = true;
+      // `B::v` names a member through its class, which a non-static member reaches through `this`.
+      if (node.type === 'qualified_identifier' && parent?.type !== 'qualified_identifier' && enclosingClass) {
+        const name = memberNameOf(node);
+        if (name !== undefined && this.compiler.namesObjectMember(enclosingClass, name)) usesThis = true;
+      }
       if (node.type === 'identifier') {
         // `S::x` names a member of S or of a namespace, never a variable of the enclosing scopes.
         if (
@@ -570,4 +575,26 @@ function thisValue(compiler: Compiler, byCopy: boolean, row: number): Eval<Value
   const object = compiler.dereference(pointer, row);
   const copy = compiler.copyInitializer(unqualified(object.type), object, row, false);
   return (frame: Frame) => copy(frame) as Value;
+}
+
+/** The last name a qualified name writes: `get` in `B::template get<int>`. */
+function memberNameOf(node: Syntax): string | undefined {
+  switch (node.type) {
+    case 'qualified_identifier':
+    case 'template_function':
+    case 'template_method': {
+      const name = fieldOf(node, 'name');
+      return name && memberNameOf(name);
+    }
+    case 'dependent_name': {
+      return node.children[0] && memberNameOf(node.children[0]);
+    }
+    case 'identifier':
+    case 'field_identifier': {
+      return node.text;
+    }
+    default: {
+      return undefined;
+    }
+  }
 }
