@@ -10,7 +10,18 @@ import { type CppException, CppRuntimeError, ProgramAbort } from './errors';
 import { OPEN_MODE, StreamValue } from './library/iostream';
 import { utf8 } from './literals';
 import type { FunctionInfo, Type } from './types';
-import { Box, childValues, CObject, endLifetime, type FunctionRef, Liveness, Ptr, Store, type Value } from './values';
+import {
+  Box,
+  childValues,
+  CObject,
+  containerFunctionObjects,
+  endLifetime,
+  type FunctionRef,
+  Liveness,
+  Ptr,
+  Store,
+  type Value,
+} from './values';
 
 /** How a statement ended: normally (undefined), or by `break`, `continue`, or `return`. */
 export const BREAK = 1;
@@ -477,6 +488,7 @@ export class Runtime implements TracedRuntime<Frame> {
       if (store.liveness !== Liveness.Alive) continue;
       if (store instanceof CObject && store.turtle) turtles.add(store.turtle);
       visit(store.containingLocation);
+      visit(containerFunctionObjects.get(store));
       for (const value of childValues(store)) visit(value);
     }
     this.spend(Math.ceil(scanned / 64));

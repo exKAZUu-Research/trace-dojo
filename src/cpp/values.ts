@@ -19,6 +19,8 @@ import {
 /** The value of a variable or an element that the program has not written yet. */
 export const UNINIT = Symbol('uninitialized');
 
+export const containerFunctionObjects = new WeakMap<Store, Value>();
+
 /** The index of the iterator `std::forward_list::before_begin()` gives on its `std::list`, from which `++` reaches the first element. */
 export const BEFORE_BEGIN = -1;
 

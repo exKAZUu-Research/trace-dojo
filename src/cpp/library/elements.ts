@@ -32,6 +32,7 @@ import {
   ArrayStore,
   Box,
   CObject,
+  containerFunctionObjects,
   endLifetime,
   FunctionRef,
   holdValues,
@@ -818,9 +819,7 @@ export function truthy(value: Value): boolean {
   return value !== 0 && value !== 0n && value !== undefined && !(value instanceof Ptr && value.isNull);
 }
 
-export { CObject, FunctionRef, SequenceValue, Store, StringValue };
-
-export const containerFunctionObjects = new WeakMap<Store, Value>();
+export { CObject, containerFunctionObjects, FunctionRef, SequenceValue, Store, StringValue };
 
 export function functionObjectKeeper(
   compiler: ExpressionCompiler,
