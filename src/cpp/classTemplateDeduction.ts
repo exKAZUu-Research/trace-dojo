@@ -53,10 +53,13 @@ export function deduceProgramClass(
     return classType(only.type.cls);
   const constructors = constructorCandidates(compiler, info);
   if (isList && args.length > 0) {
-    for (const candidate of constructors) {
-      const deduced = tryListCandidate(compiler, candidate, args);
-      if (deduced) return deduced();
-    }
+    const listViable = constructors.flatMap((candidate) => {
+      const resolve = tryListCandidate(compiler, candidate, args);
+      return resolve ? [{ resolve, candidate, params: undefined }] : [];
+    });
+    const bestList = bestOf(listViable, (a, b) => compareViable(compiler, args, a, b));
+    if (bestList) return bestList.resolve();
+    if (listViable.length > 1) return ambiguous(compiler, info, row);
   }
   const viable = [...guideCandidates(compiler, info), ...constructors].flatMap((candidate) => {
     const deduced = tryCandidate(compiler, candidate, args);
@@ -71,17 +74,20 @@ export function deduceProgramClass(
   });
   const best = bestOf(viable, (a, b) => compareViable(compiler, args, a, b));
   if (best) return best.resolve();
-  if (viable.length > 1)
-    return compiler.error(
-      row,
-      `クラステンプレート ${info.name} のテンプレート引数を推論できる候補が複数あり、どれを使うのか決まりません。`
-    );
+  if (viable.length > 1) return ambiguous(compiler, info, row);
   const aggregate = constructors.length === 0 ? aggregateCandidate(compiler, info) : undefined;
   const deduced = aggregate && tryCandidate(compiler, aggregate, args);
   if (deduced) return deduced.resolve();
   return compiler.error(
     row,
     `クラステンプレート ${info.name} のテンプレート引数を、初期値（${args.map((arg) => (arg.braced ? '{...}' : typeName(arg.type))).join(', ')}）から推論できません。`
+  );
+}
+
+function ambiguous(compiler: Compiler, info: ClassTemplateInfo, row: number): never {
+  return compiler.error(
+    row,
+    `クラステンプレート ${info.name} のテンプレート引数を推論できる候補が複数あり、どれを使うのか決まりません。`
   );
 }
 
