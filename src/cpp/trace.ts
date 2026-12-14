@@ -405,13 +405,43 @@ function readLocation(pointer: Ptr): Value {
   }
 }
 
-/** The non-synthetic fields along the primary-base chain, keeping the most-derived declaration of each name. */
+/** The non-synthetic fields along the primary-base chain that unambiguously own their unqualified name in `cls`. */
 function shownFields(cls: ClassInfo): FieldInfo[] {
-  const byName = new Map<string, FieldInfo>();
-  for (const field of cls.fields) {
-    if (!field.owner.isLibrarySource && !field.name.startsWith('\0')) byName.set(field.name, field);
+  return cls.fields.filter(
+    (field) => !field.owner.isLibrarySource && !field.name.startsWith('\0') && ownsUnqualifiedName(cls, field)
+  );
+}
+
+function ownsUnqualifiedName(cls: ClassInfo, field: FieldInfo): boolean {
+  const { name } = field;
+  for (let owner: ClassInfo | undefined = cls; owner && owner !== field.owner; owner = owner.base) {
+    const used = owner.usingMembers.get(name);
+    if (used?.kind === 'field' && used.field === field) return true;
+    if (declaresDirectMember(owner, name)) return false;
+    if (owner.secondaryBases.some((secondary) => hasAnyMemberNamed(secondary.cls, name))) return false;
   }
-  return [...byName.values()];
+  return true;
+}
+
+function declaresDirectMember(cls: ClassInfo, name: string): boolean {
+  return (
+    cls.ownFields.some((f) => f.name === name) ||
+    cls.anonymousFields.some((f) => f.name === name) ||
+    cls.usingMembers.has(name) ||
+    cls.methods.has(name) ||
+    cls.staticFields.has(name) ||
+    cls.constants.has(name) ||
+    cls.memberTypes.has(name) ||
+    cls.memberTemplates.has(name)
+  );
+}
+
+function hasAnyMemberNamed(cls: ClassInfo, name: string): boolean {
+  for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
+    if (declaresDirectMember(owner, name)) return true;
+    if (owner.secondaryBases.some((secondary) => hasAnyMemberNamed(secondary.cls, name))) return true;
+  }
+  return false;
 }
 
 function isShownAsChar(type: Type): boolean {
