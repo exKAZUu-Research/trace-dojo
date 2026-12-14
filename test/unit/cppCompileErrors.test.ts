@@ -2892,3 +2892,33 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '153467\n' });
 });
+
+test('moves the entries of ordered and unordered containers, leaving the source empty', () => {
+  const program = `#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+struct T { T() {} T(const T&) { std::cout << "copy "; } T(T&&) noexcept {} };
+struct Holder { std::map<int, int> m; };
+int main() {
+  std::map<int, int> m{{1, 1}}, n; n = std::move(m);
+  std::set<std::string> s{"a"}, t; t = std::move(s);
+  std::unordered_map<int, int> u{{1, 1}}, v; v = std::move(u);
+  std::unordered_set<int> w{1, 2}; auto x = std::move(w);
+  std::cout << m.size() << n.size() << s.size() << t.size() << u.size() << v.size() << w.size() << x.size() << '\\n';
+  std::map<int, T> traced; traced[1]; traced[2]; auto moved = std::move(traced);
+  std::map<int, std::unique_ptr<int>> owners; owners[5] = std::make_unique<int>(50);
+  auto taken = std::move(owners);
+  std::cout << *taken[5] << owners.size() << '\\n';
+  std::vector<Holder> hs; Holder h; h.m[1] = 2; hs.push_back(std::move(h));
+  std::cout << h.m.size() << hs[0].m.at(1) << '\\n';
+  std::map<int, int> target{{9, 9}}; std::map<int, int> src{{3, 4}}; target = std::move(src);
+  std::cout << target.size() << target.begin()->first << src.size() << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '01010102\n500\n02\n130\n' });
+});

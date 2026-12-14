@@ -301,7 +301,7 @@ export function constructElementFromRvalue(frame: Frame, type: Type, source: Val
     copyFunctionObject(moved, source as SequenceValue);
     return moved;
   }
-  if (construction.kind === 'library') return cls.operations?.move?.(source) ?? source;
+  if (construction.kind === 'library') return cls.operations?.move?.(source, undefined, frame) ?? source;
   if (construction.kind === 'array')
     return constructMovedArray(frame, construction.array, (source as SequenceValue).items);
   const destination = target instanceof CObject ? target : undefined;
@@ -505,7 +505,7 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   if (target instanceof StringValue && source instanceof StringValue) {
     target.moveFrom(source);
   } else if (cls.operations?.move) {
-    cls.operations.move(source, target);
+    cls.operations.move(source, target, frame);
   } else if (target instanceof SequenceValue && source instanceof SequenceValue && ownsMovableSequence(type)) {
     cls.operations?.destroy?.(frame, target);
     target.takeItems(source);

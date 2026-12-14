@@ -593,6 +593,14 @@ export class HashValue extends MapValue {
     return node.value;
   }
 
+  /** Takes another table's entries, leaving it empty, as moving a container does. */
+  takeFrom(frame: Frame, source: HashValue, destroy: ElementOperations['destroy']): void {
+    if (this === source) return;
+    destroyElements(frame, this.clear(frame), destroy);
+    this.copyStructure(frame, source, (value) => value);
+    source.clear(frame);
+  }
+
   copyStructure(
     frame: Frame,
     other: HashValue,
@@ -939,6 +947,11 @@ export function unorderedClass(
         (value, existing) => (existing ? assign(frame, existing.value, value) : copy(frame, value)),
         destroy
       );
+    },
+    move: (source, target, frame) => {
+      const to = (target as HashValue | undefined) ?? make();
+      to.takeFrom(frame, source as HashValue, ops().destroy);
+      return to;
     },
     destroy: (frame, value) =>
       destroyAll(

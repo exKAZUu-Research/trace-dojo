@@ -90,5 +90,5 @@ export interface ClassOperations {
    * Moves an object that a member-wise move would not move: into a new object, as the move constructor does, or into
    * an existing `target`, as the move assignment operator does.
    */
-  move?: (source: Value, target?: Value) => Value;
+  move?: (source: Value, target: Value | undefined, frame: Frame) => Value;
 }
