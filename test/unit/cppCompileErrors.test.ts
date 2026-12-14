@@ -2518,3 +2518,42 @@ test('reports ambiguous constructors of a class template whose arguments are ded
     ],
   });
 });
+
+test.each([
+  ['return std::integral<>;', 'コンセプト integral のテンプレート引数の数が違います。'],
+  ['return std::same_as<int>;', 'コンセプト same_as のテンプレート引数の数が違います。'],
+])('reports a wrong number of arguments to a standard concept: %s', (statement, message) => {
+  expect(executeProgram('cpp', `#include <concepts>\nint main() { ${statement} }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message }],
+  });
+});
+
+test.each([
+  ['struct A { int x; A& operator->() { return *this; } };', 'A'],
+  ['struct B; struct A { B operator->(); };\nstruct B { A operator->() { return A{}; } };\nB A::operator->() { return B{}; }', 'A'],
+])('reports an operator-> chain that returns to a class it left: %s', (classes, cls) => {
+  const program = `${classes}\nint main() { A a; return a->x; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: `operator-> の結果をたどると ${cls} に戻ってしまい、ポインタに行き着きません。` }],
+  });
+});
+
+test('rewrites a comparison to <=> only once', () => {
+  const program = `struct A { int v; A& operator<=>(int) { return *this; } };
+int main() { A a{1}; return a < 0; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+});
+
+test('reports a co_await outside a declaration initializer as unsupported', () => {
+  const program = `#include <coroutine>
+struct T { struct promise_type { T get_return_object() { return {}; } std::suspend_never initial_suspend() { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
+struct A { bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return 8; } };
+T f() { alignas(co_await A{}) int q = 1; }
+int main() { f(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
