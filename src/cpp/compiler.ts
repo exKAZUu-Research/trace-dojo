@@ -1365,27 +1365,46 @@ export class Compiler extends CoroutineCompiler {
     const row = fn.row;
     const operands = this.comparedSubobjects(cls, left, right, row);
     if (fn.name === 'operator==') {
-      const tests = operands.map(([a, b]) => this.condition(this.binary('==', a, b, row), row));
+      const tests = operands.map(([a, b]) =>
+        this.compareSubobject(
+          a,
+          b,
+          row,
+          true,
+          (ok) => !ok,
+          (x, y) => this.condition(this.binary('==', x, y, row), row)
+        )
+      );
       return (frame) => {
         frame.returnValue = Number(tests.every((test) => test(frame)));
       };
     }
     if (fn.name === 'operator<=>') {
-      const orders = operands.map(([a, b]) => this.threeWay(a, b, row));
       // The result is the weakest category of the members' comparisons.
       let weakest: OrderingName = 'strong_ordering';
-      for (const order of orders) {
-        const kind = order.type.kind === 'class' ? order.type.cls.library?.kind : undefined;
-        const rank = kind ? ORDERINGS.indexOf(kind as OrderingName) : -1;
-        if (rank < 0) this.error(row, `${cls.name} の <=> の比較結果が比較カテゴリ型ではありません。`);
-        if (rank > ORDERINGS.indexOf(weakest)) weakest = kind as OrderingName;
-      }
+      const runs = operands.map(([a, b]) =>
+        this.compareSubobject(
+          a,
+          b,
+          row,
+          0,
+          (value) => value !== 0,
+          (x, y) => {
+            const order = this.threeWay(x, y, row);
+            const kind = order.type.kind === 'class' ? order.type.cls.library?.kind : undefined;
+            const rank = kind ? ORDERINGS.indexOf(kind as OrderingName) : -1;
+            if (rank < 0) this.error(row, `${cls.name} の <=> の比較結果が比較カテゴリ型ではありません。`);
+            if (rank > ORDERINGS.indexOf(weakest)) weakest = kind as OrderingName;
+            const run = this.rvalue(order).run;
+            return (frame) => orderingNumber(run(frame) as Value);
+          }
+        )
+      );
       const result = this.library.ordering(weakest);
       if (hasAuto(fn.ret)) fn.ret = classType(result);
-      const runs = orders.map((order) => this.rvalue(order).run);
       return (frame) => {
         for (const run of runs) {
-          const value = orderingNumber(run(frame) as Value);
+          const value = run(frame);
           if (value !== 0) {
             frame.returnValue = new CObject(result, [value]);
             return;
@@ -1404,27 +1423,51 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
+  private compareSubobject<T>(
+    a: Expr,
+    b: Expr,
+    row: number,
+    neutral: T,
+    stops: (result: T) => boolean,
+    leaf: (x: Expr, y: Expr) => (frame: Frame) => T
+  ): (frame: Frame) => T {
+    if (a.type.kind !== 'array') return leaf(a, b);
+    const { slot } = this.context.declareLocal('\0cmp', INT, false);
+    const at: Expr = { type: INT, isLvalue: false, row, run: (frame) => (frame.slots[slot] as Box).get(0) };
+    const step = this.compareSubobject(
+      this.subscript(a, at, row),
+      this.subscript(b, at, row),
+      row,
+      neutral,
+      stops,
+      leaf
+    );
+    const length = a.type.length ?? 0;
+    return (frame) => {
+      const box = new Box(0, true);
+      frame.slots[slot] = box;
+      for (let i = 0; i < length; i++) {
+        frame.runtime.spend();
+        box.set(0, i);
+        const result = step(frame);
+        if (stops(result)) return result;
+      }
+      return neutral;
+    };
+  }
+
   /**
    * The pairs of subobjects a defaulted comparison compares, in order: each direct base with the base's own operators,
    * then each member, an array element by element (C++20 [class.compare.default]).
    */
   private comparedSubobjects(cls: ClassInfo, left: Expr, right: Expr, row: number): [Expr, Expr][] {
-    const pairs: [Expr, Expr][] = [];
     const bases = [...(cls.base ? [cls.base] : []), ...cls.secondaryBases.map((secondary) => secondary.cls)];
-    for (const base of bases) pairs.push([asBase(left, base), asBase(right, base)]);
-    const addElements = (a: Expr, b: Expr): void => {
-      if (a.type.kind !== 'array') {
-        pairs.push([a, b]);
-        return;
-      }
-      for (let index = 0; index < (a.type.length ?? 0); index++) {
-        const at = constantExpr(INT, index, row);
-        addElements(this.subscript(a, at, row), this.subscript(b, at, row));
-      }
-    };
-    for (const field of cls.ownFields)
-      if (!field.isBase) addElements(this.fieldAccess(left, field, row), this.fieldAccess(right, field, row));
-    return pairs;
+    return [
+      ...bases.map((base): [Expr, Expr] => [asBase(left, base), asBase(right, base)]),
+      ...cls.ownFields
+        .filter((field) => !field.isBase)
+        .map((field): [Expr, Expr] => [this.fieldAccess(left, field, row), this.fieldAccess(right, field, row)]),
+    ];
   }
 
   /** Rejects `= default` on a function that is no special member function (C++20 [dcl.fct.def.default]). */
