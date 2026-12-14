@@ -63,8 +63,15 @@ export interface AggregateFunction {
   maxArguments: number;
   /** Whether `f(*)` is allowed, as for `COUNT(*)`, which then counts rows. */
   acceptsStar?: boolean;
+  /** 1 for `MAX` and -1 for `MIN`, which take the value of one row, the row that `ungroupedColumns: 'any'` reads. */
+  extremum?: 1 | -1;
   resultKind?: ResultKind;
-  /** Starts an accumulation; the accumulator never sees rows whose arguments are null, except for `COUNT(*)`. */
+  /** Whether the accumulator also sees rows whose arguments are null, as PostgreSQL's `ARRAY_AGG` keeps them. */
+  keepsNulls?: boolean;
+  /**
+   * Starts an accumulation; unless `keepsNulls`, the accumulator never sees rows whose arguments are null, except for
+   * `COUNT(*)`.
+   */
   start: (context: FunctionContext) => Accumulator;
 }
 
@@ -186,6 +193,7 @@ function extremum(sign: 1 | -1): AggregateFunction {
     minArguments: 1,
     maxArguments: 1,
     resultKind: 'argument',
+    extremum: sign,
     start: (context) => {
       let best: SqlValue = null;
       return {

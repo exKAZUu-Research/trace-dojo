@@ -425,6 +425,9 @@ function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], 
     }
     return largest + 1n;
   }
+  if (autoIncrement?.next === 'sequence' || autoIncrement?.next === 'afterLargestKept') {
+    return run.database.nextCountedNumber(schema.key);
+  }
   const next = (run.database.lastNumber(schema.key) ?? 0n) + 1n;
   run.database.setLastNumber(schema.key, next);
   return next;
@@ -432,9 +435,14 @@ function nextNumber(run: RunContext, schema: TableSchema, rows: readonly Row[], 
 
 /** Lets a written number move on the numbers that follow, where the column counts on from the largest one. */
 function noteNumber(run: RunContext, schema: TableSchema, index: number, value: SqlValue): void {
-  if (schema.columns[index].autoIncrement?.next !== 'afterLargest' || typeof value !== 'bigint') return;
-  const last = run.database.lastNumber(schema.key);
-  if (last === undefined || value > last) run.database.setLastNumber(schema.key, value);
+  if (typeof value !== 'bigint') return;
+  const next = schema.columns[index].autoIncrement?.next;
+  if (next === 'afterLargestKept') {
+    run.database.noteCountedNumber(schema.key, value);
+  } else if (next === 'afterLargest') {
+    const last = run.database.lastNumber(schema.key);
+    if (last === undefined || value > last) run.database.setLastNumber(schema.key, value);
+  }
 }
 
 const DEFAULT = Symbol('DEFAULT');
@@ -616,13 +624,17 @@ function createTable(statement: CreateTableStatement, run: RunContext): void {
     return;
   }
   const schema: TableSchema = { name, key, columns: [], keys: [], checks: [], foreignKeys: [] };
-  for (const definition of statement.columns) addColumn(schema, definition, run);
+  const [tableKey, ...otherKeyColumns] =
+    statement.constraints.find((constraint) => constraint.kind === 'primaryKey')?.columns ?? [];
+  const soleKey = tableKey && otherKeyColumns.length === 0 ? keyOf(run.semantics, tableKey) : undefined;
+  for (const definition of statement.columns) addColumn(schema, definition, run, soleKey);
   for (const constraint of statement.constraints) addConstraint(schema, constraint, run);
   run.database.setTable({ schema, rows: [] });
 }
 
 // code-gauge-allow functionNcss -- One branch per column constraint, which a column definition may combine.
-function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunContext): void {
+/** Adds a column, where `tableKey` is the key of the column that the table's constraint makes the only primary key. */
+function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunContext, tableKey?: string): void {
   const { semantics } = run;
   const key = keyOf(semantics, definition.name);
   if (schema.columns.some((column) => column.key === key)) {
@@ -636,7 +648,10 @@ function addColumn(schema: TableSchema, definition: ColumnDefinition, run: RunCo
     type,
     notNull: false,
     default: undefined,
-    autoIncrement: semantics.autoIncrement(definition),
+    autoIncrement: semantics.autoIncrement(
+      definition,
+      key === tableKey || definition.constraints.some((constraint) => constraint.kind === 'primaryKey')
+    ),
   };
   schema.columns.push(column);
   for (const constraint of definition.constraints) {
