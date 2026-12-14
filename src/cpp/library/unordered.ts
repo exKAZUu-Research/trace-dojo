@@ -187,28 +187,31 @@ function hashOf(type: Type): KeyHash | undefined {
       frame.runtime.spend(Math.ceil(bytes.length / 64));
       return hashBytes(bytes);
     };
-  if (type.kind === 'pointer' && type.to.kind !== 'function') return pointerHasher();
+  if (type.kind === 'pointer' && type.to.kind !== 'function') return hashPointer;
   return undefined;
 }
 
-function pointerHasher(): KeyHash {
-  const allocations = new WeakMap<Store, bigint>();
-  let nextAllocation = 1n;
-  return (value) => {
-    const { store, index } = (value as Ptr).address;
-    let base = 0n;
-    if (store) {
-      base = allocations.get(store) ?? 0n;
-      if (base === 0n) {
-        base = nextAllocation++ << 32n;
-        allocations.set(store, base);
-      }
+const pointerAllocations = new WeakMap<Frame['runtime'], { allocations: WeakMap<Store, bigint>; next: bigint }>();
+
+function hashPointer(value: Value, frame: Frame): bigint {
+  const { store, index } = (value as Ptr).address;
+  let base = 0n;
+  if (store) {
+    let table = pointerAllocations.get(frame.runtime);
+    if (!table) {
+      table = { allocations: new WeakMap(), next: 1n };
+      pointerAllocations.set(frame.runtime, table);
     }
-    const address = base + BigInt(index * 8);
-    let bytes = '';
-    for (let offset = 0n; offset < 64n; offset += 8n) bytes += String.fromCodePoint(Number((address >> offset) & 255n));
-    return hashBytes(bytes);
-  };
+    base = table.allocations.get(store) ?? 0n;
+    if (base === 0n) {
+      base = table.next++ << 32n;
+      table.allocations.set(store, base);
+    }
+  }
+  const address = base + BigInt(index * 8);
+  let bytes = '';
+  for (let offset = 0n; offset < 64n; offset += 8n) bytes += String.fromCodePoint(Number((address >> offset) & 255n));
+  return hashBytes(bytes);
 }
 
 interface HashNode {
@@ -1120,38 +1123,9 @@ export function hashFunctions(): Map<string, FunctionInfo[]> {
       '__builtin_hash_pointer',
       [
         native('__builtin_hash_pointer', [pointerTo(withConst(VOID))], SIZE_T, ([pointer], { frame }) =>
-          hashPointer(frame, pointer as Ptr)
+          hashPointer(pointer as Ptr, frame)
         ),
       ],
     ],
   ]);
-}
-
-/** The objects of each run in the order their addresses were first hashed, which stands for their addresses. */
-const hashedObjects = new WeakMap<Frame['runtime'], Map<Store, number>>();
-
-/**
- * Hashes a pointer as libc++ hashes its address bytes. The interpreter has no addresses, so each object gets the
- * number of objects hashed before it, which keeps a run deterministic though the order of buckets differs from clang's.
- */
-function hashPointer(frame: Frame, pointer: Ptr): bigint {
-  if (pointer.isNull) return hashBytes('\0'.repeat(8));
-  let objects = hashedObjects.get(frame.runtime);
-  if (!objects) {
-    objects = new Map();
-    hashedObjects.set(frame.runtime, objects);
-  }
-  const store = pointer.store as Store;
-  let id = objects.get(store);
-  if (id === undefined) {
-    id = objects.size + 1;
-    objects.set(store, id);
-  }
-  let address = (BigInt(id) << 24n) | BigInt(pointer.index);
-  let bytes = '';
-  for (let byte = 0; byte < 8; byte++) {
-    bytes += String.fromCodePoint(Number(address & 0xffn));
-    address >>= 8n;
-  }
-  return hashBytes(bytes);
 }
