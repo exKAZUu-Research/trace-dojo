@@ -2629,11 +2629,17 @@ test.each(['int&', 'int', 'std::string'])('reports a defaulted <=> returning %s 
   });
 });
 
-test('reports an #if condition nested deeper than the host stack allows instead of crashing', () => {
-  expect(executeProgram('cpp', `#if ${'!'.repeat(100_000)}1\n#endif\nint main() {}`)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [
-      { row: 0, message: '#if の条件の式を、ここまで深く入れ子にすることは、この採点環境では使えません。' },
-    ],
-  });
-});
+test.each([
+  [`#if ${'!'.repeat(100_000)}1\n#endif\nint main() {}`, 0],
+  [`#define F(x) x\nint main() { int a = ${'F('.repeat(12_000)}1${')'.repeat(12_000)}; }`, 1],
+])(
+  'reports macros or an #if condition nested deeper than the host stack allows instead of crashing',
+  (program, row) => {
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [
+        { row, message: 'マクロや #if の条件を、ここまで深く入れ子にすることは、この採点環境では使えません。' },
+      ],
+    });
+  }
+);

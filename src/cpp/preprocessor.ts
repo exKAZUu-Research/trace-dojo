@@ -109,7 +109,15 @@ const SPACED_SPLICE = /\\[ \t]+\r?$/m;
  */
 export function preprocessCpp(source: string): string {
   if (!DIRECTIVE.test(source) && !PREDEFINED.test(source) && !SPACED_SPLICE.test(source)) return source;
-  return new Preprocessor().run(source);
+  const preprocessor = new Preprocessor();
+  try {
+    return preprocessor.run(source);
+  } catch (error) {
+    // How deep macros and #if conditions may nest depends on the host's stack, as it does for compilation.
+    if (isHostStackOverflow(error))
+      unsupported(preprocessor.row, 'マクロや #if の条件を、ここまで深く入れ子にすること');
+    throw error;
+  }
 }
 
 class Preprocessor {
@@ -120,7 +128,7 @@ class Preprocessor {
   private lineOffset = 0;
   /** The string literal `__FILE__` expands to, which `#line` may change. */
   private fileName = `"${FILE_NAME}"`;
-  private row = 0;
+  row = 0;
   private programMacros = new Set<string>();
 
   constructor() {
@@ -318,13 +326,7 @@ class Preprocessor {
       row: this.row,
       space: token.space,
     }));
-    try {
-      return evaluatePreprocessorCondition(pp, this.row) !== 0n;
-    } catch (error) {
-      // How deep the condition may nest depends on the host's stack, as it does for compilation.
-      if (isHostStackOverflow(error)) unsupported(this.row, '#if の条件の式を、ここまで深く入れ子にすること');
-      throw error;
-    }
+    return evaluatePreprocessorCondition(pp, this.row) !== 0n;
   }
 
   private isDefined(name: string): boolean {
@@ -412,7 +414,7 @@ class Preprocessor {
       const hide = new Set([...(token.hide ?? []), token.text]);
       if (!macro.params) {
         const body = macro.body.map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space, hide }));
-        result.push(...this.rescanned(this.expand(body), tokens[index + 1], token.text));
+        for (const part of this.rescanned(this.expand(body), tokens[index + 1], token.text)) result.push(part);
         continue;
       }
       if (tokens[index + 1]?.text !== '(') {
@@ -426,7 +428,7 @@ class Preprocessor {
         space: at === 0 ? token.space : part.space,
         hide: new Set([...(part.hide ?? []), ...hide]),
       }));
-      result.push(...this.rescanned(this.expand(replaced), tokens[index + 1], token.text));
+      for (const part of this.rescanned(this.expand(replaced), tokens[index + 1], token.text)) result.push(part);
     }
     return result;
   }
@@ -495,7 +497,8 @@ class Preprocessor {
       }
       const arg = argumentOf(token);
       if (arg) {
-        result.push(...this.expand(arg).map((part, at) => ({ ...part, space: at === 0 ? token.space : part.space })));
+        for (const [at, part] of this.expand(arg).entries())
+          result.push({ ...part, space: at === 0 ? token.space : part.space });
         continue;
       }
       result.push(token);
