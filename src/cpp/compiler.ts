@@ -4888,10 +4888,10 @@ export class Compiler extends CoroutineCompiler {
       }
       if (first < 0 || last >= limit || first > last)
         return this.error(node.row, `配列の添字の指定 ${node.text.split('=')[0].trim()} が範囲を超えています。`);
-      // An unsized array has no limit, and an array of more elements than a program may allocate never runs.
-      let elements = last + 1;
-      for (let inner = element; inner.kind === 'array'; inner = inner.of) elements *= inner.length ?? 1;
-      if (elements > LIMITS.maxSlots) return this.error(node.row, '配列の大きさが大きすぎます。');
+      // An unsized array has no limit, and an array of more values than a program may allocate never runs: each
+      // element holds at least one value for every 8 bytes, the size of the largest scalar.
+      const values = (last + 1) * Math.max(1, Math.ceil(sizeOf(element) / 8));
+      if (values > LIMITS.maxSlots) return this.error(node.row, '配列の大きさが大きすぎます。');
       for (let index = first; index <= last; index++) {
         slots[index] = this.takeClauses(element, { nodes: [value], next: 0, compiled: clauses.compiled }, row);
       }
