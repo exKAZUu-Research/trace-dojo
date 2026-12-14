@@ -498,6 +498,8 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   private localDeclarator(base: Type, declarator: Syntax, declaration: Syntax): LocalDeclaration {
     const structured = structuredBinding(declarator, `\0binding ${declarator.start}`);
+    if (!structured && hasStructuredBinding(declarator))
+      return this.unsupported(declarator.row, '丸括弧で初期化する構造化束縛');
     if (structured) {
       // `auto [a, b] = e;` declares a hidden variable and names its elements (C++20 [dcl.struct.bind]).
       if (!hasAuto(base)) return this.error(declarator.row, '構造化束縛の型には auto を書いてください。');
@@ -2351,6 +2353,14 @@ function structuredBinding(
   if (!found) return undefined;
   const all = declarator.all.map((child) => (child === inner ? found.declarator : child));
   return { ...found, declarator: { ...declarator, all, children: all.filter((child) => child.isNamed) } };
+}
+
+function hasStructuredBinding(node: Syntax): boolean {
+  return (
+    node.type === 'structured_binding_declarator' ||
+    ((node.type === 'function_declarator' || node.type === 'reference_declarator') &&
+      node.children.some(hasStructuredBinding))
+  );
 }
 
 function isSpecifier(child: Syntax): boolean {
