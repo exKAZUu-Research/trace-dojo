@@ -44,8 +44,6 @@ public:
     return std::invoke(get(), std::forward<Args>(args)...);
   }
 };
-template <class T>
-reference_wrapper(T&) -> reference_wrapper<T>;
 
 template <class T>
 reference_wrapper<T> ref(T& target) noexcept {

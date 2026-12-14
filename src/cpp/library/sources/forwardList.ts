@@ -174,11 +174,6 @@ public:
   friend bool operator>=(const forward_list& a, const forward_list& b) { return !(a.__items < b.__items); }
 };
 template <class T>
-forward_list(std::initializer_list<T>) -> forward_list<T>;
-template <class It>
-  requires(!is_integral_v<It>)
-forward_list(It, It) -> forward_list<remove_cvref_t<decltype(*std::declval<It>())>>;
-template <class T>
 void swap(forward_list<T>& a, forward_list<T>& b) noexcept {
   a.swap(b);
 }

@@ -2839,6 +2839,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       if (operand.type === 'field_expression' && expr.memberType) return expr.memberType;
       if (expr.functions) {
         const [fn, ...others] = expr.functions.candidates;
+        if (!fn) return this.error(operand.row, `${expr.functions.name} は引数なしでは型を決められません。`);
         if (others.length > 0) return this.error(operand.row, `${expr.functions.name} はオーバーロードされています。`);
         if (fn.templatePattern)
           return this.unsupported(operand.row, `${FUNCTION_TEMPLATE_DECAY}（${expr.functions.name}）`);
@@ -3260,22 +3261,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private callThroughPointer(callee: Expr, type: Extract<Type, { kind: 'function' }>, args: Expr[], row: number): Expr {
     const signature: FunctionInfo = {
-      name: '(関数ポインタ)',
-      displayName: typeName(callee.type),
-      params: type.params.map((param) => ({ name: undefined, type: param, row })),
-      ret: type.ret,
-      isStatic: true,
-      isVirtual: false,
-      isConst: false,
-      isPure: false,
-      isConstructor: false,
-      isDestructor: false,
-      isOverride: false,
-      isFinal: false,
-      access: 'public',
-      row,
-      isAtomic: false,
-      isDefined: true,
+      ...this.pointerSignature(type, typeName(callee.type), row),
       isVariadic: type.isVariadic,
     };
     const resolved = this.resolve(`関数ポインタ（${typeName(callee.type)}）`, [signature], args, undefined, row);

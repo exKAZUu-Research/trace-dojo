@@ -64,8 +64,8 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
     case 'function_definition':
     case 'declaration':
     case 'field_declaration': {
-      if (isFunctionDeclaration(inner) && rejectDeductionGuide(compiler, inner)) return;
       if (isFunctionDeclaration(inner)) {
+        rejectDeductionGuide(compiler, inner);
         declareFunctionTemplate(compiler, parameters, outer, inner, owner, access, constraint);
         return;
       }
@@ -222,21 +222,17 @@ function classTemplate(
   };
 }
 
-/**
- * Detects a deduction guide (`template <class T> Box(T) -> Box<T>;`): skips it in library source and rejects it as
- * unsupported in user code.
- */
-export function rejectDeductionGuide(compiler: Compiler, node: Syntax): boolean {
-  if (node.type !== 'declaration' || fieldOf(node, 'type')) return false;
+/** Rejects a deduction guide (`template <class T> Box(T) -> Box<T>;`) as unsupported. */
+export function rejectDeductionGuide(compiler: Compiler, node: Syntax): void {
+  if (node.type !== 'declaration' || fieldOf(node, 'type')) return;
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const name = declarator && fieldOf(declarator, 'declarator');
   const hasResult = declarator?.children.some((child) => child.type === 'trailing_return_type');
-  if (!name || !hasResult || (name.type !== 'identifier' && name.type !== 'qualified_identifier')) return false;
+  if (!name || !hasResult || (name.type !== 'identifier' && name.type !== 'qualified_identifier')) return;
   const entity =
     name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text);
   const info = entity?.kind === 'template' ? entity.template.program : undefined;
-  if (info?.kind !== 'class') return false;
-  if (compiler.isLibraryCode) return true;
+  if (info?.kind !== 'class') return;
   compiler.unsupported(node.row, 'クラステンプレートの推論ガイド');
 }
 

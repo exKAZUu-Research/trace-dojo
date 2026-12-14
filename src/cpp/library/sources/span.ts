@@ -178,12 +178,5 @@ public:
     return span<T>(__data + offset, count == dynamic_extent ? __size - offset : count);
   }
 };
-
-template <class T, unsigned long N>
-span(T (&)[N]) -> span<T, N>;
-template <class R>
-span(R&&) -> span<remove_reference_t<decltype(*declval<R&>().data())>>;
-template <class It, class End>
-span(It, End) -> span<remove_reference_t<decltype(*declval<It&>())>>;
 `,
 };

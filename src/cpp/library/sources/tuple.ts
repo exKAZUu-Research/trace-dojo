@@ -225,11 +225,6 @@ public:
   constexpr const H& __first() const noexcept { return static_cast<const __leaf&>(*this).__head; }
 };
 
-template <class... T>
-tuple(T...) -> tuple<T...>;
-template <class A, class B>
-tuple(std::pair<A, B>) -> tuple<A, B>;
-
 template <class T>
 struct tuple_size;
 template <class T>

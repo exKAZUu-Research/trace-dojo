@@ -9,14 +9,17 @@ export interface VariadicArgument {
   type: Type;
 }
 
+class VariadicStore extends ArrayStore {}
+
 export function startVariadicArguments(frame: Frame): Ptr {
   const args = (frame.variadicArguments ?? []) as unknown as Value[];
-  return new Ptr(new ArrayStore([...args], CHAR), 0);
+  return new Ptr(new VariadicStore([...args], CHAR), 0);
 }
 
 export function remainingArguments(list: Ptr): unknown[] {
   const store = list.store;
-  if (!(store instanceof ArrayStore)) throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
+  if (!(store instanceof VariadicStore))
+    throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
   return store.values.slice(list.index);
 }
 
@@ -26,7 +29,8 @@ export function remainingArguments(list: Ptr): unknown[] {
  */
 export function nextVariadicArgument(list: Ptr, type: Type): { value: Value; next: Ptr } {
   const store = list.store;
-  if (!(store instanceof ArrayStore)) throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
+  if (!(store instanceof VariadicStore))
+    throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
   const argument = store.values[list.index] as unknown as VariadicArgument | undefined;
   if (!argument) throw new CppRuntimeError('custom', 'va_arg で、渡された数より多くの可変長引数を取り出しました。');
   if (!passesAs(argument.type, type))

@@ -478,12 +478,11 @@ constexpr std::pair<O1, O2> partition_copy(I first, I last, O1 out_true, O2 out_
 
 template <class I, class P>
 constexpr I partition_point(I first, I last, P pred) {
-  long length = 0;
-  for (I it = first; it != last; ++it) ++length;
+  long length = std::distance(first, last);
   while (length > 0) {
     long half = length / 2;
     I middle = first;
-    for (long i = 0; i < half; ++i) ++middle;
+    std::advance(middle, half);
     if (pred(*middle)) {
       first = ++middle;
       length -= half + 1;

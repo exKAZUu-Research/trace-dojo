@@ -3775,7 +3775,7 @@ export class Compiler extends CoroutineCompiler {
   // Global variables ------------------------------------------------------------------------------------------------
 
   private globalDeclaration(node: Syntax): void {
-    if (rejectDeductionGuide(this, node)) return;
+    rejectDeductionGuide(this, node);
     const typeNode = fieldOf(node, 'type');
     const declarators = fieldsOf(node, 'declarator');
     if (declarators.length === 0) {

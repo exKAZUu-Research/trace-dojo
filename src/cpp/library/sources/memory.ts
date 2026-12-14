@@ -367,11 +367,6 @@ public:
 };
 
 template <class T>
-shared_ptr(weak_ptr<T>) -> shared_ptr<T>;
-template <class T, class D>
-shared_ptr(unique_ptr<T, D>) -> shared_ptr<T>;
-
-template <class T>
 class weak_ptr {
   T* __ptr = nullptr;
   __shared_count* __count = nullptr;
@@ -432,9 +427,6 @@ public:
   bool expired() const noexcept { return use_count() == 0; }
   shared_ptr<T> lock() const noexcept { return expired() ? shared_ptr<T>() : shared_ptr<T>(*this); }
 };
-
-template <class T>
-weak_ptr(shared_ptr<T>) -> weak_ptr<T>;
 
 template <class T>
 class enable_shared_from_this {

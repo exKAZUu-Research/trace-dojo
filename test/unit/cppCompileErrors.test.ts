@@ -3271,3 +3271,22 @@ int main() { bool ok = Squarable<int>; Math<int> m; (void)ok; (void)m; }`,
     diagnostics: [{ message }],
   });
 });
+
+test.each(['emplace_back', 'emplace'])('diagnoses decltype on unresolved %s without crashing', (member) => {
+  const program = `#include <vector>
+int main() { std::vector<int> v; using X = decltype(v.${member}); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['va_arg', '#include <cstdarg>\nint main() { char b[] = "abc"; va_list ap = b; return va_arg(ap, int); }'],
+  [
+    'vprintf',
+    '#include <cstdarg>\n#include <cstdio>\nint main() { char b[] = "abc"; va_list ap = b; return std::vprintf("%d", ap); }',
+  ],
+])('rejects a char array passed as va_list to %s instead of crashing', (_name, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'va_start していない va_list を使いました。',
+  });
+});

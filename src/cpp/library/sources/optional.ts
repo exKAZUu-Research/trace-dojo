@@ -198,9 +198,6 @@ private:
 };
 
 template <class T>
-optional(T) -> optional<T>;
-
-template <class T>
 optional<decay_t<T>> make_optional(T&& value) {
   return optional<decay_t<T>>(std::forward<T>(value));
 }

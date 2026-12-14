@@ -108,9 +108,6 @@ public:
 };
 
 template <class R, class... Args>
-function(R (*)(Args...)) -> function<R(Args...)>;
-
-template <class R, class... Args>
 bool operator==(const function<R(Args...)>& f, nullptr_t) noexcept { return !f; }
 template <class R, class... Args>
 bool operator!=(const function<R(Args...)>& f, nullptr_t) noexcept { return static_cast<bool>(f); }
