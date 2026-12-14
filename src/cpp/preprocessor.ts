@@ -118,6 +118,8 @@ class Preprocessor {
   private readonly budget = new ExecutionBudget();
   private readonly errors: SourceDiagnostic[] = [];
   private lineOffset = 0;
+  /** The string literal `__FILE__` expands to, which `#line` may change. */
+  private fileName = `"${FILE_NAME}"`;
   private row = 0;
   private programMacros = new Set<string>();
 
@@ -249,9 +251,11 @@ class Preprocessor {
         return false;
       }
       case 'line': {
-        const line = Number(/^\d+/.exec(rest)?.[0]);
+        const written = /^(\d+)(?:\s+("(?:[^"\\\n]|\\.)*"))?/.exec(rest);
+        const line = Number(written?.[1]);
         if (!Number.isFinite(line)) return this.fail('#line には行番号を書いてください。');
         this.lineOffset = line - (this.row + 2);
+        if (written?.[2]) this.fileName = written[2];
         return false;
       }
       default: {
@@ -437,7 +441,7 @@ class Preprocessor {
   private dynamic(token: Token): Token {
     if (token.text === '__LINE__')
       return { kind: 'number', text: String(this.row + 1 + this.lineOffset), space: token.space };
-    if (token.text === '__FILE__') return { kind: 'string', text: `"${FILE_NAME}"`, space: token.space };
+    if (token.text === '__FILE__') return { kind: 'string', text: this.fileName, space: token.space };
     return unsupported(this.row, `${token.text}（翻訳した日時）`);
   }
 
