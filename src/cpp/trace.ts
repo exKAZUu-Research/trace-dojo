@@ -78,7 +78,7 @@ class Snapshotter {
     if (!withContext) return variables;
     const self = aliveReceiver(frame);
     const owner = frame.fn?.owner;
-    if (self && owner) this.addReceiver(variables, self, owner, withReferences);
+    if (self && owner) this.addReceiver(variables, self, owner, withReferences, locals);
     const runtime = frame.runtime;
     for (const global of this.program.shownGlobals) {
       if (locals.has(global.name)) continue;
@@ -94,8 +94,14 @@ class Snapshotter {
     return variables;
   }
 
-  private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
-    if (owner.isLambda) return this.addCaptures(variables, self, owner, withReferences);
+  private addReceiver(
+    variables: TraceVariables,
+    self: CObject,
+    owner: ClassInfo,
+    withReferences: boolean,
+    locals?: ReadonlyMap<string, unknown>
+  ): void {
+    if (owner.isLambda) return this.addCaptures(variables, self, owner, withReferences, locals);
     for (const field of owner.fields) {
       if (field.owner.isLibrarySource) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
@@ -115,18 +121,24 @@ class Snapshotter {
    * A lambda's captures, shown as the variables they capture, which the lambda's own locals shadow, and the object a
    * captured `this` points to (or `*this` copies), shown as the enclosing member function shows its `this`.
    */
-  private addCaptures(variables: TraceVariables, closure: CObject, cls: ClassInfo, withReferences: boolean): void {
+  private addCaptures(
+    variables: TraceVariables,
+    closure: CObject,
+    cls: ClassInfo,
+    withReferences: boolean,
+    locals?: ReadonlyMap<string, unknown>
+  ): void {
     for (const field of cls.fields) {
       const value = closure.values[field.index];
       if (field.name === THIS_CAPTURE) {
         const objectType = field.type.kind === 'pointer' ? field.type.to : field.type;
         const object = field.type.kind === 'pointer' && value instanceof Ptr ? readLocation(value) : value;
         if (object instanceof CObject && objectType.kind === 'class')
-          this.addReceiver(variables, object, objectType.cls, withReferences);
+          this.addReceiver(variables, object, objectType.cls, withReferences, locals);
         continue;
       }
       const name = shownFieldName(field.name);
-      if (name === undefined || name in variables.vars || name in variables.referenceVars) continue;
+      if (name === undefined || locals?.has(name)) continue;
       if (field.type.kind === 'reference')
         this.addVariable(
           variables,
