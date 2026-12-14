@@ -709,7 +709,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
   }
 
   callConversion(expr: Expr, fn: FunctionInfo): Expr {
-    this.checkDefined(fn, expr.row);
+    // A conversion is never named with its class, so a pure one is always called virtually.
+    if (!fn.isPure) this.checkDefined(fn, expr.row);
     return this.callExpr({ fn, conversions: [] }, [], expr, expr.row);
   }
 

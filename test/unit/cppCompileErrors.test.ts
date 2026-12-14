@@ -2805,3 +2805,23 @@ test('reports an iterator class the program writes as unsupported for a native a
     ],
   });
 });
+
+test('converts through a pure virtual conversion function that a derived class overrides', () => {
+  const program = `#include <iostream>
+struct A { virtual operator int() const = 0; virtual explicit operator bool() const = 0; };
+struct B : A {
+  operator int() const override { return 7; }
+  explicit operator bool() const override { return true; }
+};
+int main() {
+  B b;
+  const A& a = b;
+  int v = a;
+  if (a) std::cout << v;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '7' });
+  expect(executeProgram('cpp', 'struct A { operator int() const; }; int main() { A a; int v = a; }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: '関数 A::operator int は宣言だけで、定義（本体）がありません。' }],
+  });
+});
