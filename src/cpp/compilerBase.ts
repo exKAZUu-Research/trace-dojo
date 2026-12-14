@@ -401,7 +401,6 @@ export abstract class CompilerBase {
     return ['value_type', 'difference_type'].every((name) => this.inheritedMember(cls, name, true) !== undefined);
   }
 
-  /** A member of a class or of its bases, a class's own name naming the class (C++20 [class.member.lookup]). */
   /** Whether a name may denote a member of a class that a use needs `this` for: a field or a non-static function. */
   namesObjectMember(cls: ClassInfo, name: string): boolean {
     const member = this.inheritedMember(cls, name, false);
@@ -409,6 +408,7 @@ export abstract class CompilerBase {
     return member?.kind === 'functions' && member.functions.some((fn) => fn.owner !== undefined && !fn.isStatic);
   }
 
+  /** A member of a class or of its bases, a class's own name naming the class (C++20 [class.member.lookup]). */
   private inheritedMember(cls: ClassInfo, name: string, typeOnly: boolean): Entity | undefined {
     return this.lookupMember(cls, name, (current) => {
       const member =
