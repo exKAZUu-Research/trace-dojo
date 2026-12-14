@@ -321,9 +321,14 @@ export function sequenceClass(library: Library, kind: SequenceKind, element: Typ
             cls,
             range.params,
             ([first, last], { frame }) => {
-              const source = range.read(frame, first, last);
-              reserve(frame, source.length);
-              return editor.constructRange(frame, make([]), source);
+              const mark = frame.pending.length;
+              try {
+                const source = range.read(frame, first, last);
+                reserve(frame, source.length);
+                return editor.constructRange(frame, make([]), source);
+              } finally {
+                frame.pending.length = mark;
+              }
             },
             { uses: (row) => library.compiler.requireLibraryObjectUse(element, 'destroy', row) }
           );
@@ -462,7 +467,10 @@ function classIteratorRange(
     read: (frame, first, last) => {
       const { copy, destroy } = ops();
       const values = walk(frame, first, last) as Value[];
-      if (destroy) for (const object of values) frame.temporaries.push({ object, destroy });
+      for (const object of values) {
+        frame.pending.push(object);
+        if (destroy) frame.temporaries.push({ object, destroy });
+      }
       return storedSource(values, copy);
     },
   };
@@ -741,11 +749,16 @@ function sequenceMethods(
       [types.constIterator, ...range.params],
       types.iterator,
       (self, [at, first, last], frame) => {
-        const index = positionOf(self, at);
-        const source = range.read(frame, first, last, self);
-        reserve(frame, source.length);
-        editor.insertRange(frame, self, index, source, range.isForwardOnly);
-        return self.iteratorLocation(index);
+        const mark = frame.pending.length;
+        try {
+          const index = positionOf(self, at);
+          const source = range.read(frame, first, last, self);
+          reserve(frame, source.length);
+          editor.insertRange(frame, self, index, source, range.isForwardOnly);
+          return self.iteratorLocation(index);
+        } finally {
+          frame.pending.length = mark;
+        }
       }
     );
   });
@@ -793,8 +806,13 @@ function sequenceMethods(
     const range = args.length === 2 ? iteratorRange(library.compiler, args, element, ops, 'assign') : undefined;
     if (!range) return;
     return instance('assign', range.params, VOID, (self, [first, last], frame) => {
-      const source = range.read(frame, first, last, self);
-      editor.assignRange(frame, self, source, 'member');
+      const mark = frame.pending.length;
+      try {
+        const source = range.read(frame, first, last, self);
+        editor.assignRange(frame, self, source, 'member');
+      } finally {
+        frame.pending.length = mark;
+      }
     });
   });
   if (kind === 'list') listMethods(library, cls, element, method, editor);
