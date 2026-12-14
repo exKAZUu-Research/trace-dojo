@@ -3614,10 +3614,6 @@ export class Compiler extends CoroutineCompiler {
     return constantExpr(BOOL, satisfiesConcept(this, concept, args, node.row) ? 1 : 0, node.row);
   }
 
-  inTemplateOf<T>(template: ProgramTemplate, bindings: TemplateBindings, run: () => T): T {
-    return this.inTemplate(template, bindings, run);
-  }
-
   withParameterNames<T>(list: Syntax | undefined, run: () => T): T {
     let result: T | undefined;
     this.withNames((declare) => {

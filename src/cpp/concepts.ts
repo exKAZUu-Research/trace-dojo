@@ -163,7 +163,7 @@ export function satisfiesConcept(
     if (!argument) return compiler.error(row, `コンセプト ${concept.name} のテンプレート引数が足りません。`);
     bindings.bind(parameter, argument);
   }
-  return compiler.inTemplateOf(concept, bindings, () => evaluateConstraint(compiler, concept.node as Syntax));
+  return compiler.inTemplate(concept, bindings, () => evaluateConstraint(compiler, concept.node as Syntax));
 }
 
 /** The concept a type constraint names with the arguments after the first (`std::convertible_to<int>`). */
