@@ -320,8 +320,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       case 'initializer_list': {
         return this.error(node.row, '{...} は、この場所では値として使えません。');
       }
-      case 'throw_statement': {
-        return this.error(node.row, 'throw を式の中に書くことは、この採点環境ではできません。');
+      case 'throw_statement':
+      case 'throw_expression': {
+        return this.unsupported(node.row, '式の中の throw（条件演算子の後ろなどの throw）');
       }
       case 'co_await_expression': {
         // The coroutine compiler lowers every co_await in a position it supports before this compiles it.
