@@ -147,7 +147,7 @@ function convert(
     case 'p': {
       const arg = take();
       if (arg.type.kind !== 'pointer' && arg.type.kind !== 'nullptr') throw new CppRuntimeError('formatArgumentType');
-      if (arg.type.kind === 'pointer' && arg.type.to.kind === 'function')
+      if ((arg.type.kind === 'pointer' && arg.type.to.kind === 'function') || !(arg.value instanceof Ptr))
         throw new CppRuntimeError('custom', unsupportedMessage('関数ポインタの %p 出力'));
       return pointerText(arg.value as Ptr);
     }

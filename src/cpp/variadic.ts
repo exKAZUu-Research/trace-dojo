@@ -1,6 +1,6 @@
 import { CppRuntimeError } from './errors';
 import type { Frame } from './runtime';
-import { sizeOf, type Type, typeName } from './types';
+import { sameType, sizeOf, type Type, typeName, unqualified } from './types';
 import { Ptr, Store, type Value } from './values';
 
 /** An argument of the `...` of a C variadic function, with its type after the default argument promotions. */
@@ -54,5 +54,9 @@ function variadicStore(list: Ptr): VariadicStore {
 function passesAs(passed: Type, read: Type): boolean {
   if (passed.kind === 'int' && read.kind === 'int') return sizeOf(passed) === sizeOf(read);
   if (passed.kind === 'float' && read.kind === 'float') return passed.name === read.name;
-  return (passed.kind === 'pointer' || passed.kind === 'nullptr') && read.kind === 'pointer';
+  if (read.kind !== 'pointer') return false;
+  if (passed.kind === 'nullptr') return true;
+  if (passed.kind !== 'pointer') return false;
+  if (passed.to.kind === 'function' || read.to.kind === 'function') return sameType(passed.to, read.to, false);
+  return read.to.kind === 'void' || sameType(unqualified(passed.to), unqualified(read.to));
 }
