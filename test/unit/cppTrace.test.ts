@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
@@ -2343,3 +2345,17 @@ int main() { ${body} }`;
   const execution = executeProgram('cpp', program);
   expect(execution).toMatchObject({ kind: 'executed', uncaughtException: expect.stringContaining(message) });
 });
+
+test.each(['coroutineTasks.cpp', 'coroutineNestedResumeTemporaries.cpp'])(
+  'traces %s, whose coroutines end while their awaiters are on the stack, as it runs',
+  (name) => {
+    const program = readFileSync(`test/fixtures/cppParity/${name}`, 'utf8');
+    const trace = traceProgram('cpp', program, program);
+    const execution = executeProgram('cpp', program);
+    expect(execution.kind).toBe('executed');
+    expect(trace).toMatchObject({
+      uncaughtException: undefined,
+      stdout: execution.kind === 'executed' ? execution.stdout : '',
+    });
+  }
+);

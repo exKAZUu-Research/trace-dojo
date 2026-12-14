@@ -76,7 +76,7 @@ class Snapshotter {
       this.addVariable(variables, name, value, type.kind === 'reference' ? type.to : type, withReferences);
     }
     if (!withContext) return variables;
-    const self = frame.thisObject;
+    const self = aliveReceiver(frame);
     const owner = frame.fn?.owner;
     if (self && owner) this.addReceiver(variables, self, owner, withReferences);
     const runtime = frame.runtime;
@@ -507,3 +507,16 @@ function shortestFloat(value: number): number {
 }
 
 export type { Store };
+
+/**
+ * The object a member function runs on, undefined when its lifetime has ended: a frame may stay on the stack after
+ * that, as `await_suspend` does when resuming a continuation destroys its coroutine, as long as it reads no member.
+ */
+function aliveReceiver(frame: Frame): CObject | undefined {
+  try {
+    return frame.thisObject;
+  } catch (error) {
+    if (error instanceof CppRuntimeError) return undefined;
+    throw error;
+  }
+}
