@@ -2625,3 +2625,13 @@ test.each([
   const execution = executeProgram('cpp', program);
   expect(execution).toMatchObject({ kind: 'executed', uncaughtException: expect.stringContaining(message) });
 });
+
+test.each(['int&', 'int', 'std::string'])('reports a defaulted <=> returning %s instead of crashing', (type) => {
+  const program = `#include <compare>\n#include <string>\nstruct P { int x; ${type} operator<=>(const P&) const = default; };\nint main() { P a{1}, b{2}; return a < b; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      { row: 2, message: 'デフォルトの operator<=> の戻り値の型は auto か std::strong_ordering などにしてください。' },
+    ],
+  });
+});

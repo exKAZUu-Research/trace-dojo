@@ -1362,9 +1362,19 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private defineDefaultedComparison(cls: ClassInfo, fn: FunctionInfo): void {
-    // C++20 [class.compare.default]p1: a defaulted comparison other than <=> returns bool.
-    if (fn.name !== 'operator<=>' && !(fn.ret.kind === 'int' && fn.ret.name === 'bool'))
+    // C++20 [class.compare.default]p1, [class.spaceship]p2: a defaulted <=> returns auto or a comparison category
+    // type, and the others return bool.
+    const { ret } = fn;
+    if (fn.name === 'operator<=>') {
+      const category = ret.kind === 'class' ? ret.cls.library?.kind : undefined;
+      if (!hasAuto(ret) && !ORDERINGS.includes(category as OrderingName))
+        return this.error(
+          fn.row,
+          'デフォルトの operator<=> の戻り値の型は auto か std::strong_ordering などにしてください。'
+        );
+    } else if (!(ret.kind === 'int' && ret.name === 'bool')) {
       return this.error(fn.row, `デフォルトの ${fn.name} の戻り値の型は bool にしてください。`);
+    }
     const context = new FunctionContext(fn, fn.owner, fn.ret);
     const saved = this.context;
     this.context = context;
