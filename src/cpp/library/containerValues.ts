@@ -18,10 +18,12 @@ export function sequenceAddress(pointer: Ptr): { store: SequenceValue; index: nu
 class NodePosition extends Ptr {
   private cell?: Ptr;
   private dequeCell?: Ptr;
+  valid = true;
 
   constructor(
     public owner: Store,
-    public position: number | undefined
+    public position: number | undefined,
+    public table?: NodePositions
   ) {
     super(undefined, 0);
   }
@@ -31,8 +33,13 @@ class NodePosition extends Ptr {
   }
 
   override get index(): number {
-    if (this.position === -1) throw new CppRuntimeError('invalidIterator');
-    return this.position ?? this.owner.length;
+    if (!this.valid) throw new CppRuntimeError('invalidIterator');
+    return this.position === undefined ? this.owner.length : this.position + (this.table?.offset ?? 0);
+  }
+
+  invalidate(): void {
+    this.valid = false;
+    this.table = undefined;
   }
 
   cellLocation(type: Type): Ptr {
@@ -273,64 +280,70 @@ function dequeBlockElements(elementSize: number): number {
 
 /** Associates a node's address with its current position in a container's traversal order. */
 export class NodePositions {
-  private positions: (NodePosition | undefined)[] = [];
-  private sparse: Map<number, NodePosition> | undefined = new Map();
+  private nodes: NodePosition[] = [];
+  offset = 0;
   private end: NodePosition;
 
   constructor(private readonly owner: Store) {
     this.end = new NodePosition(owner, undefined);
   }
 
-  private dense(): (NodePosition | undefined)[] {
-    if (this.sparse) {
-      for (const [index, node] of this.sparse) this.positions[index] = node;
-      this.sparse = undefined;
+  private indexOf(pos: number): number {
+    return (this.nodes[pos].position as number) + this.offset;
+  }
+
+  private lowerBound(index: number): number {
+    const count = this.nodes.length;
+    if (count === 0) return 0;
+    const target = index - this.offset;
+    if (target <= (this.nodes[0].position as number)) return 0;
+    if (target > (this.nodes[count - 1].position as number)) return count;
+    let low = 0;
+    let high = count;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if ((this.nodes[mid].position as number) < target) low = mid + 1;
+      else high = mid;
     }
-    return this.positions;
+    return low;
   }
 
   private takeAt(index: number): NodePosition | undefined {
-    const node = this.sparse ? this.sparse.get(index) : this.positions[index];
-    if (!node) return;
-    if (this.sparse) this.sparse.delete(index);
-    else this.positions[index] = undefined;
+    const pos = this.lowerBound(index);
+    if (pos >= this.nodes.length || this.indexOf(pos) !== index) return;
+    const [node] = this.nodes.splice(pos, 1);
+    node.table = undefined;
     return node;
-  }
-
-  private put(index: number, node: NodePosition): void {
-    if (!this.sparse && index > Math.max(64, this.positions.length * 4)) {
-      this.sparse = new Map();
-      for (const [i, item] of this.positions.entries()) if (item) this.sparse.set(i, item);
-      this.positions = [];
-    }
-    if (!this.sparse) this.positions[index] = node;
-    else if (this.sparse.set(index, node).size > 32 && (this.sparse.size & 31) === 1) {
-      let max = 0;
-      for (const key of this.sparse.keys()) if (key > max) max = key;
-      if (max < this.sparse.size * 4) this.dense();
-    }
   }
 
   at(index: number): NodePosition {
     if (index === this.owner.length) return this.end;
     if (index < 0 || index > this.owner.length) throw new CppRuntimeError('invalidIterator');
-    let node = this.sparse ? this.sparse.get(index) : this.positions[index];
-    if (!node) this.put(index, (node = new NodePosition(this.owner, index)));
+    const pos = this.lowerBound(index);
+    if (pos < this.nodes.length && this.indexOf(pos) === index) return this.nodes[pos];
+    const node = new NodePosition(this.owner, index - this.offset, this);
+    if (pos === this.nodes.length) this.nodes.push(node);
+    else this.nodes.splice(pos, 0, node);
     return node;
   }
 
   invalidateEnd(): void {
-    this.end.position = -1;
+    this.end.invalidate();
     this.end = new NodePosition(this.owner, undefined);
   }
 
   invalidate(index: number): void {
-    const node = this.takeAt(index);
-    if (node) node.position = -1;
+    this.takeAt(index)?.invalidate();
   }
 
   install(node: NodePosition): void {
-    this.put(node.index, node);
+    const logical = node.index;
+    node.position = logical - this.offset;
+    node.table = this;
+    const pos = this.lowerBound(logical);
+    if (pos < this.nodes.length && this.indexOf(pos) === logical) this.nodes[pos] = node;
+    else if (pos === this.nodes.length) this.nodes.push(node);
+    else this.nodes.splice(pos, 0, node);
   }
 
   detach(index: number, value: Value): NodePosition | undefined {
@@ -339,83 +352,108 @@ export class NodePositions {
   }
 
   transferTo(destination: NodePositions, from: number, count: number): void {
-    const start = destination.owner.length;
-    for (let offset = 0; offset < count; offset++) {
-      const node = this.takeAt(from + offset);
-      if (node) destination.install(Object.assign(node, { owner: destination.owner, position: start + offset }));
+    if (this.nodes.length === 0 || count === 0) return;
+    const start = this.lowerBound(from);
+    const end = this.lowerBound(from + count);
+    if (start === end) return;
+    const destStart = destination.owner.length;
+    for (const node of this.nodes.splice(start, end - start)) {
+      const logical = (node.position as number) + this.offset;
+      node.table = undefined;
+      node.owner = destination.owner;
+      node.position = destStart + (logical - from);
+      destination.install(node);
     }
   }
 
   moveBefore(first: number, last: number, destination: number): void {
-    const moved: NodePosition[] = [];
-    for (let index = destination; index < last; index++) {
-      const node = this.takeAt(index);
-      if (!node) continue;
-      node.position = index < first ? index + last - first : destination + index - first;
-      moved.push(node);
+    if (this.nodes.length === 0) return;
+    const start = this.lowerBound(destination);
+    const end = this.lowerBound(last);
+    if (start === end) return;
+    const slice = this.nodes.slice(start, end);
+    const shiftRight = last - first;
+    const shiftLeft = first - destination;
+    let split = slice.length;
+    for (let i = 0; i < slice.length; i++) {
+      const node = slice[i];
+      if ((node.position as number) + this.offset < first) {
+        (node.position as number) += shiftRight;
+      } else {
+        if (split === slice.length) split = i;
+        (node.position as number) -= shiftLeft;
+      }
     }
-    for (const node of moved) this.install(node);
+    if (split > 0 && split < slice.length) {
+      let write = start;
+      for (let i = split; i < slice.length; i++) this.nodes[write++] = slice[i];
+      for (let i = 0; i < split; i++) this.nodes[write++] = slice[i];
+    }
   }
 
   invalidateFrom(index: number, until = Infinity): void {
-    for (let i = Math.max(index, 0); i < Math.min(until, this.dense().length); i++) this.invalidate(i);
+    if (this.nodes.length === 0) return;
+    const start = this.lowerBound(Math.max(index, 0));
+    const end = until === Infinity ? this.nodes.length : this.lowerBound(until);
+    if (start === end) return;
+    for (const node of this.nodes.splice(start, end - start)) node.invalidate();
   }
 
   splice(from: number, remove: number, insert: number): void {
-    if (this.sparse) {
-      const next = new Map<number, NodePosition>();
-      for (const [index, node] of this.sparse) {
-        if (index < from) next.set(index, node);
-        else if (index < from + remove) node.position = -1;
-        else next.set((node.position = index + insert - remove), node);
-      }
-      this.sparse = next;
+    if (this.nodes.length === 0) return;
+    const delta = insert - remove;
+    const start = this.lowerBound(from);
+    const end = remove > 0 ? this.lowerBound(from + remove) : start;
+    if (end > start) for (const node of this.nodes.splice(start, end - start)) node.invalidate();
+    if (this.nodes.length === 0) {
+      this.offset = 0;
       return;
     }
-    if (from >= this.positions.length) return;
-    for (const node of this.positions.splice(from, remove)) if (node) node.position = -1;
-    if (insert > 0) {
-      // oxlint-disable-next-line unicorn/prefer-spread -- Concatenation avoids spreading a large insertion as arguments.
-      this.positions = this.positions
-        .slice(0, from)
-        .concat(Array.from<undefined>({ length: insert }), this.positions.slice(from));
+    if (delta === 0) return;
+    if (start === 0) {
+      this.offset += delta;
+      return;
     }
-    if (remove !== insert)
-      for (let i = from + insert; i < this.positions.length; i++)
-        if (this.positions[i]) (this.positions[i] as NodePosition).position = i;
+    for (let i = start; i < this.nodes.length; i++) (this.nodes[i].position as number) += delta;
   }
 
   reorder(order: IndexedValue[]): void {
-    const previous = this.sparse ?? this.positions;
-    this.positions = [];
-    this.sparse = this.sparse ? new Map() : undefined;
+    if (this.nodes.length === 0) return;
+    const previous = new Map<number, NodePosition>();
+    for (const node of this.nodes) previous.set((node.position as number) + this.offset, node);
+    this.nodes = [];
+    this.offset = 0;
     for (const [index, entry] of order.entries()) {
-      const node = previous instanceof Map ? previous.get(entry.index) : previous[entry.index];
+      const node = previous.get(entry.index);
       if (!node) continue;
       node.position = index;
-      this.install(node);
-      if (previous instanceof Map) previous.delete(entry.index);
-      else previous[entry.index] = undefined;
+      this.nodes.push(node);
+      previous.delete(entry.index);
     }
-    for (const discarded of previous instanceof Map ? previous.values() : previous)
-      if (discarded) discarded.position = -1;
+    for (const discarded of previous.values()) discarded.invalidate();
   }
 
   take(other: NodePositions): void {
-    for (const node of this.sparse?.values() ?? this.positions) if (node) node.position = -1;
-    this.positions = other.positions;
-    this.sparse = other.sparse;
-    other.positions = [];
-    other.sparse = new Map();
-    for (const node of this.sparse?.values() ?? this.positions) if (node) node.owner = this.owner;
+    for (const node of this.nodes) node.invalidate();
+    this.nodes = other.nodes;
+    this.offset = other.offset;
+    other.nodes = [];
+    other.offset = 0;
+    for (const node of this.nodes) {
+      node.owner = this.owner;
+      node.table = this;
+    }
   }
 
   swap(other: NodePositions): void {
     if (this === other) return;
-    [this.positions, other.positions] = [other.positions, this.positions];
-    [this.sparse, other.sparse] = [other.sparse, this.sparse];
+    [this.nodes, other.nodes] = [other.nodes, this.nodes];
+    [this.offset, other.offset] = [other.offset, this.offset];
     for (const side of [this, other])
-      for (const node of side.sparse?.values() ?? side.positions) if (node) node.owner = side.owner;
+      for (const node of side.nodes) {
+        node.owner = side.owner;
+        node.table = side;
+      }
   }
 }
 
@@ -508,7 +546,7 @@ export class SequenceValue extends Store {
       this.nodes?.install(location);
       this.append(value);
     } catch (error) {
-      location.position = -1;
+      location.invalidate();
       throw error;
     } finally {
       this.constructingEnd = undefined;
