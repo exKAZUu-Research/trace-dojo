@@ -407,24 +407,17 @@ function readLocation(pointer: Ptr): Value {
 }
 
 function shownFields(cls: ClassInfo): FieldInfo[] {
-  return cls.fields.filter((f) => !f.owner.isLibrarySource && !f.name.startsWith('\0') && ownsName(cls, f));
-}
-
-function ownsName(cls: ClassInfo, field: FieldInfo): boolean {
-  for (let o: ClassInfo | undefined = cls; o && o !== field.owner; o = o.base) {
-    const used = o.usingMembers.get(field.name);
-    if (used?.kind === 'field' && used.field === field) return true;
-    const hides =
-      o.ownFields.some((f) => f.name === field.name) || o.anonymousFields.some((f) => f.name === field.name);
-    if (
-      hides ||
-      o.usingMembers.has(field.name) ||
-      o.methods.has(field.name) ||
-      o.secondaryBases.some((s) => hasMemberNamed(s.cls, field.name))
-    )
-      return false;
-  }
-  return true;
+  return cls.fields.filter((field) => {
+    if (field.owner.isLibrarySource || field.name.startsWith('\0')) return false;
+    for (let o: ClassInfo | undefined = cls; o && o !== field.owner; o = o.base) {
+      const used = o.usingMembers.get(field.name);
+      if (used?.kind === 'field' && used.field === field) return true;
+      if (o.usingMembers.has(field.name) || o.methods.has(field.name)) return false;
+      if ([...o.ownFields, ...o.anonymousFields].some((f) => f.name === field.name)) return false;
+      if (o.secondaryBases.some((s) => hasMemberNamed(s.cls, field.name))) return false;
+    }
+    return true;
+  });
 }
 
 function isShownAsChar(type: Type): boolean {
