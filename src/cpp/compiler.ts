@@ -3398,39 +3398,7 @@ export class Compiler extends CoroutineCompiler {
     const list = fieldOf(scope, 'arguments') as Syntax;
     const classParameters = member.parameters.slice(0, member.parameters.length - member.memberParameters.length);
     if (!definesMemberOf(cls.templatePattern as ClassSpecialization | undefined, member, list, classParameters)) return;
-    const deduction = new Deduction(this, classParameters);
-    const args = cls.templateArgs ?? [];
-    for (const [index, argument] of list.children.entries()) {
-      const actual = args[index];
-      const value = actual && templateValue(actual);
-      const named = argument.type === 'type_descriptor' ? fieldOf(argument, 'type') : argument;
-      if (value !== undefined && named) deduction.bindValue(named.text, value);
-      else if (actual && argument.type === 'type_descriptor')
-        deduction.match(deduction.pattern(argument, fieldOf(argument, 'declarator')), actual);
-    }
-    const bindings = new TemplateBindings();
-    for (const parameter of classParameters) {
-      const name = parameter.name ?? '';
-      const value = deduction.values.get(name);
-      bindings.bind(
-        parameter,
-        value === undefined
-          ? (deduction.types.get(name) as Type)
-          : this.valueTemplateArgument(
-              {
-                name: cls.name,
-                parameters: classParameters,
-                node: member.node,
-                namespace: cls.namespace,
-                owner: undefined,
-                enclosing: [],
-              },
-              bindings,
-              parameter,
-              value
-            )
-      );
-    }
+    const bindings = this.templateMemberBindings(cls, member, list, classParameters);
     const template: ProgramTemplate = {
       name: cls.name,
       parameters: classParameters,
@@ -3470,6 +3438,63 @@ export class Compiler extends CoroutineCompiler {
         this.defersBodies = savedDefers;
       }
     });
+  }
+
+  private templateMemberBindings(
+    cls: ClassInfo,
+    member: ClassTemplateInfo['outOfClassMembers'][number],
+    list: Syntax,
+    classParameters: TemplateParameter[]
+  ): TemplateBindings {
+    if (member.instanceKey === undefined) {
+      const expected =
+        (cls.templatePattern as ClassSpecialization | undefined)?.parameters ??
+        (cls.templateOrigin as ClassTemplateInfo).parameters;
+      const matchesHead =
+        classParameters.length === expected.length &&
+        classParameters.every(
+          (parameter, index) => parameter.kind === expected[index]?.kind && parameter.isPack === expected[index]?.isPack
+        );
+      if (!matchesHead)
+        this.error(member.node.row, `クラステンプレート ${cls.name} のテンプレート仮引数が宣言と一致しません。`);
+    }
+    const deduction = new Deduction(this, classParameters);
+    const args = cls.templateArgs ?? [];
+    for (const [index, argument] of list.children.entries()) {
+      const actual = args[index];
+      const value = actual && templateValue(actual);
+      const named = argument.type === 'type_descriptor' ? fieldOf(argument, 'type') : argument;
+      if (value !== undefined && named) deduction.bindValue(named.text, value);
+      else if (actual && argument.type === 'type_descriptor')
+        deduction.match(deduction.pattern(argument, fieldOf(argument, 'declarator')), actual);
+    }
+    const bindings = new TemplateBindings();
+    for (const parameter of classParameters) {
+      const name = parameter.name ?? '';
+      const value = deduction.values.get(name);
+      const bound =
+        parameter.kind === 'value'
+          ? value === undefined
+            ? undefined
+            : this.valueTemplateArgument(
+                {
+                  name: cls.name,
+                  parameters: classParameters,
+                  node: member.node,
+                  namespace: cls.namespace,
+                  owner: undefined,
+                  enclosing: [],
+                },
+                bindings,
+                parameter,
+                value
+              )
+          : deduction.types.get(name);
+      if (!bound)
+        this.error(member.node.row, `クラステンプレート ${cls.name} のテンプレート仮引数が宣言と一致しません。`);
+      bindings.bind(parameter, bound);
+    }
+    return bindings;
   }
 
   private explicitInstantiation(node: Syntax): void {

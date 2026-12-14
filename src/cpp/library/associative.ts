@@ -540,7 +540,7 @@ export function comparatorLess(
   // A comparator class the program wrote (a function object or a lambda's closure type), with the object the container
   // keeps, or a standard one that calls a program class's own operator.
   if (comparator.kind === 'class' && (!comparator.cls.library || comparator.cls.library.kind === 'functor')) {
-    const call = functionObjectCall(compiler, unqualified(keyType), comparator.cls, 2, isConst, row);
+    const call = functionObjectCall(compiler, unqualified(keyType), comparator.cls, 2, isConst, { row });
     return (a, b, frame, container) => Number(call([a, b], frame, container)) !== 0;
   }
   return compiler.unsupported(row, `比べ方に ${typeName(comparator)} を使うこと`);

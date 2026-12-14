@@ -3133,3 +3133,45 @@ void f(int n, ...) { ${body} }
 int main() { f(1, 2); }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2, message }] });
 });
+
+test('converts a program hash return value to size_t and rejects non-convertible hash results', () => {
+  const doubleHash = `#include <iostream>
+#include <unordered_set>
+struct H { double operator()(int x) const { return x * 0.5; } };
+int main() { std::unordered_set<int, H> s{1, 2, 3}; std::cout << s.size() << '\\n'; }`;
+  expect(executeProgram('cpp', doubleHash)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+
+  const classHash = `#include <iostream>
+#include <unordered_set>
+struct R { unsigned long v; operator unsigned long() const { return v; } };
+struct H { R operator()(int x) const { return {static_cast<unsigned long>(x)}; } };
+int main() { std::unordered_set<int, H> s{1, 2, 3}; std::cout << s.size() << '\\n'; }`;
+  expect(executeProgram('cpp', classHash)).toMatchObject({ kind: 'executed', stdout: '3\n' });
+
+  const voidHash = `#include <unordered_set>
+struct H { void operator()(int) const {} };
+int main() { std::unordered_set<int, H> s{1}; }`;
+  expect(executeProgram('cpp', voidHash)).toMatchObject({ kind: 'compileError' });
+
+  const badClassHash = `#include <unordered_set>
+struct R {};
+struct H { R operator()(int) const { return {}; } };
+int main() { std::unordered_set<int, H> s{1}; }`;
+  expect(executeProgram('cpp', badClassHash)).toMatchObject({ kind: 'compileError' });
+});
+
+test.each([
+  ['misspelled class', 'template <class T> struct Stack { void f(); };\ntemplate <clas T> void Stack<T>::f() {}'],
+  ['value parameter', 'template <class T> struct Stack { void f(); };\ntemplate <int T> void Stack<T>::f() {}'],
+  [
+    'template template parameter',
+    'template <class T> struct Stack { void f(); };\ntemplate <template <class> class T> void Stack<T>::f() {}',
+  ],
+  [
+    'nested class with misspelled class',
+    'template <class T> struct Stack { struct Inner; };\ntemplate <clas T> struct Stack<T>::Inner {};',
+  ],
+])('rejects a class template member definition whose template head mismatches (%s)', (_name, code) => {
+  const program = `${code}\nint main() { Stack<int> s; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
+});

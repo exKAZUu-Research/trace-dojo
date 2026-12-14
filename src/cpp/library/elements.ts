@@ -884,8 +884,9 @@ export function functionObjectCall(
   cls: ClassInfo,
   arity: number,
   isConst: boolean,
-  row = 0
+  options: { row?: number; resultType?: Type } = {}
 ): (keys: Value[], frame: Frame, container?: Store) => Value {
+  const { row = 0, resultType } = options;
   const empty = new CObject(cls, []);
   const objects: Value[] = [];
   const callee: Expr = {
@@ -901,11 +902,12 @@ export function functionObjectCall(
     row,
     run: () => new Ptr(new Box((operands.at(-1) as Value[])[index]), 0),
   });
-  const call = compiler.callWith(
+  const rawCall = compiler.callWith(
     callee,
     Array.from({ length: arity }, (_, index) => operand(index)),
     row
   );
+  const call = resultType ? compiler.convert(rawCall, resultType, row) : rawCall;
   // A container constructed without a comparator value-initializes its own, which compiles now when it can.
   const operations = cls.fields.length > 0 ? elementOperations(compiler, classType(cls), row) : undefined;
   if (operations?.isDefaultConstructible) compiler.valueInitialized(classType(cls), row);
