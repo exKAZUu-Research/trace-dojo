@@ -1956,9 +1956,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (rightNode.type === 'initializer_list') {
       const isStringAppend =
         normalized === '+=' && target.type.kind === 'class' && target.type.cls.library?.kind === 'string';
-      if (normalized !== '=' && !isStringAppend)
-        return this.error(node.row, `${normalized} の右に {...} は書けません。`);
-      return this.assignList(normalized, target, rightNode);
+      if (normalized === '=' || isStringAppend) return this.assignList(normalized, target, rightNode);
+      const refuse = (): Expr => this.error(node.row, `${normalized} の右に {...} は書けません。`);
+      // A program class's compound assignment operator takes the list as its argument (C++20 [expr.assign]p9).
+      return hasUserType(target.type)
+        ? withOverloads(this, normalized, [target, this.argument(rightNode)], node.row, refuse)
+        : refuse();
     }
     const source = this.compileExpression(rightNode);
     return this.assign(normalized, target, source, node.row);

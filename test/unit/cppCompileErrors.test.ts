@@ -2837,3 +2837,24 @@ test.each([
     diagnostics: [{ row: 0, message: '関数の定義には (...) で引数を書いてください。' }],
   });
 });
+
+test('passes a braced list to a compound assignment operator as its argument', () => {
+  const program = `#include <iostream>
+#include <utility>
+struct P {
+  int r, c;
+  P& operator+=(const P& o) { r += o.r; c += o.c; return *this; }
+  P& operator-=(std::pair<int, int> o) { r -= o.first; c -= o.second; return *this; }
+};
+int main() {
+  P p{1, 2};
+  p += {3, 4};
+  p -= {1, 1};
+  std::cout << p.r << p.c << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '35\n' });
+  expect(executeProgram('cpp', 'struct Q { int v; };\nint main() { Q q{1}; q += {2}; }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: '+= の右に {...} は書けません。' }],
+  });
+});
