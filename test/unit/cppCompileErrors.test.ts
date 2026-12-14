@@ -2858,3 +2858,18 @@ int main() {
     diagnostics: [{ row: 1, message: '+= の右に {...} は書けません。' }],
   });
 });
+
+test('writes a trivial array or struct member of a union whose constructor initialized another member', () => {
+  const program = `#include <iostream>
+#include <string>
+union U { int n; int i[2]; U() : n(0) {} };
+union V { int n; struct P { int x, y; } p; V() : n(0) {} };
+union W { int n = 5; char c; W() : c('a') {} };
+int main() {
+  U u; u.i[0] = 1; u.i[1] = 2;
+  V v; v.p.x = 3; v.p.y = 4;
+  W w;
+  std::cout << u.i[0] + u.i[1] << v.p.x + v.p.y << w.c << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '37a\n' });
+});
