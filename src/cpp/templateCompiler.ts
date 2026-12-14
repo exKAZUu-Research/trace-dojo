@@ -421,7 +421,8 @@ function valueShape(compiler: Compiler, parameter: TemplateParameter, list: Temp
     isDependent ||= replaced !== shape;
     shape = replaced;
   }
-  if (isDependent || parameter.valueType?.text === 'auto') return shape.replaceAll(/\s+/g, ' ').trim();
+  if (isDependent || parameter.valueType?.type === 'placeholder_type_specifier')
+    return shape.replaceAll(/\s+/g, ' ').trim();
   const base = compiler.typeDescriptor({
     ...declaration,
     all: declaration.all.filter((child) => child.field !== 'declarator' && child.field !== 'default_value'),

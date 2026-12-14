@@ -3142,9 +3142,19 @@ export class Compiler extends CoroutineCompiler {
     value: number | bigint,
     written?: Type
   ): Type {
-    // `template <auto V>` takes the argument's type.
-    if (fieldOf(parameter.valueDeclaration as Syntax, 'type')?.text === 'auto')
-      return written?.kind === 'int' ? written : { kind: 'int', name: 'int', templateValue: Number(value) };
+    // `template <auto V>` and `template <C auto V>` take the argument's type, which satisfies C.
+    const placeholder = fieldOf(parameter.valueDeclaration as Syntax, 'type');
+    if (placeholder?.type === 'placeholder_type_specifier' && placeholder.text.endsWith('auto')) {
+      const deduced: Type =
+        written?.kind === 'int' ? written : { kind: 'int', name: 'int', templateValue: Number(value) };
+      const constraint = fieldOf(placeholder, 'constraint');
+      if (constraint && !satisfiesTypeConstraint(this, constraint, deduced))
+        return this.error(
+          constraint.row,
+          `推論された型 ${typeName(deduced)} は、${constraint.text} の制約を満たしません。`
+        );
+      return deduced;
+    }
     const type = this.inTemplate(info, bindings, () =>
       this.typeDescriptor({
         ...(parameter.valueDeclaration as Syntax),
