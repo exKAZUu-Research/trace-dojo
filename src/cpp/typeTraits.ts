@@ -175,7 +175,10 @@ function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = fal
     !(cls.methods.get('operator=') ?? []).some((fn) => isUserProvided(fn) && copiesOrMoves(fn.params[0]?.type, cls)) &&
     (!cls.base || isTriviallyCopyable(classType(cls.base), row, answersLibrarySource)) &&
     cls.secondaryBases.every(({ cls: base }) => isTriviallyCopyable(classType(base), row, answersLibrarySource)) &&
-    cls.ownFields.every((field) => isTriviallyCopyable(field.type, row, answersLibrarySource))
+    // A reference member is copied as the reference, which keeps the copy trivial (C++20 [class.copy.ctor]p11).
+    cls.ownFields.every(
+      (field) => field.type.kind === 'reference' || isTriviallyCopyable(field.type, row, answersLibrarySource)
+    )
   );
 }
 
