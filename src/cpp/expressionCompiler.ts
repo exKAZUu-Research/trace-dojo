@@ -1836,7 +1836,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const functions = { name: node.text, candidates: members, isMemberAddress: true };
       return { type: { kind: 'void' }, isLvalue: false, row, run: () => new FunctionRef(members), functions };
     }
-    this.checkDefined(fn, row);
+    // Naming a pure virtual function is no use of it: a call through the pointer runs the override.
+    if (!fn.isPure) this.checkDefined(fn, row);
     const value = new MemberPointer(undefined, fn);
     const type: Type = { kind: 'memberPointer', cls: fn.owner as ClassInfo, to: memberFunctionType(fn) };
     return { type, isLvalue: false, row, run: () => value };

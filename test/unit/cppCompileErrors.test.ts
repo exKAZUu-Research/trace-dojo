@@ -3079,3 +3079,16 @@ template <class X> void u() { std::cout << X::template sget<int>() << X::templat
 int main() { u<H>(); }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '66B\n' });
 });
+
+test('takes a member pointer to a pure virtual function and calls the override through it', () => {
+  const program = `#include <functional>
+#include <iostream>
+struct Shape { virtual int area() const = 0; virtual ~Shape() = default; };
+struct Sq : Shape { int area() const override { return 4; } };
+int main() {
+  Sq s; const Shape& r = s;
+  int (Shape::*f)() const = &Shape::area;
+  std::cout << (r.*f)() << std::mem_fn(&Shape::area)(r) << std::invoke(&Shape::area, &r) << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '444\n' });
+});
