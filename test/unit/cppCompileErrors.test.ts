@@ -3311,3 +3311,16 @@ int main() {
     expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '9\n' });
   }
 );
+
+test.each([
+  [
+    'unordered_set',
+    '#include <unordered_set>\nint f(){return 1;}\nint main(){ std::unordered_set<int(*)()> s; s.insert(&f); }',
+  ],
+  [
+    'unordered_map',
+    '#include <unordered_map>\nint f(){return 1;}\nint main(){ std::unordered_map<int(*)(), int> m; m[&f] = 1; }',
+  ],
+])('rejects default hashing of function-pointer keys in std::%s instead of crashing', (_name, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
+});

@@ -762,6 +762,8 @@ export function unorderedClass(
   cls.isComplete = true;
   const compiler = library.compiler;
   const plainKey = unqualified(keyType);
+  if (!hasher && plainKey.kind === 'pointer' && plainKey.to.kind === 'function')
+    compiler.unsupported(0, `関数ポインタをキーにした std::${kind}`);
   const hash = hasher
     ? hashWith(compiler, plainKey, hasher)
     : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));

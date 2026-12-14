@@ -47,5 +47,12 @@
     "commit": "60f95dae236d13bd17f20df63268b524a776c8e1",
     "path": "greedy_problems/huffman_coding.cpp",
     "license": "GPL-2.0"
+  },
+  {
+    "name": "bridge",
+    "repository": "https://github.com/damirlj/modern_cpp_tutorials",
+    "commit": "0b0ef2a464671d258a020c7a15c467deddfe682e",
+    "path": "src/desing_patterns/Bridge.cpp",
+    "license": "MIT"
   }
 ]

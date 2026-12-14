@@ -708,7 +708,7 @@ export class Compiler extends CoroutineCompiler {
             break;
           }
           case 'using_declaration': {
-            this.memberUsing(cls, member, access, definitions);
+            this.memberUsing(cls, member, access);
             break;
           }
           case 'enum_specifier': {
@@ -1443,12 +1443,7 @@ export class Compiler extends CoroutineCompiler {
    * A using-declaration in a class (C++20 [namespace.udecl]): `using Base::Base;` inherits the base's constructors,
    * and `using Base::f;` makes the base's member functions of that name overloads of the class's.
    */
-  private memberUsing(
-    cls: ClassInfo,
-    node: Syntax,
-    access: Access,
-    definitions: { fn: FunctionInfo; node: Syntax }[]
-  ): void {
+  private memberUsing(cls: ClassInfo, node: Syntax, access: Access): void {
     const target = node.children[0];
     if (hasToken(node, 'enum')) return this.unsupported(node.row, 'クラスの中の using enum 宣言');
     if (target?.type !== 'qualified_identifier')
@@ -1483,9 +1478,8 @@ export class Compiler extends CoroutineCompiler {
     // (C++20 [class.qual]p2).
     if (name === base.name || name === base.name.replace(/^std::/, '') || name === lastScopeName(scopeNode)) {
       for (const constructor of base.constructors) {
-        if (isCopyConstructor(constructor, base) || constructor.templatePattern) continue;
-        const inherited = this.inheritedConstructor(cls, base, constructor);
-        definitions.push(inherited);
+        if (isCopyConstructor(constructor, base)) continue;
+        this.inheritedConstructor(cls, base, constructor);
       }
       return;
     }
@@ -1530,41 +1524,39 @@ export class Compiler extends CoroutineCompiler {
     for (const member of members) this.checkAccess(member.access, member.owner ?? base, base, row, name);
   }
 
-  private inheritedConstructor(
-    cls: ClassInfo,
-    base: ClassInfo,
-    constructor: FunctionInfo
-  ): { fn: FunctionInfo; node: Syntax } {
-    const row = cls.row;
-    const synthetic = (type: string, text: string, children: Syntax[] = [], field?: string): Syntax => ({
-      type,
-      text,
-      row,
-      endRow: row,
-      start: 0,
-      end: 0,
-      isNamed: true,
-      field,
-      all: children,
-      children,
-    });
-    const names = constructor.params.map((_, index) => `\0inherited${index}`);
-    const args = synthetic(
-      'argument_list',
-      '',
-      names.map((name) => synthetic('identifier', name))
-    );
-    const baseName = synthetic('type_identifier', base.name);
-    const initializer = synthetic('field_initializer', base.name, [baseName, args]);
-    const list = synthetic('field_initializer_list', '', [initializer]);
-    const body = synthetic('compound_statement', '{}', [], 'body');
-    const node = synthetic('function_definition', '', [list, body]);
+  private inheritedConstructor(cls: ClassInfo, base: ClassInfo, constructor: FunctionInfo): void {
+    if (constructor.instantiate) {
+      const cache = new Map<FunctionInfo, FunctionInfo>();
+      cls.constructors.push({
+        ...constructor,
+        name: cls.name,
+        displayName: `${cls.name}::${cls.name}`,
+        owner: cls,
+        isInherited: true,
+        instantiate: (args, templateArgs, explicit) => {
+          const instantiated = constructor.instantiate?.(args, templateArgs, explicit);
+          if (!instantiated) return;
+          let wrapped = cache.get(instantiated);
+          if (!wrapped) {
+            wrapped = this.makeInheritedConstructor(cls, base, instantiated);
+            cache.set(instantiated, wrapped);
+          }
+          return wrapped;
+        },
+      });
+      return;
+    }
+    const fn = this.makeInheritedConstructor(cls, base, constructor);
+    if (!cls.constructors.some((other) => sameDeclaredSignature(other, fn))) cls.constructors.push(fn);
+  }
+
+  private makeInheritedConstructor(cls: ClassInfo, base: ClassInfo, constructor: FunctionInfo): FunctionInfo {
     const fn: FunctionInfo = {
       ...constructor,
       name: cls.name,
       displayName: `${cls.name}::${cls.name}`,
       owner: cls,
-      params: constructor.params.map((param, index) => ({ ...param, name: names[index] })),
+      params: constructor.params.map((param, index) => ({ ...param, name: `\0inherited${index}` })),
       native: undefined,
       instantiate: undefined,
       compiled: undefined,
@@ -1573,12 +1565,51 @@ export class Compiler extends CoroutineCompiler {
       access: constructor.access,
       isConstructor: true,
       isDefined: true,
-      definition: node,
+      definition: undefined,
       isInline: true,
       isInherited: true,
     };
-    if (!cls.constructors.some((other) => sameDeclaredSignature(other, fn))) cls.constructors.push(fn);
-    return { fn, node };
+    fn.lazyCompile = () => this.compileInheritedConstructor(cls, base, constructor, fn);
+    return fn;
+  }
+
+  private compileInheritedConstructor(
+    cls: ClassInfo,
+    base: ClassInfo,
+    constructor: FunctionInfo,
+    fn: FunctionInfo
+  ): void {
+    this.checkDefined(constructor, cls.row);
+    this.requireVirtualDefinitions(base, cls.row);
+    const context = new FunctionContext(fn, cls, VOID);
+    for (const param of fn.params) context.declareLocal(param.name as string, param.type, true);
+    const saved = this.context;
+    this.context = context;
+    try {
+      const run = (frame: Frame, receiver: Ptr): undefined => {
+        const forwarded = fn.params.map((_, index) => {
+          const slot = frame.slots[index];
+          return slot instanceof Ptr ? slot : slot?.get(0);
+        });
+        const target = receiver.read() as CObject;
+        target.cls = base;
+        if (constructor.native) {
+          const made = invoke(frame, constructor, forwarded, undefined, cls.row, true) as CObject;
+          installBaseValue(base, target, made);
+        } else {
+          invoke(frame, constructor, forwarded, receiver, cls.row, true);
+        }
+        return;
+      };
+      const init = this.memberInitialization(cls, fn, undefined, { base, run });
+      fn.compiled = {
+        slotCount: context.slotCount,
+        locals: context.locals,
+        body: (frame) => void init?.(frame),
+      };
+    } finally {
+      this.context = saved;
+    }
   }
 
   private addOverload(overloads: FunctionInfo[], fn: FunctionInfo, row: number): void {
@@ -2026,7 +2057,12 @@ export class Compiler extends CoroutineCompiler {
    * in declaration order; undefined when it has nothing to do.
    */
   // code-gauge-allow functionCognitiveComplexity -- A constructor initializes its base, then each member, from three possible sources.
-  private memberInitialization(cls: ClassInfo, fn: FunctionInfo, list: Syntax | undefined): Exec | undefined {
+  private memberInitialization(
+    cls: ClassInfo,
+    fn: FunctionInfo,
+    list: Syntax | undefined,
+    inherited?: { base: ClassInfo; run: (frame: Frame, receiver: Ptr) => undefined }
+  ): Exec | undefined {
     const initializers = new Map<string, Syntax>();
     let initializedVariant: string | undefined;
     let baseInitializer: Syntax | undefined;
@@ -2068,7 +2104,12 @@ export class Compiler extends CoroutineCompiler {
     }
     const parts: Exec[] = [];
     const base = cls.base;
-    if (base) parts.push(this.baseInitialization(base, baseInitializer, baseInitializer?.row ?? cls.row));
+    if (base)
+      parts.push(
+        inherited?.base === base
+          ? (frame) => inherited.run(frame, frame.self as Ptr)
+          : this.baseInitialization(base, baseInitializer, baseInitializer?.row ?? cls.row)
+      );
     else if (baseInitializer) this.error(baseInitializer.row, `${cls.name} には親クラスがありません。`);
     parts.push((frame) => {
       (frame.self?.read() as CObject).cls = cls;
@@ -2085,7 +2126,10 @@ export class Compiler extends CoroutineCompiler {
       if (cls.isUnion && !explicit && isLeftOut()) continue;
       const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
       const part = secondary
-        ? this.secondaryBaseInitialization(secondary, explicit)
+        ? inherited?.base === secondary.cls
+          ? (frame: Frame) =>
+              inherited.run(frame, (((frame.self as Ptr).read() as CObject).values[field.index] as CObject).receiver())
+          : this.secondaryBaseInitialization(secondary, explicit)
         : this.fieldInitialization(field, explicit);
       if (part) {
         parts.push(part);
