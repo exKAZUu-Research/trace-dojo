@@ -106,14 +106,17 @@ int main() { ${body} }`;
   });
 });
 
-test.each(['std::string text = view;', 'void print(const std::string& text);\nvoid call() { print(view); }'])(
+test.each(['std::string text = view;', 'print(view);'])(
   'rejects the implicit conversion of a std::string_view to std::string in %s',
   (code) => {
     const program = `#include <string>
 #include <string_view>
-std::string_view view = "abc";
-${code}`;
-    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
+void print(const std::string& text) {}
+int main() { std::string_view view = "abc"; ${code} }`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3, message: expect.stringContaining('string_view') }],
+    });
   }
 );
 
@@ -368,14 +371,18 @@ int main() { D d; return d.hidden; }`;
   });
 });
 
-test.each(['c.k', 'c.f()', 'c.sum()'])('rejects a member name that two bases declare: %s', (use) => {
+test.each([
+  ['int main() { C c; return c.k; }', 'k'],
+  ['int main() { C c; return c.f(); }', 'f'],
+  ['int C::sum() { return k; }', 'k'],
+])('rejects a member name that two bases declare: %s', (code, member) => {
   const program = `struct A { int k = 1; int f() { return 1; } };
 struct B { int k = 2; int f() { return 2; } };
-struct C : A, B { int sum() { return k; } };
-int main() { C c; return ${use}; }`;
+struct C : A, B { int sum(); };
+${code}`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: expect.stringMatching(/^[kf] が、A::[kf] と B::[kf] のどちらを指すのか決まりません。$/) }],
+    diagnostics: [{ row: 3, message: `${member} が、A::${member} と B::${member} のどちらを指すのか決まりません。` }],
   });
 });
 
