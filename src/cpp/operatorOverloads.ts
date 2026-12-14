@@ -132,19 +132,10 @@ export function withOverloads(
 ): Expr {
   // The built-in operator converts an operand of a program's class by a conversion function, and the rest by
   // standard conversions.
-  const isProgramClass = operands.map(
-    ({ type }) => type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource
+  const isProgramClass = operands.map(isProgramClassOperand);
+  const overloaded = overloadedOperator(compiler, symbol, operands, row, isPostfix, undefined, () =>
+    standardOperator(operands, builtin)
   );
-  const standardOperator = (): Expr | undefined => {
-    if (isProgramClass.includes(true)) return undefined;
-    try {
-      return builtin();
-    } catch (error) {
-      if (error instanceof CompileError) return undefined;
-      throw error;
-    }
-  };
-  const overloaded = overloadedOperator(compiler, symbol, operands, row, isPostfix, undefined, standardOperator);
   if (!overloaded) return builtin();
   const { expr, ranks } = overloaded;
   const convertsByUser = ranks.some((rank) => rank >= Rank.UserDefined);
@@ -165,4 +156,19 @@ export function withOverloads(
     row,
     `変換関数で使える組み込みの演算子 ${symbol} と、宣言された演算子 ${symbol} のどちらを使うかの判断`
   );
+}
+
+function isProgramClassOperand({ type }: Expr): boolean {
+  return type.kind === 'class' && !type.cls.library && !type.cls.isLibrarySource;
+}
+
+/** The library's or the built-in operator on operands of no program class, undefined when it does not apply. */
+export function standardOperator(operands: Expr[], builtin: () => Expr): Expr | undefined {
+  if (operands.some(isProgramClassOperand)) return undefined;
+  try {
+    return builtin();
+  } catch (error) {
+    if (error instanceof CompileError) return undefined;
+    throw error;
+  }
 }
