@@ -13,7 +13,7 @@ import {
 import type { Scope } from './scopes';
 import { fieldOf, type Syntax } from './syntax';
 import { functionDeclarator, parameterListSpecificity } from './templateCompiler';
-import { classType, type Type, typeName } from './types';
+import { classType, nonReference, type Type, typeName, unqualified, VOID } from './types';
 
 export interface DeductionGuide {
   readonly parameters: TemplateParameter[];
@@ -38,7 +38,8 @@ interface Candidate {
  * The instance of a program's class template that an initializer's arguments deduce, as the implicit guides of its
  * constructors, the guides the program declares, the copy deduction candidate, and an aggregate's members do (C++20
  * [over.match.class.deduct]). Overload resolution chooses among the guides and the constructors that deduce, and the
- * aggregate candidate is tried when none does. A braced list's elements try the initializer-list constructors first.
+ * aggregate candidate is tried when none does. A braced list's elements try the initializer-list constructors and guides
+ * first.
  */
 export function deduceProgramClass(
   compiler: Compiler,
@@ -52,8 +53,9 @@ export function deduceProgramClass(
   if (args.length === 1 && only.type.kind === 'class' && only.type.cls.templateOrigin === info)
     return classType(only.type.cls);
   const constructors = constructorCandidates(compiler, info);
+  const guides = guideCandidates(compiler, info);
   if (isList && args.length > 0) {
-    const listViable = constructors.flatMap((candidate) => {
+    const listViable = [...guides, ...constructors].flatMap((candidate) => {
       const resolve = tryListCandidate(compiler, candidate, args);
       return resolve ? [{ resolve, candidate, params: undefined }] : [];
     });
@@ -61,7 +63,7 @@ export function deduceProgramClass(
     if (bestList) return bestList.resolve();
     if (listViable.length > 1) return ambiguous(compiler, info, row);
   }
-  const viable = [...guideCandidates(compiler, info), ...constructors].flatMap((candidate) => {
+  const viable = [...guides, ...constructors].flatMap((candidate) => {
     const deduced = tryCandidate(compiler, candidate, args);
     if (!deduced) return [];
     const params = parameterTypes(compiler, candidate, deduced.deduction);
@@ -182,7 +184,14 @@ function tryListCandidate(compiler: Compiler, candidate: Candidate, args: readon
   try {
     const pattern = deduction.pattern(first, fieldOf(first, 'declarator'));
     if (args.some((arg) => arg.braced)) return undefined;
-    if (!deduction.matchInitializerList(pattern, () => args.map((arg) => arg.type))) return undefined;
+    const matched = deduction.matchInitializerList(pattern, () => args.map((arg) => arg.type));
+    if (matched === undefined && pattern.kind !== 'instance') {
+      // A guide's std::initializer_list of a written type deduces nothing and takes elements that convert to it.
+      const list = nonReference(parameterTypes(compiler, candidate, deduction)?.[0] ?? VOID);
+      if (list.kind !== 'class' || !compiler.isInitializerList(list.cls)) return undefined;
+      const element = unqualified(list.cls.templateArgs?.[0] as Type);
+      if (!args.every((arg) => implicitConversion(compiler, arg, element))) return undefined;
+    } else if (!matched) return undefined;
     return candidate.result(deduction);
   } catch (error) {
     if (isSubstitutionFailure(error)) return undefined;
