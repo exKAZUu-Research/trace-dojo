@@ -1362,6 +1362,9 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private defineDefaultedComparison(cls: ClassInfo, fn: FunctionInfo): void {
+    // C++20 [class.compare.default]p1: a defaulted comparison other than <=> returns bool.
+    if (fn.name !== 'operator<=>' && !(fn.ret.kind === 'int' && fn.ret.name === 'bool'))
+      return this.error(fn.row, `デフォルトの ${fn.name} の戻り値の型は bool にしてください。`);
     const context = new FunctionContext(fn, fn.owner, fn.ret);
     const saved = this.context;
     this.context = context;
@@ -1495,6 +1498,8 @@ export class Compiler extends CoroutineCompiler {
     if (target?.type !== 'qualified_identifier')
       return this.error(node.row, `using ${target?.text ?? ''} は書けません。`);
     const { scope: scopeNode, name: nameNode } = splitQualified(target);
+    // `using ::name;` names a member of the global namespace, which no class inherits.
+    if (!scopeNode) return this.error(node.row, `using ${target.text} は基底クラスのメンバではありません。`);
     if (hasToken(node, '...')) {
       // `using Ts::operator()...;` brings the member of each base a pack names.
       if (!isBarePackName(scopeNode))
@@ -5479,12 +5484,15 @@ function withoutEllipsis(node: Syntax): Syntax | undefined {
   return { ...node, all, children: all.filter((child) => child.isNamed) };
 }
 
-function splitQualified(node: Syntax): { scope: Syntax; name: Syntax } {
-  const scope = fieldOf(node, 'scope') as Syntax;
+/** The scope and the name of a qualified name, the scope undefined for a name of the global namespace (`::f`). */
+function splitQualified(node: Syntax): { scope: Syntax | undefined; name: Syntax } {
+  const scope = fieldOf(node, 'scope');
   const name = fieldOf(node, 'name') as Syntax;
   if (name.type !== 'qualified_identifier') return { scope, name };
   const inner = splitQualified(name);
-  const all = node.all.map((child) => (child === name ? { ...inner.scope, field: 'name' } : child));
+  if (!inner.scope) return inner;
+  const innerScope = inner.scope;
+  const all = node.all.map((child) => (child === name ? { ...innerScope, field: 'name' } : child));
   return { scope: { ...node, all, children: all.filter((child) => child.isNamed) }, name: inner.name };
 }
 

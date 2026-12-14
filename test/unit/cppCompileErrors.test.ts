@@ -2578,3 +2578,17 @@ test.each([
     diagnostics: [{ row: 0, message: '配列の大きさが大きすぎます。' }],
   });
 });
+
+test.each([
+  ['int value; struct S { using ::value; };', 'using ::value は基底クラスのメンバではありません。'],
+  ['struct S { using ::operator()...; };', 'using ::operator() は基底クラスのメンバではありません。'],
+  [
+    'struct P { int x; bool& operator==(const P&) const = default; };',
+    'デフォルトの operator== の戻り値の型は bool にしてください。',
+  ],
+])('reports a class member that cannot be declared instead of crashing: %s', (classes, message) => {
+  expect(executeProgram('cpp', `${classes}\nint main() { return 0; }`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message }],
+  });
+});
