@@ -2082,11 +2082,17 @@ test.each([
     '#include <ctime>\nstruct time { time next() const; };\ntime time::next() const { return time{}; }',
     2,
   ],
-  ['a goto past an initialization', 'int main() {\n  goto L;\n  { int x = 5;\n  L: return x; } }', 1],
   ["a return in a constructor's function-try-block handler", 'struct A { A() try {} catch (int) {\n  return; } };', 1],
 ])('the interpreter rejects %s', (_, program, row) => {
   const execution = executeProgram('cpp', program.includes('int main') ? program : `${program}\nint main() {}`);
   expect(execution).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
+});
+
+test('the interpreter rejects a goto past an initialization', () => {
+  expect(executeProgram('cpp', 'int main() {\n  goto L;\n  int x = 5;\nL: return x;\n}')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: 'goto でラベル L へ移ると、変数（int x = 5;）の初期化を飛び越えます。' }],
+  });
 });
 
 test('the interpreter rejects a goto to a missing label', () => {
