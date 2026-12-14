@@ -16,6 +16,7 @@ import {
   type CharacterTypeName,
   classDisplayName,
   ClassInfo,
+  type ClassType,
   classType,
   type EnumInfo,
   type GlobalInfo,
@@ -401,6 +402,13 @@ export abstract class CompilerBase {
   }
 
   /** A member of a class or of its bases, a class's own name naming the class (C++20 [class.member.lookup]). */
+  /** Whether a name may denote a member of a class that a use needs `this` for: a field or a non-static function. */
+  namesObjectMember(cls: ClassInfo, name: string): boolean {
+    const member = this.inheritedMember(cls, name, false);
+    if (member?.kind === 'field') return true;
+    return member?.kind === 'functions' && member.functions.some((fn) => fn.owner !== undefined && !fn.isStatic);
+  }
+
   private inheritedMember(cls: ClassInfo, name: string, typeOnly: boolean): Entity | undefined {
     return this.lookupMember(cls, name, (current) => {
       const member =
@@ -833,6 +841,21 @@ export abstract class CompilerBase {
     );
   }
 
+  /** One class for each spelling, so that redeclarations writing the same constrained placeholder have the same type. */
+  private readonly placeholdersBySpelling = new Map<string, ClassInfo>();
+
+  private constrainedPlaceholder(placeholder: ClassType, constraint: Syntax | undefined): ClassType {
+    if (!constraint) return placeholder;
+    const spelling = `${constraint.text.replaceAll(/\s+/g, '')} ${placeholder.cls.name}`;
+    let cls = this.placeholdersBySpelling.get(spelling);
+    if (!cls) {
+      cls = new ClassInfo(placeholder.cls.name, 'class');
+      this.placeholdersBySpelling.set(spelling, cls);
+      CONSTRAINED_PLACEHOLDERS.set(cls, { placeholder: placeholder.cls, constraint });
+    }
+    return classType(cls);
+  }
+
   resolveTypeSpecifier(node: Syntax, allowAuto = false, typeOnly = false): Type {
     switch (node.type) {
       case 'primitive_type': {
@@ -847,7 +870,8 @@ export abstract class CompilerBase {
       }
       case 'placeholder_type_specifier': {
         if (!allowAuto) return this.error(node.row, 'auto は、この場所では型として使えません。');
-        return node.children.some((child) => child.type === 'decltype') ? DECLTYPE_AUTO : AUTO;
+        const placeholder = node.children.some((child) => child.type === 'decltype') ? DECLTYPE_AUTO : AUTO;
+        return this.constrainedPlaceholder(placeholder, fieldOf(node, 'constraint'));
       }
       case 'decltype': {
         const operand = node.children[0];
@@ -1330,12 +1354,26 @@ function unqualifiedInt<T extends { isConst?: boolean }>(type: T): T {
 export const AUTO: Extract<Type, { kind: 'class' }> = classType(new ClassInfo('auto', 'class'));
 export const DECLTYPE_AUTO: Extract<Type, { kind: 'class' }> = classType(new ClassInfo('decltype(auto)', 'class'));
 
+/** The placeholder and type constraint of each `Concept auto` and `Concept decltype(auto)` written in a program. */
+const CONSTRAINED_PLACEHOLDERS = new WeakMap<ClassInfo, { placeholder: ClassInfo; constraint: Syntax }>();
+
+function placeholderClass(type: Type): ClassInfo | undefined {
+  if (type.kind !== 'class') return undefined;
+  return CONSTRAINED_PLACEHOLDERS.get(type.cls)?.placeholder ?? type.cls;
+}
+
+/** The type constraint written before a placeholder (`std::integral` in `std::integral auto`), if any. */
+export function placeholderConstraint(type: Type): Syntax | undefined {
+  return type.kind === 'class' ? CONSTRAINED_PLACEHOLDERS.get(type.cls)?.constraint : undefined;
+}
+
 export function isDecltypeAuto(type: Type): boolean {
-  return type.kind === 'class' && type.cls === DECLTYPE_AUTO.cls;
+  return placeholderClass(type) === DECLTYPE_AUTO.cls;
 }
 
 export function isAuto(type: Type): boolean {
-  return type.kind === 'class' && (type.cls === AUTO.cls || type.cls === DECLTYPE_AUTO.cls);
+  const cls = placeholderClass(type);
+  return cls === AUTO.cls || cls === DECLTYPE_AUTO.cls;
 }
 
 /** A template a name denotes, which the name of a class template's instance in its own scope also denotes. */

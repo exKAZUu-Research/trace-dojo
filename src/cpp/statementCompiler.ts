@@ -716,7 +716,10 @@ export abstract class StatementCompiler extends ExpressionCompiler {
 
   /** The type a variable declared `decltype(auto)` has: `decltype` of its initializer (C++20 [dcl.type.auto.deduct]). */
   protected decltypeAutoType(declared: Type, declarator: Syntax, value: Syntax | undefined, name: string): Type {
-    return isDecltypeAuto(declared) ? this.decltypeOf(this.autoInitializer(declarator, value, name)) : declared;
+    if (!isDecltypeAuto(declared)) return declared;
+    const type = this.decltypeOf(this.autoInitializer(declarator, value, name));
+    this.checkPlaceholderConstraint(declared, type, declarator.row);
+    return type;
   }
 
   protected autoInitializer(declarator: Syntax, value: Syntax | undefined, name: string): Syntax {
@@ -1985,9 +1988,12 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    */
   private deducedReturnType(declared: Type, value: Expr, node: Syntax, row: number): Type {
     if (isDecltypeAuto(declared)) {
-      if (node.type === 'identifier' || node.type === 'qualified_identifier' || node.type === 'field_expression')
-        return this.decltypeOf(node);
-      return this.decltypeOfValue(value);
+      const type =
+        node.type === 'identifier' || node.type === 'qualified_identifier' || node.type === 'field_expression'
+          ? this.decltypeOf(node)
+          : this.decltypeOfValue(value);
+      this.checkPlaceholderConstraint(declared, type, row);
+      return type;
     }
     if (declared.kind !== 'reference') return this.deduceAuto(declared, value, row);
     const isRvalue = declared.isRvalue === true && (!value.isLvalue || value.isXvalue === true);

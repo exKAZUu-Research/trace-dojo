@@ -5,8 +5,8 @@ import { fma as binaryFma } from '../interpreter/binaryFloat';
 import { CompileError } from '../interpreter/diagnostics';
 import { arithmeticOperation, convertNumeric, type NumericValue } from './arithmetic';
 import { byteAt } from './bytes';
-import { asTemplate, hasAuto, isAuto } from './compilerBase';
-import { requirementsHold } from './concepts';
+import { asTemplate, hasAuto, isAuto, placeholderConstraint } from './compilerBase';
+import { requirementsHold, satisfiesTypeConstraint } from './concepts';
 import {
   classLocation,
   conversionFunctions,
@@ -3783,9 +3783,19 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.deduceAutoPattern(declared, init.type, init.row);
   }
 
+  /** Rejects a deduced type that the type constraint written before its placeholder does not satisfy. */
+  protected checkPlaceholderConstraint(placeholder: Type, deduced: Type, row: number): void {
+    const constraint = placeholderConstraint(placeholder);
+    if (constraint && !satisfiesTypeConstraint(this as never, constraint, deduced))
+      this.error(row, `推論された型 ${typeName(deduced)} は、${constraint.text} の制約を満たしません。`);
+  }
+
   private deduceAutoPattern(declared: Type, actual: Type, row: number): Type {
     const isConst = isConstType(declared) || isConstType(actual);
-    if (isAuto(declared)) return withConst(actual, isConst);
+    if (isAuto(declared)) {
+      this.checkPlaceholderConstraint(declared, actual, row);
+      return withConst(actual, isConst);
+    }
     if (declared.kind !== 'pointer') return declared;
     if (actual.kind !== 'pointer')
       return this.error(row, `auto* の初期値にポインタを書いてください（${typeName(actual)}）。`);
