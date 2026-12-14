@@ -1,9 +1,27 @@
 import { expect, test } from 'vitest';
 
+import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
-import { problemIdToName } from '../../src/problems/problemData';
-import { publicProblems } from '../../src/problems/publicProblems';
+import { courseIdToLectureIndexToProblemIds, problemIdToName } from '../../src/problems/problemData';
+import { publicCourses, publicProblems } from '../../src/problems/publicProblems';
 import { nodeRunner } from '../helpers/nodeProblems';
+
+/** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
+const problemsEndingWithException = new Set(['pythonException2', 'pythonException5']);
+
+test.each(publicCourses)('$courseId has as many Python problems as Java ones in each lecture', (course) => {
+  const javaCounts = courseIdToLectureIndexToProblemIds[course.courseId].map((ids, lectureIndex) => ({
+    regular: ids.length,
+    challenge: challengeBases.filter((base) => base.courseId === course.courseId && base.lectureIndex === lectureIndex)
+      .length,
+  }));
+  expect(
+    course.lectures.map(({ regularProblems, challengeProblems }) => ({
+      regular: regularProblems.length,
+      challenge: challengeProblems.length,
+    }))
+  ).toEqual(javaCounts);
+});
 
 test('every Python problem has an ID and a title of its own', () => {
   const ids = publicProblems.map(({ id }) => id);
@@ -21,7 +39,7 @@ test.each(publicProblems)('$id runs to its end and leaves turtles that learners 
       problem.programTemplate,
       seed
     );
-    expect(uncaughtException).toBeUndefined();
+    expect(uncaughtException !== undefined).toBe(problemsEndingWithException.has(problem.id));
     expect(traceItems.at(-1)?.turtles).not.toEqual([]);
     for (const { turtles } of traceItems) {
       // The board editor puts only black turtles, one on each cell.
