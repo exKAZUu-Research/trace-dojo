@@ -754,16 +754,16 @@ export function unorderedClass(
     ...(keyEqual ? [keyEqual] : []),
   ];
   const name = `std::${kind}<${args.map((arg) => typeName(arg)).join(', ')}>`;
+  const compiler = library.compiler;
+  const plainKey = unqualified(keyType);
+  if (!hasher && plainKey.kind === 'pointer' && plainKey.to.kind === 'function')
+    compiler.unsupported(0, `関数ポインタをキーにした std::${kind}`);
   const key = `${kind}<${args.map((arg) => typeKey(arg)).join(',')}>`;
   const cached = library.instances.get(key);
   if (cached) return cached;
   const cls = new ClassInfo(name, 'class');
   library.instances.set(key, cls);
   cls.isComplete = true;
-  const compiler = library.compiler;
-  const plainKey = unqualified(keyType);
-  if (!hasher && plainKey.kind === 'pointer' && plainKey.to.kind === 'function')
-    compiler.unsupported(0, `関数ポインタをキーにした std::${kind}`);
   const hash = hasher
     ? hashWith(compiler, plainKey, hasher)
     : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));
