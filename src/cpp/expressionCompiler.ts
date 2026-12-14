@@ -4045,13 +4045,23 @@ function promoteBitField(expr: Expr): Expr {
 }
 
 /** Whether a class or one of its bases declares a member of a name, through its virtual bases only `withVirtual`. */
-export function hasMemberNamed(cls: ClassInfo, name: string, withVirtual = true): boolean {
+export function hasMemberNamed(
+  cls: ClassInfo,
+  name: string,
+  withVirtual = true,
+  // A class reached along several paths of a lattice of bases is searched once.
+  searched = new Set<ClassInfo>()
+): boolean {
   for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
+    if (searched.has(owner)) return false;
+    searched.add(owner);
     if (owner.ownFields.some((field) => field.name === name) || owner.methods.has(name)) return true;
     if (owner.staticFields.has(name) || owner.constants.has(name) || owner.memberTypes.has(name)) return true;
     for (const secondary of owner.secondaryBases)
-      if ((withVirtual || !secondary.isVirtual) && hasMemberNamed(secondary.cls, name, withVirtual)) return true;
-    if (withVirtual && owner.directVirtualBases.some((base) => hasMemberNamed(base.cls, name))) return true;
+      if ((withVirtual || !secondary.isVirtual) && hasMemberNamed(secondary.cls, name, withVirtual, searched))
+        return true;
+    if (withVirtual && owner.directVirtualBases.some((base) => hasMemberNamed(base.cls, name, true, searched)))
+      return true;
   }
   return false;
 }

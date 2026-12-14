@@ -358,21 +358,25 @@ export class ClassInfo {
    * object holds, in a member of the class whose objects are complete.
    */
   get virtualBases(): ClassInfo[] {
-    const found: ClassInfo[] = [];
-    const add = (cls: ClassInfo): void => {
-      if (!found.includes(cls)) found.push(cls);
+    const found = new Set<ClassInfo>();
+    // A class reached along several paths of a lattice of bases is walked once.
+    const walked = new Set<ClassInfo>();
+    const walk = (cls: ClassInfo): void => {
+      if (walked.has(cls)) return;
+      walked.add(cls);
+      for (const current of firstBaseChain(cls)) {
+        for (const { cls: base } of current.directVirtualBases) {
+          walk(base);
+          found.add(base);
+        }
+        for (const secondary of current.secondaryBases) {
+          walk(secondary.cls);
+          if (secondary.isVirtual) found.add(secondary.cls);
+        }
+      }
     };
-    for (const current of firstBaseChain(this)) {
-      for (const { cls } of current.directVirtualBases) {
-        for (const inner of cls.virtualBases) add(inner);
-        add(cls);
-      }
-      for (const secondary of current.secondaryBases) {
-        for (const inner of secondary.cls.virtualBases) add(inner);
-        if (secondary.isVirtual) add(secondary.cls);
-      }
-    }
-    return found;
+    walk(this);
+    return [...found];
   }
 
   virtualBaseField(base: ClassInfo): FieldInfo | undefined {

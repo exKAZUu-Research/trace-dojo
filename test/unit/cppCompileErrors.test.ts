@@ -2592,3 +2592,28 @@ test.each([
     diagnostics: [{ row: 0, message }],
   });
 });
+
+test.each(['void Holder::::get() {}', 'int main() { Holder::::get(); }'])(
+  'reports a doubled :: instead of crashing: %s',
+  (code) => {
+    const program = `struct Holder { static void get(); };\n${code}`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: '::get の :: の前に名前を書いてください。' }],
+    });
+  }
+);
+
+test('compiles a deep lattice of virtual bases at once', () => {
+  const levels = Array.from(
+    { length: 39 },
+    (_, index) =>
+      `struct A${index + 1} : virtual A${index}, virtual B${index} {}; struct B${index + 1} : virtual A${index}, virtual B${index} {};`
+  );
+  const program = `#include <iostream>
+struct R { int x = 1; };
+struct A0 : virtual R {}; struct B0 : virtual R {};
+${levels.join('\n')}
+int main() { A39 d; R& r = d; std::cout << d.x << r.x; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '11' });
+});

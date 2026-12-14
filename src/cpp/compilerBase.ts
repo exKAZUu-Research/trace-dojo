@@ -1316,12 +1316,23 @@ export abstract class CompilerBase {
   }
 }
 
-function declaringClasses(cls: ClassInfo, declared: (cls: ClassInfo) => unknown): ClassInfo[] {
-  if (declared(cls)) return [cls];
-  const bases = [cls.base, ...[...cls.secondaryBases, ...cls.directVirtualBases].map((base) => base.cls)];
-  const found = new Set(bases.flatMap((base) => (base ? declaringClasses(base, declared) : [])));
-  // A member of a virtual base is hidden by a member of a class derived from it on another path.
-  return [...found].filter((owner) => ![...found].some((other) => other !== owner && other.isDerivedFrom(owner)));
+function declaringClasses(
+  cls: ClassInfo,
+  declared: (cls: ClassInfo) => unknown,
+  // A class reached along several paths of a lattice of bases is looked up once.
+  memo = new Map<ClassInfo, ClassInfo[]>()
+): ClassInfo[] {
+  const known = memo.get(cls);
+  if (known) return known;
+  let owners = [cls];
+  if (!declared(cls)) {
+    const bases = [cls.base, ...[...cls.secondaryBases, ...cls.directVirtualBases].map((base) => base.cls)];
+    const found = new Set(bases.flatMap((base) => (base ? declaringClasses(base, declared, memo) : [])));
+    // A member of a virtual base is hidden by a member of a class derived from it on another path.
+    owners = [...found].filter((owner) => ![...found].some((other) => other !== owner && other.isDerivedFrom(owner)));
+  }
+  memo.set(cls, owners);
+  return owners;
 }
 
 function directivesIn(scope: Scope, at: NamespaceInfo | undefined): Directive[] {
