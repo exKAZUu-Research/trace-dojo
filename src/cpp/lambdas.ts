@@ -171,11 +171,20 @@ class LambdaCaptures implements CaptureLookup {
 
   captureNamed(lambda: Syntax): void {
     const scopes: Set<string>[] = [];
+    const { enclosingClass } = this;
+    let usesThis = false;
     const visit = (node: Syntax, parent: Syntax | undefined): void => {
+      if (node.type === 'this') usesThis = true;
       if (node.type === 'identifier') {
         // `S::x` names a member of S or of a namespace, never a variable of the enclosing scopes.
-        if (parent?.type !== 'qualified_identifier' && !scopes.some((scope) => scope.has(node.text)))
-          this.lookup(node.text);
+        if (
+          parent?.type !== 'qualified_identifier' &&
+          !scopes.some((scope) => scope.has(node.text)) &&
+          !this.lookup(node.text) &&
+          enclosingClass &&
+          this.compiler.namesObjectMember(enclosingClass, node.text)
+        )
+          usesThis = true;
         return;
       }
       if (node.type === 'lambda_capture_initializer') {
@@ -208,7 +217,7 @@ class LambdaCaptures implements CaptureLookup {
       if (opensScope) scopes.pop();
     };
     visit(lambda, undefined);
-    if (this.enclosingClass && !this.enclosing.isStaticContext && !this.thisCapture) this.thisObject(lambda.row);
+    if (usesThis && enclosingClass && !this.enclosing.isStaticContext && !this.thisCapture) this.thisObject(lambda.row);
   }
 
   thisObject(row: number): Expr | undefined {
