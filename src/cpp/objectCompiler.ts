@@ -651,8 +651,10 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
       if (isMemberAccessible(access, owner, naming, outer, objectClass, name)) return;
     const asMember = accessAsMemberOf(access, owner, naming, name);
     if (this.isFriendOf(owner) || (asMember !== undefined && this.isFriendOf(naming))) return;
-    const word = asMember === 'protected' ? 'protected' : 'private';
-    this.error(row, `${name} は ${owner.name} の ${word} のメンバなので、ここでは使えません。`);
+    // A using-declaration of the naming class gives the member the access of the section it is in.
+    const declared = naming === owner ? undefined : naming.usingAccess.get(name);
+    const word = (declared ?? asMember) === 'protected' ? 'protected' : 'private';
+    this.error(row, `${name} は ${(declared ? naming : owner).name} の ${word} のメンバなので、ここでは使えません。`);
   }
 
   private isFriendOf(cls: ClassInfo): boolean {
