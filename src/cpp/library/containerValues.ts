@@ -320,7 +320,8 @@ export class NodePositions {
   }
 
   install(node: NodePosition): void {
-    this.dense()[node.index] = node;
+    if (!this.sparse) this.positions[node.index] = node;
+    else if (this.sparse.set(node.index, node).size > 32) this.dense();
   }
 
   detach(index: number, value: Value): NodePosition | undefined {
@@ -376,28 +377,36 @@ export class NodePositions {
   }
 
   reorder(order: IndexedValue[]): void {
-    const previous = this.dense();
+    const previous = this.sparse ?? this.positions;
     this.positions = [];
+    this.sparse = this.sparse ? new Map() : undefined;
     for (const [index, entry] of order.entries()) {
-      const node = previous[entry.index];
+      const node = previous instanceof Map ? previous.get(entry.index) : previous[entry.index];
       if (!node) continue;
-      this.positions[(node.position = index)] = node;
-      previous[entry.index] = undefined;
+      node.position = index;
+      this.install(node);
+      if (previous instanceof Map) previous.delete(entry.index);
+      else previous[entry.index] = undefined;
     }
-    for (const discarded of previous) if (discarded) discarded.position = -1;
+    for (const discarded of previous instanceof Map ? previous.values() : previous)
+      if (discarded) discarded.position = -1;
   }
 
   take(other: NodePositions): void {
-    for (const node of this.dense()) if (node) node.position = -1;
-    this.positions = other.dense();
+    for (const node of this.sparse?.values() ?? this.positions) if (node) node.position = -1;
+    this.positions = other.positions;
+    this.sparse = other.sparse;
     other.positions = [];
-    for (const node of this.positions) if (node) node.owner = this.owner;
+    other.sparse = new Map();
+    for (const node of this.sparse?.values() ?? this.positions) if (node) node.owner = this.owner;
   }
 
   swap(other: NodePositions): void {
     if (this === other) return;
-    [this.positions, other.positions] = [other.dense(), this.dense()];
-    for (const side of [this, other]) for (const node of side.positions) if (node) node.owner = side.owner;
+    [this.positions, other.positions] = [other.positions, this.positions];
+    [this.sparse, other.sparse] = [other.sparse, this.sparse];
+    for (const side of [this, other])
+      for (const node of side.sparse?.values() ?? side.positions) if (node) node.owner = side.owner;
   }
 }
 
