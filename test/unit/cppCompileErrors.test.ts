@@ -2805,19 +2805,21 @@ test.each([
   });
 });
 
-test('rejects a braced list on the right of a compound assignment to a class', () => {
-  const program = `struct P {
+test.each([
+  [
+    'a class',
+    `struct P {
   int r, c;
   P& operator+=(const P& o) { r += o.r; c += o.c; return *this; }
 };
-int main() { P p{1, 2}; p += {3, 4}; }`;
+int main() { P p{1, 2}; p += {3, 4}; }`,
+    4,
+  ],
+  ['a scalar', 'int main() { int x = 0;\nx += {2}; }', 1],
+])('rejects a braced list on the right of a compound assignment to %s', (_target, program, row) => {
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 4, message: '{...} を右に書いた複合代入（a += {...} など）は、この採点環境では使えません。' }],
-  });
-  expect(executeProgram('cpp', 'int main() { int x = 0;\nx += {2}; }')).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: '+= の右に {...} は書けません。' }],
+    diagnostics: [{ row, message: '{...} を右に書いた複合代入（a += {...} など）は、この採点環境では使えません。' }],
   });
 });
 

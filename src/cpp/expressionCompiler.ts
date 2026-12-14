@@ -1964,8 +1964,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           return this.unsupported(node.row, 'クラスで宣言した operator= に {...} を渡す代入');
         return this.assignList('=', target, rightNode);
       }
-      if (type.kind === 'class') return this.unsupported(node.row, '{...} を右に書いた複合代入（a += {...} など）');
-      return this.error(node.row, `${normalized} の右に {...} は書けません。`);
+      return this.unsupported(node.row, '{...} を右に書いた複合代入（a += {...} など）');
     }
     const source = this.compileExpression(rightNode);
     return this.assign(normalized, target, source, node.row);
