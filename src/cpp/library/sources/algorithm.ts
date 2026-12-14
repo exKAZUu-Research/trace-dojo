@@ -1188,11 +1188,14 @@ export const LIBRARY_ITERATOR_ALGORITHMS: LibrarySource = {
   ],
   uses: [TYPE_TRAITS, ITERATOR_TRAITS],
   source: String.raw`
+// The iterators of the library's C++ source and those the program writes; pointers and the iterators of the native
+// containers have native overloads.
 template <class I>
-concept __library_iterator = __is_library_source_class(I);
+concept __class_iterator =
+    __is_library_source_class(I) || (__is_program_class(I) && requires(I i) { *i; ++i; });
 
 template <class I>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr long distance(I first, I last) {
   if constexpr (requires { last - first; }) {
     return last - first;
@@ -1203,7 +1206,7 @@ constexpr long distance(I first, I last) {
   }
 }
 template <class I, class N>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr void advance(I& it, N n) {
   if constexpr (requires { it += n; }) {
     it += n;
@@ -1214,26 +1217,26 @@ constexpr void advance(I& it, N n) {
   }
 }
 template <class I>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr I next(I it, long n = 1) {
   std::advance(it, n);
   return it;
 }
 template <class I>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr I prev(I it, long n = 1) {
   std::advance(it, -n);
   return it;
 }
 
 template <class I, class O>
-  requires __library_iterator<I> || __library_iterator<O>
+  requires __class_iterator<I> || __class_iterator<O>
 constexpr O copy(I first, I last, O out) {
   for (; first != last; ++first, (void)++out) *out = *first;
   return out;
 }
 template <class I, class O, class P>
-  requires __library_iterator<I> || __library_iterator<O>
+  requires __class_iterator<I> || __class_iterator<O>
 constexpr O copy_if(I first, I last, O out, P pred) {
   for (; first != last; ++first) {
     if (pred(*first)) {
@@ -1244,14 +1247,14 @@ constexpr O copy_if(I first, I last, O out, P pred) {
   return out;
 }
 template <class I, class O>
-  requires __library_iterator<I> || __library_iterator<O>
+  requires __class_iterator<I> || __class_iterator<O>
 constexpr O move(I first, I last, O out) {
   for (; first != last; ++first, (void)++out) *out = std::move(*first);
   return out;
 }
 // libc++'s selection sampling (Knuth's Algorithm S), which it uses for a forward input range.
 template <class I, class O, class N, class G>
-  requires(__library_iterator<I> || __library_iterator<O>) &&
+  requires(__class_iterator<I> || __class_iterator<O>) &&
           is_base_of_v<forward_iterator_tag, typename iterator_traits<I>::iterator_category>
 O sample(I first, I last, O out, N n, G&& g) {
   long unsampled = std::distance(first, last);
@@ -1266,68 +1269,68 @@ O sample(I first, I last, O out, N n, G&& g) {
   return out;
 }
 template <class I, class O, class F>
-  requires __library_iterator<I> || __library_iterator<O>
+  requires __class_iterator<I> || __class_iterator<O>
 constexpr O transform(I first, I last, O out, F f) {
   for (; first != last; ++first, (void)++out) *out = f(*first);
   return out;
 }
 template <class I1, class I2, class O, class F>
-  requires __library_iterator<I1> || __library_iterator<I2> || __library_iterator<O>
+  requires __class_iterator<I1> || __class_iterator<I2> || __class_iterator<O>
 constexpr O transform(I1 first1, I1 last1, I2 first2, O out, F f) {
   for (; first1 != last1; ++first1, (void)++first2, (void)++out) *out = f(*first1, *first2);
   return out;
 }
 template <class I, class F>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr F for_each(I first, I last, F f) {
   for (; first != last; ++first) f(*first);
   return f;
 }
 template <class O, class N, class G>
-  requires __library_iterator<O>
+  requires __class_iterator<O>
 constexpr O generate_n(O out, N n, G g) {
   for (; n > 0; ++out, (void)--n) *out = g();
   return out;
 }
 
 template <class I, class T>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr I find(I first, I last, const T& value) {
   for (; first != last; ++first)
     if (*first == value) break;
   return first;
 }
 template <class I, class P>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr I find_if(I first, I last, P pred) {
   for (; first != last; ++first)
     if (pred(*first)) break;
   return first;
 }
 template <class I, class P>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr I find_if_not(I first, I last, P pred) {
   for (; first != last; ++first)
     if (!pred(*first)) break;
   return first;
 }
 template <class I, class P>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr bool all_of(I first, I last, P pred) {
   return find_if_not(first, last, pred) == last;
 }
 template <class I, class P>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr bool any_of(I first, I last, P pred) {
   return find_if(first, last, pred) != last;
 }
 template <class I, class P>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr bool none_of(I first, I last, P pred) {
   return find_if(first, last, pred) == last;
 }
 template <class I, class T>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr long count(I first, I last, const T& value) {
   long n = 0;
   for (; first != last; ++first)
@@ -1335,7 +1338,7 @@ constexpr long count(I first, I last, const T& value) {
   return n;
 }
 template <class I, class P>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr long count_if(I first, I last, P pred) {
   long n = 0;
   for (; first != last; ++first)
@@ -1343,28 +1346,28 @@ constexpr long count_if(I first, I last, P pred) {
   return n;
 }
 template <class I1, class I2, class P>
-  requires __library_iterator<I1> || __library_iterator<I2>
+  requires __class_iterator<I1> || __class_iterator<I2>
 constexpr bool equal(I1 first1, I1 last1, I2 first2, P pred) {
   for (; first1 != last1; ++first1, (void)++first2)
     if (!pred(*first1, *first2)) return false;
   return true;
 }
 template <class I1, class I2>
-  requires __library_iterator<I1> || __library_iterator<I2>
+  requires __class_iterator<I1> || __class_iterator<I2>
 constexpr bool equal(I1 first1, I1 last1, I2 first2) {
   for (; first1 != last1; ++first1, (void)++first2)
     if (!(*first1 == *first2)) return false;
   return true;
 }
 template <class I1, class I2, class P>
-  requires __library_iterator<I1> || __library_iterator<I2>
+  requires __class_iterator<I1> || __class_iterator<I2>
 constexpr bool equal(I1 first1, I1 last1, I2 first2, I2 last2, P pred) {
   for (; first1 != last1 && first2 != last2; ++first1, (void)++first2)
     if (!pred(*first1, *first2)) return false;
   return first1 == last1 && first2 == last2;
 }
 template <class I1, class I2>
-  requires __library_iterator<I1> || __library_iterator<I2>
+  requires __class_iterator<I1> || __class_iterator<I2>
 constexpr bool equal(I1 first1, I1 last1, I2 first2, I2 last2) {
   for (; first1 != last1 && first2 != last2; ++first1, (void)++first2)
     if (!(*first1 == *first2)) return false;
@@ -1372,31 +1375,31 @@ constexpr bool equal(I1 first1, I1 last1, I2 first2, I2 last2) {
 }
 
 template <class I, class T>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr T accumulate(I first, I last, T init) {
   for (; first != last; ++first) init = std::move(init) + *first;
   return init;
 }
 template <class I, class T, class Op>
-  requires __library_iterator<I>
+  requires __class_iterator<I>
 constexpr T accumulate(I first, I last, T init, Op op) {
   for (; first != last; ++first) init = op(std::move(init), *first);
   return init;
 }
 template <class I1, class I2, class T>
-  requires __library_iterator<I1> || __library_iterator<I2>
+  requires __class_iterator<I1> || __class_iterator<I2>
 constexpr T inner_product(I1 first1, I1 last1, I2 first2, T init) {
   for (; first1 != last1; ++first1, (void)++first2) init = std::move(init) + *first1 * *first2;
   return init;
 }
 template <class I1, class I2, class T, class Add, class Multiply>
-  requires __library_iterator<I1> || __library_iterator<I2>
+  requires __class_iterator<I1> || __class_iterator<I2>
 constexpr T inner_product(I1 first1, I1 last1, I2 first2, T init, Add add, Multiply multiply) {
   for (; first1 != last1; ++first1, (void)++first2) init = add(std::move(init), multiply(*first1, *first2));
   return init;
 }
 template <class I, class O>
-  requires __library_iterator<I> || __library_iterator<O>
+  requires __class_iterator<I> || __class_iterator<O>
 constexpr O partial_sum(I first, I last, O out) {
   if (first == last) return out;
   auto sum = *first;
@@ -1408,7 +1411,7 @@ constexpr O partial_sum(I first, I last, O out) {
   return out;
 }
 template <class I, class O, class Op>
-  requires __library_iterator<I> || __library_iterator<O>
+  requires __class_iterator<I> || __class_iterator<O>
 constexpr O partial_sum(I first, I last, O out, Op op) {
   if (first == last) return out;
   auto sum = *first;

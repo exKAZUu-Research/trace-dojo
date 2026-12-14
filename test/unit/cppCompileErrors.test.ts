@@ -2765,3 +2765,64 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '125926[y(2)]\n94\n' });
 });
+
+test('calls an operator function by its name, a member through this and a free one', () => {
+  const program = `#include <iostream>
+struct P {
+  int v;
+  bool operator!=(const P& o) const { return v != o.v; }
+  bool operator==(const P& o) const { return !operator!=(o); }
+  P& operator+=(int n) { v += n; return *this; }
+  void twice() { operator+=(v); }
+};
+bool operator<(const P& a, const P& b) { return a.v < b.v; }
+int main() {
+  P p{3};
+  p.twice();
+  std::cout << (p == P{6}) << operator<(P{1}, p) << p.operator!=(P{6});
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '110' });
+});
+
+const PROGRAM_ITERATOR = `#include <algorithm>
+#include <iostream>
+#include <iterator>
+#include <numeric>
+#include <vector>
+struct It {
+  using iterator_category = std::forward_iterator_tag;
+  using value_type = int;
+  using difference_type = long;
+  using pointer = int*;
+  using reference = int&;
+  int i;
+  int operator*() const { return i; }
+  It& operator++() { ++i; return *this; }
+  bool operator!=(const It& o) const { return i != o.i; }
+  bool operator==(const It& o) const { return i == o.i; }
+};
+`;
+
+test('walks an iterator class the program writes with the algorithms written in C++', () => {
+  const program = `${PROGRAM_ITERATOR}int main() {
+  std::vector<int> v(3);
+  std::copy(It{0}, It{3}, v.begin());
+  std::cout << std::accumulate(It{1}, It{4}, 0) << std::count_if(It{1}, It{4}, [](int x) { return x > 1; })
+            << *std::find(It{1}, It{4}, 2) << std::distance(It{1}, It{4}) << v[2];
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '62232' });
+});
+
+test('reports an iterator class the program writes as unsupported for a native algorithm', () => {
+  const program = `${PROGRAM_ITERATOR}int main() { std::max_element(It{1}, It{4}); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [
+      {
+        row: 17,
+        message:
+          '関数 max_element に、ポインタとコンテナのイテレータ以外のイテレータ（It）を渡すことは、この採点環境では使えません。',
+      },
+    ],
+  });
+});

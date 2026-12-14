@@ -40,5 +40,11 @@
     "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
     "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
     "path": "Chapter05/finding_items.cpp"
+  },
+  {
+    "file": "zip_iterator.cpp",
+    "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
+    "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
+    "path": "Chapter03/zip_iterator.cpp"
   }
 ]

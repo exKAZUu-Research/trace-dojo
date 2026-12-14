@@ -5,7 +5,7 @@ import { fma as binaryFma } from '../interpreter/binaryFloat';
 import { CompileError } from '../interpreter/diagnostics';
 import { arithmeticOperation, convertNumeric, type NumericValue } from './arithmetic';
 import { byteAt } from './bytes';
-import { asTemplate, hasAuto, isAuto, placeholderConstraint } from './compilerBase';
+import { asTemplate, hasAuto, isAuto, operatorName, placeholderConstraint } from './compilerBase';
 import { requirementsHold, satisfiesTypeConstraint } from './concepts';
 import {
   classLocation,
@@ -192,8 +192,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return { type: NULLPTR, isLvalue: false, row: node.row, run: () => NULL_PTR, isNullConstant: true };
       }
       case 'identifier':
-      case 'type_identifier': {
-        return this.identifier(node);
+      case 'type_identifier':
+      case 'operator_name': {
+        return this.identifier(asIdentifier(node));
       }
       case 'qualified_identifier': {
         const concept = this.conceptId(node);
@@ -1712,9 +1713,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   /**
-   * Whether a class is an input iterator: one with `value_type` and `difference_type` and `==`, `!=`, `*` and both `++`
-   * (C++20 [iterator.traits]p2, cpp17-input-iterator). The native range functions walk one the library's C++ source
-   * defines and report a program's as unsupported.
+   * Whether a class is an iterator the algorithms can walk: one with `value_type` and `difference_type` and `==`, `!=`,
+   * `*` and prefix `++`, which is all libc++'s algorithms use of an input iterator. The native range functions walk one
+   * the library's C++ source defines and report a program's as unsupported.
    */
   isInputIteratorClass(type: Type, row: number): boolean {
     if (type.kind !== 'class' || !this.hasIteratorTraits(type.cls)) return false;
@@ -1724,7 +1725,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       this.binary('!=', iterator, iterator, row);
       this.unary('*', iterator, row);
       this.increment(iterator, '++', true, row);
-      this.increment(iterator, '++', false, row);
       return true;
     } catch (error) {
       if (error instanceof CompileError) return false;
@@ -3023,7 +3023,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private callExpression(node: Syntax): Expr {
-    const functionNode = fieldOf(node, 'function') as Syntax;
+    const functionNode = asIdentifier(fieldOf(node, 'function') as Syntax);
     const argsNode = fieldOf(node, 'arguments') as Syntax;
     const argNodes = expandPacks(this, argsNode.children);
     const isUnqualified = functionNode.type === 'identifier';
@@ -4114,4 +4114,9 @@ function hasStandardLiteralParameters(fn: FunctionInfo): boolean {
     );
   if (first.kind === 'pointer') return isCharType(unqualified(first.to));
   return sameType(first, ULLONG) || sameType(first, LDOUBLE) || isCharType(first);
+}
+
+/** An operator function's name (`operator !=`) as the identifier its declaration declares (`operator!=`). */
+function asIdentifier(node: Syntax): Syntax {
+  return node.type === 'operator_name' ? { ...node, type: 'identifier', text: operatorName(node) } : node;
 }
