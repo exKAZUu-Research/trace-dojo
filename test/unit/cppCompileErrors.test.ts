@@ -3175,3 +3175,25 @@ test.each([
   const program = `${code}\nint main() { Stack<int> s; }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
 });
+
+test('allows a friend derived class or class template to call a private base constructor', () => {
+  const friendTemplate = `#include <iostream>
+template <typename T> class HLD;
+template <typename T> class SG {
+  template <typename U> friend class HLD;
+  int v;
+  explicit SG(int n) : v(n) {}
+};
+template <typename X> class HLD : public SG<X> {
+public:
+  explicit HLD(int n) : SG<X>(n) {}
+  int get() const { return this->v; }
+};
+int main() { HLD<int> h(5); std::cout << h.get() << '\\n'; }`;
+  expect(executeProgram('cpp', friendTemplate)).toMatchObject({ kind: 'executed', stdout: '5\n' });
+
+  const nonFriend = `class Base { Base(int) {} };
+class Derived : public Base { public: Derived() : Base(1) {} };
+int main() { Derived d; }`;
+  expect(executeProgram('cpp', nonFriend)).toMatchObject({ kind: 'compileError' });
+});

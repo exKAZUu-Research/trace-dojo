@@ -2287,8 +2287,7 @@ export class Compiler extends CoroutineCompiler {
       return this.initializeBaseInPlace(base, this.objectInitializer(this.copyObject(source, base)), receiver);
     const resolved = this.resolveConstructor(base, args, row, initializer?.children[1]?.type === 'initializer_list');
     this.checkDefined(resolved.fn, row);
-    if (!resolved.fn.native && resolved.fn.access === 'private')
-      this.error(row, `${base.name} のコンストラクタは private です。`);
+    if (!resolved.fn.native) this.checkAccess(resolved.fn.access, base, base, row, `${base.name} のコンストラクタ`);
     const runs = this.callArguments(resolved.fn, this.convertArguments(resolved, args), row);
     // `: Base()` value-initializes, which zero-initializes a base whose default constructor is defaulted.
     const zeroes = initializer !== undefined && args.length === 0 && resolved.fn.isDefaulted === true;
