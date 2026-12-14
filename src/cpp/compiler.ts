@@ -2151,8 +2151,9 @@ export class Compiler extends CoroutineCompiler {
       const explicit = initializers.get(field.name);
       // A union makes a member with a constructor only when told to, since its other members share the room, and a
       // member a mem-initializer names replaces the one a default member initializer would make.
-      const isLeftOut = initializedVariant !== undefined || (!field.initializer && !isTrivialUnionMember(field.type));
-      if (cls.isUnion && !explicit && isLeftOut) continue;
+      const isLeftOut = (): boolean =>
+        initializedVariant !== undefined || (!field.initializer && !isTrivialUnionMember(field.type));
+      if (cls.isUnion && !explicit && isLeftOut()) continue;
       const secondary = cls.secondaryBases.find((candidate) => candidate.field === field);
       if (secondary?.isVirtual) continue;
       const part = secondary
@@ -5633,6 +5634,7 @@ function isTrivialUnionMember(type: Type): boolean {
     cls.constructors.length === 0 &&
     !cls.destructor &&
     !cls.isPolymorphic &&
+    cls.virtualBases.length === 0 &&
     cls.fields.every((field) => !field.initializer && isTrivialUnionMember(field.type))
   );
 }
