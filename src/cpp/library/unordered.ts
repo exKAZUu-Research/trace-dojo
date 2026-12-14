@@ -828,11 +828,13 @@ export function unorderedClass(
                 break;
               }
               const otherRun = nodesBetween(...second.range(frame, key));
-              same = valuesEqual
-                ? isPermutation(frame, run, otherRun, (x, y) =>
-                    valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame)
-                  )
-                : run.length === otherRun.length;
+              same = !valuesEqual
+                ? run.length === otherRun.length
+                : unqualified(valueType as Type).kind === 'int'
+                  ? isIntegralPermutation(frame, run, otherRun)
+                  : isPermutation(frame, run, otherRun, (x, y) =>
+                      valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame)
+                    );
               index += run.length;
             }
             return same === (operator === '==');
@@ -1076,6 +1078,24 @@ function nodesBetween(first: HashNode | undefined, last: HashNode | undefined): 
   const nodes: HashNode[] = [];
   for (let node = first; node && node !== last; node = node.next) nodes.push(node);
   return nodes;
+}
+
+function isIntegralPermutation(frame: Frame, first: HashNode[], second: HashNode[]): boolean {
+  if (first.length !== second.length) return false;
+  const counts = new Map<Value, number>();
+  for (const node of first) {
+    frame.runtime.spend();
+    const mapped = (node.value as CObject).values[1];
+    counts.set(mapped, (counts.get(mapped) ?? 0) + 1);
+  }
+  for (const node of second) {
+    frame.runtime.spend();
+    const mapped = (node.value as CObject).values[1];
+    const remaining = counts.get(mapped);
+    if (!remaining) return false;
+    counts.set(mapped, remaining - 1);
+  }
+  return true;
 }
 
 function isPermutation(
