@@ -58,10 +58,17 @@ function withTemplateGuides(source: string): string {
 function withTypenameConversions(source: string): string {
   if (!/\btypename\b/.test(source)) return source;
   const tree = parser.parse(source);
-  if (!tree?.rootNode.hasError) return source;
-  const tokens = tree.rootNode.descendantsOfType(['comment', 'raw_string_literal', 'string_literal', 'char_literal']);
-  const insideToken = (at: number): boolean =>
-    tokens.some((node) => node && at >= node.startIndex && at < node.endIndex);
+  if (!tree) return source;
+  let tokens: { startIndex: number; endIndex: number }[];
+  try {
+    if (!tree.rootNode.hasError) return source;
+    tokens = tree.rootNode
+      .descendantsOfType(['comment', 'raw_string_literal', 'string_literal', 'char_literal'])
+      .flatMap((node) => (node ? [{ startIndex: node.startIndex, endIndex: node.endIndex }] : []));
+  } finally {
+    tree.delete();
+  }
+  const insideToken = (at: number): boolean => tokens.some((node) => at >= node.startIndex && at < node.endIndex);
   return source.replaceAll(/\btypename\b/g, (keyword: string, at: number) =>
     !insideToken(at) && isFollowedByConversion(source, at + keyword.length) ? ' '.repeat(keyword.length) : keyword
   );
