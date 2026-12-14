@@ -110,7 +110,6 @@ export function findReturnStatement(node: Syntax): Syntax | undefined {
   return undefined;
 }
 
-/** The scope and the name of a qualified name, the scope undefined for a name of the global namespace (`::f`). */
 /** The last name of a qualified name, without the `template` keyword a dependent name writes before it. */
 export function innermostName(node: Syntax): Syntax {
   let current = withoutTemplateKeyword(node);
@@ -122,6 +121,7 @@ export function withoutTemplateKeyword(node: Syntax): Syntax {
   return node.type === 'dependent_name' ? (node.children[0] as Syntax) : node;
 }
 
+/** The scope and the name of a qualified name, the scope undefined for a name of the global namespace (`::f`). */
 export function splitQualified(node: Syntax): { scope: Syntax | undefined; name: Syntax } {
   const scope = fieldOf(node, 'scope');
   const name = fieldOf(node, 'name') as Syntax;
