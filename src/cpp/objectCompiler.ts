@@ -757,8 +757,8 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
 
   /** Stops at a function's name or a lambda converted to bool, which is always true and is left out. */
   rejectCallableTruth(expr: Expr, row: number): void {
-    const isLambda = expr.type.kind === 'class' && expr.type.cls.isLambda;
-    if (expr.functions || isLambda) this.unsupported(row, '関数の名前やラムダ式の、bool への変換');
+    if (expr.functions) this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
+    if (expr.type.kind === 'class' && expr.type.cls.isLambda) this.unsupported(row, 'ラムダ式の、bool への変換');
   }
 
   private conversionMessage(expr: Expr, to: Type, what: string): string {
