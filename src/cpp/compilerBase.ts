@@ -931,21 +931,27 @@ export abstract class CompilerBase {
 
   protected instantiateTemplate(template: LibraryTemplate, list: Syntax, row: number): Type {
     if (!template.takesArrayBound && template.program) return template.instantiate(this.templateArguments(list), row);
-    if (!template.takesArrayBound) {
-      const args = this.templateArguments(list);
-      if (args.some((arg) => templateValue(arg) !== undefined || argumentTemplate(arg)))
-        return this.error(row, `std::${template.name} のテンプレート引数には型を書いてください。`);
-      return this.library.trackDefinition(template.name, template.instantiate(args, row));
+    const before = new Set(this.library.instances.keys());
+    try {
+      if (!template.takesArrayBound) {
+        const args = this.templateArguments(list);
+        if (args.some((arg) => templateValue(arg) !== undefined || argumentTemplate(arg)))
+          return this.error(row, `std::${template.name} のテンプレート引数には型を書いてください。`);
+        return this.library.trackDefinition(template.name, template.instantiate(args, row));
+      }
+      const args = list.children;
+      if (args.length !== 2) return this.error(row, `std::${template.name} のテンプレート引数は 2 個です。`);
+      const [element, bound] = args;
+      const expression =
+        bound.type === 'type_descriptor' && !fieldOf(bound, 'declarator') ? (fieldOf(bound, 'type') ?? bound) : bound;
+      return this.library.trackDefinition(
+        template.name,
+        template.instantiate(this.templateTypeArgument(element), this.arrayLength(expression))
+      );
+    } catch (error) {
+      for (const key of this.library.instances.keys()) if (!before.has(key)) this.library.instances.delete(key);
+      throw error;
     }
-    const args = list.children;
-    if (args.length !== 2) return this.error(row, `std::${template.name} のテンプレート引数は 2 個です。`);
-    const [element, bound] = args;
-    const expression =
-      bound.type === 'type_descriptor' && !fieldOf(bound, 'declarator') ? (fieldOf(bound, 'type') ?? bound) : bound;
-    return this.library.trackDefinition(
-      template.name,
-      template.instantiate(this.templateTypeArgument(element), this.arrayLength(expression))
-    );
   }
 
   templateArguments(list: Syntax): Type[] {

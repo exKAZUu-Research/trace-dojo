@@ -5,7 +5,7 @@ import type { ExpressionCompiler } from '../expressionCompiler';
 import type { Frame } from '../runtime';
 import {
   BOOL,
-  type ClassInfo,
+  ClassInfo,
   classType,
   DOUBLE,
   FLOAT,
@@ -754,345 +754,341 @@ export function unorderedClass(
     ...(keyEqual ? [keyEqual] : []),
   ];
   const name = `std::${kind}<${args.map((arg) => typeName(arg)).join(', ')}>`;
+  const compiler = library.compiler;
+  const plainKey = unqualified(keyType);
+  if (!hasher && plainKey.kind === 'pointer' && plainKey.to.kind === 'function')
+    compiler.unsupported(0, `関数ポインタをキーにした std::${kind}`);
   const key = `${kind}<${args.map((arg) => typeKey(arg)).join(',')}>`;
-  return library.cachedClass(key, name, 'class', (cls) => {
-    cls.isComplete = true;
-    const compiler = library.compiler;
-    const plainKey = unqualified(keyType);
-    if (!hasher && plainKey.kind === 'pointer' && plainKey.to.kind === 'function')
-      compiler.unsupported(0, `関数ポインタをキーにした std::${kind}`);
-    const hash = hasher
-      ? hashWith(compiler, plainKey, hasher)
-      : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));
-    const equal =
-      keyEqual?.kind === 'class' && !keyEqual.cls.library
-        ? programEquality(compiler, plainKey, keyEqual.cls)
-        : equalTo(plainKey);
-    if (!equal)
-      return compiler.unsupported(0, `${typeName(keyType)} をキーにした ${`std::${kind}`}（== で比べられない型）`);
-    const isMap = valueType !== undefined;
-    const isMulti = kind.startsWith('unordered_multi');
-    const entryType: Type = isMap ? classType(pairClass(library, withConst(keyType), valueType)) : keyType;
-    const elementType: Type = isMap ? entryType : withConst(keyType);
-    const representation = { family: kind, category: 'forward', typeArguments: args, constOnly: !isMap } as const;
-    const constIterator = classType(
-      randomAccessIterator(library.iterators, name, elementType, true, false, representation)
-    );
-    const iterator = isMap
-      ? classType(randomAccessIterator(library.iterators, name, elementType, false, false, representation))
-      : constIterator;
-    cls.memberTypes.set('iterator', iterator);
-    cls.memberTypes.set('const_iterator', constIterator);
-    cls.memberTypes.set('key_type', keyType);
-    cls.memberTypes.set('value_type', entryType);
-    cls.memberTypes.set('size_type', SIZE_T);
-    if (valueType) cls.memberTypes.set('mapped_type', valueType);
-    let entryOps: ElementOperations | undefined;
-    const ops = (): ElementOperations => {
-      entryOps ??= elementOperations(compiler, unqualified(entryType), 0);
-      return entryOps;
-    };
-    const keyOf = isMap ? (entry: Value): Value => (entry as CObject).values[0] : (entry: Value): Value => entry;
-    const make = (): HashValue => new HashValue(hash, keyOf, equal, entryType, isMulti);
-    const destroyAll = (frame: Frame, entries: Value[]): void => {
-      destroyElements(frame, entries, ops().destroy);
-    };
-    const insertResult = pairClass(library, iterator, BOOL);
-    const table: EntryTable<HashValue, HashNode> = {
-      make,
-      keyOf,
-      lookup: (frame, self, key) => {
-        if (isMulti) return;
-        const hash = self.hash(key, frame, self);
-        const node = self.lookup(frame, key, hash);
-        // A missing key's position is an unlinked node that only carries the hash for the insertion to reuse.
-        return node ? { at: node, found: true } : { at: { next: undefined, hash, value: key }, found: false };
-      },
-      insert: (frame, self, entry, hint, missed) =>
-        self.insert(frame, entry, hint && hashPosition(self, hint).node, missed?.hash),
-      checkHint: hashPosition,
-      ops,
-    };
-    const insertionResult = (frame: Frame, self: HashValue, node: HashNode, inserted: boolean): Value =>
-      isMulti ? self.iterator(node) : pairResult(frame, insertResult, self.iterator(node), inserted ? 1 : 0);
-    cls.library = {
-      kind,
-      args,
-      size: 40,
-      align: 8,
-      listElementType: unqualified(entryType),
-      listInitializer: (compiler_, elements, row) =>
-        associativeInitializerList(compiler_, cls, entryType, elements, row, table),
-      operator: (compiler_, operator, operands, row) => {
-        const [left, right] = operands;
-        if (
-          (operator === '==' || operator === '!=') &&
-          left.type.kind === 'class' &&
-          left.type.cls === cls &&
-          right?.type.kind === 'class' &&
-          right.type.cls === cls
-        ) {
-          const valuesEqual = valueType ? equalTo(valueType) : undefined;
-          if (valueType && !valuesEqual) return compiler_.error(row, `${typeName(valueType)} は == で比べられません。`);
-          return {
-            type: BOOL,
-            isLvalue: false,
-            row,
-            run: compiler_.compareObjects(left, right, (a, b, frame) => {
-              const first = a as HashValue;
-              const second = b as HashValue;
-              const mappedEqual = (x: Value, y: Value): boolean =>
-                !valuesEqual || valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame);
-              const nodes = first.nodes();
-              let same = first.size === second.size;
-              for (let index = 0; same && index < nodes.length;) {
-                const key = keyOf(nodes[index].value);
-                const run = nodesBetween(...first.range(frame, key));
-                if (run.length === 0) {
-                  // A key not equal to itself (NaN) is found in neither container: libc++'s unique `find` then fails,
-                  // while the multi `equal_range` returns an empty run ending at `end()`, which ends the walk as equal.
-                  same = isMulti;
-                  break;
-                }
-                same = isPermutation(frame, run, nodesBetween(...second.range(frame, key)), mappedEqual);
-                index += run.length;
-              }
-              return same === (operator === '==');
-            }),
-          };
-        }
-        if (operator !== '[]' || !isMap || isMulti || left.type.kind !== 'class' || left.type.cls !== cls) return;
-        if (isConstType(left.type))
-          return compiler_.error(row, `const の ${cls.name} には [] を使えません（at を使ってください）。`);
-        const keyRun = compiler_.convert(right, constRef(keyType), row).run;
-        const keyOps = elementOperations(compiler, unqualified(keyType), row);
-        const mappedOps = elementOperations(compiler, valueType as Type, row);
-        if (!mappedOps.isDefaultConstructible) return mappedNotDefaultConstructible(compiler_, valueType as Type, row);
-        requireDefaultConstruction(compiler_, valueType as Type, row);
-        compiler_.requireLibraryObjectUse(keyType, 'copy', row);
+  const cached = library.instances.get(key);
+  if (cached) return cached;
+  const cls = new ClassInfo(name, 'class');
+  library.instances.set(key, cls);
+  cls.isComplete = true;
+  const hash = hasher
+    ? hashWith(compiler, plainKey, hasher)
+    : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));
+  const equal =
+    keyEqual?.kind === 'class' && !keyEqual.cls.library
+      ? programEquality(compiler, plainKey, keyEqual.cls)
+      : equalTo(plainKey);
+  if (!equal)
+    return compiler.unsupported(0, `${typeName(keyType)} をキーにした ${`std::${kind}`}（== で比べられない型）`);
+  const isMap = valueType !== undefined;
+  const isMulti = kind.startsWith('unordered_multi');
+  const entryType: Type = isMap ? classType(pairClass(library, withConst(keyType), valueType)) : keyType;
+  const elementType: Type = isMap ? entryType : withConst(keyType);
+  const representation = { family: kind, category: 'forward', typeArguments: args, constOnly: !isMap } as const;
+  const constIterator = classType(
+    randomAccessIterator(library.iterators, name, elementType, true, false, representation)
+  );
+  const iterator = isMap
+    ? classType(randomAccessIterator(library.iterators, name, elementType, false, false, representation))
+    : constIterator;
+  cls.memberTypes.set('iterator', iterator);
+  cls.memberTypes.set('const_iterator', constIterator);
+  cls.memberTypes.set('key_type', keyType);
+  cls.memberTypes.set('value_type', entryType);
+  cls.memberTypes.set('size_type', SIZE_T);
+  if (valueType) cls.memberTypes.set('mapped_type', valueType);
+  let entryOps: ElementOperations | undefined;
+  const ops = (): ElementOperations => {
+    entryOps ??= elementOperations(compiler, unqualified(entryType), 0);
+    return entryOps;
+  };
+  const keyOf = isMap ? (entry: Value): Value => (entry as CObject).values[0] : (entry: Value): Value => entry;
+  const make = (): HashValue => new HashValue(hash, keyOf, equal, entryType, isMulti);
+  const destroyAll = (frame: Frame, entries: Value[]): void => {
+    destroyElements(frame, entries, ops().destroy);
+  };
+  const insertResult = pairClass(library, iterator, BOOL);
+  const table: EntryTable<HashValue, HashNode> = {
+    make,
+    keyOf,
+    lookup: (frame, self, key) => {
+      if (isMulti) return;
+      const hash = self.hash(key, frame, self);
+      const node = self.lookup(frame, key, hash);
+      // A missing key's position is an unlinked node that only carries the hash for the insertion to reuse.
+      return node ? { at: node, found: true } : { at: { next: undefined, hash, value: key }, found: false };
+    },
+    insert: (frame, self, entry, hint, missed) =>
+      self.insert(frame, entry, hint && hashPosition(self, hint).node, missed?.hash),
+    checkHint: hashPosition,
+    ops,
+  };
+  const insertionResult = (frame: Frame, self: HashValue, node: HashNode, inserted: boolean): Value =>
+    isMulti ? self.iterator(node) : pairResult(frame, insertResult, self.iterator(node), inserted ? 1 : 0);
+  cls.library = {
+    kind,
+    args,
+    size: 40,
+    align: 8,
+    listElementType: unqualified(entryType),
+    listInitializer: (compiler_, elements, row) =>
+      associativeInitializerList(compiler_, cls, entryType, elements, row, table),
+    operator: (compiler_, operator, operands, row) => {
+      const [left, right] = operands;
+      if (
+        (operator === '==' || operator === '!=') &&
+        left.type.kind === 'class' &&
+        left.type.cls === cls &&
+        right?.type.kind === 'class' &&
+        right.type.cls === cls
+      ) {
+        const valuesEqual = valueType ? equalTo(valueType) : undefined;
+        if (valueType && !valuesEqual) return compiler_.error(row, `${typeName(valueType)} は == で比べられません。`);
         return {
-          type: valueType as Type,
-          isLvalue: true,
+          type: BOOL,
+          isLvalue: false,
           row,
-          run: compiler_.subscriptObject(left, keyRun, (frame, receiver, key) => {
-            const self = receiver as HashValue;
-            const keyValue = (key as Ptr).read();
-            const hash = self.hash(keyValue, frame, self);
-            let node = self.lookup(frame, keyValue, hash);
-            if (!node) {
-              [node] = self.insert(
-                frame,
-                constructPair(
-                  frame,
-                  (entryType as Extract<Type, { kind: 'class' }>).cls,
-                  [(f, target) => keyOps.copy(f, keyValue, target), (f, target) => mappedOps.make(f, target)],
-                  (index) => (index === 0 ? keyOps.destroy : mappedOps.destroy)
-                ),
-                undefined,
-                hash
-              );
+          run: compiler_.compareObjects(left, right, (a, b, frame) => {
+            const first = a as HashValue;
+            const second = b as HashValue;
+            const mappedEqual = (x: Value, y: Value): boolean =>
+              !valuesEqual || valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame);
+            const nodes = first.nodes();
+            let same = first.size === second.size;
+            for (let index = 0; same && index < nodes.length;) {
+              const key = keyOf(nodes[index].value);
+              const run = nodesBetween(...first.range(frame, key));
+              if (run.length === 0) {
+                // A key not equal to itself (NaN) is found in neither container: libc++'s unique `find` then fails,
+                // while the multi `equal_range` returns an empty run ending at `end()`, which ends the walk as equal.
+                same = isMulti;
+                break;
+              }
+              same = isPermutation(frame, run, nodesBetween(...second.range(frame, key)), mappedEqual);
+              index += run.length;
             }
-            return new Ptr(node.value as CObject, 1);
+            return same === (operator === '==');
           }),
         };
-      },
-      memberCall: (compiler_, object, member, callArgs, row) => {
-        // `insert(hint, {key, value})` constructs its entry as `insert({key, value})` does, giving an iterator.
-        const [first, second] = callArgs;
-        if (member === 'insert' && callArgs.length === 2 && second.braced) {
-          const hint = compiler_.convert(first, constIterator, row).run;
-          return emplacementCall(compiler_, object, member, [second], row, {
-            types: { keyType, entryType, valueType },
-            table,
-            resultType: iterator,
-            isTemporaryObject: true,
-            hint,
-            result: (_frame, self, node) => self.iterator(node),
-          });
-        }
-        return emplacementCall(compiler_, object, member, callArgs, row, {
+      }
+      if (operator !== '[]' || !isMap || isMulti || left.type.kind !== 'class' || left.type.cls !== cls) return;
+      if (isConstType(left.type))
+        return compiler_.error(row, `const の ${cls.name} には [] を使えません（at を使ってください）。`);
+      const keyRun = compiler_.convert(right, constRef(keyType), row).run;
+      const keyOps = elementOperations(compiler, unqualified(keyType), row);
+      const mappedOps = elementOperations(compiler, valueType as Type, row);
+      if (!mappedOps.isDefaultConstructible) return mappedNotDefaultConstructible(compiler_, valueType as Type, row);
+      requireDefaultConstruction(compiler_, valueType as Type, row);
+      compiler_.requireLibraryObjectUse(keyType, 'copy', row);
+      return {
+        type: valueType as Type,
+        isLvalue: true,
+        row,
+        run: compiler_.subscriptObject(left, keyRun, (frame, receiver, key) => {
+          const self = receiver as HashValue;
+          const keyValue = (key as Ptr).read();
+          const hash = self.hash(keyValue, frame, self);
+          let node = self.lookup(frame, keyValue, hash);
+          if (!node) {
+            [node] = self.insert(
+              frame,
+              constructPair(
+                frame,
+                (entryType as Extract<Type, { kind: 'class' }>).cls,
+                [(f, target) => keyOps.copy(f, keyValue, target), (f, target) => mappedOps.make(f, target)],
+                (index) => (index === 0 ? keyOps.destroy : mappedOps.destroy)
+              ),
+              undefined,
+              hash
+            );
+          }
+          return new Ptr(node.value as CObject, 1);
+        }),
+      };
+    },
+    memberCall: (compiler_, object, member, callArgs, row) => {
+      // `insert(hint, {key, value})` constructs its entry as `insert({key, value})` does, giving an iterator.
+      const [first, second] = callArgs;
+      if (member === 'insert' && callArgs.length === 2 && second.braced) {
+        const hint = compiler_.convert(first, constIterator, row).run;
+        return emplacementCall(compiler_, object, member, [second], row, {
           types: { keyType, entryType, valueType },
           table,
-          resultType: isMulti ? iterator : classType(insertResult),
-          isTemporaryObject: !isMulti,
-          result: insertionResult,
+          resultType: iterator,
+          isTemporaryObject: true,
+          hint,
+          result: (_frame, self, node) => self.iterator(node),
         });
-      },
-      constructingMembers: isMap && !isMulti ? ['emplace', 'try_emplace'] : ['emplace'],
-      ownedTypes: [entryType],
-      inlineElementType: entryType,
-      elementUseOnAssignment: 'copy',
-    };
-    cls.operations = {
-      copy: (frame, source) => {
-        const from = source as HashValue;
-        const target = make();
-        // Apple libc++ skips entry destructors when hash-table copy construction throws.
-        const values = copyEntries(
-          frame,
-          from.nodes().map((node) => node.value),
-          ops(),
-          'release'
-        );
-        target.copyStructure(frame, from, (_source, _existing, index) => values[index]);
-        return target;
-      },
-      assign: (frame, target, source) => {
-        const to = target as HashValue;
-        const from = source as HashValue;
-        if (to === from) return;
-        const { assign, copy, destroy } = ops();
-        to.copyStructure(
-          frame,
-          from,
-          (value, existing) => (existing ? assign(frame, existing.value, value) : copy(frame, value)),
-          destroy
-        );
-      },
-      move: (source, target, frame) => {
-        const to = (target as HashValue | undefined) ?? make();
-        to.takeFrom(frame, source as HashValue, ops().destroy);
-        return to;
-      },
-      destroy: (frame, value) =>
-        destroyAll(
-          frame,
-          (value as HashValue).nodes().map((node) => node.value)
-        ),
-    };
-    cls.constructors = [nativeConstructor(cls, [], () => make())];
-    const objects = [hasher, keyEqual].filter((type): type is Type => type?.kind === 'class' && !type.cls.library);
-    if (objects.length > 0) cls.constructors.push(functionObjectConstructorGap(compiler, cls, objects, 1));
-    addRangeMembers(compiler, cls, entryType, table);
-    const method = (
-      memberName: string,
-      params: Type[],
-      ret: Type,
-      run: (self: HashValue, callArgs: unknown[], frame: Frame) => unknown,
-      isConst = false
-    ): void => {
-      addMethod(
-        cls,
-        native(memberName, params, ret, (callArgs, { self, frame }) => run(self as HashValue, callArgs, frame), {
-          isConst,
-        })
+      }
+      return emplacementCall(compiler_, object, member, callArgs, row, {
+        types: { keyType, entryType, valueType },
+        table,
+        resultType: isMulti ? iterator : classType(insertResult),
+        isTemporaryObject: !isMulti,
+        result: insertionResult,
+      });
+    },
+    constructingMembers: isMap && !isMulti ? ['emplace', 'try_emplace'] : ['emplace'],
+    ownedTypes: [entryType],
+    inlineElementType: entryType,
+    elementUseOnAssignment: 'copy',
+  };
+  cls.operations = {
+    copy: (frame, source) => {
+      const from = source as HashValue;
+      const target = make();
+      // Apple libc++ skips entry destructors when hash-table copy construction throws.
+      const values = copyEntries(
+        frame,
+        from.nodes().map((node) => node.value),
+        ops(),
+        'release'
       );
-    };
-    method('size', [], SIZE_T, (self) => BigInt(self.size), true);
-    method('empty', [], BOOL, (self) => (self.size === 0 ? 1 : 0), true);
-    method('bucket_count', [], SIZE_T, (self) => BigInt(self.bucketCount), true);
-    method('load_factor', [], FLOAT, (self) => self.loadFactor, true);
-    method('max_load_factor', [], FLOAT, (self) => self.maxLoadFactor, true);
-    method('max_load_factor', [FLOAT], VOID, (self, [value]) => self.setMaxLoadFactor(value as number));
-    method('rehash', [SIZE_T], VOID, (self, [count], frame) => self.rehash(frame, Number(count)));
-    method('reserve', [SIZE_T], VOID, (self, [count], frame) =>
-      self.rehash(frame, Math.ceil(Math.fround(Number(count) / self.maxLoadFactor)))
+      target.copyStructure(frame, from, (_source, _existing, index) => values[index]);
+      return target;
+    },
+    assign: (frame, target, source) => {
+      const to = target as HashValue;
+      const from = source as HashValue;
+      if (to === from) return;
+      const { assign, copy, destroy } = ops();
+      to.copyStructure(
+        frame,
+        from,
+        (value, existing) => (existing ? assign(frame, existing.value, value) : copy(frame, value)),
+        destroy
+      );
+    },
+    move: (source, target, frame) => {
+      const to = (target as HashValue | undefined) ?? make();
+      to.takeFrom(frame, source as HashValue, ops().destroy);
+      return to;
+    },
+    destroy: (frame, value) =>
+      destroyAll(
+        frame,
+        (value as HashValue).nodes().map((node) => node.value)
+      ),
+  };
+  cls.constructors = [nativeConstructor(cls, [], () => make())];
+  const objects = [hasher, keyEqual].filter((type): type is Type => type?.kind === 'class' && !type.cls.library);
+  if (objects.length > 0) cls.constructors.push(functionObjectConstructorGap(compiler, cls, objects, 1));
+  addRangeMembers(compiler, cls, entryType, table);
+  const method = (
+    memberName: string,
+    params: Type[],
+    ret: Type,
+    run: (self: HashValue, callArgs: unknown[], frame: Frame) => unknown,
+    isConst = false
+  ): void => {
+    addMethod(
+      cls,
+      native(memberName, params, ret, (callArgs, { self, frame }) => run(self as HashValue, callArgs, frame), {
+        isConst,
+      })
     );
-    method('clear', [], VOID, (self, _callArgs, frame) => destroyAll(frame, self.clear(frame)));
-    for (const isConst of [false, true]) {
-      const it = isConst ? constIterator : iterator;
-      method('begin', [], it, (self) => self.first(), isConst);
-      method('end', [], it, (self) => self.iterator(undefined), isConst);
+  };
+  method('size', [], SIZE_T, (self) => BigInt(self.size), true);
+  method('empty', [], BOOL, (self) => (self.size === 0 ? 1 : 0), true);
+  method('bucket_count', [], SIZE_T, (self) => BigInt(self.bucketCount), true);
+  method('load_factor', [], FLOAT, (self) => self.loadFactor, true);
+  method('max_load_factor', [], FLOAT, (self) => self.maxLoadFactor, true);
+  method('max_load_factor', [FLOAT], VOID, (self, [value]) => self.setMaxLoadFactor(value as number));
+  method('rehash', [SIZE_T], VOID, (self, [count], frame) => self.rehash(frame, Number(count)));
+  method('reserve', [SIZE_T], VOID, (self, [count], frame) =>
+    self.rehash(frame, Math.ceil(Math.fround(Number(count) / self.maxLoadFactor)))
+  );
+  method('clear', [], VOID, (self, _callArgs, frame) => destroyAll(frame, self.clear(frame)));
+  for (const isConst of [false, true]) {
+    const it = isConst ? constIterator : iterator;
+    method('begin', [], it, (self) => self.first(), isConst);
+    method('end', [], it, (self) => self.iterator(undefined), isConst);
+    method(
+      'find',
+      [constRef(keyType)],
+      it,
+      (self, [k], frame) => self.iterator(self.findNode(frame, keyArg(k))),
+      isConst
+    );
+    const rangeResult = pairClass(library, it, it);
+    method(
+      'equal_range',
+      [constRef(keyType)],
+      classType(rangeResult),
+      (self, [k], frame) => {
+        const [from, to] = self.range(frame, keyArg(k));
+        return pairResult(frame, rangeResult, self.iterator(from), self.iterator(to));
+      },
+      isConst
+    );
+    if (isMap && !isMulti) {
       method(
-        'find',
+        'at',
         [constRef(keyType)],
-        it,
-        (self, [k], frame) => self.iterator(self.findNode(frame, keyArg(k))),
-        isConst
-      );
-      const rangeResult = pairClass(library, it, it);
-      method(
-        'equal_range',
-        [constRef(keyType)],
-        classType(rangeResult),
+        referenceTo(isConst ? withConst(valueType as Type) : (valueType as Type)),
         (self, [k], frame) => {
-          const [from, to] = self.range(frame, keyArg(k));
-          return pairResult(frame, rangeResult, self.iterator(from), self.iterator(to));
+          const node = self.findNode(frame, keyArg(k));
+          if (!node) return throwLibrary(frame, library.exception('out_of_range'), 'unordered_map::at: key not found');
+          return new Ptr(node.value as CObject, 1);
         },
         isConst
       );
-      if (isMap && !isMulti) {
-        method(
-          'at',
-          [constRef(keyType)],
-          referenceTo(isConst ? withConst(valueType as Type) : (valueType as Type)),
-          (self, [k], frame) => {
-            const node = self.findNode(frame, keyArg(k));
-            if (!node)
-              return throwLibrary(frame, library.exception('out_of_range'), 'unordered_map::at: key not found');
-            return new Ptr(node.value as CObject, 1);
-          },
-          isConst
-        );
-      }
     }
-    method('cbegin', [], constIterator, (self) => self.first(), true);
-    method('cend', [], constIterator, (self) => self.iterator(undefined), true);
-    method(
-      'count',
-      [constRef(keyType)],
-      SIZE_T,
-      (self, [k], frame) => BigInt(nodesBetween(...self.range(frame, keyArg(k))).length),
-      true
-    );
-    method(
-      'contains',
-      [constRef(keyType)],
-      BOOL,
-      (self, [k], frame) => (self.findNode(frame, keyArg(k)) ? 1 : 0),
-      true
-    );
-    const copyEntry = { uses: (row: number) => requireElementUse(compiler, entryType, row, 'copy') };
-    const entryParameter = constRef(unqualified(entryType));
-    addMethod(
-      cls,
-      native(
-        'insert',
-        [entryParameter],
-        isMulti ? iterator : classType(insertResult),
-        ([entry], { self, frame }) => {
-          const hash = self as HashValue;
-          return insertionResult(frame, hash, ...insertCopy(table, frame, hash, (entry as Ptr).read()));
-        },
-        copyEntry
-      )
-    );
-    addMethod(
-      cls,
-      native(
-        'insert',
-        [constIterator, entryParameter],
-        iterator,
-        ([hint, entry], { self, frame }) => {
-          const hash = self as HashValue;
-          const [node] = insertCopy(table, frame, hash, (entry as Ptr).read(), hint as Ptr);
-          return hash.iterator(node);
-        },
-        copyEntry
-      )
-    );
-    method('erase', [constRef(keyType)], SIZE_T, (self, [k], frame) => {
-      const nodes = nodesBetween(...self.range(frame, keyArg(k)));
-      for (const node of nodes) {
-        const removed = self.remove(frame, node);
-        ops().destroy?.(frame, removed);
-      }
-      return BigInt(nodes.length);
-    });
-    method('erase', [constIterator], iterator, (self, [position], frame) => {
-      const node = hashPosition(self, position).entry();
-      const next = node.next;
+  }
+  method('cbegin', [], constIterator, (self) => self.first(), true);
+  method('cend', [], constIterator, (self) => self.iterator(undefined), true);
+  method(
+    'count',
+    [constRef(keyType)],
+    SIZE_T,
+    (self, [k], frame) => BigInt(nodesBetween(...self.range(frame, keyArg(k))).length),
+    true
+  );
+  method('contains', [constRef(keyType)], BOOL, (self, [k], frame) => (self.findNode(frame, keyArg(k)) ? 1 : 0), true);
+  const copyEntry = { uses: (row: number) => requireElementUse(compiler, entryType, row, 'copy') };
+  const entryParameter = constRef(unqualified(entryType));
+  addMethod(
+    cls,
+    native(
+      'insert',
+      [entryParameter],
+      isMulti ? iterator : classType(insertResult),
+      ([entry], { self, frame }) => {
+        const hash = self as HashValue;
+        return insertionResult(frame, hash, ...insertCopy(table, frame, hash, (entry as Ptr).read()));
+      },
+      copyEntry
+    )
+  );
+  addMethod(
+    cls,
+    native(
+      'insert',
+      [constIterator, entryParameter],
+      iterator,
+      ([hint, entry], { self, frame }) => {
+        const hash = self as HashValue;
+        const [node] = insertCopy(table, frame, hash, (entry as Ptr).read(), hint as Ptr);
+        return hash.iterator(node);
+      },
+      copyEntry
+    )
+  );
+  method('erase', [constRef(keyType)], SIZE_T, (self, [k], frame) => {
+    const nodes = nodesBetween(...self.range(frame, keyArg(k)));
+    for (const node of nodes) {
       const removed = self.remove(frame, node);
       ops().destroy?.(frame, removed);
-      return self.iterator(next);
-    });
-    method('erase', [constIterator, constIterator], iterator, (self, [first, last], frame) =>
-      self.eraseRange(frame, hashPosition(self, first).node, hashPosition(self, last).node, ops().destroy)
-    );
-    method('swap', [referenceTo(classType(cls))], VOID, (self, [other], frame) =>
-      self.swap(frame, (other as Ptr).read() as HashValue)
-    );
+    }
+    return BigInt(nodes.length);
   });
+  method('erase', [constIterator], iterator, (self, [position], frame) => {
+    const node = hashPosition(self, position).entry();
+    const next = node.next;
+    const removed = self.remove(frame, node);
+    ops().destroy?.(frame, removed);
+    return self.iterator(next);
+  });
+  method('erase', [constIterator, constIterator], iterator, (self, [first, last], frame) =>
+    self.eraseRange(frame, hashPosition(self, first).node, hashPosition(self, last).node, ops().destroy)
+  );
+  method('swap', [referenceTo(classType(cls))], VOID, (self, [other], frame) =>
+    self.swap(frame, (other as Ptr).read() as HashValue)
+  );
+  return cls;
 }
 
 function hashPosition(self: HashValue, position: unknown): HashPosition {
