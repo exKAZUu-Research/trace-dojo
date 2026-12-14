@@ -134,7 +134,7 @@ class Snapshotter {
     if (type.kind === 'pointer') {
       const pointer = value as Ptr;
       if (pointer.isNull) return NULL_NODE;
-      if (isCharType(type.to)) {
+      if (isShownAsChar(type.to)) {
         const text = this.cStringOf(pointer);
         if (text !== undefined) return { kind: 'value', value: text };
       }
@@ -261,7 +261,7 @@ class Snapshotter {
       case 'int': {
         if (type.name === 'bool') return value !== 0;
         // A char shows as the character it holds, as Java's char does.
-        if (isCharType(type)) return String.fromCodePoint(Number(value) & 0xff);
+        if (isShownAsChar(type)) return String.fromCodePoint(Number(value) & 0xff);
         const number = Number(value);
         return Number.isSafeInteger(number) ? number : (value as bigint);
       }
@@ -274,7 +274,7 @@ class Snapshotter {
       case 'pointer': {
         const pointer = value as Ptr;
         if (pointer.isNull) return NOT_SCALAR;
-        if (isCharType(type.to)) return this.cStringOf(pointer) ?? NOT_SCALAR;
+        if (isShownAsChar(type.to)) return this.cStringOf(pointer) ?? NOT_SCALAR;
         return NOT_SCALAR;
       }
       case 'array': {
@@ -405,6 +405,10 @@ function readLocation(pointer: Ptr): Value {
   } catch {
     return UNINIT;
   }
+}
+
+function isShownAsChar(type: Type): boolean {
+  return isCharType(type) && !(type.kind === 'int' && type.enumeration);
 }
 
 function hasScalarElements(type: Type): boolean {
