@@ -43,6 +43,7 @@ export function expandPacks(compiler: CompilerBase, nodes: readonly Syntax[]): S
 export function packElements(compiler: CompilerBase, pattern: Syntax, row: number): PackElement[] {
   const packs = packsIn(compiler, pattern);
   if (packs.size === 0) return compiler.error(row, `${pattern.text}... の中に、展開するパラメータパックがありません。`);
+  if (hasNestedSamePack(pattern, packs)) return compiler.unsupported(row, '同じパラメータパックを入れ子で展開すること');
   const lengths = new Set([...packs.values()].map((items) => items.length));
   if (lengths.size > 1) return compiler.error(row, '長さの違うパラメータパックは、一緒には展開できません。');
   const [length] = lengths;
@@ -51,6 +52,17 @@ export function packElements(compiler: CompilerBase, pattern: Syntax, row: numbe
     for (const [name, items] of packs) bindings.set(name, items[index]);
     return { ...pattern, type: PACK_ELEMENT, field: pattern.field, all: [pattern], children: [pattern], bindings };
   });
+}
+
+function hasNestedSamePack(node: Syntax, packs: ReadonlyMap<string, Entity[]>, inNested = false): boolean {
+  if (node.type === 'parameter_pack_expansion')
+    return node.children.some((child) => hasNestedSamePack(child, packs, true));
+  if (
+    inNested &&
+    (node.type === 'identifier' || node.type === 'type_identifier' || node.type === 'namespace_identifier')
+  )
+    return packs.has(node.text);
+  return node.children.some((child) => hasNestedSamePack(child, packs, inNested));
 }
 
 export function withPackElement<T>(compiler: CompilerBase, element: Syntax, compile: (pattern: Syntax) => T): T {
