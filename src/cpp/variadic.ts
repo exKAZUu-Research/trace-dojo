@@ -1,7 +1,7 @@
 import { CppRuntimeError } from './errors';
 import type { Frame } from './runtime';
-import { CHAR, sizeOf, type Type, typeName } from './types';
-import { ArrayStore, Ptr, type Value } from './values';
+import { sizeOf, type Type, typeName } from './types';
+import { Ptr, Store, type Value } from './values';
 
 /** An argument of the `...` of a C variadic function, with its type after the default argument promotions. */
 export interface VariadicArgument {
@@ -9,18 +9,25 @@ export interface VariadicArgument {
   type: Type;
 }
 
-class VariadicStore extends ArrayStore {}
-
-export function startVariadicArguments(frame: Frame): Ptr {
-  const args = (frame.variadicArguments ?? []) as unknown as Value[];
-  return new Ptr(new VariadicStore([...args], CHAR), 0);
+class VariadicStore extends Store {
+  readonly length: number;
+  constructor(readonly args: readonly VariadicArgument[]) {
+    super();
+    this.length = args.length;
+  }
+  get = (): never => {
+    throw new CppRuntimeError('custom', 'va_list の中身を直接読み書きすることはできません。');
+  };
+  set = this.get;
+  children = (): Value[] => this.args.map((arg) => arg.value);
 }
 
-export function remainingArguments(list: Ptr): unknown[] {
-  const store = list.store;
-  if (!(store instanceof VariadicStore))
-    throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
-  return store.values.slice(list.index);
+export function startVariadicArguments(frame: Frame): Ptr {
+  return new Ptr(new VariadicStore([...((frame.variadicArguments ?? []) as VariadicArgument[])]), 0);
+}
+
+export function remainingArguments(list: Ptr): VariadicArgument[] {
+  return variadicStore(list).args.slice(list.index);
 }
 
 /**
@@ -28,10 +35,7 @@ export function remainingArguments(list: Ptr): unknown[] {
  * size, a pointer, or a `double`), and the `va_list` moved past it.
  */
 export function nextVariadicArgument(list: Ptr, type: Type): { value: Value; next: Ptr } {
-  const store = list.store;
-  if (!(store instanceof VariadicStore))
-    throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
-  const argument = store.values[list.index] as unknown as VariadicArgument | undefined;
+  const argument = variadicStore(list).args[list.index];
   if (!argument) throw new CppRuntimeError('custom', 'va_arg で、渡された数より多くの可変長引数を取り出しました。');
   if (!passesAs(argument.type, type))
     throw new CppRuntimeError(
@@ -39,6 +43,12 @@ export function nextVariadicArgument(list: Ptr, type: Type): { value: Value; nex
       `va_arg で取り出す型（${typeName(type)}）が、可変長引数として渡した値の型（${typeName(argument.type)}）と合いません。`
     );
   return { value: argument.value, next: list.offset(1) };
+}
+
+function variadicStore(list: Ptr): VariadicStore {
+  if (!(list.store instanceof VariadicStore))
+    throw new CppRuntimeError('custom', 'va_start していない va_list を使いました。');
+  return list.store;
 }
 
 function passesAs(passed: Type, read: Type): boolean {
