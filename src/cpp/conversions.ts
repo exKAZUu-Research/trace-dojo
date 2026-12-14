@@ -484,7 +484,7 @@ function rvalueReferenceBinding(
       { reference, baseDistance: distance }
     );
   }
-  const converted = implicitConversion(host, { ...expr, isXvalue: false }, unqualified(target), allowUser);
+  const converted = implicitConversion(host, expr, unqualified(target), allowUser);
   if (!converted) return undefined;
   // A conversion function's reference result binds only directly: an rvalue of a type related to the target.
   const ret = converted.user?.ret;
