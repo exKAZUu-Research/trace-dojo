@@ -3029,3 +3029,43 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '2011\ncopy \nmove \na\n' });
 });
+
+test('assigns a braced list through the operator= a class declares', () => {
+  const program = `#include <initializer_list>
+#include <iostream>
+#include <optional>
+#include <utility>
+#include <vector>
+struct W {
+  int v = 0;
+  W() {}
+  W(int a, int b) : v(a * 100 + b) {}
+  W& operator=(std::initializer_list<int> l) { std::cout << "list "; v = l.size(); return *this; }
+};
+struct P { int a, b; };
+struct Q { int s = 0; Q& operator=(P p) { s = p.a * 10 + p.b; return *this; } };
+struct R { int a = 5, b = 6; };
+int main() {
+  W w; w = {1, 2}; std::cout << w.v << '\\n';
+  Q q; q = {1, 2}; std::cout << q.s << '\\n';
+  std::optional<std::pair<int, int>> o; o = {1, 2}; std::cout << o->second << '\\n';
+  R r; r = {1, 2}; std::cout << r.a << r.b; r = {}; std::cout << r.a << r.b << '\\n';
+  std::vector<int> v; v = {1, 2, 3}; std::cout << v.size(); v = {}; std::cout << v.size() << '\\n';
+  std::pair<int, int> p; p = {3, 4}; std::cout << p.first << p.second << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: 'list 2\n12\n2\n1256\n30\n34\n' });
+});
+
+test('takes a braced list as the fallback of std::optional::value_or', () => {
+  const program = `#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+int main() {
+  std::optional<std::string> s;
+  std::optional<std::vector<int>> v;
+  std::cout << '[' << s.value_or({}) << ']' << v.value_or({1, 2}).size();
+  std::optional<int> i; std::cout << i.value_or(3.5) << std::optional<std::vector<int>>{}.value_or({4}).size() << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '[]231\n' });
+});

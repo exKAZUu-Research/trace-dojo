@@ -1956,9 +1956,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (rightNode.type === 'initializer_list') {
       const isStringAppend =
         normalized === '+=' && target.type.kind === 'class' && target.type.cls.library?.kind === 'string';
-      if (normalized === '=' || isStringAppend) return this.assignList(normalized, target, rightNode);
+      if (isStringAppend) return this.assignList(normalized, target, rightNode);
+      // A class's assignment operators take the list as their argument (C++20 [expr.assign]p9).
+      if (normalized === '=')
+        return this.declaredListAssignment(target, rightNode) ?? this.assignList('=', target, rightNode);
       const refuse = (): Expr => this.error(node.row, `${normalized} の右に {...} は書けません。`);
-      // A program class's compound assignment operator takes the list as its argument (C++20 [expr.assign]p9).
       return hasUserType(target.type)
         ? withOverloads(this, normalized, [target, this.argument(rightNode)], node.row, refuse)
         : refuse();
@@ -2085,6 +2087,22 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
           return place;
         }),
     };
+  }
+
+  /**
+   * The operator= a program class declares that takes `list` as its argument, or undefined when resolution fails.
+   * Ranking leaves out the preference of an rvalue reference for the temporary a list makes, so the class's copy and
+   * move assignments tie; the caller then makes the list into an object and moves it, which that preference selects.
+   */
+  private declaredListAssignment(target: Expr, list: Syntax): Expr | undefined {
+    if (target.type.kind !== 'class' || target.type.cls.library || !target.type.cls.methods.get('operator=')?.length)
+      return undefined;
+    try {
+      return overloadedOperator(this, '=', [target, this.argument(list)], list.row)?.expr;
+    } catch (error) {
+      if (error instanceof CompileError) return undefined;
+      throw error;
+    }
   }
 
   private assignList(operator: string, target: Expr, list: Syntax): Expr {
