@@ -1,3 +1,5 @@
+import type { TableRowProps } from '@chakra-ui/react';
+
 import {
   Box,
   Code,
@@ -13,16 +15,23 @@ import {
 } from '@/infrastructures/useClient/chakra';
 import type { SqlRowsDifferences } from '@/problems/sql/differences';
 import type { SqlRows } from '@/sql/compare';
-import type { SqlCell } from '@/sql/execute';
+import type { SqlCell, SqlClauseRow } from '@/sql/execute';
+
+type RowMark = Omit<SqlClauseRow, 'cells'>;
+
+/** The backgrounds that tell apart the groups of `GROUP BY`, in turn. */
+const GROUP_COLORS = ['blue.50', 'orange.50', 'green.50', 'purple.50', 'yellow.50', 'pink.50'];
 
 interface Props extends SqlRows {
   /** The table's name, shown above it. */
   name?: string;
   /** Where the table differs from the one it should equal, which is marked. */
   differences?: SqlRowsDifferences;
+  /** For each row, the group it belongs to and whether a clause dropped it, which are shown. */
+  marks?: readonly RowMark[];
 }
 
-export const SqlTable: React.FC<Props> = ({ name, columns, rows, differences }) => (
+export const SqlTable: React.FC<Props> = ({ name, columns, rows, differences, marks }) => (
   <VStack align="stretch" spacing={1}>
     {name && (
       <Text fontSize="sm">
@@ -42,7 +51,7 @@ export const SqlTable: React.FC<Props> = ({ name, columns, rows, differences }) 
         </Thead>
         <Tbody>
           {rows.map((row, rowIndex) => (
-            <Tr key={rowIndex}>
+            <Tr key={rowIndex} {...rowStyleOf(marks?.[rowIndex])}>
               {row.map((cell, columnIndex) => (
                 <Td
                   key={columnIndex}
@@ -83,6 +92,13 @@ export const SqlTable: React.FC<Props> = ({ name, columns, rows, differences }) 
     )}
   </VStack>
 );
+
+function rowStyleOf(mark: RowMark | undefined): TableRowProps {
+  return {
+    bg: mark?.group === undefined ? undefined : GROUP_COLORS[mark.group % GROUP_COLORS.length],
+    ...(mark?.removed && { color: 'gray.400', textDecoration: 'line-through' }),
+  };
+}
 
 function isNumber(cell: SqlCell): boolean {
   return typeof cell === 'number' || typeof cell === 'bigint' || (cell !== null && typeof cell === 'object');

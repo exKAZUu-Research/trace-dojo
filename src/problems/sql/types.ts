@@ -39,4 +39,6 @@ interface SqlProblemBase {
    * The model answer. When its last query returns rows, they are the target; otherwise, every table after it is.
    */
   answer: string;
+  /** Whether a result must name its columns as the answer's does, for problems that teach column aliases. */
+  columnNames?: true;
 }

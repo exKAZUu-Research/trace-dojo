@@ -23,7 +23,13 @@ import { useSqlChoices, useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
 import { SqlProblemPreparation } from './SqlProblemPreparation';
 
-export const SqlChoiceProblemBody: React.FC<{ problem: SqlChoiceProblem }> = ({ problem }) => {
+interface Props {
+  problem: SqlChoiceProblem;
+  /** Called when the correct table is chosen. */
+  onSolved?: () => void;
+}
+
+export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => {
   const datasets = useSqlDatasets(problem);
   const [datasetIndex, setDatasetIndex] = useState(0);
   const choices = useSqlChoices(problem, datasets.data, datasetIndex);
@@ -35,6 +41,10 @@ export const SqlChoiceProblemBody: React.FC<{ problem: SqlChoiceProblem }> = ({ 
   const datasetCount = datasets.data.length;
   const correct = selected !== undefined && choices.data[selected]?.correct;
 
+  const answer = (): void => {
+    setAnswered(true);
+    if (correct) onSolved?.();
+  };
   const retry = (): void => {
     setDatasetIndex((index) => (index + 1) % datasetCount);
     setSelected(undefined);
@@ -71,7 +81,7 @@ export const SqlChoiceProblemBody: React.FC<{ problem: SqlChoiceProblem }> = ({ 
             {choices.data.map((choice, index) => (
               <Card
                 key={index}
-                borderColor={answered ? borderColorOf(choice.correct, index === selected) : 'gray.200'}
+                borderColor={borderColorOf(answered, choice.correct, index === selected)}
                 borderWidth={2}
                 variant="outline"
               >
@@ -99,7 +109,7 @@ export const SqlChoiceProblemBody: React.FC<{ problem: SqlChoiceProblem }> = ({ 
           </SimpleGrid>
         </RadioGroup>
         <HStack spacing={3}>
-          <Button colorScheme="brand" isDisabled={selected === undefined || answered} onClick={() => setAnswered(true)}>
+          <Button colorScheme="brand" isDisabled={selected === undefined || answered} onClick={answer}>
             回答する
           </Button>
           {datasetCount > 1 && (
@@ -140,7 +150,8 @@ const SqlSource: React.FC<{ sql: string }> = ({ sql }) => (
   </Box>
 );
 
-function borderColorOf(correct: boolean, selected: boolean): string {
+function borderColorOf(answered: boolean, correct: boolean, selected: boolean): string {
+  if (!answered) return 'gray.200';
   if (correct) return 'green.400';
   return selected ? 'red.400' : 'gray.200';
 }

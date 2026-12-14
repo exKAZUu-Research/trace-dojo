@@ -14,7 +14,10 @@ export const SqlOutcomeView: React.FC<Props> = ({ outcome, expected }) => {
   if (outcome.kind === 'result') {
     const differences =
       expected?.kind === 'result'
-        ? rowsDifferences(expected.table, outcome.table, { ordered: expected.table.ordered, columnNames: false })
+        ? rowsDifferences(expected.table, outcome.table, {
+            ordered: expected.table.ordered,
+            columnNames: expected.columnNames ?? false,
+          })
         : undefined;
     return <SqlTable columns={outcome.table.columns} differences={differences} rows={outcome.table.rows} />;
   }

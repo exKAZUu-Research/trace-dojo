@@ -1,0 +1,70 @@
+// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
+import type { SqlLesson } from '../lesson';
+import { PRODUCTS } from './tables';
+
+export const lesson16: SqlLesson = {
+  title: 'ウィンドウ関数',
+  topics: 'ROW_NUMBER・RANK・SUM・OVER・PARTITION BY',
+  problems: [
+    {
+      id: 'window-rank',
+      kind: 'chooseTable',
+      title: '価格の順位',
+      dialect: 'postgresql',
+      statement:
+        '商品の表 products に、次の SQL を実行します。ウィンドウ関数は、行をまとめずに、ほかの行も見た値を各行に付けます。',
+      ...PRODUCTS,
+      answer: 'SELECT name, price, RANK() OVER (ORDER BY price DESC) AS price_rank FROM products;',
+      mistakes: [
+        'SELECT name, price, RANK() OVER (ORDER BY price) AS price_rank FROM products;',
+        'SELECT name, price, RANK() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
+        'SELECT name, price, SUM(price) OVER (ORDER BY price DESC) AS price_rank FROM products;',
+      ],
+    },
+    {
+      id: 'window-partition',
+      kind: 'chooseTable',
+      title: '分類ごとの番号',
+      dialect: 'postgresql',
+      statement: '商品の表 products に、次の SQL を実行します。',
+      ...PRODUCTS,
+      answer: 'SELECT name, category, ROW_NUMBER() OVER (PARTITION BY category ORDER BY stock) AS no FROM products;',
+      mistakes: [
+        'SELECT name, category, ROW_NUMBER() OVER (ORDER BY stock) AS no FROM products;',
+        'SELECT name, category, ROW_NUMBER() OVER (PARTITION BY category ORDER BY stock DESC) AS no FROM products;',
+        'SELECT name, category, COUNT(*) OVER (PARTITION BY category) AS no FROM products;',
+      ],
+    },
+    {
+      id: 'window-row-number',
+      kind: 'writeSql',
+      title: '安い順の番号',
+      dialect: 'postgresql',
+      statement:
+        '商品の表 products から、商品の名前 name、価格 price と、価格の安い順に 1 から振った番号を、この順に取り出してください。番号は ROW_NUMBER() で振れます。',
+      ...PRODUCTS,
+      answer: 'SELECT name, price, ROW_NUMBER() OVER (ORDER BY price) AS no FROM products;',
+    },
+    {
+      id: 'window-rank-partition',
+      kind: 'writeSql',
+      title: '分類の中での順位',
+      dialect: 'postgresql',
+      statement:
+        '商品の表 products から、商品の名前 name、分類 category、価格 price と、同じ分類の中で価格の高い順に付けた順位を、この順に取り出してください。順位は RANK() で付けられます。',
+      ...PRODUCTS,
+      answer:
+        'SELECT name, category, price, RANK() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
+    },
+    {
+      id: 'window-sum-partition',
+      kind: 'writeSql',
+      title: '分類の在庫の合計を並べる',
+      dialect: 'postgresql',
+      statement:
+        '商品の表 products から、商品の名前 name、分類 category、在庫 stock と、同じ分類の在庫の合計を、この順に取り出してください。GROUP BY と違い、行はまとめません。',
+      ...PRODUCTS,
+      answer: 'SELECT name, category, stock, SUM(stock) OVER (PARTITION BY category) AS category_total FROM products;',
+    },
+  ],
+};

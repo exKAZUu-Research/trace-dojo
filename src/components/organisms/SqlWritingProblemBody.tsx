@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
 import { SqlAttemptView } from '@/components/molecules/SqlAttemptView';
+import { SqlClauseTrace } from '@/components/molecules/SqlClauseTrace';
 import { SqlEditor } from '@/components/molecules/SqlEditor';
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
 import {
@@ -25,12 +26,22 @@ import { useSqlDatasets } from '@/problems/sql/useSqlProblem';
 import { SqlProblemPreparation } from './SqlProblemPreparation';
 
 interface Feedback {
+  /** The SQL that was run, which the editor may have changed since. */
+  query: string;
+  /** Counts the runs, so that the trace of a new run starts from its first clause. */
+  run: number;
   attempt: SqlAttempt;
   /** Present when the SQL was submitted for grading rather than only run. */
   verdict?: SqlGrade['verdict'];
 }
 
-export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = ({ problem }) => {
+interface Props {
+  problem: SqlWritingProblem;
+  /** Called when submitted SQL passes. */
+  onSolved?: () => void;
+}
+
+export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) => {
   const datasets = useSqlDatasets(problem);
   const [query, setQuery] = useState('');
   const [running, setRunning] = useState(false);
@@ -44,14 +55,14 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
     if (running) return;
     setRunning(true);
     try {
-      setFeedback(
-        grade
-          ? await gradeAnswer(executeSqlInBrowser, problem, loaded, query).then(({ shown, verdict }) => ({
-              attempt: shown,
-              verdict,
-            }))
-          : { attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) }
-      );
+      const ran = { query, run: (feedback?.run ?? 0) + 1 };
+      if (grade) {
+        const { shown, verdict } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
+        setFeedback({ ...ran, attempt: shown, verdict });
+        if (verdict === 'correct') onSolved?.();
+      } else {
+        setFeedback({ ...ran, attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
+      }
     } finally {
       setRunning(false);
     }
@@ -112,6 +123,22 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
           </Heading>
           <FeedbackAlert feedback={feedback} target={shown.target} />
           <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+        </VStack>
+      )}
+
+      {feedback?.attempt.kind === 'executed' && (
+        <VStack align="stretch" spacing={3}>
+          <Heading as="h2" size="md">
+            句ごとの表
+          </Heading>
+          {feedback.attempt.clauses ? (
+            <SqlClauseTrace key={feedback.run} clauses={feedback.attempt.clauses} query={feedback.query} />
+          ) : (
+            <Text color="gray.600">
+              句ごとの表は、最後に実行した文が 1 つの SELECT 文のときに表示します。UNION などで SELECT
+              文をつないだときや、INSERT・UPDATE・DELETE などのときは表示しません。
+            </Text>
+          )}
         </VStack>
       )}
     </VStack>

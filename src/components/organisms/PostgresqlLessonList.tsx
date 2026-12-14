@@ -1,0 +1,65 @@
+'use client';
+
+import { MdCheckCircle, MdRadioButtonUnchecked } from 'react-icons/md';
+
+import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
+import { SqlProblemBadges } from '@/components/molecules/SqlProblemBadges';
+import {
+  Card,
+  CardBody,
+  CardHeader,
+  Heading,
+  HStack,
+  Icon,
+  Link,
+  Text,
+  VStack,
+} from '@/infrastructures/useClient/chakra';
+import { POSTGRESQL_PROBLEM_SET_ID, postgresqlLessons } from '@/problems/sql/postgresql/lessons';
+import { useSolvedProblemIds } from '@/problems/sql/useSolvedProblemIds';
+
+export const PostgresqlLessonList: React.FC = () => {
+  const [solved] = useSolvedProblemIds(POSTGRESQL_PROBLEM_SET_ID);
+  return (
+    <VStack align="stretch" spacing={6}>
+      {postgresqlLessons.map((lesson, index) => {
+        const solvedCount = lesson.problems.filter(({ id }) => solved.has(id)).length;
+        return (
+          <Card key={lesson.title} variant="outline">
+            <CardHeader as={HStack} justify="space-between" pb={2} spacing={4}>
+              <VStack align="stretch" spacing={1}>
+                <Heading as="h2" size="md">
+                  コマ {index + 1}　{lesson.title}
+                </Heading>
+                <Text color="gray.600" fontSize="sm">
+                  {lesson.topics}
+                </Text>
+              </VStack>
+              <Text color={solvedCount === lesson.problems.length ? 'brand.600' : 'gray.600'} flexShrink={0}>
+                {solvedCount} / {lesson.problems.length} 問
+              </Text>
+            </CardHeader>
+            <CardBody as={VStack} alignItems="stretch" pt={2} spacing={2}>
+              {lesson.problems.map((problem, problemIndex) => (
+                <HStack key={problem.id} justify="space-between" spacing={3}>
+                  <HStack spacing={2}>
+                    <Icon
+                      aria-label={solved.has(problem.id) ? '解いた問題' : '解いていない問題'}
+                      as={solved.has(problem.id) ? MdCheckCircle : MdRadioButtonUnchecked}
+                      color={solved.has(problem.id) ? 'brand.500' : 'gray.300'}
+                      fontSize="xl"
+                    />
+                    <Link as={NextLinkWithoutPrefetch} href={`/postgresql-problems/${problem.id}`}>
+                      {index + 1}-{problemIndex + 1}. {problem.title}
+                    </Link>
+                  </HStack>
+                  <SqlProblemBadges problem={problem} />
+                </HStack>
+              ))}
+            </CardBody>
+          </Card>
+        );
+      })}
+    </VStack>
+  );
+};

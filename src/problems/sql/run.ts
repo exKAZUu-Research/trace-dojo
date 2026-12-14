@@ -1,12 +1,17 @@
 import seedrandom from 'seedrandom';
 
 import type { SqlDialectName } from '../../sql/dialects';
-import type { SqlExecution, SqlTableContents } from '../../sql/execute';
+import type { SqlClauseTable, SqlExecution, SqlRunOptions, SqlTableContents } from '../../sql/execute';
 import { outcomeLike, outcomesMatch, type SqlOutcome, targetOf } from './outcome';
 import type { SqlChoiceProblem, SqlProblem, SqlWritingProblem } from './types';
 
 /** Runs `query` after each of `setups`, each against a new database, as `executeSql` of the interpreter runner does. */
-export type ExecuteSql = (dialect: SqlDialectName, setups: string[], query: string) => Promise<SqlExecution[]>;
+export type ExecuteSql = (
+  dialect: SqlDialectName,
+  setups: string[],
+  query: string,
+  options?: SqlRunOptions
+) => Promise<SqlExecution[]>;
 
 /** A dataset of a problem: the tables before the model answer, and what the answer produces from them. */
 export interface SqlDataset {
@@ -16,7 +21,12 @@ export interface SqlDataset {
 
 /** How a learner's SQL ended on one dataset. */
 export type SqlAttempt =
-  | { kind: 'executed'; outcome: SqlOutcome | undefined }
+  | {
+      kind: 'executed';
+      outcome: SqlOutcome | undefined;
+      /** The tables that the clauses of the SELECT giving the result left, for the trace. */
+      clauses: SqlClauseTable[] | undefined;
+    }
   | Exclude<SqlExecution, { kind: 'executed' }>;
 
 export interface SqlGrade {
@@ -32,6 +42,9 @@ export interface SqlChoice {
   outcome: SqlOutcome;
   correct: boolean;
 }
+
+/** Runs learners' SQL so that its attempts can show how each clause changes the tables. */
+const TRACED: SqlRunOptions = { traceClauses: true };
 
 /** Rejects a problem whose own SQL fails, which only its author can fix. */
 export class SqlProblemDefinitionError extends Error {
@@ -49,7 +62,7 @@ export async function prepareDatasets(execute: ExecuteSql, problem: SqlProblem):
   ]);
   return setups.map((_, index) => ({
     initialTables: executedOf(problem, '', initial[index]).tables,
-    target: targetOf(executedOf(problem, problem.answer, model[index])),
+    target: targetOf(executedOf(problem, problem.answer, model[index]), problem.columnNames),
   }));
 }
 
@@ -60,7 +73,7 @@ export async function runAnswer(
   datasets: SqlDataset[],
   query: string
 ): Promise<SqlAttempt> {
-  const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), query);
+  const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), query, TRACED);
   return attemptOf(datasets[0], execution);
 }
 
@@ -71,7 +84,7 @@ export async function gradeAnswer(
   datasets: SqlDataset[],
   query: string
 ): Promise<SqlGrade> {
-  const executions = await execute(problem.dialect, setupsOf(problem), query);
+  const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const attempts = datasets.map((dataset, index) => attemptOf(dataset, executions[index]));
   const passed = attempts.map(
     (attempt, index) => attempt.kind === 'executed' && outcomesMatch(datasets[index].target, attempt.outcome)
@@ -110,7 +123,7 @@ function setupsOf(problem: SqlProblem): string[] {
 
 function attemptOf(dataset: SqlDataset, execution: SqlExecution): SqlAttempt {
   return execution.kind === 'executed'
-    ? { kind: 'executed', outcome: outcomeLike(dataset.target, execution) }
+    ? { kind: 'executed', outcome: outcomeLike(dataset.target, execution), clauses: execution.clauses }
     : execution;
 }
 
