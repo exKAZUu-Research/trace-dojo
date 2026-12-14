@@ -95,20 +95,48 @@ class Snapshotter {
   }
 
   private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
+    if (owner.isLambda) return this.addCaptures(variables, self, owner, withReferences);
     for (const field of owner.fields) {
       if (field.owner.isLibrarySource) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       const shown = shownFieldName(field.name);
       if (shown === undefined) continue;
-      // A lambda's captures show as the variables they capture.
-      const name = owner.isLambda ? shown : `this->${shown}`;
+      const name = `this->${shown}`;
       this.take(TRACE_NODE_COST + name.length);
       variables.vars[name] = scalar;
     }
     if (!withReferences) return;
     const node = this.nodeOf(self, { kind: 'class', cls: owner }, new Set(), owner);
     if (node) variables.referenceVars.this = node;
+  }
+
+  /**
+   * A lambda's captures, shown as the variables they capture, which the lambda's own locals shadow, and the object a
+   * captured `this` points to (or `*this` copies), shown as the enclosing member function shows its `this`.
+   */
+  private addCaptures(variables: TraceVariables, closure: CObject, cls: ClassInfo, withReferences: boolean): void {
+    for (const field of cls.fields) {
+      const value = closure.values[field.index];
+      if (field.name === THIS_CAPTURE) {
+        const objectType = field.type.kind === 'pointer' ? field.type.to : field.type;
+        const object = field.type.kind === 'pointer' && value instanceof Ptr ? readLocation(value) : value;
+        if (object instanceof CObject && objectType.kind === 'class')
+          this.addReceiver(variables, object, objectType.cls, withReferences);
+        continue;
+      }
+      const name = shownFieldName(field.name);
+      if (name === undefined || name in variables.vars || name in variables.referenceVars) continue;
+      if (field.type.kind === 'reference')
+        this.addVariable(
+          variables,
+          name,
+          value instanceof Ptr ? readLocation(value) : UNINIT,
+          field.type.to,
+          withReferences
+        );
+      else this.addVariable(variables, name, value, field.type, withReferences);
+    }
   }
 
   private addVariable(
@@ -414,6 +442,7 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
   return locals;
 }
 
+const THIS_CAPTURE = '\0capture \0this';
 const SUBOBJECT_FIELD = /^\0(?:base |virtual base |anonymous#)/;
 const ANONYMOUS_FIELD = '\0anonymous#';
 
@@ -428,8 +457,15 @@ function memberOf(object: CObject, name: string): { value: Value; type: Type } |
   return field && { value: object.values[field.index], type: field.type };
 }
 
+/** The elements a pointer and a count reach, up to the end of the storage the pointer points into. */
 function elementsFrom(pointer: Ptr, count: number): Value[] {
-  return Array.from({ length: count }, (_, index) => {
+  let reachable = 0;
+  try {
+    reachable = Math.max(0, Math.min(count, pointer.target().length - pointer.index));
+  } catch (error) {
+    if (!(error instanceof CppRuntimeError)) throw error;
+  }
+  return Array.from({ length: reachable }, (_, index) => {
     try {
       return readLocation(pointer.offset(index));
     } catch (error) {
