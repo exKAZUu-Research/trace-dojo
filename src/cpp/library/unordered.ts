@@ -29,7 +29,6 @@ import {
   equalTo,
   requireDefaultConstruction,
   requireElementUse,
-  type ValueComparison,
 } from './elements';
 import {
   addRangeMembers,
@@ -325,7 +324,7 @@ export class HashValue extends MapValue {
   constructor(
     readonly hash: KeyHash,
     readonly keyOf: (entry: Value) => Value,
-    readonly equal: ValueComparison<boolean>,
+    readonly equal: (a: Value, b: Value, frame: Frame) => boolean,
     entryType: Type,
     readonly isMulti: boolean
   ) {
@@ -423,14 +422,14 @@ export class HashValue extends MapValue {
     let node = this.buckets[index]?.next;
     for (; node && (node.hash === hash || constrain(node.hash, count) === index); node = node.next) {
       frame.runtime.spend();
-      if (node.hash === hash && this.equal(this.keyOf(node.value), key, frame, this)) return node;
+      if (node.hash === hash && this.equal(this.keyOf(node.value), key, frame)) return node;
     }
   }
 
   range(frame: Frame, key: Value): [HashNode | undefined, HashNode | undefined] {
     const first = this.findNode(frame, key);
     let last = first?.next;
-    while (this.isMulti && last && this.equal(this.keyOf(last.value), key, frame, this)) {
+    while (this.isMulti && last && this.equal(this.keyOf(last.value), key, frame)) {
       frame.runtime.spend();
       last = last.next;
     }
@@ -448,7 +447,7 @@ export class HashValue extends MapValue {
     let hash = missedHash;
     let isHintEqual = false;
     if (hash === undefined) {
-      isHintEqual = this.isMulti && hint !== undefined && this.equal(this.keyOf(hint.value), key, frame, this);
+      isHintEqual = this.isMulti && hint !== undefined && this.equal(this.keyOf(hint.value), key, frame);
       hash = isHintEqual ? (hint as HashNode).hash : this.hash(key, frame);
       const existing = this.isMulti ? undefined : this.lookup(frame, key, hash);
       if (existing) return [existing, false];
@@ -502,7 +501,7 @@ export class HashValue extends MapValue {
     let found = false;
     for (; before.next && constrain(before.next.hash, count) === index; before = before.next) {
       frame.runtime.spend();
-      const isEqual = before.next.hash === hash && this.equal(this.keyOf(before.next.value), key, frame, this);
+      const isEqual = before.next.hash === hash && this.equal(this.keyOf(before.next.value), key, frame);
       if (isEqual !== found) {
         if (found) break;
         found = true;
@@ -703,11 +702,7 @@ export class HashValue extends MapValue {
         previousIndex = index;
       } else {
         let last = current;
-        while (
-          this.isMulti &&
-          last.next &&
-          this.equal(this.keyOf(current.value), this.keyOf(last.next.value), frame, this)
-        )
+        while (this.isMulti && last.next && this.equal(this.keyOf(current.value), this.keyOf(last.next.value), frame))
           last = last.next;
         previous.next = last.next;
         const bucketBefore = buckets[index] as HashNode;
