@@ -2538,7 +2538,7 @@ int main() { A a{1}; return a < 0; }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
 });
 
-test('reports a co_await outside a declaration initializer as unsupported', () => {
+test('reports a co_await in a declaration alignment specifier as unsupported', () => {
   const program = `#include <coroutine>
 struct T { struct promise_type { T get_return_object() { return {}; } std::suspend_never initial_suspend() { return {}; } std::suspend_never final_suspend() noexcept { return {}; } void return_void() {} void unhandled_exception() {} }; };
 struct A { bool await_ready() { return true; } void await_suspend(std::coroutine_handle<>) {} int await_resume() { return 8; } };
@@ -2546,7 +2546,9 @@ T f() { alignas(co_await A{}) int q = 1; }
 int main() { f(); }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません。') }],
+    diagnostics: [
+      { row: 3, message: '変数の初期化子以外の宣言の中の co_await・co_yieldは、この採点環境では使えません。' },
+    ],
   });
 });
 
