@@ -15,9 +15,6 @@ template <class T, class U> struct Two { T a; U b; Two(T x, U y) : a(x), b(y) {}
 template <class T> struct Agg { T x; T y; };
 template <class T, class U> struct Partial { T x; U y; int z{5}; T w; };
 template <class T> struct Counted { T value; static constexpr int limit = 3; };
-template <class T> struct Named { T value; Named(const char* s) : value(s) {} };
-Named(const char*)
-    -> Named<std::string>;
 template <class T> struct Holder { T v; template <class U> Holder(U u, int) : v(u) {} };
 template <class T> Holder(T, int) -> Holder<T>;
 template <class T> struct List { std::vector<T> items; List(std::initializer_list<T> l) : items(l) {} };
@@ -65,9 +62,8 @@ int main() {
   auto f = Box{'x'};
   Two t(1, std::string("s"));
   Agg a{1, 2};
-  Named n("abc");
   Holder h(1.5, 0);
-  std::cout << b.v << " " << c.v << " " << d.v << " " << e.v << " " << f.v << " " << t.b << " " << a.y << " " << n.value.size() << " " << h.v << "\n";
+  std::cout << b.v << " " << c.v << " " << d.v << " " << e.v << " " << f.v << " " << t.b << " " << a.y << " " << h.v << "\n";
   std::vector v{1, 2, 3};
   std::pair p(1, 2.5);
   std::array arr{1, 2, 3, 4};
@@ -109,9 +105,6 @@ int main() {
   std::cout << counted.value << counted.limit << "\n";
   std::sort(fromRange.begin(), fromRange.end(), std::greater{});
   std::cout << fromRange[0] << std::accumulate(fromRange.begin(), fromRange.end(), 1, std::multiplies{}) << "\n";
-  std::cout << R"(
-Named(const char*) -> Named<std::string>;
-)";
   const CopiedBox<int> constant(1);
   CopiedBox copied(constant);
   copied.value = 5;

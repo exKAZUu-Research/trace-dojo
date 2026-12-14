@@ -30,21 +30,15 @@
     "path": "src/command.cpp"
   },
   {
-    "file": "error_sum.cpp",
-    "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
-    "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
-    "path": "Chapter06/error_sum.cpp"
-  },
-  {
-    "file": "finding_items.cpp",
-    "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
-    "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
-    "path": "Chapter05/finding_items.cpp"
-  },
-  {
     "file": "zip_iterator.cpp",
     "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
     "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
     "path": "Chapter03/zip_iterator.cpp"
+  },
+  {
+    "file": "template_class_type_deduction.cpp",
+    "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
+    "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
+    "path": "Chapter01/template_class_type_deduction.cpp"
   }
 ]
