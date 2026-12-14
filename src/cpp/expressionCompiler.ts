@@ -63,7 +63,7 @@ import {
   ObjectCompiler,
   zeroOf,
 } from './objectCompiler';
-import { hasUserType, overloadedOperator, standardOperator, withOverloads } from './operatorOverloads';
+import { hasUserType, overloadedOperator, rankWithBuiltin, standardOperator, withOverloads } from './operatorOverloads';
 import { expandPacks, PACK_ELEMENT, packElements, packsIn, withPackElement } from './packs';
 import { parseExpressionAt } from './parse';
 import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCasts';
@@ -1142,11 +1142,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private withComparisonRewrites(operator: string, left: Expr, right: Expr, row: number): Expr {
     const isComparison = operator === '==' || operator === '!=' || RELATIONAL_OPERATORS.includes(operator);
     const builtin = (): Expr => this.builtinBinary(operator, left, right, row);
+    if (!isComparison) return withOverloads(this, operator, [left, right], row, builtin);
     const probe = (symbol: string, operands: Expr[]): ReturnType<typeof overloadedOperator> =>
       this.declaredComparison(symbol, operands, row, builtin);
-    if (!isComparison || probe(operator, [left, right])) return this.withoutRewrites(operator, left, right, row);
+    const direct = probe(operator, [left, right]);
+    if (direct) return rankWithBuiltin(this, operator, [left, right], row, builtin, direct);
     if (operator === '==' || operator === '!=') {
-      const equal = probe('==', [left, right]) ?? probe('==', [right, left]);
+      const equal = (operator === '==' ? undefined : probe('==', [left, right])) ?? probe('==', [right, left]);
       if (equal) return operator === '==' ? equal.expr : this.unary('!', equal.expr, row);
     }
     if (RELATIONAL_OPERATORS.includes(operator)) {

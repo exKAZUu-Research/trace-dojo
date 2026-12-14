@@ -131,13 +131,24 @@ export function withOverloads(
   builtin: () => Expr,
   isPostfix = false
 ): Expr {
-  // The built-in operator converts an operand of a program's class by a conversion function, and the rest by
-  // standard conversions.
-  const isProgramClass = operands.map(isProgramClassOperand);
   const overloaded = overloadedOperator(compiler, symbol, operands, row, isPostfix, undefined, () =>
     standardOperator(operands, builtin)
   );
-  if (!overloaded) return builtin();
+  return overloaded ? rankWithBuiltin(compiler, symbol, operands, row, builtin, overloaded) : builtin();
+}
+
+/** Ranks a resolved declared operator against the built-in operator on the same operands. */
+export function rankWithBuiltin(
+  compiler: ExpressionCompiler,
+  symbol: string,
+  operands: Expr[],
+  row: number,
+  builtin: () => Expr,
+  overloaded: { expr: Expr; ranks: Rank[] }
+): Expr {
+  // The built-in operator converts an operand of a program's class by a conversion function, and the rest by
+  // standard conversions.
+  const isProgramClass = operands.map(isProgramClassOperand);
   const { expr, ranks } = overloaded;
   const convertsByUser = ranks.some((rank) => rank >= Rank.UserDefined);
   const isBetterOnEach = ranks.every(
