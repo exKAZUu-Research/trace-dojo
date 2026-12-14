@@ -91,7 +91,7 @@ int main() {
   });
 });
 
-test('shows direct declared fields of a derived class and omits lambda captures/globals in lambda frames', () => {
+test('shows direct declared fields of a derived class and shows unshadowed globals in lambda frames', () => {
   const derivedProgram = `struct First { int y = 3; };
 struct Base { int x = 1; };
 struct Derived : First, Base { int x; int z = 4; };
@@ -105,16 +105,17 @@ int main() { Derived d; int n = d.Base::x; }`;
 
   const lambdaProgram = `#include <cstdio>
 int x = 12;
+int count = 3;
 int main() {
   int x = 5;
   auto f = [x] {
     int local = 9;
-    std::printf("%d %d", x, ::x);
+    std::printf("%d %d %d", x, ::x, count);
   };
   f();
 }`;
-  const lambdaStep = traceProgram('cpp', lambdaProgram, lambdaProgram).traceItems.find((item) => item.line === 7);
-  expect(lambdaStep?.vars).toEqual({ local: 9 });
+  const lambdaStep = traceProgram('cpp', lambdaProgram, lambdaProgram).traceItems.find((item) => item.line === 8);
+  expect(lambdaStep?.vars).toEqual({ local: 9, count: 3 });
 });
 
 test.each([

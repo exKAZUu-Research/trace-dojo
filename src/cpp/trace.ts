@@ -72,12 +72,14 @@ class Snapshotter {
     }
     if (!withContext) return variables;
     const owner = frame.fn?.owner;
-    if (owner?.isLambda) return variables;
-    const self = aliveReceiver(frame);
+    const captured = owner?.isLambda
+      ? new Set(owner.fields.flatMap((field) => (field.name.startsWith('\0capture ') ? [field.name.slice(9)] : [])))
+      : undefined;
+    const self = owner?.isLambda ? undefined : aliveReceiver(frame);
     if (self && owner) this.addReceiver(variables, self, owner, withReferences);
     const runtime = frame.runtime;
     for (const global of this.program.shownGlobals) {
-      if (locals.has(global.name)) continue;
+      if (locals.has(global.name) || captured?.has(global.name)) continue;
       const store = runtime.globals[global.index] as Box | undefined;
       if (!store) continue;
       if (global.type.kind === 'reference') {

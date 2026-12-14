@@ -316,7 +316,6 @@ export class Compiler extends CoroutineCompiler {
       return this.error(0, 'main 関数がありません。int main() { ... } を書いてください。');
     const mainFunction = main.functions.find((fn) => fn.isDefined);
     if (!mainFunction) return this.error(0, 'main 関数の本体がありません。');
-    if (mainFunction.isDeleted) return this.error(mainFunction.row, 'main 関数には = delete を付けられません。');
     if (main.functions.length > 1) return this.error(mainFunction.row, 'main 関数はオーバーロードできません。');
     for (const [fn, row] of this.usedFunctions) {
       // A class template's member used before its out-of-class definition gets its body only at that definition.
