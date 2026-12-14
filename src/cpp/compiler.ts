@@ -1518,7 +1518,9 @@ export class Compiler extends CoroutineCompiler {
       return this.error(node.row, `${scopeNode.text} は ${cls.name} の親クラスではありません。`);
     const base = scope.cls;
     const name = this.plainName(nameNode);
-    if (name === base.name || name === base.name.replace(/^std::/, '')) {
+    // `using B::B;` inherits constructors also when B names the base through an alias or a template parameter
+    // (C++20 [class.qual]p2).
+    if (name === base.name || name === base.name.replace(/^std::/, '') || name === lastScopeName(scopeNode)) {
       for (const constructor of base.constructors) {
         if (isCopyConstructor(constructor, base) || constructor.templatePattern) continue;
         const inherited = this.inheritedConstructor(cls, base, constructor);
@@ -5666,4 +5668,11 @@ function definesMemberOf(
 /** Whether a pack expansion's pattern is a pack's bare name (`Ts`), the only pattern a base clause or using takes. */
 function isBarePackName(pattern: Syntax): boolean {
   return ['type_identifier', 'namespace_identifier', 'identifier'].includes(pattern.type);
+}
+
+/** The last name a nested-name-specifier writes: `B` in `A::B`, `Base` in `Base<T>`. */
+function lastScopeName(scope: Syntax): string {
+  if (scope.type === 'qualified_identifier') return lastScopeName(fieldOf(scope, 'name') as Syntax);
+  if (scope.type === 'template_type') return lastScopeName(fieldOf(scope, 'name') as Syntax);
+  return scope.text;
 }

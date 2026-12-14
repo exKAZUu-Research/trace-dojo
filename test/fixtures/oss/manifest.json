@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "file": "templated_superclass.cpp",
+    "repository": "https://github.com/dterei/Scraps",
+    "commit": "2827fb076c884e366b279df7bfd4904d29bf73e2",
+    "path": "cpp/templated_superclass.cpp"
+  }
+]
