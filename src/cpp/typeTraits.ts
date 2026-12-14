@@ -21,10 +21,6 @@ import {
 
 type Trait = (compiler: Compiler, types: Type[], row: number) => boolean;
 
-/**
- * The type-trait builtins of clang (`__is_class(T)`) that the library's `<type_traits>` is written with, by name.
- * They ask the compiler what C++ code cannot tell, such as whether a class is a union or derives from another.
- */
 /** How many types a trait or query takes: at least `min`, and exactly `min` unless it is variadic. */
 export function traitArity(name: string): { min: number; isVariadic: boolean } {
   if (name === '__is_constructible' || name === '__best_alternative') return { min: 1, isVariadic: true };
@@ -32,6 +28,10 @@ export function traitArity(name: string): { min: number; isVariadic: boolean } {
   return { min: isBinary ? 2 : 1, isVariadic: false };
 }
 
+/**
+ * The type-trait builtins of clang (`__is_class(T)`) that the library's `<type_traits>` is written with, by name.
+ * They ask the compiler what C++ code cannot tell, such as whether a class is a union or derives from another.
+ */
 export const TYPE_TRAITS: Readonly<Record<string, Trait>> = {
   __is_void: (_, [type]) => unqualified(type).kind === 'void',
   __is_null_pointer: (_, [type]) => unqualified(type).kind === 'nullptr',
