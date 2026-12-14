@@ -14,6 +14,7 @@ import { byteArray } from './bytes';
 import type { CompiledProgram } from './compiler';
 import { CppRuntimeError } from './errors';
 import { compileCpp, runProgram } from './execute';
+import { hasMemberNamed } from './expressionCompiler';
 import { MapValue, SequenceValue } from './library/containerValues';
 import { StringValue } from './library/string';
 import { type Frame, Runtime } from './runtime';
@@ -405,43 +406,25 @@ function readLocation(pointer: Ptr): Value {
   }
 }
 
-/** The non-synthetic fields along the primary-base chain that unambiguously own their unqualified name in `cls`. */
 function shownFields(cls: ClassInfo): FieldInfo[] {
-  return cls.fields.filter(
-    (field) => !field.owner.isLibrarySource && !field.name.startsWith('\0') && ownsUnqualifiedName(cls, field)
-  );
+  return cls.fields.filter((f) => !f.owner.isLibrarySource && !f.name.startsWith('\0') && ownsName(cls, f));
 }
 
-function ownsUnqualifiedName(cls: ClassInfo, field: FieldInfo): boolean {
-  const { name } = field;
-  for (let owner: ClassInfo | undefined = cls; owner && owner !== field.owner; owner = owner.base) {
-    const used = owner.usingMembers.get(name);
+function ownsName(cls: ClassInfo, field: FieldInfo): boolean {
+  for (let o: ClassInfo | undefined = cls; o && o !== field.owner; o = o.base) {
+    const used = o.usingMembers.get(field.name);
     if (used?.kind === 'field' && used.field === field) return true;
-    if (declaresDirectMember(owner, name)) return false;
-    if (owner.secondaryBases.some((secondary) => hasAnyMemberNamed(secondary.cls, name))) return false;
+    const hides =
+      o.ownFields.some((f) => f.name === field.name) || o.anonymousFields.some((f) => f.name === field.name);
+    if (
+      hides ||
+      o.usingMembers.has(field.name) ||
+      o.methods.has(field.name) ||
+      o.secondaryBases.some((s) => hasMemberNamed(s.cls, field.name))
+    )
+      return false;
   }
   return true;
-}
-
-function declaresDirectMember(cls: ClassInfo, name: string): boolean {
-  return (
-    cls.ownFields.some((f) => f.name === name) ||
-    cls.anonymousFields.some((f) => f.name === name) ||
-    cls.usingMembers.has(name) ||
-    cls.methods.has(name) ||
-    cls.staticFields.has(name) ||
-    cls.constants.has(name) ||
-    cls.memberTypes.has(name) ||
-    cls.memberTemplates.has(name)
-  );
-}
-
-function hasAnyMemberNamed(cls: ClassInfo, name: string): boolean {
-  for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
-    if (declaresDirectMember(owner, name)) return true;
-    if (owner.secondaryBases.some((secondary) => hasAnyMemberNamed(secondary.cls, name))) return true;
-  }
-  return false;
 }
 
 function isShownAsChar(type: Type): boolean {
