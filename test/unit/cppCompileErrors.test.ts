@@ -3324,3 +3324,13 @@ test.each([
 ])('rejects default hashing of function-pointer keys in std::%s instead of crashing', (_name, program) => {
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
 });
+
+test.each(['f', 'nullptr'])('rejects formatting a function pointer (%s) with %%p instead of crashing', (init) => {
+  const program = `#include <cstdio>
+int f() { return 1; }
+int main() { int (*p)() = ${init}; std::printf("%p", p); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: '関数ポインタの %p 出力は、この採点環境では使えません。',
+  });
+});
