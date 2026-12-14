@@ -160,6 +160,26 @@ export class Library {
   readonly iterators = new Map<string, ClassInfo>();
   /** The instances of the class templates, by their template arguments. */
   readonly instances = new Map<string, ClassInfo>();
+
+  /** Registers a class instance early for self-reference, removing it if construction throws. */
+  cachedClass(
+    key: string,
+    name: string,
+    kind: 'class' | 'struct' | 'union',
+    build: (cls: ClassInfo) => void
+  ): ClassInfo {
+    const cached = this.instances.get(key);
+    if (cached) return cached;
+    const cls = new ClassInfo(name, kind);
+    this.instances.set(key, cls);
+    try {
+      build(cls);
+    } catch (error) {
+      this.instances.delete(key);
+      throw error;
+    }
+    return cls;
+  }
   /** The compiler of the program, which the library asks to compile the operations its templates need. */
   compiler!: ExpressionCompiler;
   readonly stringClass: ClassInfo;
