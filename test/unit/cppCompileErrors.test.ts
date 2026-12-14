@@ -2744,3 +2744,24 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '1274' });
 });
+
+test('initializes an init-capture with braces or parentheses, leaving subscripts, comments, and literals alone', () => {
+  const program = `#include <iostream>
+#include <vector>
+int idx(int i) { return i; }
+int main() {
+  std::vector<int> v{5, 6, 7};
+  int k = 2;
+  auto f = [n{0}]() mutable { return ++n; };
+  auto g = [e(k + 1), &k] { return e + k; };
+  auto h = [it(v.begin() + idx(1)), s{std::string("a]b")}]() { return *it + (int)s.size(); };
+  int a[3] = {1, 2, 3};
+  // [x{1}] in a comment
+  const char* text = "[y(2)]";
+  std::cout << f() << f() << g() << h() << a[idx(1)] << v[a[0]] << text << '\\n';
+  auto r = [&ref{k}] { ref = 9; };
+  r();
+  std::cout << k << [m(4)] { return m; }() << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '125926[y(2)]\n94\n' });
+});

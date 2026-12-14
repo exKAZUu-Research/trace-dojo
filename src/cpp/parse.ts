@@ -22,7 +22,7 @@ const MISSING_TOKEN_NAMES: Record<string, string> = {
 
 /** Parses a translation unit, throwing a `CompileError` for invalid syntax or syntax the interpreter leaves out. */
 export function parseCpp(written: string): Syntax {
-  const source = withTypenameConversions(withTemplateGuides(preprocessCpp(written)));
+  const source = withDirectInitCaptures(withTypenameConversions(withTemplateGuides(preprocessCpp(written))));
   return parseSource(
     parser,
     source,
@@ -57,21 +57,106 @@ function withTemplateGuides(source: string): string {
  */
 function withTypenameConversions(source: string): string {
   if (!/\btypename\b/.test(source)) return source;
-  const tree = parser.parse(source);
-  if (!tree) return source;
-  let tokens: { startIndex: number; endIndex: number }[];
-  try {
-    if (!tree.rootNode.hasError) return source;
-    tokens = tree.rootNode
-      .descendantsOfType(['comment', 'raw_string_literal', 'string_literal', 'char_literal'])
-      .flatMap((node) => (node ? [{ startIndex: node.startIndex, endIndex: node.endIndex }] : []));
-  } finally {
-    tree.delete();
-  }
-  const insideToken = (at: number): boolean => tokens.some((node) => at >= node.startIndex && at < node.endIndex);
+  const insideToken = tokensOfInvalidSource(source);
+  if (!insideToken) return source;
   return source.replaceAll(/\btypename\b/g, (keyword: string, at: number) =>
     !insideToken(at) && isFollowedByConversion(source, at + keyword.length) ? ' '.repeat(keyword.length) : keyword
   );
+}
+
+/**
+ * For a source the grammar cannot parse, whether an offset is inside a comment or a literal, whose text no rewrite may
+ * change; undefined for a source it parses.
+ */
+function tokensOfInvalidSource(source: string): ((at: number) => boolean) | undefined {
+  const tree = parser.parse(source);
+  if (!tree) return undefined;
+  try {
+    if (!tree.rootNode.hasError) return undefined;
+    const tokens = tree.rootNode
+      .descendantsOfType(['comment', 'raw_string_literal', 'string_literal', 'char_literal'])
+      .flatMap((node) => (node ? [{ startIndex: node.startIndex, endIndex: node.endIndex }] : []));
+    return (at) => tokens.some((node) => at >= node.startIndex && at < node.endIndex);
+  } finally {
+    tree.delete();
+  }
+}
+
+/**
+ * An init-capture initialized with braces or parentheses (`[n{0}]`, `[it(end(v))]`), which the grammar cannot parse,
+ * written as `[n=(0)]`, which the grammar parses and which deduces the same type from the single initializer. A list of
+ * several initializers, which C++ rejects, stays as written.
+ */
+function withDirectInitCaptures(source: string): string {
+  if (!/\[[^\]]*?&?\s*[A-Za-z_]\w*\s*[({]/.test(source)) return source;
+  const insideToken = tokensOfInvalidSource(source);
+  if (!insideToken) return source;
+  const replacements: { at: number; open: number; close: number }[] = [];
+  for (const { index } of source.matchAll(/\[/g)) {
+    if (!insideToken(index) && startsExpression(source.slice(0, index)))
+      replacements.push(...directInitCaptures(source, index, insideToken));
+  }
+  let result = source;
+  for (const { open, close } of replacements.toReversed())
+    result = `${result.slice(0, open)}=(${result.slice(open + 1, close)})${result.slice(close + 1)}`;
+  return result;
+}
+
+/** Whether a `[` after this text starts an expression (a lambda), not a subscript or an attribute. */
+function startsExpression(before: string): boolean {
+  const previous = /(\w+|\S)\s*$/.exec(before)?.[1];
+  if (previous === undefined) return true;
+  if (/^\w+$/.test(previous)) return ['return', 'co_return', 'co_yield', 'throw', 'case'].includes(previous);
+  return !')]['.includes(previous);
+}
+
+/** The braces or parentheses of the init-captures of the capture list opening at `[`, if a lambda follows it. */
+function directInitCaptures(
+  source: string,
+  open: number,
+  insideToken: (at: number) => boolean
+): { at: number; open: number; close: number }[] {
+  const found: { at: number; open: number; close: number }[] = [];
+  let at = open + 1;
+  for (;;) {
+    const item = /^\s*&?\s*[A-Za-z_]\w*\s*([({])/.exec(source.slice(at));
+    const end = closingOf(source, item ? at + item[0].length - 1 : at, insideToken, !item);
+    if (end === undefined) return [];
+    if (item && end.commas === 0) found.push({ at, open: at + item[0].length - 1, close: end.at });
+    at = item ? end.at + 1 : end.at;
+    const next = /^\s*([,\]])/.exec(source.slice(at));
+    if (!next) return [];
+    at += next[0].length;
+    if (next[1] === ']') break;
+  }
+  return /^\s*(?:[({<]|->|mutable\b|constexpr\b|consteval\b|noexcept\b)/.test(source.slice(at)) ? found : [];
+}
+
+/**
+ * Where the bracket at `open` closes, with the commas directly inside it; with `toItemEnd`, where the capture item
+ * starting at `open` ends instead (before its `,` or the list's `]`). Undefined past a `;` or the source's end.
+ */
+function closingOf(
+  source: string,
+  open: number,
+  insideToken: (at: number) => boolean,
+  toItemEnd: boolean
+): { at: number; commas: number } | undefined {
+  let depth = toItemEnd ? 1 : 0;
+  let commas = 0;
+  for (let at = open; at < source.length; at++) {
+    if (insideToken(at)) continue;
+    const char = source[at] as string;
+    if ('([{'.includes(char)) depth++;
+    else if (')]}'.includes(char)) {
+      depth--;
+      if (depth === 0) return { at, commas };
+    } else if (char === ',' && depth === 1) {
+      if (toItemEnd) return { at, commas };
+      commas++;
+    } else if (char === ';') return undefined;
+  }
+  return undefined;
 }
 
 function isFollowedByConversion(source: string, start: number): boolean {
