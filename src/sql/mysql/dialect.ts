@@ -116,10 +116,11 @@ export function mysqlDialect(): SqlDialect {
       sequentialAssignments: true,
       aliasesInHaving: true,
       groupByPosition: true,
+      sortsDistinctAggregates: true,
       autoIncrement: (column) =>
         column.constraints.some((constraint) => constraint.kind === 'autoIncrement')
           ? {
-              next: 'afterLargest',
+              next: 'afterLargestKept',
               numbers: (value) => value === null || (isNumber(value) && toDecimal(value).isZero()),
             }
           : undefined,

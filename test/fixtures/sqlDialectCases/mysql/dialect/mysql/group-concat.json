@@ -205,6 +205,66 @@
           ]
         ]
       }
+    },
+    {
+      "name": "GROUP_CONCAT と DISTINCT（ORDER BY なし）",
+      "sql": "SELECT team, GROUP_CONCAT(DISTINCT name) AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "names",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki,Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GROUP_CONCAT と DISTINCT（大文字と小文字、区切りつき）",
+      "sql": "SELECT GROUP_CONCAT(DISTINCT v SEPARATOR ';') AS vs FROM (SELECT 'z' AS v UNION ALL SELECT 'y' UNION ALL SELECT 'X' UNION ALL SELECT 'y') AS t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "vs",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "X;y;z"
+            }
+          ]
+        ]
+      }
     }
   ]
 }
