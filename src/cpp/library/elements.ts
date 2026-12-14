@@ -218,20 +218,35 @@ export function canTransferElementStorage(type: Type): boolean {
   return isNothrowMoveConstructible(type);
 }
 
-export function isNothrowMoveConstructible(type: Type): boolean {
-  if (type.kind === 'array') return type.length === 0 || isNothrowMoveConstructible(type.of);
+/**
+ * The classes that moving or copying their members was found not to throw for, within one question: a member class
+ * reached along several paths of members is asked once.
+ */
+interface Answered {
+  readonly moved: Set<ClassInfo>;
+  readonly copied: Set<ClassInfo>;
+}
+
+export function isNothrowMoveConstructible(type: Type, answered: Answered = noneAnswered()): boolean {
+  if (type.kind === 'array') return type.length === 0 || isNothrowMoveConstructible(type.of, answered);
   if (type.kind !== 'class') return true;
   const { cls } = type;
   if (!cls.isComplete) return false;
   const move = moveConstruction(type);
   if (move.kind === 'program') return move.constructor.isNoexcept === true;
-  if (move.kind === 'copy') return canCopyWithoutThrow(type);
+  if (move.kind === 'copy') return canCopyWithoutThrow(type, answered);
   if (move.kind === 'string' || move.kind === 'sequence' || move.kind === 'library') return true;
-  if (move.kind === 'array') return isNothrowMoveConstructible(move.array.type);
-  return (
-    (!cls.base || isNothrowMoveConstructible(classType(cls.base))) &&
-    cls.ownFields.every((field) => isNothrowMoveConstructible(field.type))
-  );
+  if (move.kind === 'array') return isNothrowMoveConstructible(move.array.type, answered);
+  if (answered.moved.has(cls)) return true;
+  const nothrow =
+    (!cls.base || isNothrowMoveConstructible(classType(cls.base), answered)) &&
+    cls.ownFields.every((field) => isNothrowMoveConstructible(field.type, answered));
+  if (nothrow) answered.moved.add(cls);
+  return nothrow;
+}
+
+function noneAnswered(): Answered {
+  return { moved: new Set(), copied: new Set() };
 }
 
 export function moveConstruction(type: ClassType): MoveConstruction {
@@ -246,23 +261,25 @@ export function moveConstruction(type: ClassType): MoveConstruction {
   return { kind: canMoveFields(cls) || cls.hasDefaultedMoveConstructor ? 'members' : 'copy' };
 }
 
-function canCopyWithoutThrow(type: Type): boolean {
-  if (type.kind === 'array') return type.length === 0 || canCopyWithoutThrow(type.of);
+function canCopyWithoutThrow(type: Type, answered: Answered): boolean {
+  if (type.kind === 'array') return type.length === 0 || canCopyWithoutThrow(type.of, answered);
   if (type.kind !== 'class') return true;
   const { cls } = type;
   if (!cls.isComplete || cls.isNoncopyable || cls.isCopyDeletedByMove) return false;
   const fixedArray = cls.library?.aggregateArray;
-  if (fixedArray) return canCopyWithoutThrow(fixedArray.type);
+  if (fixedArray) return canCopyWithoutThrow(fixedArray.type, answered);
   if (cls.library && cls.library.kind !== 'pair') return cls.operations?.copyIsNoexcept === true;
   // Apple clang++ uses the selected constructor's exception specification for the enclosing implicit move,
   // even when the constructor's default argument could throw.
   if (cls.constructors.some((ctor) => !ctor.native && isCopyConstructor(ctor, cls)))
     return cls.operations?.copyIsNoexcept === true;
-  return (
+  if (answered.copied.has(cls)) return true;
+  const nothrow =
     cls.implicitCopyFromConst &&
-    (!cls.base || canCopyWithoutThrow(classType(cls.base))) &&
-    cls.ownFields.every((field) => canCopyWithoutThrow(field.type))
-  );
+    (!cls.base || canCopyWithoutThrow(classType(cls.base), answered)) &&
+    cls.ownFields.every((field) => canCopyWithoutThrow(field.type, answered));
+  if (nothrow) answered.copied.add(cls);
+  return nothrow;
 }
 
 export function constructElementFromRvalue(frame: Frame, type: Type, source: Value, target?: InitializerTarget): Value {

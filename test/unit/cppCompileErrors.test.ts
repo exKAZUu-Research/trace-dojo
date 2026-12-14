@@ -2602,11 +2602,14 @@ test.each(['void Holder::::get() {}', 'int main() { Holder::::get(); }'])(
   }
 );
 
-test('compiles a union of a class whose members repeat a class along many paths at once', () => {
-  const nested = Array.from({ length: 29 }, (_, index) => `struct S${index + 1} { S${index} a; S${index} b; };`);
-  const program = `struct S0 { int x; };\n${nested.join('\n')}\nunion U { S29 s; int i; };\nint main() {}`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
-});
+test.each(['union U { S29 s; int i; };', '#include <optional>\nstd::optional<S29>* p = nullptr;'])(
+  'compiles a union of a class whose members repeat a class along many paths at once: %s',
+  (declaration) => {
+    const nested = Array.from({ length: 29 }, (_, index) => `struct S${index + 1} { S${index} a; S${index} b; };`);
+    const program = `struct S0 { int x; };\n${nested.join('\n')}\n${declaration}\nint main() {}`;
+    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
+  }
+);
 
 test.each([
   ['#include <cstdlib>\nint main() { std::atexit(nullptr); }', 'nullptr（NULL）のポインタ'],
