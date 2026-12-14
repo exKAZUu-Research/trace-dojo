@@ -290,7 +290,7 @@ function uncapturedConstant(type: Type, folded: Pick<Expr, 'constant' | 'foldedV
 }
 
 function uncapturedMessage(name: string): string {
-  return `ラムダ式の中では、取り込んでいない変数 ${name} は使えません（変数の宣言から参照までの間にある各ラムダ式で [${name}] や [&] で取り込んでください）。`;
+  return `ラムダ式の中では、取り込んでいない変数 ${name} は使えません。`;
 }
 
 const SCOPE_NODES = new Set([
