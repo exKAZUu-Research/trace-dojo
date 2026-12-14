@@ -320,16 +320,11 @@ export function sequenceClass(library: Library, kind: SequenceKind, element: Typ
           return nativeConstructor(
             cls,
             range.params,
-            ([first, last], { frame }) => {
-              const mark = frame.pending.length;
-              try {
-                const source = range.read(frame, first, last);
+            ([first, last], { frame }) =>
+              range.use(frame, first, last, (source) => {
                 reserve(frame, source.length);
                 return editor.constructRange(frame, make([]), source);
-              } finally {
-                frame.pending.length = mark;
-              }
-            },
+              }),
             { uses: (row) => library.compiler.requireLibraryObjectUse(element, 'destroy', row) }
           );
         },
@@ -363,7 +358,13 @@ interface IteratorRange {
   params: Type[];
   /** Whether the iterators only go forward, as those of the unordered containers do. */
   isForwardOnly: boolean;
-  read: (frame: Frame, first: unknown, last: unknown, destination?: SequenceValue) => Source;
+  use: <T>(
+    frame: Frame,
+    first: unknown,
+    last: unknown,
+    consume: (source: Source) => T,
+    destination?: SequenceValue
+  ) => T;
 }
 
 /**
@@ -418,7 +419,7 @@ export function iteratorRange(
   return {
     params,
     isForwardOnly: type.kind === 'class' && type.cls.name.startsWith('std::unordered_'),
-    read: (_frame, a, b, destination) => {
+    use: (_frame, a, b, consume, destination) => {
       const first = a as Ptr;
       const last = b as Ptr;
       if (
@@ -435,7 +436,7 @@ export function iteratorRange(
         checkEndpoints();
         return first.offset(isReverse ? -index : index, true).element(isReverse);
       };
-      return {
+      return consume({
         get length() {
           checkEndpoints();
           return length;
@@ -444,7 +445,7 @@ export function iteratorRange(
         read: (index) => locate(index).read(),
         construct: (frame, index, destination) => construct(frame, locate(index), destination),
         isSameType,
-      };
+      });
     },
   };
 }
@@ -464,14 +465,19 @@ function classIteratorRange(
   return {
     params,
     isForwardOnly: false,
-    read: (frame, first, last) => {
+    use: (frame, first, last, consume) => {
       const { copy, destroy } = ops();
-      const values = walk(frame, first, last) as Value[];
-      for (const object of values) {
-        frame.pending.push(object);
-        if (destroy) frame.temporaries.push({ object, destroy });
+      const mark = frame.pending.length;
+      try {
+        const values = walk(frame, first, last) as Value[];
+        for (const object of values) {
+          frame.pending.push(object);
+          if (destroy) frame.temporaries.push({ object, destroy });
+        }
+        return consume(storedSource(values, copy));
+      } finally {
+        frame.pending.length = mark;
       }
-      return storedSource(values, copy);
     },
   };
 }
@@ -749,16 +755,18 @@ function sequenceMethods(
       [types.constIterator, ...range.params],
       types.iterator,
       (self, [at, first, last], frame) => {
-        const mark = frame.pending.length;
-        try {
-          const index = positionOf(self, at);
-          const source = range.read(frame, first, last, self);
-          reserve(frame, source.length);
-          editor.insertRange(frame, self, index, source, range.isForwardOnly);
-          return self.iteratorLocation(index);
-        } finally {
-          frame.pending.length = mark;
-        }
+        const index = positionOf(self, at);
+        return range.use(
+          frame,
+          first,
+          last,
+          (source) => {
+            reserve(frame, source.length);
+            editor.insertRange(frame, self, index, source, range.isForwardOnly);
+            return self.iteratorLocation(index);
+          },
+          self
+        );
       }
     );
   });
@@ -805,15 +813,9 @@ function sequenceMethods(
     }
     const range = args.length === 2 ? iteratorRange(library.compiler, args, element, ops, 'assign') : undefined;
     if (!range) return;
-    return instance('assign', range.params, VOID, (self, [first, last], frame) => {
-      const mark = frame.pending.length;
-      try {
-        const source = range.read(frame, first, last, self);
-        editor.assignRange(frame, self, source, 'member');
-      } finally {
-        frame.pending.length = mark;
-      }
-    });
+    return instance('assign', range.params, VOID, (self, [first, last], frame) =>
+      range.use(frame, first, last, (source) => editor.assignRange(frame, self, source, 'member'), self)
+    );
   });
   if (kind === 'list') listMethods(library, cls, element, method, editor);
 }
