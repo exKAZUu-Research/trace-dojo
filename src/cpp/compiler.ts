@@ -40,6 +40,7 @@ import {
   initializeAt,
   installBaseValue,
   invoke,
+  invokeStoredConstructor,
   makeEach,
   newObject,
   type Resolved,
@@ -2461,7 +2462,7 @@ export class Compiler extends CoroutineCompiler {
       if (hasUserCopy) {
         const copy = sourceIsConst ? constCopy : mutableCopy;
         if (!copy) throw new CppRuntimeError('custom', `${cls.name} のオブジェクトはコピーできません。`);
-        this.invokeStoredCopy(frame, copy, source.receiver(cls), target.receiver(cls));
+        invokeStoredConstructor(frame, copy, source.receiver(cls), target.receiver(cls));
         return;
       }
       const mark = frame.pending.length;

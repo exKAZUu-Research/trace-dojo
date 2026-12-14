@@ -199,6 +199,8 @@ export interface FunctionInfo {
   isDefined: boolean;
   /** The compiled body, set when the compiler reaches the definition. */
   compiled?: CompiledFunction;
+  /** Prepared default-argument runners for copy/move constructors invoked by runtime operations. */
+  storedDefaults?: Eval<unknown>[];
   /** The library's implementation, which runs instead of a body. */
   native?: NativeFunction;
   nativeUses?: (row: number) => void;

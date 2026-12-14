@@ -3290,3 +3290,24 @@ test.each([
     uncaughtException: 'va_start していない va_list を使いました。',
   });
 });
+
+test.each(['const int& increment = 7', 'int increment = 7'])(
+  'passes default arguments to a move constructor during vector relocation (%s)',
+  (param) => {
+    const program = `#include <vector>
+#include <cstdio>
+struct Item {
+  long n;
+  Item(int n) : n(n) {}
+  Item(Item&& other, ${param}) noexcept : n(other.n + increment) {}
+};
+int main() {
+  std::vector<Item> items;
+  items.reserve(1);
+  items.emplace_back(2);
+  items.reserve(5);
+  std::printf("%ld\\n", items[0].n);
+}`;
+    expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '9\n' });
+  }
+);

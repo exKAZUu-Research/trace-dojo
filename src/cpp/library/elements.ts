@@ -8,6 +8,7 @@ import {
   initializeAt,
   installBaseValue,
   invoke,
+  invokeStoredConstructor,
   makeEach,
   newObject,
   withTemporaries,
@@ -308,7 +309,7 @@ export function constructElementFromRvalue(frame: Frame, type: Type, source: Val
   if (construction.kind === 'program') {
     const object = newObject(frame, cls, false, destination);
     object.needsConstruction = true;
-    invoke(frame, construction.constructor, [(source as CObject).receiver()], object.receiver(), cls.row, true);
+    invokeStoredConstructor(frame, construction.constructor, (source as CObject).receiver(), object.receiver());
     object.needsConstruction = false;
     return object;
   }

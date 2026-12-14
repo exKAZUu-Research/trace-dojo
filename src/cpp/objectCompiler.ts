@@ -1273,8 +1273,6 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     this.checkObjectUse(type, operation, row, context);
   }
 
-  private readonly copyDefaults = new Map<FunctionInfo, Eval<unknown>[]>();
-
   private checkMoveOperation(type: Type, fallback: 'copy' | 'assign', row: number, context: ObjectUseContext): void {
     if (type.kind === 'reference' && fallback === 'assign') {
       this.requireLibraryObjectUse(type.to, 'assign', row);
@@ -1297,6 +1295,7 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     }
     if (move.kind === 'program') {
       this.checkDefined(move.constructor, row);
+      this.prepareStoredDefaults(type.cls, move.constructor, false, row);
       this.checkObjectUse(type, 'destroy', row, context);
       return;
     }
@@ -1315,11 +1314,13 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (!allows) this.error(row, `${typeName(type)} 型の要素には代入できません。`);
   }
 
-  protected invokeStoredCopy(frame: Frame, fn: FunctionInfo, source: Ptr, target: Ptr): void {
-    const defaults = this.copyDefaults.get(fn) ?? [];
-    withTemporaries(frame, () =>
-      holdAll(frame, [() => source, ...defaults], (args) => invoke(frame, fn, args, target, fn.row, true))
-    );
+  private prepareStoredDefaults(cls: ClassInfo, constructor: FunctionInfo, sourceIsConst: boolean, row: number): void {
+    if (constructor.params.length > 1)
+      constructor.storedDefaults = this.callArguments(
+        constructor,
+        [this.copySource(cls, sourceIsConst, row)],
+        row
+      ).slice(1);
   }
 
   private checkObjectUse(
@@ -1422,12 +1423,16 @@ export abstract class ObjectCompiler extends CompilerBase implements ConversionH
     if (!isMemberAccessible(constructor.access, cls, cls, context.access, context.baseObject ?? cls))
       this.error(row, `${cls.name} のコピーコンストラクタは ${constructor.access} なので、ここでは使えません。`);
     this.checkDefined(constructor, row);
-    if (constructor.params.length > 1) {
-      const defaults = this.callArguments(constructor, [this.copySource(cls, sourceIsConst, row)], row).slice(1);
-      this.copyDefaults.set(constructor, defaults);
-    }
+    this.prepareStoredDefaults(cls, constructor, sourceIsConst, row);
     return true;
   }
+}
+
+export function invokeStoredConstructor(frame: Frame, fn: FunctionInfo, source: Ptr, target: Ptr): void {
+  const defaults = fn.storedDefaults ?? [];
+  withTemporaries(frame, () =>
+    holdAll(frame, [() => source, ...defaults], (args) => invoke(frame, fn, args, target, fn.row, true))
+  );
 }
 
 export function isMovable(expr: Expr): boolean {
