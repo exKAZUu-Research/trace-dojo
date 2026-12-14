@@ -10,7 +10,15 @@ import { expandPacks, PACK_ELEMENT, withPackElement } from './packs';
 import { argumentTemplate, templateArgument, templateValue } from './programTemplates';
 import type { Eval } from './runtime';
 import { combineEntities, type Entity, FunctionContext, type NamespaceInfo, Scope } from './scopes';
-import { fieldOf, fieldsOf, hasToken, namespaceParts, type Syntax } from './syntax';
+import {
+  fieldOf,
+  fieldsOf,
+  hasToken,
+  innermostName,
+  namespaceParts,
+  type Syntax,
+  withoutTemplateKeyword,
+} from './syntax';
 import {
   CHARACTER_TYPES,
   type CharacterTypeName,
@@ -1378,16 +1386,6 @@ export function isAuto(type: Type): boolean {
 /** A template a name denotes, which the name of a class template's instance in its own scope also denotes. */
 export function asTemplate(entity: Entity): Entity {
   return entity.kind === 'class' && entity.cls.templateEntity ? entity.cls.templateEntity : entity;
-}
-
-function innermostName(node: Syntax): Syntax {
-  let current = withoutTemplateKeyword(node);
-  while (current.type === 'qualified_identifier') current = withoutTemplateKeyword(fieldOf(current, 'name') as Syntax);
-  return current;
-}
-
-function withoutTemplateKeyword(node: Syntax): Syntax {
-  return node.type === 'dependent_name' ? (node.children[0] as Syntax) : node;
 }
 
 function isTypeName(entity: Entity): boolean {

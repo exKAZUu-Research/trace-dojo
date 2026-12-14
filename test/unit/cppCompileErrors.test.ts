@@ -3069,3 +3069,13 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '[]231\n' });
 });
+
+test('keeps the template arguments of a function named with X::template', () => {
+  const program = `#include <iostream>
+struct H {
+  template <class T> static T sget() { return T(66); }
+};
+template <class X> void u() { std::cout << X::template sget<int>() << X::template sget<char>() << std::endl; }
+int main() { u<H>(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '66B\n' });
+});

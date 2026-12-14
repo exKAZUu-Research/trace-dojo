@@ -70,7 +70,7 @@ import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCast
 import type { ClassTemplateInfo } from './programTemplates';
 import { type Eval, type Frame, holdAll } from './runtime';
 import type { Entity } from './scopes';
-import { fieldOf, splitQualified, type Syntax, tokenOf, unparenthesized } from './syntax';
+import { fieldOf, innermostName, splitQualified, type Syntax, tokenOf, unparenthesized } from './syntax';
 import {
   alignOf,
   type ArithmeticType,
@@ -200,8 +200,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         const concept = this.conceptId(node);
         if (concept) return concept;
         const entity = this.lookupQualified(node);
-        let name = fieldOf(node, 'name') as Syntax;
-        while (name.type === 'qualified_identifier') name = fieldOf(name, 'name') as Syntax;
+        const name = innermostName(node);
         const variable = entity.kind === 'template' ? entity.template.program : undefined;
         if (variable?.kind === 'variable' && (name.type === 'template_function' || name.type === 'template_type')) {
           const written = this.templateArguments(fieldOf(name, 'arguments') as Syntax);
