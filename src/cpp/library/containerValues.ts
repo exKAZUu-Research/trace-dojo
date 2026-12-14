@@ -297,15 +297,25 @@ export class NodePositions {
     return node;
   }
 
+  private put(index: number, node: NodePosition): void {
+    if (!this.sparse && index > Math.max(64, this.positions.length * 4)) {
+      this.sparse = new Map();
+      for (const [i, item] of this.positions.entries()) if (item) this.sparse.set(i, item);
+      this.positions = [];
+    }
+    if (!this.sparse) this.positions[index] = node;
+    else if (this.sparse.set(index, node).size > 32 && (this.sparse.size & 31) === 1) {
+      let max = 0;
+      for (const key of this.sparse.keys()) if (key > max) max = key;
+      if (max < this.sparse.size * 4) this.dense();
+    }
+  }
+
   at(index: number): NodePosition {
     if (index === this.owner.length) return this.end;
     if (index < 0 || index > this.owner.length) throw new CppRuntimeError('invalidIterator');
     let node = this.sparse ? this.sparse.get(index) : this.positions[index];
-    if (!node) {
-      node = new NodePosition(this.owner, index);
-      if (!this.sparse) this.positions[index] = node;
-      else if (this.sparse.set(index, node).size > 32) this.dense();
-    }
+    if (!node) this.put(index, (node = new NodePosition(this.owner, index)));
     return node;
   }
 
@@ -320,8 +330,7 @@ export class NodePositions {
   }
 
   install(node: NodePosition): void {
-    if (!this.sparse) this.positions[node.index] = node;
-    else if (this.sparse.set(node.index, node).size > 32) this.dense();
+    this.put(node.index, node);
   }
 
   detach(index: number, value: Value): NodePosition | undefined {
