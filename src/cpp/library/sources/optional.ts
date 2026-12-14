@@ -158,11 +158,11 @@ public:
     if (!__engaged) throw std::bad_optional_access();
     return std::move(__storage.__value);
   }
-  template <class U>
+  template <class U = remove_cv_t<T>>
   T value_or(U&& fallback) const& {
     return __engaged ? __storage.__value : static_cast<T>(std::forward<U>(fallback));
   }
-  template <class U>
+  template <class U = remove_cv_t<T>>
   T value_or(U&& fallback) && {
     return __engaged ? std::move(__storage.__value) : static_cast<T>(std::forward<U>(fallback));
   }
