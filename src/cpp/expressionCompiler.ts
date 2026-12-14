@@ -963,23 +963,28 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     row: number,
     access: { naming: ClassInfo; objectClass: ClassInfo }
   ): Expr | undefined {
-    const found: Expr[] = [];
     // A virtual base is one subobject, listed as a secondary base of each class on the chain that inherits it, so a
     // member of a virtual base is reached only through that base's own first entry.
-    const virtualBases = new Set<ClassInfo>();
+    const candidates: { owner: ClassInfo; secondary: SecondaryBase }[] = [];
     for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
       for (const secondary of owner.secondaryBases) {
         if (!hasMemberNamed(secondary.cls, name, false)) continue;
-        if (secondary.isVirtual && virtualBases.has(secondary.cls)) continue;
-        if (secondary.isVirtual) virtualBases.add(secondary.cls);
-        // A using-declaration on the way makes the member one of its class's, which names it with its own access.
-        if (declaresUsing(cls, owner, name)) this.checkAccess('public', secondary.cls, cls, row, name);
-        else this.checkBaseConversion(cls, secondary.cls, row);
-        found.push(this.member(this.baseSubobject(object, secondary, row), name, row, undefined, access));
+        if (secondary.isVirtual && candidates.some((other) => other.secondary.cls === secondary.cls)) continue;
+        candidates.push({ owner, secondary });
       }
     }
-    if (found.length > 1) return this.error(row, `${name} は複数の親クラスにあるので、どれを指すのか決まりません。`);
-    return found[0];
+    // A class that derives from a virtual base hides the base's member of the same name (C++20 [class.member.lookup]).
+    const visible = candidates.filter(
+      ({ secondary }) =>
+        !secondary.isVirtual || !candidates.some((other) => other.secondary.cls.virtualBases.includes(secondary.cls))
+    );
+    if (visible.length > 1) return this.error(row, `${name} は複数の親クラスにあるので、どれを指すのか決まりません。`);
+    const [chosen] = visible;
+    if (!chosen) return undefined;
+    // A using-declaration on the way makes the member one of its class's, which names it with its own access.
+    if (declaresUsing(cls, chosen.owner, name)) this.checkAccess('public', chosen.secondary.cls, cls, row, name);
+    else this.checkBaseConversion(cls, chosen.secondary.cls, row);
+    return this.member(this.baseSubobject(object, chosen.secondary, row), name, row, undefined, access);
   }
 
   private staticMemberExpr(field: StaticFieldInfo, row: number, object?: Expr): Expr {
