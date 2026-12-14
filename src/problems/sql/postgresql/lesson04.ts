@@ -9,7 +9,7 @@ export const lesson04: SqlLesson = {
     {
       id: 'order-by-limit',
       kind: 'chooseTable',
-      title: '高い順に 3 つ',
+      title: '並べ替えて件数を絞る',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

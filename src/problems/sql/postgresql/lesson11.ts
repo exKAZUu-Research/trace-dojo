@@ -9,7 +9,7 @@ export const lesson11: SqlLesson = {
     {
       id: 'subquery-above-average',
       kind: 'chooseTable',
-      title: '平均より高い商品',
+      title: '平均と比べる',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,
@@ -23,7 +23,7 @@ export const lesson11: SqlLesson = {
     {
       id: 'subquery-in-orders',
       kind: 'chooseTable',
-      title: '注文したことのある顧客',
+      title: 'IN と副問い合わせ',
       dialect: 'postgresql',
       statement: '書店の顧客の表 customers、本の表 books、注文の表 orders に、次の SQL を実行します。',
       ...BOOKSTORE,

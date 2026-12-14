@@ -8,7 +8,7 @@ export const lesson07: SqlLesson = {
     {
       id: 'group-by-count',
       kind: 'chooseTable',
-      title: '分類ごとの商品の数',
+      title: 'グループごとに集計する',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

@@ -8,7 +8,7 @@ export const lesson03: SqlLesson = {
     {
       id: 'and-cheap-fruits',
       kind: 'chooseTable',
-      title: '安い果物',
+      title: 'AND で組み合わせる',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,
@@ -22,7 +22,7 @@ export const lesson03: SqlLesson = {
     {
       id: 'is-null-email',
       kind: 'chooseTable',
-      title: 'メールアドレスがない会員',
+      title: 'NULL の行を探す',
       dialect: 'postgresql',
       statement: '会員の表 members に、次の SQL を実行します。値がないことを表す NULL に気を付けましょう。',
       ...MEMBERS,

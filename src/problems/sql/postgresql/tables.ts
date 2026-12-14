@@ -53,7 +53,7 @@ export const MEMBERS: SqlTables = {
   (3, '高橋', 19, '東京', 'takahashi@example.com'),
   (4, '田中', 42, '名古屋', NULL),
   (5, '伊藤', 28, '大阪', 'ito@example.com'),
-  (6, '渡辺', 51, '福岡', 'watanabe@example.com');`,
+  (6, '渡辺', 50, '福岡', 'watanabe@example.com');`,
     `INSERT INTO members VALUES
   (1, '山本', 22, '札幌', NULL),
   (2, '中村', 37, '東京', 'nakamura@example.com'),

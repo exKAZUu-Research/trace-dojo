@@ -9,7 +9,7 @@ export const lesson05: SqlLesson = {
     {
       id: 'arithmetic-stock-value',
       kind: 'chooseTable',
-      title: '在庫の金額',
+      title: '列どうしの計算',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

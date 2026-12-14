@@ -12,11 +12,11 @@ export const lesson12: SqlLesson = {
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,
-      answer: "SELECT name, CASE WHEN price >= 200 THEN '高い' ELSE '安い' END AS price_class FROM products;",
+      answer: "SELECT name, CASE WHEN price >= 250 THEN '高い' ELSE '安い' END AS price_class FROM products;",
       mistakes: [
-        "SELECT name, CASE WHEN price > 200 THEN '高い' ELSE '安い' END AS price_class FROM products;",
-        "SELECT name, CASE WHEN price >= 200 THEN '安い' ELSE '高い' END AS price_class FROM products;",
-        "SELECT name, CASE WHEN price >= 200 THEN '高い' END AS price_class FROM products;",
+        "SELECT name, CASE WHEN price > 250 THEN '高い' ELSE '安い' END AS price_class FROM products;",
+        "SELECT name, CASE WHEN price >= 250 THEN '安い' ELSE '高い' END AS price_class FROM products;",
+        "SELECT name, CASE WHEN price >= 250 THEN '高い' END AS price_class FROM products;",
       ],
     },
     {

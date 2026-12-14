@@ -11,7 +11,7 @@ export const lesson10: SqlLesson = {
     {
       id: 'union-students',
       kind: 'chooseTable',
-      title: 'どちらかの講座の受講者',
+      title: '2 つの結果を合わせる',
       dialect: 'postgresql',
       statement: STATEMENT,
       ...COURSES,
@@ -25,7 +25,7 @@ export const lesson10: SqlLesson = {
     {
       id: 'except-summer-only',
       kind: 'chooseTable',
-      title: '夏だけの受講者',
+      title: '結果の差を取る',
       dialect: 'postgresql',
       statement: STATEMENT,
       ...COURSES,
@@ -37,9 +37,9 @@ export const lesson10: SqlLesson = {
       ],
     },
     {
-      id: 'union-all-students',
+      id: 'union-either-course',
       kind: 'writeSql',
-      title: 'すべての受講者',
+      title: 'どちらかの受講者',
       dialect: 'postgresql',
       statement:
         '春の講座の表 spring_course と夏の講座の表 summer_course の、どちらかを受講した人の名前 student を、重複なしで取り出してください。',

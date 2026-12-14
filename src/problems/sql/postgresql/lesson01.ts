@@ -8,7 +8,7 @@ export const lesson01: SqlLesson = {
     {
       id: 'select-name-price',
       kind: 'chooseTable',
-      title: '名前と価格',
+      title: '列を選ぶ',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

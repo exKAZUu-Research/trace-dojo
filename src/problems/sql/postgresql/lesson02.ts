@@ -9,7 +9,7 @@ export const lesson02: SqlLesson = {
     {
       id: 'where-price-at-least',
       kind: 'chooseTable',
-      title: '価格が 150 円以上',
+      title: '価格で絞る',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,
@@ -23,7 +23,7 @@ export const lesson02: SqlLesson = {
     {
       id: 'where-in-stock',
       kind: 'chooseTable',
-      title: '在庫が 0 ではない',
+      title: '在庫で絞る',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

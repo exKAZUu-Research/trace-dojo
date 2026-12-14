@@ -24,7 +24,7 @@ export const lesson16: SqlLesson = {
     {
       id: 'window-partition',
       kind: 'chooseTable',
-      title: '分類ごとの番号',
+      title: 'ROW_NUMBER と PARTITION BY',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

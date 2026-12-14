@@ -58,15 +58,15 @@ INSERT INTO points SELECT id, grade * 10.37 FROM students;`,
       ],
     },
     {
-      id: 'create-table-seniors',
+      id: 'create-table-second-graders',
       kind: 'writeSql',
-      title: '3 年生の表',
+      title: '2 年生の表',
       dialect: 'postgresql',
       statement:
-        '表 seniors を作り、生徒の表 students から 3 年生（grade が 3）の生徒の id と name を入れてください。seniors の列は、整数で主キーの id と、20 文字までの文字列で NULL にできない name の 2 つです。',
+        '表 second_graders を作り、生徒の表 students から 2 年生（grade が 2）の生徒の id と name を入れてください。second_graders の列は、整数で主キーの id と、20 文字までの文字列で NULL にできない name の 2 つです。',
       ...STUDENTS,
-      answer: `CREATE TABLE seniors (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL);
-INSERT INTO seniors SELECT id, name FROM students WHERE grade = 3;`,
+      answer: `CREATE TABLE second_graders (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL);
+INSERT INTO second_graders SELECT id, name FROM students WHERE grade = 2;`,
     },
     {
       id: 'create-table-subjects',

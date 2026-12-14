@@ -9,7 +9,7 @@ export const lesson09: SqlLesson = {
     {
       id: 'left-join-customers',
       kind: 'chooseTable',
-      title: '注文のない顧客も残す',
+      title: '外部結合',
       dialect: 'postgresql',
       statement: '書店の顧客の表 customers、本の表 books、注文の表 orders に、次の SQL を実行します。',
       ...BOOKSTORE,

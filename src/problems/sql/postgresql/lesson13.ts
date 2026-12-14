@@ -23,7 +23,7 @@ export const lesson13: SqlLesson = {
     {
       id: 'delete-sold-out',
       kind: 'chooseTable',
-      title: '売り切れの商品を消す',
+      title: '条件を付けて消す',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,

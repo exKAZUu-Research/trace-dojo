@@ -8,7 +8,7 @@ export const lesson15: SqlLesson = {
     {
       id: 'transaction-rollback',
       kind: 'chooseTable',
-      title: '取り消された変更',
+      title: 'トランザクションの後の表',
       dialect: 'postgresql',
       statement:
         '商品の表 products に、次の SQL を実行します。BEGIN から始めた変更は、COMMIT で確定し、ROLLBACK で取り消されます。',

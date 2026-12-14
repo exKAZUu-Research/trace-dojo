@@ -8,7 +8,7 @@ export const lesson06: SqlLesson = {
     {
       id: 'count-where',
       kind: 'chooseTable',
-      title: '在庫が少ない商品を数える',
+      title: '条件に合う行を数える',
       dialect: 'postgresql',
       statement: '商品の表 products に、次の SQL を実行します。',
       ...PRODUCTS,
@@ -57,7 +57,7 @@ export const lesson06: SqlLesson = {
       title: 'メールアドレスの数',
       dialect: 'postgresql',
       statement:
-        '会員の表 members で、メールアドレス email が NULL でない会員の数を、COUNT(email) で求めてください。COUNT に列を渡すと、その列が NULL の行は数えません。',
+        '会員の表 members で、メールアドレス email を登録している（email が NULL でない）会員の数を求めてください。COUNT(*) は行を数えますが、COUNT に列を渡すと、その列が NULL の行は数えません。',
       ...MEMBERS,
       answer: 'SELECT COUNT(email) FROM members;',
     },
