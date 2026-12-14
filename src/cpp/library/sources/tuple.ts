@@ -114,6 +114,8 @@ public:
   template <class U, class... V>
     requires(sizeof...(V) == sizeof...(R))
   constexpr tuple(U&& head, V&&... tail) : __leaf(std::forward<U>(head)), tuple<R...>(std::forward<V>(tail)...) {}
+  // The elements' own types let a braced list initialize an element, which the forwarding constructor cannot deduce.
+  constexpr tuple(const H& head, const R&... tail) : __leaf(head), tuple<R...>(tail...) {}
   template <class UH, class... UR>
     requires(sizeof...(UR) == sizeof...(R) && !is_same_v<tuple<UH, UR...>, tuple>)
   constexpr tuple(const tuple<UH, UR...>& other)

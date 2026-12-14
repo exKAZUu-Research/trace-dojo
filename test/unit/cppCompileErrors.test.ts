@@ -3002,3 +3002,30 @@ int main() {
       '28\n11\n0110000000000000000000000000000000000000000000000000000000000000001110\n0001011000000000000000000000000000000000000000000000000000000000000000\n0001110000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000010110\n1011000000000000000000000000000000000000000000000000000000000000000111\n1100001011\n',
   });
 });
+
+test('initializes std::tuple elements from braced lists', () => {
+  const program = `#include <iostream>
+#include <queue>
+#include <string>
+#include <tuple>
+#include <vector>
+struct T {
+  T() {}
+  T(const T&) { std::cout << "copy "; }
+  T(T&&) noexcept { std::cout << "move "; }
+};
+int main() {
+  std::tuple<int, std::vector<int>> u{1, {1, 2}};
+  std::cout << std::get<1>(u).size();
+  std::tuple<int, std::vector<int>> e{1, {}};
+  std::cout << std::get<1>(e).size();
+  std::queue<std::tuple<int, int, std::vector<int>>> q; q.push({0, 0, {}});
+  std::cout << q.size();
+  u = {1, {2}};
+  std::cout << std::get<1>(u).size() << '\\n';
+  T t; std::tuple<int, T> a{1, t}; std::cout << '\\n';
+  std::tuple<int, T> b{1, T()}; std::cout << '\\n';
+  std::tuple<std::string, int> s{"a", 2}; std::cout << std::get<0>(s) << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '2011\ncopy \nmove \na\n' });
+});
