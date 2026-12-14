@@ -74,7 +74,15 @@ import { type CompiledFunction, type Eval, type Exec, type Frame, holdAll, RETUR
 import { type CaptureLookup, type Entity, FunctionContext, NamespaceInfo } from './scopes';
 import { type AutoDeduction, deducedType, endScope, type ReferenceBinding } from './statementCompiler';
 import { isObjectCreation } from './stepRules';
-import { fieldOf, fieldsOf, hasToken, isFunctionDeclarator, namespaceParts, type Syntax } from './syntax';
+import {
+  fieldOf,
+  fieldsOf,
+  hasToken,
+  isFunctionDeclarator,
+  namespaceParts,
+  splitQualified,
+  type Syntax,
+} from './syntax';
 import {
   completeBindings,
   declareAbbreviatedTemplate,
@@ -5386,18 +5394,6 @@ function withoutEllipsis(node: Syntax): Syntax | undefined {
     return inner ? [inner] : [];
   });
   return { ...node, all, children: all.filter((child) => child.isNamed) };
-}
-
-/** The scope and the name of a qualified name, the scope undefined for a name of the global namespace (`::f`). */
-function splitQualified(node: Syntax): { scope: Syntax | undefined; name: Syntax } {
-  const scope = fieldOf(node, 'scope');
-  const name = fieldOf(node, 'name') as Syntax;
-  if (name.type !== 'qualified_identifier') return { scope, name };
-  const inner = splitQualified(name);
-  if (!inner.scope) return inner;
-  const innerScope = inner.scope;
-  const all = node.all.map((child) => (child === name ? { ...innerScope, field: 'name' } : child));
-  return { scope: { ...node, all, children: all.filter((child) => child.isNamed) }, name: inner.name };
 }
 
 function associatedNamespace(type: Type): { ns: NamespaceInfo | undefined } | undefined {

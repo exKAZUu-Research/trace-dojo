@@ -109,3 +109,15 @@ export function findReturnStatement(node: Syntax): Syntax | undefined {
   }
   return undefined;
 }
+
+/** The scope and the name of a qualified name, the scope undefined for a name of the global namespace (`::f`). */
+export function splitQualified(node: Syntax): { scope: Syntax | undefined; name: Syntax } {
+  const scope = fieldOf(node, 'scope');
+  const name = fieldOf(node, 'name') as Syntax;
+  if (name.type !== 'qualified_identifier') return { scope, name };
+  const inner = splitQualified(name);
+  if (!inner.scope) return inner;
+  const innerScope = inner.scope;
+  const all = node.all.map((child) => (child === name ? { ...innerScope, field: 'name' } : child));
+  return { scope: { ...node, all, children: all.filter((child) => child.isNamed) }, name: inner.name };
+}

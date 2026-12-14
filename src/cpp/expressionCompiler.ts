@@ -70,7 +70,7 @@ import { erasePointee, IncompatiblePointer, recoverPointee } from './pointerCast
 import type { ClassTemplateInfo } from './programTemplates';
 import { type Eval, type Frame, holdAll } from './runtime';
 import type { Entity } from './scopes';
-import { fieldOf, type Syntax, tokenOf, unparenthesized } from './syntax';
+import { fieldOf, splitQualified, type Syntax, tokenOf, unparenthesized } from './syntax';
 import {
   alignOf,
   type ArithmeticType,
@@ -1813,7 +1813,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** `&C::m` of a non-static member: a pointer to the member, or undefined for another qualified name. */
   private memberPointer(node: Syntax): Expr | undefined {
-    const scopeNode = fieldOf(node, 'scope');
+    // The class holding the member is the innermost scope of `&ns::C::member`.
+    const scopeNode = splitQualified(node).scope;
     const scope = scopeNode && this.resolveScope(scopeNode);
     if (scope?.kind !== 'class') return undefined;
     const entity = this.lookupQualified(node);

@@ -2730,3 +2730,17 @@ int main() { std::cout << g() << f(5); }`;
     diagnostics: [{ row: 3, message: '関数 f の明示的特殊化はすでに定義されています。' }],
   });
 });
+
+test('takes a pointer to a member of a class named through namespaces', () => {
+  const program = `#include <iostream>
+namespace a { namespace b { struct C { int v = 4; int f() { return 7; } }; int g() { return 1; } int x = 2; } }
+int main() {
+  int (*p)() = &a::b::g;
+  int* q = &a::b::x;
+  int (a::b::C::*m)() = &a::b::C::f;
+  int a::b::C::*d = &::a::b::C::v;
+  a::b::C c;
+  std::cout << p() << *q << (c.*m)() << c.*d;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '1274' });
+});
