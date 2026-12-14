@@ -2531,7 +2531,10 @@ test.each([
 
 test.each([
   ['struct A { int x; A& operator->() { return *this; } };', 'A'],
-  ['struct B; struct A { B operator->(); };\nstruct B { A operator->() { return A{}; } };\nB A::operator->() { return B{}; }', 'A'],
+  [
+    'struct B; struct A { B operator->(); };\nstruct B { A operator->() { return A{}; } };\nB A::operator->() { return B{}; }',
+    'A',
+  ],
 ])('reports an operator-> chain that returns to a class it left: %s', (classes, cls) => {
   const program = `${classes}\nint main() { A a; return a->x; }`;
   expect(executeProgram('cpp', program)).toMatchObject({
