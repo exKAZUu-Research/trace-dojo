@@ -50,8 +50,6 @@ const SDK_ITERATOR_CLASSES: Readonly<Record<string, readonly [string, string]>> 
   'tree-map': ['__map_iterator', '__map_const_iterator'],
   'tree-set': ['__tree_const_iterator', '__tree_const_iterator'],
   unordered_map: ['__hash_map_iterator', '__hash_map_const_iterator'],
-  unordered_multimap: ['__hash_map_iterator', '__hash_map_const_iterator'],
-  unordered_multiset: ['__hash_const_iterator', '__hash_const_iterator'],
   unordered_set: ['__hash_const_iterator', '__hash_const_iterator'],
   'wrapped-pointer': ['__wrap_iter', '__wrap_iter'],
 };
