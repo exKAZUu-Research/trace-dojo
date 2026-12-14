@@ -64,7 +64,6 @@ export class Frame implements TracedFrame {
   private operandAccesses?: OperandAccesses;
   /** The slot of the local variable that a `return` returned without copying (the named return value). */
   nrvoSlot: number | undefined;
-  variadicArguments?: readonly unknown[];
   gotoLabel = '';
 
   /**

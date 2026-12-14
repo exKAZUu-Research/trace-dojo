@@ -110,7 +110,6 @@ export function invoke(
       const value = args[index] as Value;
       callee.slots[index] = parameterLocation(param.type, value);
     }
-    if (fn.isVariadic) callee.variadicArguments = args.slice(fn.params.length);
     if (fn.isNoexcept) runtime.withoutOuterHandlers(() => compiled.body(callee));
     else if (fn.isDestructor) runThrowingDestructor(() => compiled.body(callee));
     else compiled.body(callee);

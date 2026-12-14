@@ -10,6 +10,7 @@ const UNSUPPORTED_NODES: Record<string, string> = {
   gnu_asm_expression: 'インラインアセンブリ（asm）',
   builtin_available_expression: '__builtin_available',
   union_specifier: '共用体（union）',
+  va_arg_expression: '可変長引数（va_arg）',
 };
 
 /**

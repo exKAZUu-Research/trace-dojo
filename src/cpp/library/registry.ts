@@ -152,6 +152,14 @@ const UNSUPPORTED_C_NAMES: Record<string, string> = {
   ungetc: '標準入力・ファイル（ungetc）',
   tmpfile: 'ファイルの読み書き（tmpfile）',
   tmpnam: 'ファイルの読み書き（tmpnam）',
+  va_list: '可変長引数（va_list）',
+  va_start: '可変長引数（va_start）',
+  va_copy: '可変長引数（va_copy）',
+  va_end: '可変長引数（va_end）',
+  vprintf: '可変長引数の出力（vprintf）',
+  vfprintf: '可変長引数の出力（vfprintf）',
+  vsprintf: '可変長引数の出力（vsprintf）',
+  vsnprintf: '可変長引数の出力（vsnprintf）',
 };
 
 /** The library a program compiles against: what `#include` and `std::` give it, and `Turtle`. */
@@ -476,8 +484,6 @@ export class Library {
       ['uint32_t', UINT],
       ['uint64_t', ULLONG],
       ['nullptr_t', { kind: 'nullptr' }],
-      // arm64 macOS defines `va_list` as `char *`.
-      ['va_list', { kind: 'pointer', to: CHAR }],
     ] as const) {
       const entity = { kind: 'type', type } as const;
       this.addStd(name, entity);

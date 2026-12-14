@@ -1365,33 +1365,33 @@ export class Compiler extends CoroutineCompiler {
     const row = fn.row;
     const operands = this.comparedSubobjects(cls, left, right, row);
     if (fn.name === 'operator==') {
-      const tests = operands.map(([a, b]) => this.condition(this.binary('==', a, b, row), row));
+      const tests = operands.map(([a, b]) =>
+        this.compareSubobject(a, b, row, (x, y) => {
+          const ok = this.condition(this.binary('==', x, y, row), row);
+          return (frame) => (ok(frame) ? undefined : 1);
+        })
+      );
       return (frame) => {
-        frame.returnValue = Number(tests.every((test) => test(frame)));
+        frame.returnValue = Number(firstDiff(frame, tests) === 0);
       };
     }
     if (fn.name === 'operator<=>') {
-      const orders = operands.map(([a, b]) => this.threeWay(a, b, row));
-      // The result is the weakest category of the members' comparisons.
       let weakest: OrderingName = 'strong_ordering';
-      for (const order of orders) {
-        const kind = order.type.kind === 'class' ? order.type.cls.library?.kind : undefined;
-        const rank = kind ? ORDERINGS.indexOf(kind as OrderingName) : -1;
-        if (rank < 0) this.error(row, `${cls.name} の <=> の比較結果が比較カテゴリ型ではありません。`);
-        if (rank > ORDERINGS.indexOf(weakest)) weakest = kind as OrderingName;
-      }
+      const runs = operands.map(([a, b]) =>
+        this.compareSubobject(a, b, row, (x, y) => {
+          const order = this.threeWay(x, y, row);
+          const kind = order.type.kind === 'class' ? order.type.cls.library?.kind : undefined;
+          const rank = kind ? ORDERINGS.indexOf(kind as OrderingName) : -1;
+          if (rank < 0) this.error(row, `${cls.name} の <=> の比較結果が比較カテゴリ型ではありません。`);
+          if (rank > ORDERINGS.indexOf(weakest)) weakest = kind as OrderingName;
+          const run = this.rvalue(order).run;
+          return (frame) => orderingNumber(run(frame) as Value) || undefined;
+        })
+      );
       const result = this.library.ordering(weakest);
       if (hasAuto(fn.ret)) fn.ret = classType(result);
-      const runs = orders.map((order) => this.rvalue(order).run);
       return (frame) => {
-        for (const run of runs) {
-          const value = orderingNumber(run(frame) as Value);
-          if (value !== 0) {
-            frame.returnValue = new CObject(result, [value]);
-            return;
-          }
-        }
-        frame.returnValue = new CObject(result, [0]);
+        frame.returnValue = new CObject(result, [firstDiff(frame, runs)]);
       };
     }
     // A defaulted relational operator compares `<=>` with 0.
@@ -1404,27 +1404,41 @@ export class Compiler extends CoroutineCompiler {
     };
   }
 
+  private compareSubobject(
+    a: Expr,
+    b: Expr,
+    row: number,
+    leaf: (x: Expr, y: Expr) => (frame: Frame) => number | undefined
+  ): (frame: Frame) => number | undefined {
+    if (a.type.kind !== 'array') return leaf(a, b);
+    const { slot } = this.context.declareLocal('\0cmp', INT, false);
+    const at: Expr = { type: INT, isLvalue: false, row, run: (frame) => (frame.slots[slot] as Box).get(0) };
+    const step = this.compareSubobject(this.subscript(a, at, row), this.subscript(b, at, row), row, leaf);
+    const length = a.type.length ?? 0;
+    return (frame) => {
+      const box = new Box(0, true);
+      frame.slots[slot] = box;
+      for (let i = 0; i < length; i++) {
+        frame.runtime.spend();
+        box.set(0, i);
+        const diff = step(frame);
+        if (diff !== undefined) return diff;
+      }
+    };
+  }
+
   /**
    * The pairs of subobjects a defaulted comparison compares, in order: each direct base with the base's own operators,
    * then each member, an array element by element (C++20 [class.compare.default]).
    */
   private comparedSubobjects(cls: ClassInfo, left: Expr, right: Expr, row: number): [Expr, Expr][] {
-    const pairs: [Expr, Expr][] = [];
     const bases = [...(cls.base ? [cls.base] : []), ...cls.secondaryBases.map((secondary) => secondary.cls)];
-    for (const base of bases) pairs.push([asBase(left, base), asBase(right, base)]);
-    const addElements = (a: Expr, b: Expr): void => {
-      if (a.type.kind !== 'array') {
-        pairs.push([a, b]);
-        return;
-      }
-      for (let index = 0; index < (a.type.length ?? 0); index++) {
-        const at = constantExpr(INT, index, row);
-        addElements(this.subscript(a, at, row), this.subscript(b, at, row));
-      }
-    };
-    for (const field of cls.ownFields)
-      if (!field.isBase) addElements(this.fieldAccess(left, field, row), this.fieldAccess(right, field, row));
-    return pairs;
+    return [
+      ...bases.map((base): [Expr, Expr] => [asBase(left, base), asBase(right, base)]),
+      ...cls.ownFields
+        .filter((field) => !field.isBase)
+        .map((field): [Expr, Expr] => [this.fieldAccess(left, field, row), this.fieldAccess(right, field, row)]),
+    ];
   }
 
   /** Rejects `= default` on a function that is no special member function (C++20 [dcl.fct.def.default]). */
@@ -4530,14 +4544,6 @@ export class Compiler extends CoroutineCompiler {
     return false;
   }
 
-  stdHash(type: Type): Type {
-    const entity = this.findStdName('hash');
-    const template = entity?.kind === 'template' ? entity.template.program : undefined;
-    if (template?.kind !== 'class')
-      return this.error(this.userRow, 'std::hash を使うには <functional> などを #include してください。');
-    return this.instantiateClassTemplate(template, [type], this.userRow);
-  }
-
   protected isLibraryInstance(cls: ClassInfo, name: string): boolean {
     const entity = this.libraryNamespace.scope.names.get(name);
     return (
@@ -5604,4 +5610,12 @@ function lastScopeName(scope: Syntax): string {
   if (scope.type === 'qualified_identifier') return lastScopeName(fieldOf(scope, 'name') as Syntax);
   if (scope.type === 'template_type') return lastScopeName(fieldOf(scope, 'name') as Syntax);
   return scope.text;
+}
+
+function firstDiff(frame: Frame, runs: ((frame: Frame) => number | undefined)[]): number {
+  for (const run of runs) {
+    const diff = run(frame);
+    if (diff !== undefined) return diff;
+  }
+  return 0;
 }

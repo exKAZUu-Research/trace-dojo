@@ -19,7 +19,6 @@ import {
 } from '../types';
 import type { Ptr } from '../values';
 import { NULL_PTR } from '../values';
-import { remainingArguments } from '../variadic';
 import { formatPrintf, type PrintfArgument } from './formatting';
 import type { Library } from './registry';
 import {
@@ -104,35 +103,6 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       ([target, size, format, ...args], { frame }) =>
         printfToBuffer(frame, target as Ptr, format as Ptr, args, asNumber(size)),
       { isVariadic: true }
-    )
-  );
-  // The `v` forms take the variadic arguments a `va_list` has left.
-  add(
-    native('vprintf', [CONST_CHAR_PTR, CHAR_POINTER], INT, ([format, list], { frame }) => {
-      const text = printf(frame, format as Ptr, remainingArguments(list as Ptr));
-      frame.runtime.write('stdout', text);
-      return text.length;
-    })
-  );
-  add(
-    native('vfprintf', [streamType, CONST_CHAR_PTR, CHAR_POINTER], INT, ([stream, format, list], { frame }) => {
-      const text = printf(frame, format as Ptr, remainingArguments(list as Ptr));
-      frame.runtime.write(library.fileTarget(stream as Ptr), text);
-      return text.length;
-    })
-  );
-  add(
-    native('vsprintf', [CHAR_POINTER, CONST_CHAR_PTR, CHAR_POINTER], INT, ([target, format, list], { frame }) =>
-      printfToBuffer(frame, target as Ptr, format as Ptr, remainingArguments(list as Ptr))
-    )
-  );
-  add(
-    native(
-      'vsnprintf',
-      [CHAR_POINTER, SIZE_T, CONST_CHAR_PTR, CHAR_POINTER],
-      INT,
-      ([target, size, format, list], { frame }) =>
-        printfToBuffer(frame, target as Ptr, format as Ptr, remainingArguments(list as Ptr), asNumber(size))
     )
   );
   add(

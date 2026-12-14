@@ -36,7 +36,7 @@ int main() { ${body} }`;
 test.each([
   ['std::pair<int, int>', '#include <utility>'],
   ['std::weak_ptr<int>', '#include <memory>'],
-])('reports that an unordered_set of %s needs a std::hash specialization', (key, include) => {
+])('reports that an unordered_set of %s is unsupported', (key, include) => {
   const program = `#include <unordered_set>
 ${include}
 int main() {
@@ -47,7 +47,7 @@ int main() {
     diagnostics: [
       {
         row: 3,
-        message: `${key} をキーにした std::unordered_set には、std::hash<${key}> の特殊化が必要です。`,
+        message: `${key} をキーにした std::unordered_setは、この採点環境では使えません。`,
       },
     ],
   });
@@ -906,13 +906,15 @@ int main() { ${statement} }`;
   });
 });
 
-test('reports a key type without std::hash for an unordered container', () => {
+test('reports a non-native key type for an unordered container as unsupported', () => {
   const program = `#include <unordered_map>
 struct P { int x; };
 int main() { std::unordered_map<P, int> m; }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: expect.stringContaining('std::hash<P> の特殊化が必要です') }],
+    diagnostics: [
+      { message: expect.stringContaining('P をキーにした std::unordered_mapは、この採点環境では使えません。') },
+    ],
   });
 });
 
@@ -3144,46 +3146,43 @@ test.each([
 });
 
 test.each([
-  ['va_start on an int', 'int x = 0; va_start(x, n);', 'va_start の引数には va_list の変数を書いてください。'],
-  ['va_start on a struct', 'S s{1}; va_start(s, n);', 'va_start の引数には va_list の変数を書いてください。'],
-  [
-    'va_copy from an int',
-    'va_list ap; int x = 0; va_copy(ap, x);',
-    'va_copy の引数には va_list の変数を書いてください。',
-  ],
-  ['va_arg on an int', 'int x = 0; va_arg(x, int);', 'va_arg の最初の引数には va_list の変数を書いてください。'],
-])('rejects %s', (_name, body, message) => {
-  const program = `#include <cstdarg>
-struct S { int v; };
-void f(int n, ...) { ${body} }
-int main() { f(1, 2); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2, message }] });
+  ['va_list', '#include <cstdarg>\nint main() { va_list ap; }'],
+  ['va_start', '#include <cstdarg>\nvoid f(int n, ...) { int x = 0; va_start(x, n); }\nint main() { f(1, 2); }'],
+  ['va_arg', '#include <cstdarg>\nvoid f(int n, ...) { int x = 0; va_arg(x, int); }\nint main() { f(1, 2); }'],
+  ['vprintf', '#include <cstdarg>\n#include <cstdio>\nint main() { char b[] = "a"; std::vprintf("%d", b); }'],
+])('rejects unsupported C variadic %s', (_name, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('は、この採点環境では使えません。') }],
+  });
 });
 
-test('converts a program hash return value to size_t and rejects non-convertible hash results', () => {
-  const doubleHash = `#include <iostream>
-#include <unordered_set>
-struct H { double operator()(int x) const { return x * 0.5; } };
-int main() { std::unordered_set<int, H> s{1, 2, 3}; std::cout << s.size() << '\\n'; }`;
-  expect(executeProgram('cpp', doubleHash)).toMatchObject({ kind: 'executed', stdout: '3\n' });
-
-  const classHash = `#include <iostream>
-#include <unordered_set>
-struct R { unsigned long v; operator unsigned long() const { return v; } };
-struct H { R operator()(int x) const { return {static_cast<unsigned long>(x)}; } };
-int main() { std::unordered_set<int, H> s{1, 2, 3}; std::cout << s.size() << '\\n'; }`;
-  expect(executeProgram('cpp', classHash)).toMatchObject({ kind: 'executed', stdout: '3\n' });
-
-  const voidHash = `#include <unordered_set>
-struct H { void operator()(int) const {} };
-int main() { std::unordered_set<int, H> s{1}; }`;
-  expect(executeProgram('cpp', voidHash)).toMatchObject({ kind: 'compileError' });
-
-  const badClassHash = `#include <unordered_set>
-struct R {};
-struct H { R operator()(int) const { return {}; } };
-int main() { std::unordered_set<int, H> s{1}; }`;
-  expect(executeProgram('cpp', badClassHash)).toMatchObject({ kind: 'compileError' });
+test.each([
+  [
+    'custom hasher',
+    '#include <unordered_set>\nstruct H { unsigned long operator()(int x) const { return x; } };\nint main() { std::unordered_set<int, H> s{1}; }',
+  ],
+  [
+    'non-native key',
+    '#include <unordered_set>\nstruct K { int v; bool operator==(const K&) const = default; };\nint main() { std::unordered_set<K> s; }',
+  ],
+  [
+    'function-pointer key',
+    '#include <unordered_set>\nint f(){return 1;}\nint main(){ std::unordered_set<int(*)()> s; s.insert(&f); }',
+  ],
+  [
+    'function-pointer map key',
+    '#include <unordered_map>\nint f(){return 1;}\nint main(){ std::unordered_map<int(*)(), int> m; m[&f] = 1; }',
+  ],
+  [
+    'requires probe then iterator',
+    '#include <unordered_set>\nusing F = int(*)();\ntemplate <class T> concept C = requires { typename std::unordered_set<T>::value_type; };\nint main() { C<F>; auto x = std::unordered_set<F>::iterator(); }',
+  ],
+])('rejects unsupported unordered container key policy (%s)', (_name, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('は、この採点環境では使えません。') }],
+  });
 });
 
 test.each([
@@ -3278,19 +3277,6 @@ int main() { std::vector<int> v; using X = decltype(v.${member}); }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
 });
 
-test.each([
-  ['va_arg', '#include <cstdarg>\nint main() { char b[] = "abc"; va_list ap = b; return va_arg(ap, int); }'],
-  [
-    'vprintf',
-    '#include <cstdarg>\n#include <cstdio>\nint main() { char b[] = "abc"; va_list ap = b; return std::vprintf("%d", ap); }',
-  ],
-])('rejects a char array passed as va_list to %s instead of crashing', (_name, program) => {
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'executed',
-    uncaughtException: 'va_start していない va_list を使いました。',
-  });
-});
-
 test.each(['const int& increment = 7', 'int increment = 7'])(
   'passes default arguments to a move constructor during vector relocation (%s)',
   (param) => {
@@ -3311,19 +3297,6 @@ int main() {
     expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '9\n' });
   }
 );
-
-test.each([
-  [
-    'unordered_set',
-    '#include <unordered_set>\nint f(){return 1;}\nint main(){ std::unordered_set<int(*)()> s; s.insert(&f); }',
-  ],
-  [
-    'unordered_map',
-    '#include <unordered_map>\nint f(){return 1;}\nint main(){ std::unordered_map<int(*)(), int> m; m[&f] = 1; }',
-  ],
-])('rejects default hashing of function-pointer keys in std::%s instead of crashing', (_name, program) => {
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError' });
-});
 
 test.each(['f', 'nullptr'])('rejects formatting a function pointer (%s) with %%p instead of crashing', (init) => {
   const program = `#include <cstdio>

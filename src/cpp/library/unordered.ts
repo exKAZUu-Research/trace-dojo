@@ -1,7 +1,6 @@
 import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { byteAt } from '../bytes';
 import { CppRuntimeError } from '../errors';
-import type { ExpressionCompiler } from '../expressionCompiler';
 import type { Frame } from '../runtime';
 import {
   BOOL,
@@ -13,7 +12,6 @@ import {
   isConstType,
   pointerTo,
   referenceTo,
-  selfAndBases,
   SIZE_T,
   type Type,
   typeName,
@@ -29,8 +27,6 @@ import {
   type ElementOperations,
   elementOperations,
   equalTo,
-  functionObjectCall,
-  functionObjectConstructorGap,
   requireDefaultConstruction,
   requireElementUse,
   type ValueComparison,
@@ -168,20 +164,7 @@ const rotate = (value: bigint, shift: number): bigint =>
 
 const shiftMix = (value: bigint): bigint => value ^ (value >> 47n);
 
-type KeyHash = (value: Value, frame: Frame, container?: Store) => bigint;
-
-function hashWith(compiler: ExpressionCompiler, keyType: Type, hasher: Type): KeyHash {
-  if (hasher.kind !== 'class' || hasher.cls.library)
-    return compiler.unsupported(0, `ハッシュ関数に ${typeName(hasher)} を使うこと`);
-  // A negative row is the library's, which a diagnostic reports where the program uses the container.
-  const call = functionObjectCall(compiler, keyType, hasher.cls, 1, true, { row: -1, resultType: SIZE_T });
-  return (value, frame, container) => BigInt.asUintN(64, BigInt(call([value], frame, container) as number | bigint));
-}
-
-function programEquality(compiler: ExpressionCompiler, keyType: Type, cls: ClassInfo): ValueComparison<boolean> {
-  const call = functionObjectCall(compiler, keyType, cls, 2, true);
-  return (a, b, frame, container) => Number(call([a, b], frame, container)) !== 0;
-}
+type KeyHash = (value: Value, frame: Frame) => bigint;
 
 /** `std::hash<T>` of a key, as libc++ computes it for the key types it hashes. */
 function hashOf(type: Type): KeyHash | undefined {
@@ -205,7 +188,7 @@ function hashOf(type: Type): KeyHash | undefined {
       frame.runtime.spend(Math.ceil(bytes.length / 64));
       return hashBytes(bytes);
     };
-  if (type.kind === 'pointer') return pointerHasher();
+  if (type.kind === 'pointer' && type.to.kind !== 'function') return pointerHasher();
   return undefined;
 }
 
@@ -433,7 +416,7 @@ export class HashValue extends MapValue {
     return this.size === 0 ? undefined : this.lookup(frame, key);
   }
 
-  lookup(frame: Frame, key: Value, hash = this.hash(key, frame, this)): HashNode | undefined {
+  lookup(frame: Frame, key: Value, hash = this.hash(key, frame)): HashNode | undefined {
     const count = this.buckets.length;
     if (count === 0) return;
     const index = constrain(hash, count);
@@ -465,10 +448,8 @@ export class HashValue extends MapValue {
     let hash = missedHash;
     let isHintEqual = false;
     if (hash === undefined) {
-      // Constructing the node hashes it, and inserting it hashes it again unless an equal hint gives the hash.
-      this.hash(key, frame, this);
       isHintEqual = this.isMulti && hint !== undefined && this.equal(this.keyOf(hint.value), key, frame, this);
-      hash = isHintEqual ? (hint as HashNode).hash : this.hash(key, frame, this);
+      hash = isHintEqual ? (hint as HashNode).hash : this.hash(key, frame);
       const existing = this.isMulti ? undefined : this.lookup(frame, key, hash);
       if (existing) return [existing, false];
     }
@@ -743,36 +724,28 @@ export function unorderedClass(
   library: Library,
   kind: 'unordered_map' | 'unordered_multimap' | 'unordered_set' | 'unordered_multiset',
   keyType: Type,
-  valueType: Type | undefined,
-  hasher?: Type,
-  keyEqual?: Type
+  valueType: Type | undefined
 ): ClassInfo {
-  const args = [
-    keyType,
-    ...(valueType ? [valueType] : []),
-    ...(hasher ? [hasher] : []),
-    ...(keyEqual ? [keyEqual] : []),
-  ];
+  const args = [keyType, ...(valueType ? [valueType] : [])];
   const name = `std::${kind}<${args.map((arg) => typeName(arg)).join(', ')}>`;
   const compiler = library.compiler;
   const plainKey = unqualified(keyType);
-  if (!hasher && plainKey.kind === 'pointer' && plainKey.to.kind === 'function')
-    compiler.unsupported(0, `関数ポインタをキーにした std::${kind}`);
+  const hash = hashOf(plainKey);
+  if (!hash) {
+    const label =
+      plainKey.kind === 'pointer' && plainKey.to.kind === 'function'
+        ? `関数ポインタをキーにした std::${kind}`
+        : `${typeName(keyType)} をキーにした std::${kind}`;
+    return compiler.unsupported(-1, label);
+  }
+  const equal = equalTo(plainKey);
+  if (!equal) return compiler.unsupported(-1, `${typeName(keyType)} をキーにした std::${kind}（== で比べられない型）`);
   const key = `${kind}<${args.map((arg) => typeKey(arg)).join(',')}>`;
   const cached = library.instances.get(key);
   if (cached) return cached;
   const cls = new ClassInfo(name, 'class');
   library.instances.set(key, cls);
   cls.isComplete = true;
-  const hash = hasher
-    ? hashWith(compiler, plainKey, hasher)
-    : (hashOf(plainKey) ?? hashWith(compiler, plainKey, specializedHash(compiler, plainKey, kind)));
-  const equal =
-    keyEqual?.kind === 'class' && !keyEqual.cls.library
-      ? programEquality(compiler, plainKey, keyEqual.cls)
-      : equalTo(plainKey);
-  if (!equal)
-    return compiler.unsupported(0, `${typeName(keyType)} をキーにした ${`std::${kind}`}（== で比べられない型）`);
   const isMap = valueType !== undefined;
   const isMulti = kind.startsWith('unordered_multi');
   const entryType: Type = isMap ? classType(pairClass(library, withConst(keyType), valueType)) : keyType;
@@ -806,7 +779,7 @@ export function unorderedClass(
     keyOf,
     lookup: (frame, self, key) => {
       if (isMulti) return;
-      const hash = self.hash(key, frame, self);
+      const hash = self.hash(key, frame);
       const node = self.lookup(frame, key, hash);
       // A missing key's position is an unlinked node that only carries the hash for the insertion to reuse.
       return node ? { at: node, found: true } : { at: { next: undefined, hash, value: key }, found: false };
@@ -880,7 +853,7 @@ export function unorderedClass(
         run: compiler_.subscriptObject(left, keyRun, (frame, receiver, key) => {
           const self = receiver as HashValue;
           const keyValue = (key as Ptr).read();
-          const hash = self.hash(keyValue, frame, self);
+          const hash = self.hash(keyValue, frame);
           let node = self.lookup(frame, keyValue, hash);
           if (!node) {
             [node] = self.insert(
@@ -964,8 +937,6 @@ export function unorderedClass(
       ),
   };
   cls.constructors = [nativeConstructor(cls, [], () => make())];
-  const objects = [hasher, keyEqual].filter((type): type is Type => type?.kind === 'class' && !type.cls.library);
-  if (objects.length > 0) cls.constructors.push(functionObjectConstructorGap(compiler, cls, objects, 1));
   addRangeMembers(compiler, cls, entryType, table);
   const method = (
     memberName: string,
@@ -1188,16 +1159,4 @@ function hashPointer(frame: Frame, pointer: Ptr): bigint {
     address >>= 8n;
   }
   return hashBytes(bytes);
-}
-
-/** `std::hash<Key>`, which the program must specialize for a key type the library gives no hash (the primary has no `operator()`). */
-function specializedHash(compiler: ExpressionCompiler, key: Type, kind: string): Type {
-  const hash = compiler.stdHash(key);
-  if (hash.kind === 'class' && !selfAndBases(hash.cls).some((current) => current.methods.has('operator()')))
-    // A negative row is the library's, which a diagnostic reports where the program uses the container.
-    return compiler.error(
-      -1,
-      `${typeName(key)} をキーにした std::${kind} には、std::hash<${typeName(key)}> の特殊化が必要です。`
-    );
-  return hash;
 }

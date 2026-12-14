@@ -130,7 +130,6 @@ import {
   UNINIT,
   type Value,
 } from './values';
-import { nextVariadicArgument, startVariadicArguments } from './variadic';
 
 const RELATIONAL_OPERATORS = ['<', '<=', '>', '>='];
 const COMPARISONS = new Set(['==', '!=', ...RELATIONAL_OPERATORS]);
@@ -218,9 +217,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       }
       case 'typeid_expression': {
         return this.typeidExpression(node);
-      }
-      case 'va_arg_expression': {
-        return this.vaArgExpression(node);
       }
       case 'requires_expression': {
         return constantExpr(BOOL, Number(requirementsHold(this as never, node)), node.row);
@@ -2920,47 +2916,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   // Calls -------------------------------------------------------------------------------------------------------------
 
-  private variadicMacro(name: string, argNodes: readonly Syntax[], row: number): Expr {
-    const args = argNodes.map((arg) => this.compileExpression(arg));
-    const [list, other] = args;
-    if (!isVaListVariable(list) || (name === 'va_copy' && other && !isVaList(other.type)))
-      return this.error(row, `${name} の引数には va_list の変数を書いてください。`);
-    if (name === 'va_start' && !this.context.fn?.isVariadic)
-      return this.error(row, 'va_start は、可変長引数（...）をとる関数の中でしか使えません。');
-    const location = list.run;
-    const source = name === 'va_copy' && other ? this.rvalue(other).run : undefined;
-    return {
-      type: { kind: 'void' },
-      isLvalue: false,
-      row,
-      run: (frame) => {
-        const target = location(frame) as Ptr;
-        if (name === 'va_start') target.write(startVariadicArguments(frame));
-        else if (source) target.write(source(frame) as Ptr);
-        return;
-      },
-    };
-  }
-
-  private vaArgExpression(node: Syntax): Expr {
-    const list = this.compileExpression(fieldOf(node, 'value') as Syntax);
-    const type = unqualified(this.typeDescriptor(fieldOf(node, 'type') as Syntax));
-    if (!isVaListVariable(list))
-      return this.error(node.row, 'va_arg の最初の引数には va_list の変数を書いてください。');
-    const location = list.run;
-    return {
-      type,
-      isLvalue: false,
-      row: node.row,
-      run: (frame) => {
-        const place = location(frame) as Ptr;
-        const { value, next } = nextVariadicArgument(place.read() as Ptr, type);
-        place.write(next);
-        return value;
-      },
-    };
-  }
-
   private typeidExpression(node: Syntax): Expr {
     const { row } = node;
     const typeInfo = this.findStdName('type_info');
@@ -3027,8 +2982,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const argsNode = fieldOf(node, 'arguments') as Syntax;
     const argNodes = expandPacks(this, argsNode.children);
     const isUnqualified = functionNode.type === 'identifier';
-    if (isUnqualified && VARIADIC_MACROS.has(functionNode.text) && this.library.isFunctionMacro(functionNode.text))
-      return this.variadicMacro(functionNode.text, argNodes, node.row);
     if (isUnqualified && this.library.isFunctionMacro(functionNode.text))
       return this.unsupported(functionNode.row, `マクロ（${functionNode.text}）`);
     // The grammar reads the `noexcept(e)` operator as a call.
@@ -3699,8 +3652,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   /** The value copy-initialization gives an object of a type; `isList` checks for narrowing conversions. */
   abstract copyInitializer(type: Type, expr: Expr, row: number, isList: boolean): Initializer;
-  /** `std::hash<T>` for a type, which the program may specialize. */
-  abstract stdHash(type: Type): Type;
   abstract instantiateClassTemplate(info: ClassTemplateInfo, written: Type[], row: number): Type;
   abstract readonly isLibraryCode: boolean;
 
@@ -3807,16 +3758,6 @@ function declaresNonCopyAssignment(cls: ClassInfo): boolean {
       (fn) => fn.params.length !== 1 || !isCopyParameter(fn.params[0].type, cls)
     )
   );
-}
-
-/** Whether `list` names a modifiable `va_list`, which arm64 macOS defines as `char *`. */
-function isVaListVariable(list: Expr | undefined): list is Expr {
-  return list?.isLvalue === true && !isConstType(list.type) && isVaList(list.type);
-}
-
-function isVaList(type: Type): boolean {
-  const unqualifiedType = unqualified(type);
-  return unqualifiedType.kind === 'pointer' && sameType(unqualifiedType.to, CHAR);
 }
 
 function fma(a: FloatingValue, b: FloatingValue, c: FloatingValue, isFloat: boolean): FloatingValue {
@@ -4050,8 +3991,6 @@ function typeInfoObject(frame: Frame, cls: ClassInfo, type: Type): Ptr {
   }
   return location;
 }
-
-const VARIADIC_MACROS = new Set(['va_start', 'va_end', 'va_copy']);
 
 function stringKind(type: Type): 'string' | 'view' | 'cString' | undefined {
   if (type.kind === 'array' || type.kind === 'pointer') return 'cString';

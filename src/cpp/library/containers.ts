@@ -90,7 +90,8 @@ export function containerTemplates(library: Library): LibraryTemplate[] {
       name: kind,
       instantiate: (args, row) => {
         arity(kind, args, 2, 4, row);
-        return classType(unorderedClass(library, kind, args[0], args[1], args[2], args[3]));
+        if (args.length > 2) compiler().unsupported(row, `std::${kind} のカスタムハッシュ・等価比較`);
+        return classType(unorderedClass(library, kind, args[0], args[1]));
       },
     });
   }
@@ -99,8 +100,9 @@ export function containerTemplates(library: Library): LibraryTemplate[] {
       name: kind,
       instantiate: (args, row) => {
         arity(kind, args, 1, 3, row);
+        if (args.length > 1) compiler().unsupported(row, `std::${kind} のカスタムハッシュ・等価比較`);
         checkContainerElement(compiler(), `std::${kind}<${typeName(args[0])}>`, args[0], row);
-        return classType(unorderedClass(library, kind, args[0], undefined, args[1], args[2]));
+        return classType(unorderedClass(library, kind, args[0], undefined));
       },
     });
   }
