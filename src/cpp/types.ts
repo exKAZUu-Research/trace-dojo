@@ -414,22 +414,29 @@ export class ClassInfo {
     return this.distanceToBase(other) !== undefined;
   }
 
-  distanceToBase(other: ClassInfo): number | undefined {
+  distanceToBase(
+    other: ClassInfo,
+    // A class reached along several paths of a lattice of bases is searched once.
+    searched = new Map<ClassInfo, number | undefined>()
+  ): number | undefined {
     if (this === other) return 0;
-    for (const { cls: base } of this.directVirtualBases) {
-      const distance = base.distanceToBase(other);
-      if (distance !== undefined) return distance + 1;
+    if (searched.has(this)) return searched.get(this);
+    let distance: number | undefined;
+    const bases = [
+      ...this.directVirtualBases.map(({ cls }) => cls),
+      ...(this.base ? [this.base] : []),
+      ...this.secondaryBases.map(({ cls }) => cls),
+      ...(this.library?.additionalPublicBases ?? []),
+    ];
+    for (const base of bases) {
+      const through = base.distanceToBase(other, searched);
+      if (through !== undefined) {
+        distance = through + 1;
+        break;
+      }
     }
-    const primary = this.base?.distanceToBase(other);
-    if (primary !== undefined) return primary + 1;
-    for (const { cls: base } of this.secondaryBases) {
-      const distance = base.distanceToBase(other);
-      if (distance !== undefined) return distance + 1;
-    }
-    for (const base of this.library?.additionalPublicBases ?? []) {
-      const distance = base.distanceToBase(other);
-      if (distance !== undefined) return distance + 1;
-    }
+    searched.set(this, distance);
+    return distance;
   }
 }
 

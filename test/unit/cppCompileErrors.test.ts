@@ -2610,12 +2610,16 @@ test('compiles a deep lattice of virtual bases at once', () => {
     (_, index) =>
       `struct A${index + 1} : virtual A${index}, virtual B${index} {}; struct B${index + 1} : virtual A${index}, virtual B${index} {};`
   );
+  // A base that is not one and a protected member search every path, unlike a base found on the first.
   const program = `#include <iostream>
-struct R { int x = 1; };
+#include <type_traits>
+class R { public: int x = 1; protected: int y = 2; };
+struct X {};
 struct A0 : virtual R {}; struct B0 : virtual R {};
 ${levels.join('\n')}
-int main() { A39 d; R& r = d; std::cout << d.x << r.x; }`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '11' });
+struct S : A39 { int get() { return y; } };
+int main() { S d; R& r = d; std::cout << d.x << r.x << std::is_base_of_v<X, A39> << d.get(); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '1102' });
 });
 
 test.each([

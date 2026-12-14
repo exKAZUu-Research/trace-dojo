@@ -52,8 +52,28 @@ export function isBaseAccessible(derived: ClassInfo, base: ClassInfo, here: Clas
  * The access a member declared in `owner` has as a member of the derived class `cls`, or undefined when none: the
  * access of the section a using-declaration of the member's `name` in `cls` stands in, if there is one.
  */
-export function accessAsMemberOf(access: Access, owner: ClassInfo, cls: ClassInfo, name?: string): Access | undefined {
+export function accessAsMemberOf(
+  access: Access,
+  owner: ClassInfo,
+  cls: ClassInfo,
+  name?: string,
+  // A class reached along several paths of a lattice of bases is searched once.
+  searched = new Map<ClassInfo, Access | undefined>()
+): Access | undefined {
   if (cls === owner) return access;
+  if (searched.has(cls)) return searched.get(cls);
+  const result = mostAccessiblePath(access, owner, cls, name, searched);
+  searched.set(cls, result);
+  return result;
+}
+
+function mostAccessiblePath(
+  access: Access,
+  owner: ClassInfo,
+  cls: ClassInfo,
+  name: string | undefined,
+  searched: Map<ClassInfo, Access | undefined>
+): Access | undefined {
   const declared = name === undefined ? undefined : cls.usingAccess.get(name);
   if (declared) return declared;
   // A virtual base reaches `secondaryBases` only once the class's members are declared.
@@ -66,7 +86,7 @@ export function accessAsMemberOf(access: Access, owner: ClassInfo, cls: ClassInf
   // Of several paths to the member, the most accessible one gives its access (C++20 [class.paths]).
   let found: Access | undefined;
   for (const path of paths) {
-    const inherited = accessAsMemberOf(access, owner, path.cls, name);
+    const inherited = accessAsMemberOf(access, owner, path.cls, name, searched);
     if (!inherited || inherited === 'private') continue;
     const through = path.access === 'public' ? inherited : path.access;
     if (through === 'public') return through;
