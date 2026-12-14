@@ -89,7 +89,7 @@ function acceptIndex(cursor: TokenCursor, c: SyntaxConverter): boolean {
   return true;
 }
 
-function columnDefinition(node: Node, c: SyntaxConverter): ColumnDefinition {
+export function columnDefinition(node: Node, c: SyntaxConverter): ColumnDefinition {
   const cursor = TokenCursor.of(node, CONSTRAINT_WRAPPERS);
   const name = c.identifier(cursor.next());
   const typeNode = cursor.acceptType('type_name', 'data_type');

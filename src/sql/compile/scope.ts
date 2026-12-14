@@ -42,6 +42,8 @@ export interface ResultColumn {
   key: string;
   /** The kind of the column's type, when the query fixes it, which arithmetic on dates depends on. */
   kind?: SqlType['kind'];
+  /** The declared type of the table column that the column reads as it is, which a table made from the query copies. */
+  type?: SqlType;
 }
 
 /** A column that a name in an expression may refer to. */

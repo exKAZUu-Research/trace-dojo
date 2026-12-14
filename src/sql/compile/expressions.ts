@@ -175,14 +175,25 @@ function columnExpression(expression: ExpressionOf<'column'>, context: Expressio
     case 'column': {
       const { resolved } = reference;
       if (context.grouping && resolved.depth === 0 && !context.grouping.columns.has(resolved.index)) {
-        throw new SqlRuntimeError(
-          `列「${expression.name.text}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
-          expression
-        );
+        throw ungroupedColumnError(expression.name.text, expression, context.run);
       }
       return columnReader(resolved);
     }
   }
+}
+
+/**
+ * The error for a column outside `GROUP BY` and aggregates in a grouped query. With `ungroupedColumns: 'any'`, such a
+ * column is one beside two or more `MIN` or `MAX`, whose row SQLite leaves unspecified.
+ */
+export function ungroupedColumnError(name: string, span: Span, run: RunContext): SqlRuntimeError {
+  if (run.semantics.ungroupedColumns === 'any') {
+    return unsupported(`MIN や MAX を 2 つ以上使う集約で、GROUP BY にない列「${name}」を読むこと`, span);
+  }
+  return new SqlRuntimeError(
+    `列「${name}」は、GROUP BY に書くか、集約関数（COUNT や SUM など）の中で使ってください。`,
+    span
+  );
 }
 
 type ColumnReference =
@@ -517,6 +528,12 @@ function functionKind(call: FunctionCall, context: ExpressionContext): SqlType['
   const resultKind = definition?.resultKind;
   const [first] = call.arguments;
   if (resultKind === 'arguments') return commonKind(call.arguments, context);
+  if (typeof resultKind === 'function') {
+    return commonKind(
+      resultKind(call.arguments.length).flatMap((index) => call.arguments[index] ?? []),
+      context
+    );
+  }
   return resultKind === 'argument' ? first && staticKind(first, context) : resultKind;
 }
 
@@ -531,6 +548,8 @@ function commonKind(expressions: readonly Expression[], context: ExpressionConte
     const kind = staticKind(expression, context);
     if (kind !== undefined || expression.kind !== 'literal') kinds.add(kind);
   }
+  // A date mixed with a timestamp gives a timestamp, as every database here converts it.
+  if (kinds.size === 2 && kinds.has('date') && kinds.has('timestamp')) return 'timestamp';
   return kinds.size === 1 ? [...kinds][0] : undefined;
 }
 
@@ -700,12 +719,14 @@ function functionCall(call: FunctionCall, context: ExpressionContext): Evaluate 
 
 function scalarCall(call: FunctionCall, definition: ScalarFunction, context: ExpressionContext): Evaluate {
   const args = call.arguments.map((argument) => compileExpression(argument, context));
+  const kinds = call.arguments.map((argument) => staticKind(argument, context));
   const functions = context.run.functions;
   if (definition.lazy) {
     return located(call, (frame) =>
       definition.call(
         args.map((arg) => () => arg(frame)),
-        functions
+        functions,
+        kinds
       )
     );
   }
@@ -713,7 +734,8 @@ function scalarCall(call: FunctionCall, definition: ScalarFunction, context: Exp
     const values = args.map((arg) => arg(frame));
     return definition.call(
       values.map((value) => () => value),
-      functions
+      functions,
+      kinds
     );
   });
 }
@@ -750,14 +772,19 @@ function compileAggregate(
     run.budget.spend();
     if (filter && truthOf(filter(frame), run.semantics) !== true) return undefined;
     const values = star ? [] : args.map((arg) => arg(frame));
-    if (values.includes(null)) return undefined;
+    if (!definition.keepsNulls && values.includes(null)) return undefined;
     return { values, keys: orderBy?.map(({ evaluate }) => evaluate(frame)) ?? [] };
   };
   return (frames) => {
     const inputs = frames.flatMap((frame) => inputOf(frame) ?? []);
     if (orderBy) inputs.sort((left, right) => compareKeys(left.keys, right.keys, orderBy, run));
     const accumulator = definition.start(run.functions);
-    for (const { values } of call.distinct ? distinctInputs(inputs, inner) : inputs) accumulator.add(values);
+    const taken = call.distinct ? distinctInputs(inputs, inner) : inputs;
+    if (call.distinct && !orderBy && run.semantics.sortsDistinctAggregates) {
+      const ascending = call.arguments.map(() => ({ descending: false, nullsFirst: false }));
+      taken.sort((left, right) => compareKeys(left.values, right.values, ascending, run));
+    }
+    for (const { values } of taken) accumulator.add(values);
     return accumulator.result();
   };
 }
