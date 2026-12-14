@@ -30,7 +30,6 @@ import { MapValue, NodePositions } from './containerValues';
 import {
   assignElement,
   copyFunctionObject,
-  destroyElements,
   type ElementOperations,
   elementOperations,
   equalTo,
@@ -433,6 +432,28 @@ export class OrderedValue extends MapValue {
     return this.tree.splice(from, remove, entries);
   }
 
+  erase(frame: Frame, from: number, count: number, destroy: ElementOperations['destroy']): number {
+    if (count === 0) return 0;
+    const nodes = Array.from({ length: count }, (_, offset) =>
+      this.nodes.detach(from + offset, this.entries[from + offset])
+    );
+    const removed = this.splice(from, count);
+    try {
+      if (destroy) {
+        holdValues(frame, removed, () => {
+          for (const [index, value] of removed.entries()) {
+            destroy(frame, value);
+            const node = nodes[index];
+            if (node) node.position = -1;
+          }
+        });
+      }
+    } finally {
+      for (const node of nodes) if (node) node.position = -1;
+    }
+    return removed.length;
+  }
+
   clear(frame: Frame, destroy: ElementOperations['destroy']): void {
     try {
       if (destroy)
@@ -710,9 +731,6 @@ export function orderedClass(
       return bound(frame, self, key, false);
     if (hint > 0 && less(key, keyOf(self.entries[hint - 1]), frame, self)) return bound(frame, self, key, true);
     return hint;
-  };
-  const destroyAll = (frame: Frame, entries: Value[]): void => {
-    destroyElements(frame, entries, ops().destroy);
   };
   const table: EntryTable<OrderedValue> = {
     make,
@@ -1003,19 +1021,16 @@ export function orderedClass(
   );
   method('erase', [constRef(keyType)], SIZE_T, (self, [k], frame) => {
     const [from, to] = range(frame, self, keyArg(k));
-    const removed = self.splice(from, to - from);
-    destroyAll(frame, removed);
-    return BigInt(removed.length);
+    return BigInt(self.erase(frame, from, to - from, ops().destroy));
   });
   method('erase', [types.constIterator], types.iterator, (self, [at], frame) => {
     const index = positionOf(self, at, false);
-    const [removed] = self.splice(index, 1);
-    ops().destroy?.(frame, removed);
+    self.erase(frame, index, 1, ops().destroy);
     return self.iteratorLocation(index);
   });
   method('erase', [types.constIterator, types.constIterator], types.iterator, (self, [first, last], frame) => {
     const [from, to] = rangePositions(self, first, last);
-    destroyAll(frame, self.splice(from, to - from));
+    self.erase(frame, from, to - from, ops().destroy);
     return self.iteratorLocation(from);
   });
   method('swap', [referenceTo(classType(cls))], VOID, (self, [other]) => {

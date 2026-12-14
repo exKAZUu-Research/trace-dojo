@@ -2040,3 +2040,37 @@ int main() {
     finalFiles: { 'log.txt': 'old\n165\n', 'scores.txt': 'alice 90\nbob 75\n', 'total.txt': 'total 165\n' },
   });
 });
+
+test.each(['set', 'multiset'])(
+  'destroys std::%s elements read through an iterator across iterator, key, and range erase',
+  (kind) => {
+    const program = `#include <iostream>
+#include <memory>
+#include <set>
+struct N { int v; ~N() { std::cout << "~" << v; } };
+struct C { bool operator()(const N& a, const N& b) const { return a.v < b.v; } };
+int main() {
+  std::${kind}<N, C> a;
+  a.insert(N{1});
+  std::cout << "|";
+  int x = a.begin()->v;
+  a.erase(a.begin());
+  std::cout << "|" << x << a.size() << "|";
+  std::${kind}<std::shared_ptr<int>> b;
+  b.insert(std::make_shared<int>(2));
+  auto cur = *b.begin();
+  b.erase(cur);
+  std::cout << *cur << b.size() << "|";
+  b.insert(std::make_shared<int>(3));
+  b.insert(std::make_shared<int>(4));
+  auto first = *b.begin();
+  b.erase(b.begin(), b.end());
+  std::cout << *first << b.size();
+}`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'executed',
+      stdout: '~1|~1|10|20|30',
+      uncaughtException: undefined,
+    });
+  }
+);
