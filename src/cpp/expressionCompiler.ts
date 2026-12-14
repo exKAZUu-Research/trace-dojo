@@ -502,22 +502,17 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.unsupported(row, '<chrono> の時間のリテラル');
       return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
     }
-    if (['s', 'sv'].includes(suffix) && !this.hasStdLiterals)
+    if (suffix !== 's' && suffix !== 'sv') return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
+    const args = this.narrowStringArguments(suffix, literal, row);
+    const view = suffix === 'sv' ? this.findStdName('string_view') : undefined;
+    if (suffix === 'sv' && view?.kind !== 'class')
+      return this.error(row, 'リテラル演算子 operator""sv を使うには #include <string_view> を書いてください。');
+    if (!this.hasStdLiterals)
       return this.error(
         row,
         `リテラル演算子 operator""${suffix} は宣言されていません（using namespace std::literals; を書くと使えます）。`
       );
-    if (suffix === 's')
-      return this.constructObject(
-        this.library.stringClass,
-        this.narrowStringArguments(suffix, literal, row),
-        row,
-        false
-      );
-    const view = suffix === 'sv' ? this.findStdName('string_view') : undefined;
-    if (view?.kind === 'class')
-      return this.constructObject(view.cls, this.narrowStringArguments(suffix, literal, row), row, false);
-    return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
+    return this.constructObject(view?.kind === 'class' ? view.cls : this.library.stringClass, args, row, false);
   }
 
   private narrowStringArguments(suffix: string, literal: Syntax, row: number): Expr[] {
