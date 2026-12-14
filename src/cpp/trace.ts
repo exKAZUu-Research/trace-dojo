@@ -313,11 +313,12 @@ class Snapshotter {
     if (value.cls.name === 'bitset') return this.bitsOf(value);
     if (value.cls.name !== 'string_view') return NOT_SCALAR;
     const data = memberOf(value, '__data')?.value;
-    if (!(data instanceof Ptr) || data.isNull) return '';
     const size = Number(memberOf(value, '__size')?.value ?? 0);
+    if (size === 0) return '';
+    if (!(data instanceof Ptr) || data.isNull) return;
     this.take(size);
     const bytes = elementsFrom(data, size);
-    if (!bytes.every((byte) => typeof byte === 'number' || typeof byte === 'bigint')) return;
+    if (bytes.length !== size || !bytes.every((byte) => typeof byte === 'number' || typeof byte === 'bigint')) return;
     return new TextDecoder().decode(Uint8Array.from(bytes, (byte) => Number(byte) & 0xff));
   }
 
