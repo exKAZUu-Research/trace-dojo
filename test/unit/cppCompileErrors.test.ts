@@ -2922,3 +2922,31 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '01010102\n500\n02\n130\n' });
 });
+
+test('copies instead of moving a class whose declared copy operation suppresses the implicit move', () => {
+  const program = `#include <iostream>
+#include <utility>
+#include <vector>
+struct X { std::vector<int> v; X() = default; X(const X&) = default; X& operator=(const X& o) { v = o.v; return *this; } };
+struct T {
+  T() {}
+  T(const T&) { std::cout << "copy "; }
+  T(T&&) noexcept { std::cout << "move "; }
+  T& operator=(const T&) { std::cout << "copy= "; return *this; }
+  T& operator=(T&&) noexcept { std::cout << "move= "; return *this; }
+};
+struct Y { T t; Y() = default; Y(const Y&) = default; Y& operator=(const Y&) = default; };
+struct Z { T t; };
+struct W { T t; W() = default; W(W&&) = default; W& operator=(W&&) = default; };
+int main() {
+  X a; a.v = {1, 2}; X b = std::move(a); std::cout << a.v.size() << b.v.size();
+  X c; c = std::move(b); std::cout << b.v.size() << c.v.size() << '\\n';
+  Y y1; Y y2 = std::move(y1); y2 = std::move(y1); std::cout << '\\n';
+  Z z1; Z z2 = std::move(z1); z2 = std::move(z1); std::cout << '\\n';
+  W w1; W w2 = std::move(w1); w2 = std::move(w1); std::cout << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '2222\ncopy copy= \nmove move= \nmove move= \n',
+  });
+});

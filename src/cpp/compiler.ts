@@ -1842,6 +1842,12 @@ export class Compiler extends CoroutineCompiler {
       : cls.base?.isAssignmentDeleted === true || cls.ownFields.some((field) => !allowsMemberAssignment(field.type));
     this.deleteCopiesForDeclaredMoves(cls);
     cls.movesByAssignment = this.movesByAssignment(cls);
+    cls.hasImplicitMove =
+      !cls.hasUserDestructor &&
+      !cls.hasDefaultedCopyConstructor &&
+      !cls.hasDefaultedCopyAssignment &&
+      !cls.constructors.some((ctor) => isCopyConstructor(ctor, cls)) &&
+      this.assignmentOperators(cls).length === 0;
     cls.isComplete = true;
     for (const constructor of cls.constructors) {
       if (constructor.isDefaulted) this.defineDefaulted(cls, constructor);

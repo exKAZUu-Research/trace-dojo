@@ -564,10 +564,7 @@ function writtenMove(cls: ClassInfo, candidates: readonly FunctionInfo[]): Funct
 }
 
 function canMoveFields(cls: ClassInfo): boolean {
-  return (
-    cls.library?.kind === 'pair' ||
-    (!cls.library && !cls.hasUserDestructor && !cls.constructors.some((ctor) => isCopyConstructor(ctor, cls)))
-  );
+  return cls.library?.kind === 'pair' || (!cls.library && cls.hasImplicitMove);
 }
 
 function defaultConstructor(

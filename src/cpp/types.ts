@@ -303,6 +303,12 @@ export class ClassInfo {
    * assignment when it declares no move, or member by member when it declares neither.
    */
   movesByAssignment = true;
+  /**
+   * Whether the class gets an implicit move constructor and move assignment, which a user-declared copy operation,
+   * move operation or destructor suppresses, `= default` ones included (C++20 [class.copy.ctor]p8,
+   * [class.copy.assign]p4).
+   */
+  hasImplicitMove = true;
   hasDefaultedCopyConstructor = false;
   hasDefaultedCopyAssignment = false;
   hasDefaultedMoveConstructor = false;
