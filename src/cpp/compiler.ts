@@ -4224,12 +4224,9 @@ export class Compiler extends CoroutineCompiler {
       ) {
         const source = expr.run;
         const length = type.length ?? 0;
-        return (frame) => {
+        return (frame, target) => {
           const units = ((source(frame) as Ptr).read() as ArrayStore).values;
-          return new ArrayStore(
-            Array.from({ length }, (_, index) => units[index] ?? 0),
-            type.of
-          );
+          return this.fillArrayStorage(frame, target, type.of, length, (index) => units[index] ?? 0);
         };
       }
       return this.error(row, `配列は ${typeName(expr.type)} 型の値では初期化できません。{...} を使ってください。`);
@@ -4302,12 +4299,21 @@ export class Compiler extends CoroutineCompiler {
     if (bytes.length + 1 > length)
       this.error(row, `文字列リテラル（${bytes.length + 1} バイト）が、配列（${length} 要素）に収まりません。`);
     const signed = type.of.kind === 'int' && type.of.name !== 'uchar';
-    return (frame, target) => {
-      if (!target) frame.runtime.reserve(length);
-      const storage = arrayStorage(target) ?? new ArrayStore([], type.of);
-      for (let index = 0; index < length; index++) storage.values[index] = characterValue(bytes, index, signed);
-      return storage;
-    };
+    return (frame, target) =>
+      this.fillArrayStorage(frame, target, type.of, length, (index) => characterValue(bytes, index, signed));
+  }
+
+  private fillArrayStorage(
+    frame: Frame,
+    target: Value,
+    element: Type,
+    length: number,
+    at: (index: number) => Value
+  ): ArrayStore {
+    if (!target) frame.runtime.reserve(length);
+    const storage = arrayStorage(target) ?? new ArrayStore([], element);
+    for (let index = 0; index < length; index++) storage.values[index] = at(index);
+    return storage;
   }
 
   /** Stops at a narrowing conversion in list-initialization (C++20 [dcl.init.list]). */

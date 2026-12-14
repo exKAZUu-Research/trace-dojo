@@ -815,10 +815,11 @@ export function unorderedClass(
           run: compiler_.compareObjects(left, right, (a, b, frame) => {
             const first = a as HashValue;
             const second = b as HashValue;
+            if (first.size !== second.size) return operator !== '==';
             const mappedEqual = (x: Value, y: Value): boolean =>
               !valuesEqual || valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame);
             const nodes = first.nodes();
-            let same = first.size === second.size;
+            let same = true;
             for (let index = 0; same && index < nodes.length;) {
               const key = keyOf(nodes[index].value);
               const run = nodesBetween(...first.range(frame, key));
