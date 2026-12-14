@@ -3223,3 +3223,20 @@ class Derived : public Base { public: Derived() : Base(1) {} };
 int main() { Derived d; }`;
   expect(executeProgram('cpp', nonFriend)).toMatchObject({ kind: 'compileError' });
 });
+
+test.each([
+  ['int', 'struct Part { int operator<=>(const Part&) const { return 0; } };'],
+  ['program class', 'struct R {}; struct Part { R operator<=>(const Part&) const { return {}; } };'],
+])('implicitly deletes defaulted operator<=> when a member comparison returns %s', (_name, part) => {
+  const construct = `#include <compare>
+${part}
+struct Whole { Part member; auto operator<=>(const Whole&) const = default; };
+int main() { Whole w; }`;
+  expect(executeProgram('cpp', construct)).toMatchObject({ kind: 'executed' });
+
+  const compare = `#include <compare>
+${part}
+struct Whole { Part member; auto operator<=>(const Whole&) const = default; };
+int main() { Whole a, b; auto r = a <=> b; }`;
+  expect(executeProgram('cpp', compare)).toMatchObject({ kind: 'compileError' });
+});

@@ -1374,8 +1374,10 @@ export class Compiler extends CoroutineCompiler {
       // The result is the weakest category of the members' comparisons.
       let weakest: OrderingName = 'strong_ordering';
       for (const order of orders) {
-        const name = (order.type as Extract<Type, { kind: 'class' }>).cls.library?.kind as OrderingName;
-        if (ORDERINGS.indexOf(name) > ORDERINGS.indexOf(weakest)) weakest = name;
+        const kind = order.type.kind === 'class' ? order.type.cls.library?.kind : undefined;
+        const rank = kind ? ORDERINGS.indexOf(kind as OrderingName) : -1;
+        if (rank < 0) this.error(row, `${cls.name} の <=> の比較結果が比較カテゴリ型ではありません。`);
+        if (rank > ORDERINGS.indexOf(weakest)) weakest = kind as OrderingName;
       }
       const result = this.library.ordering(weakest);
       if (hasAuto(fn.ret)) fn.ret = classType(result);
