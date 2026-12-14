@@ -3712,6 +3712,7 @@ export class Compiler extends CoroutineCompiler {
 
   private compileFunctionBodyIn(fn: FunctionInfo, node: Syntax): void {
     const cls = fn.owner;
+    if (cls?.isLambda) fn.isAtomic = true;
     const context = new FunctionContext(fn, cls, fn.isConstructor || fn.isDestructor ? VOID : fn.ret);
     context.captures = fn.owner?.isLambda ? this.lambdaCaptures.get(fn.owner) : undefined;
     // A member function of a local class sees the names of the blocks around the class.

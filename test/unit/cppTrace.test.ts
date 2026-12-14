@@ -91,7 +91,7 @@ int main() {
   });
 });
 
-test('shows direct declared fields of a derived class and shows unshadowed globals in lambda frames', () => {
+test('shows direct declared fields of a derived class and treats lambda calls as atomic in traces', () => {
   const derivedProgram = `struct First { int y = 3; };
 struct Base { int x = 1; };
 struct Derived : First, Base { int x; int z = 4; };
@@ -110,12 +110,14 @@ int main() {
   int x = 5;
   auto f = [x] {
     int local = 9;
+    count += local;
     std::printf("%d %d %d", x, ::x, count);
   };
   f();
 }`;
-  const lambdaStep = traceProgram('cpp', lambdaProgram, lambdaProgram).traceItems.find((item) => item.line === 8);
-  expect(lambdaStep?.vars).toEqual({ local: 9, count: 3 });
+  const trace = traceProgram('cpp', lambdaProgram, lambdaProgram);
+  expect(trace.traceItems.some((item) => item.line >= 7 && item.line <= 9)).toBe(false);
+  expect(trace.traceItems.at(-1)?.vars).toEqual({ x: 5, count: 12 });
 });
 
 test.each([

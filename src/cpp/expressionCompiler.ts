@@ -1271,7 +1271,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
 
   private reversedOrdering(order: Expr, row: number): Expr {
     const { type } = order;
-    if (type.kind !== 'class' || !isOrderingClass(type.cls)) return this.threeWay(zeroLiteral(row), order, row);
+    if (type.kind !== 'class' || !isOrderingClass(type.cls))
+      return this.unsupported(row, 'std の比較カテゴリ型を返さない operator<=> の左右反転');
     const run = this.rvalue(order).run;
     return orderingOf(
       type.cls,

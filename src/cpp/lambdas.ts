@@ -446,7 +446,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
       isFinal: false,
       access: 'public',
       row,
-      isAtomic: false,
+      isAtomic: true,
       isDefined: true,
       templateScopes: [...compiler.templateScopes],
     };

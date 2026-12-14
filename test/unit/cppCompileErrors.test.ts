@@ -3314,3 +3314,17 @@ test('rejects a deleted main function at compile time instead of crashing', () =
     diagnostics: [{ message: 'main 関数には = delete を付けられません。' }],
   });
 });
+
+test.each([
+  ['1-type cycle', 'struct S {}; S operator<=>(S, int) { return {}; } int main() { 0 <=> S{}; }'],
+  [
+    '2-type cycle',
+    'struct A {}; struct B {}; A operator<=>(B, int) { return {}; } B operator<=>(A, int) { return {}; } int main() { 0 <=> A{}; }',
+  ],
+  ['int-returning', 'struct S {}; int operator<=>(S, int) { return 1; } int main() { 0 <=> S{}; }'],
+])('rejects reversed operator<=> returning a non-ordering type (%s)', (_name, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ message: expect.stringContaining('は、この採点環境では使えません。') }],
+  });
+});
