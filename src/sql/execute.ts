@@ -3,6 +3,7 @@ import seedrandom from 'seedrandom';
 
 import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import type { Statement } from './ast';
+import type { ClauseTable, SqlClause } from './compile/clauseTrace';
 import type { RunContext } from './compile/scope';
 import { executeStatement, type QueryResult } from './compile/statements';
 import type { SqlDialect } from './dialect';
@@ -37,6 +38,26 @@ export interface SqlTableContents {
   rows: SqlCell[][];
 }
 
+export type { SqlClause } from './compile/clauseTrace';
+
+/** The table that a clause of a SELECT left, with the rows that the clause dropped kept and marked. */
+export interface SqlClauseTable {
+  clause: SqlClause;
+  /** Where the clause's text lies in the learner's SQL, as offsets in UTF-16 code units. */
+  start: number;
+  end: number;
+  columns: string[];
+  rows: SqlClauseRow[];
+}
+
+export interface SqlClauseRow {
+  cells: SqlCell[];
+  /** The group of the row, counted from 0, from `GROUP BY` until `SELECT` makes one row of each group. */
+  group?: number;
+  /** Whether the clause dropped the row. */
+  removed?: true;
+}
+
 /** The part of a run: the problem's setup, or the learner's SQL. */
 export type SqlPart = 'setup' | 'query';
 
@@ -59,6 +80,12 @@ export type SqlExecution =
       result: SqlResultTable | undefined;
       /** Every table after the run, in the order they were created. */
       tables: SqlTableContents[];
+      /**
+       * With {@link SqlRunOptions.traceClauses}, the tables that the clauses of the SELECT giving `result` left, in the
+       * order SQL evaluates them; `undefined` when no SELECT gave `result` or the SELECT combines queries, as `UNION`
+       * does.
+       */
+      clauses?: SqlClauseTable[];
     }
   | { kind: 'error'; error: SqlError }
   | { kind: 'limitExceeded'; part: SqlPart; limit: ExecutionLimitError['limit'] };
@@ -66,6 +93,8 @@ export type SqlExecution =
 export interface SqlRunOptions {
   /** What `CURRENT_TIMESTAMP` and the like return in every run, as `YYYY-MM-DD HH:MM:SS`. */
   now?: string;
+  /** Whether to record the table that each clause of the learner's last SELECT leaves. */
+  traceClauses?: boolean;
 }
 
 /** The learner's SQL, read once to run against many setups. */
@@ -135,7 +164,15 @@ function run(
     const budget = new ExecutionBudget();
     let result: QueryResult | undefined;
     for (const [index, statement] of parsed.statements.entries()) {
-      const context: RunContext = { database, dialect, semantics: dialect.semantics, budget, functions, source };
+      const context: RunContext = {
+        database,
+        dialect,
+        semantics: dialect.semantics,
+        budget,
+        functions,
+        source,
+        clauseTrace: options.traceClauses && part === 'query' ? [] : undefined,
+      };
       try {
         result = executeStatement(statement, context) ?? result;
         database.endStatement();
@@ -167,7 +204,18 @@ function run(
       columns: table.schema.columns.map((column) => column.name),
       rows: table.rows.map((row) => row.map((value) => cellOf(dialect, value))),
     })),
+    clauses: queryOutcome?.clauses?.length ? clauseTablesOf(dialect, queryOutcome.clauses) : undefined,
   };
+}
+
+function clauseTablesOf(dialect: SqlDialect, tables: readonly ClauseTable[]): SqlClauseTable[] {
+  return tables.map((table) => ({
+    ...table,
+    rows: table.rows.map(({ values, ...marks }) => ({
+      cells: values.map((value) => cellOf(dialect, value)),
+      ...marks,
+    })),
+  }));
 }
 
 function cellOf(dialect: SqlDialect, value: SqlValue): SqlCell {

@@ -6,6 +6,7 @@ import type { FunctionContext } from '../functions';
 import type { Database, Row } from '../storage';
 import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
+import type { ClauseTable } from './clauseTrace';
 
 /** What compiled closures read while a run executes them. */
 export interface RunContext {
@@ -16,6 +17,8 @@ export interface RunContext {
   readonly functions: FunctionContext;
   /** The source of the statement being compiled, whose spans name result columns. */
   readonly source: string;
+  /** Where a query statement records the tables of its SELECT's clauses, when the run traces it. */
+  readonly clauseTrace?: ClauseTable[];
 }
 
 /** The row an expression reads, with the rows of the queries around it for correlated subqueries. */
