@@ -816,8 +816,6 @@ export function unorderedClass(
             const first = a as HashValue;
             const second = b as HashValue;
             if (first.size !== second.size) return operator !== '==';
-            const mappedEqual = (x: Value, y: Value): boolean =>
-              !valuesEqual || valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame);
             const nodes = first.nodes();
             let same = true;
             for (let index = 0; same && index < nodes.length;) {
@@ -829,7 +827,12 @@ export function unorderedClass(
                 same = isMulti;
                 break;
               }
-              same = isPermutation(frame, run, nodesBetween(...second.range(frame, key)), mappedEqual);
+              const otherRun = nodesBetween(...second.range(frame, key));
+              same = valuesEqual
+                ? isPermutation(frame, run, otherRun, (x, y) =>
+                    valuesEqual((x as CObject).values[1], (y as CObject).values[1], frame)
+                  )
+                : run.length === otherRun.length;
               index += run.length;
             }
             return same === (operator === '==');
