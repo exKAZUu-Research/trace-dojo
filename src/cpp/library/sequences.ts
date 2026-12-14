@@ -54,6 +54,7 @@ import {
   requireRelocation,
   swapElements,
   truthy,
+  type ValueComparison,
 } from './elements';
 import {
   classIteratorWalk,
@@ -1201,7 +1202,7 @@ function sequenceOperator(
       isLvalue: false,
       row,
       run: compiler.compareObjects(left, right, (first, second, frame) =>
-        compareSequences(frame, operator, (first as SequenceValue).items, (second as SequenceValue).items, element)
+        compareSequences(frame, operator, (first as SequenceValue).items, (second as SequenceValue).items, compare)
       ),
     };
   }
@@ -1267,9 +1268,15 @@ function assignment(
   };
 }
 
-function compareSequences(frame: Frame, operator: string, a: Value[], b: Value[], element: Type): boolean {
+function compareSequences(
+  frame: Frame,
+  operator: string,
+  a: Value[],
+  b: Value[],
+  compare: ValueComparison<boolean> | ValueComparison<number>
+): boolean {
   if (operator === '==' || operator === '!=') {
-    const equal = equalTo(element) as NonNullable<ReturnType<typeof equalTo>>;
+    const equal = compare as ValueComparison<boolean>;
     const same =
       a.length === b.length &&
       a.every((item, index) => {
@@ -1278,7 +1285,7 @@ function compareSequences(frame: Frame, operator: string, a: Value[], b: Value[]
       });
     return operator === '==' ? same : !same;
   }
-  const less = lessThan(element) as NonNullable<ReturnType<typeof lessThan>>;
+  const less = compare as ValueComparison<number>;
   let order = 0;
   for (let index = 0; index < Math.min(a.length, b.length) && order === 0; index++) {
     frame.runtime.spend();

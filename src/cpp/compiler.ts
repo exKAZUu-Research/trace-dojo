@@ -206,12 +206,12 @@ export class Compiler extends CoroutineCompiler {
   constructor(library: Library, options: CompileOptions = {}) {
     super(library);
     library.compiler = this;
-    provideProgramOperators((cls, operator) => this.programComparison(cls, operator));
     this.recordsSteps = options.trace !== undefined;
     this.atomicRows = options.trace?.atomicAnnotations ?? new Map();
   }
 
   compile(root: Syntax): CompiledProgram {
+    provideProgramOperators((cls, operator) => this.programComparison(cls, operator));
     try {
       return this.compileProgram(root);
     } catch (error) {
@@ -226,6 +226,8 @@ export class Compiler extends CoroutineCompiler {
       if (isHostStackOverflow(error))
         this.unsupported(this.userRow, 'テンプレートの実体化などを、ここまで深く重ねること');
       throw error;
+    } finally {
+      provideProgramOperators(undefined);
     }
   }
 
