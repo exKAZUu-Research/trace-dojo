@@ -1180,7 +1180,8 @@ export class Compiler extends CoroutineCompiler {
   ): FunctionInfo {
     const typeNode = fieldOf(node, 'type');
     const declared = this.applyDeclarator(typeNode ? this.specifiedType(node, true) : VOID, declarator);
-    const functionDeclarator = declared.function as Syntax;
+    const functionDeclarator = declared.function;
+    if (!functionDeclarator) return this.error(node.row, '関数の定義には (...) で引数を書いてください。');
     const rawName = declared.name ?? '';
     const isDestructor = rawName.startsWith('~');
     const isConversion = declared.nameNode?.type === 'operator_cast';

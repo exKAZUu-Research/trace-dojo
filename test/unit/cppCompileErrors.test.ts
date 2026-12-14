@@ -2825,3 +2825,15 @@ int main() {
     diagnostics: [{ row: 0, message: '関数 A::operator int は宣言だけで、定義（本体）がありません。' }],
   });
 });
+
+test.each([
+  'struct Add { int operator() { return 1; } };',
+  'struct A { bool operator== { return 1; } };',
+  'template <class T> struct B { T operator[] { return T(); } }; B<int> b;',
+  'struct S { S(virtual) {} };',
+])('reports a member defined without a parameter list instead of crashing: %s', (declaration) => {
+  expect(executeProgram('cpp', `${declaration}\nint main() {}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: '関数の定義には (...) で引数を書いてください。' }],
+  });
+});
