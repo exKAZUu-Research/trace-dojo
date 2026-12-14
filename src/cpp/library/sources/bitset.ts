@@ -152,14 +152,23 @@ public:
   }
   constexpr bitset& operator<<=(unsigned long shift) noexcept {
     if (shift >= N) return reset();
-    for (unsigned long i = N; i-- > shift;) set(i, (*this)[i - shift]);
-    for (unsigned long i = 0; i < shift; ++i) set(i, false);
+    unsigned long q = shift / 64, r = shift % 64;
+    for (unsigned long i = __words; i-- > 0;) {
+      unsigned long word = i >= q ? __w[i - q] << r : 0;
+      if (r != 0 && i > q) word |= __w[i - q - 1] >> (64 - r);
+      __w[i] = word;
+    }
+    __trim();
     return *this;
   }
   constexpr bitset& operator>>=(unsigned long shift) noexcept {
     if (shift >= N) return reset();
-    for (unsigned long i = 0; i + shift < N; ++i) set(i, (*this)[i + shift]);
-    for (unsigned long i = N - shift; i < N; ++i) set(i, false);
+    unsigned long q = shift / 64, r = shift % 64;
+    for (unsigned long i = 0; i < __words; ++i) {
+      unsigned long word = i + q < __words ? __w[i + q] >> r : 0;
+      if (r != 0 && i + q + 1 < __words) word |= __w[i + q + 1] << (64 - r);
+      __w[i] = word;
+    }
     return *this;
   }
   constexpr bitset operator~() const noexcept { return bitset(*this).flip(); }
