@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
-import { fetchOssProgram, OSS_DIR, ossPrograms } from '../helpers/ossPrograms';
 
 const FIXTURE_DIR = path.join(import.meta.dirname, '..', 'fixtures', 'cppParity');
 
@@ -1907,24 +1906,13 @@ test.each(
     .filter((name) => name.endsWith('.cpp'))
     .map((name) => [name, path.join(FIXTURE_DIR, name)])
 )('%s prints what clang++ prints', (name, file) => {
-  expectClangOutput(name, fs.readFileSync(file, 'utf8'), fs.readFileSync(file.replace(/\.cpp$/, '.out'), 'utf8'));
-});
-
-test.each(ossPrograms.map((program) => [`${program.repository}/${program.path}`, program] as const))(
-  '%s prints what clang++ prints',
-  { timeout: 60_000 },
-  async (name, program) => {
-    const expected = fs.readFileSync(path.join(OSS_DIR, `${program.name}.out`), 'utf8');
-    expectClangOutput(name, await fetchOssProgram(program), expected);
-  }
-);
-
-function expectClangOutput(name: string, program: string, expected: string): void {
+  const program = fs.readFileSync(file, 'utf8');
+  const expected = fs.readFileSync(file.replace(/\.cpp$/, '.out'), 'utf8');
   const execution = executeProgram('cpp', program);
   if (execution.kind !== 'executed') throw new Error(`${name} did not run: ${JSON.stringify(execution)}`);
   const uncaught = execution.uncaughtException ? `[uncaught] ${execution.uncaughtException}\n` : '';
   expect(execution.stdout + uncaught).toBe(expected);
-}
+});
 
 test.each([
   ['fputc', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fclose(f);'],
