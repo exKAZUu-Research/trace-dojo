@@ -3055,3 +3055,24 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '202340402810615\n11\n' });
 });
+
+test('leaves a moved-from ordered container its comparator', () => {
+  const program = `#include <functional>
+#include <iostream>
+#include <map>
+#include <set>
+#include <unordered_set>
+#include <utility>
+struct Cmp { bool r; bool operator()(int a, int b) const { return r ? a > b : a < b; } };
+int main() {
+  std::function<bool(int, int)> f = [](int a, int b) { return a > b; };
+  std::set<int, std::function<bool(int, int)>> s(f); s.insert(1);
+  auto t = std::move(s); s.insert(2); s.insert(3); std::cout << *s.begin() << *t.begin();
+  bool r = true; auto lam = [r](int a, int b) { return r ? a > b : a < b; };
+  std::set<int, decltype(lam)> l(lam); auto lt = std::move(l); l.insert(2); l.insert(3); std::cout << *l.begin();
+  std::set<int, Cmp> c(Cmp{true}); auto ct = std::move(c); c.insert(2); c.insert(3); std::cout << *c.begin();
+  std::map<int, int, Cmp> a(Cmp{true}), b(Cmp{true}); b = std::move(a); a[2]; a[3]; std::cout << a.begin()->first;
+  std::unordered_set<int> u{1}; auto ut = std::move(u); u.insert(4); std::cout << *u.begin() << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '313334\n' });
+});

@@ -458,6 +458,8 @@ export class OrderedValue extends MapValue {
     if (this === source) return;
     this.clear(frame, destroy);
     this.swap(source);
+    // The source keeps its comparator, as libc++ leaves a moved-from container usable.
+    copyFunctionObject(source, this);
   }
 
   assignFrom(frame: Frame, source: OrderedValue, operations: ElementOperations): void {
