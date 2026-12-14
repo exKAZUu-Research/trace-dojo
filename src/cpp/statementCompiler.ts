@@ -1008,8 +1008,12 @@ export abstract class StatementCompiler extends ExpressionCompiler {
   ): Extract<Type, { kind: 'reference' }> {
     if (!hasAuto(declared.to)) return declared;
     // `auto&&` is a forwarding reference: an lvalue reference for an lvalue, else an rvalue reference.
-    if (declared.isRvalue === true && isAuto(declared.to) && !isConstType(declared.to))
-      return referenceTo(target.type, !target.isLvalue || target.isXvalue === true);
+    if (declared.isRvalue === true && isAuto(declared.to) && !isConstType(declared.to)) {
+      const isRvalue = !target.isLvalue || target.isXvalue === true;
+      // The placeholder deduces `T&` from an lvalue (C++20 [temp.deduct.call]p3).
+      this.checkPlaceholderConstraint(declared.to, isRvalue ? target.type : referenceTo(target.type), target.row);
+      return referenceTo(target.type, isRvalue);
+    }
     return referenceTo(this.deduceAutoReference(declared.to, target), declared.isRvalue);
   }
 
