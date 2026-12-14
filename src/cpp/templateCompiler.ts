@@ -859,7 +859,16 @@ function specializeFunctionTemplate(
     return compiler.unsupported(node.row, `可変長の関数テンプレート ${name} の明示的特殊化`);
   const pattern = patterns.find((candidate) => specializationKey(compiler, candidate, node) !== undefined);
   if (!pattern) return compiler.error(node.row, `明示的特殊化に合う関数テンプレート ${qualifiedName} がありません。`);
-  pattern.specializations.push(node);
+  const key = specializationKey(compiler, pattern, node);
+  const declared = pattern.specializations.findIndex((spec) => specializationKey(compiler, pattern, spec) === key);
+  if (declared === -1) return void pattern.specializations.push(node);
+  // Like a function, a specialization may be declared again, and defined once (C++20 [temp.expl.spec]).
+  if (node.type !== 'function_definition') return;
+  if (pattern.specializations[declared].type === 'function_definition')
+    return compiler.error(node.row, `関数 ${qualifiedName} の明示的特殊化はすでに定義されています。`);
+  pattern.specializations[declared] = node;
+  const instance = pattern.instances.get(key as string);
+  if (instance) compiler.defineTemplateSpecialization(pattern, instance, withPlainFunctionName(node));
 }
 
 function defineTemplateMember(

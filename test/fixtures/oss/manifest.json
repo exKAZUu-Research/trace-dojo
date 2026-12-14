@@ -16,5 +16,11 @@
     "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
     "commit": "5e904bf1ac164e32fd891a1caf53ca8af2619d3e",
     "path": "data_structures/avltree.cpp"
+  },
+  {
+    "file": "debug_rep_specialization.cpp",
+    "repository": "https://github.com/Mooophy/Cpp-Primer",
+    "commit": "09bbce2f14a9049576f123841f47ce1b937444c0",
+    "path": "ch16/ex16.65.66.67/main.cpp"
   }
 ]

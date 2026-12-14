@@ -2716,3 +2716,17 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '2311\n' });
 });
+
+test('defines an explicit specialization declared before its definition once', () => {
+  const head = 'template <typename T> int f(T) { return 0; }\ntemplate <> int f(int);\n';
+  const renamed = `#include <iostream>
+${head}int g() { return f(3); }
+template <> int f(int renamed) { return renamed * 2; }
+int main() { std::cout << g() << f(5); }`;
+  expect(executeProgram('cpp', renamed)).toMatchObject({ kind: 'executed', stdout: '610' });
+  const twice = `${head}template <> int f(int x) { return x; }\ntemplate <> int f(int y) { return y; }\nint main() {}`;
+  expect(executeProgram('cpp', twice)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: '関数 f の明示的特殊化はすでに定義されています。' }],
+  });
+});

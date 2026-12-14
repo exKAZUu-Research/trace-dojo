@@ -3023,6 +3023,14 @@ export class Compiler extends CoroutineCompiler {
     });
   }
 
+  /** Gives the instance a call made from a specialization's declaration the body of its later definition. */
+  defineTemplateSpecialization(info: FunctionTemplateInfo, instance: FunctionInfo, node: Syntax): void {
+    instance.params = this.declareTemplateFunction(info, new TemplateBindings(), node).params;
+    instance.isDefined = true;
+    instance.definition = node;
+    this.deferBody(instance, node);
+  }
+
   parameterTypesOf(declarations: readonly Syntax[]): Type[] {
     const list: Syntax = {
       ...(declarations[0] as Syntax),
