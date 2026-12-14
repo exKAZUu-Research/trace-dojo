@@ -485,9 +485,8 @@ export function elementOperations(
 
 /**
  * Move-assigns `source` to `target` as `*out = std::move(*in)` does, giving the target's new value. A moved-from
- * `std::string`, vector, deque, or list is left empty, as libc++ leaves it, a program class's own move assignment is
- * called, and a class without a copy constructor or destructor the program declared moves its members; any other value
- * is copied.
+ * `std::string`, vector, deque, or list is left empty, as libc++ leaves it, a program class's own move assignment or
+ * by-value assignment is called, and a class with an implicit move moves its members; any other value is copied.
  */
 export function moveValue(frame: Frame, type: Type, target: Value, source: Value): Value {
   if (target === source || target === UNINIT || source === UNINIT) return source;
@@ -501,7 +500,9 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   }
   if (type.kind !== 'class') return source;
   const { cls } = type;
-  const assignment = cls.library ? undefined : writtenMove(cls, cls.methods.get('operator=') ?? []);
+  const assignments = cls.library ? [] : (cls.methods.get('operator=') ?? []);
+  const assignment = writtenMove(cls, assignments);
+  const byValue = assignment ? undefined : byValueAssignment(cls, assignments);
   if (target instanceof StringValue && source instanceof StringValue) {
     target.moveFrom(source);
   } else if (cls.operations?.move) {
@@ -519,6 +520,11 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   } else if (assignment) {
     withTemporaries(frame, () =>
       invoke(frame, assignment, [(source as CObject).receiver()], (target as CObject).receiver(), cls.row)
+    );
+  } else if (byValue) {
+    // As `target = std::move(source)` does, the parameter is made by the move constructor.
+    withTemporaries(frame, () =>
+      invoke(frame, byValue, [constructElementFromRvalue(frame, type, source)], (target as CObject).receiver(), cls.row)
     );
   } else if (
     canMoveFields(cls) ||
@@ -545,6 +551,20 @@ function moveField(frame: Frame, type: Type, target: Value, source: Value): Valu
     if (replacement !== undefined) location.write(replacement);
   } else location.write(value);
   return target;
+}
+
+/** The program's assignment operator that takes its source by value, as the copy-and-swap idiom writes it. */
+function byValueAssignment(cls: ClassInfo, candidates: readonly FunctionInfo[]): FunctionInfo | undefined {
+  return candidates.find((fn) => {
+    const [param, ...rest] = fn.params;
+    return (
+      !fn.native &&
+      !fn.isDeleted &&
+      param?.type.kind === 'class' &&
+      param.type.cls === cls &&
+      rest.every((other) => other.defaultValue !== undefined)
+    );
+  });
 }
 
 function writtenMove(cls: ClassInfo, candidates: readonly FunctionInfo[]): FunctionInfo | undefined {

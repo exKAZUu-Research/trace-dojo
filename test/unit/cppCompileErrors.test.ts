@@ -2950,3 +2950,35 @@ int main() {
     stdout: '2222\ncopy copy= \nmove move= \nmove move= \n',
   });
 });
+
+test('moves into the parameter of an assignment operator that takes its source by value', () => {
+  const program = `#include <algorithm>
+#include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
+struct S {
+  int v;
+  S(int v) : v(v) {}
+  S(const S& o) : v(o.v) { std::cout << "copy "; }
+  S(S&& o) : v(o.v) { std::cout << "move "; o.v = 0; }
+  S& operator=(S o) { std::swap(v, o.v); std::cout << "assign "; return *this; }
+};
+struct M {
+  std::unique_ptr<int> p;
+  M(int v) : p(std::make_unique<int>(v)) {}
+  M(M&&) = default;
+  M& operator=(M o) { std::swap(p, o.p); return *this; }
+  bool operator<(const M& o) const { return *p < *o.p; }
+};
+int main() {
+  S a(1), b(2); std::swap(a, b); std::cout << a.v << b.v << '\\n';
+  std::vector<M> ms; ms.emplace_back(3); ms.emplace_back(1); ms.emplace_back(2);
+  std::sort(ms.begin(), ms.end());
+  std::cout << *ms[0].p << *ms[1].p << *ms[2].p << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'move move assign move assign 21\n123\n',
+  });
+});
