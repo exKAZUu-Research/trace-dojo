@@ -25,9 +25,7 @@ import {
 import type { Value } from './values';
 
 interface Capture {
-  name: string;
   field: FieldInfo;
-  byReference: boolean;
   /** The initializer of an init-capture (`[x = 1]`), else the variable's name. */
   source: Syntax;
   /** The element of a pack the capture holds, which compiles in place of `source`. */
@@ -49,7 +47,6 @@ class LambdaCaptures implements CaptureLookup {
     private readonly enclosing: FunctionContext,
     readonly enclosingClass: ClassInfo | undefined,
     private readonly defaultCapture: '=' | '&' | undefined,
-    private readonly thisAllowed: boolean,
     readonly callOperatorIsConst: boolean
   ) {}
 
@@ -237,8 +234,7 @@ class LambdaCaptures implements CaptureLookup {
 
   private capturedThis(row: number): { field: FieldInfo; byCopy: boolean } | undefined {
     if (!this.thisCapture) {
-      if (!this.thisAllowed || !this.defaultCapture || !this.enclosingClass || this.enclosing.isStaticContext)
-        return undefined;
+      if (!this.defaultCapture || !this.enclosingClass || this.enclosing.isStaticContext) return undefined;
       this.captureThis(false, row);
     }
     return this.thisCapture;
@@ -247,7 +243,7 @@ class LambdaCaptures implements CaptureLookup {
   private addField(name: string, type: Type, byReference: boolean, source: Syntax, row: number): Capture {
     if (type.kind === 'void') this.compiler.error(row, `void の値は取り込めません（${name}）。`);
     const fieldType = byReference ? referenceTo(type) : type;
-    const capture: Capture = { name, field: this.newField(name, fieldType, row), byReference, source };
+    const capture: Capture = { field: this.newField(name, fieldType, row), source };
     this.captures.push(capture);
     return capture;
   }
@@ -397,15 +393,7 @@ function defineClosure(compiler: Compiler, node: Syntax): { closure: ClassInfo; 
   const defaultCapture = defaultNode ? (defaultNode.text as '=' | '&') : undefined;
   const declarator = fieldOf(node, 'declarator');
   const isMutable = declarator?.children.some((child) => child.type === 'lambda_specifier' && child.text === 'mutable');
-  const captures = new LambdaCaptures(
-    compiler,
-    closure,
-    enclosing,
-    enclosingClass,
-    defaultCapture,
-    true,
-    isMutable !== true
-  );
+  const captures = new LambdaCaptures(compiler, closure, enclosing, enclosingClass, defaultCapture, isMutable !== true);
   readCaptureList(compiler, captures, captureList);
   const trailing = declarator?.children.find((child) => child.type === 'trailing_return_type');
   const parameters = declarator ? fieldOf(declarator, 'parameters') : undefined;
