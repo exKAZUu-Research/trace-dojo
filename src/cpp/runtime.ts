@@ -266,6 +266,15 @@ export class Runtime implements TracedRuntime<Frame> {
     }
   }
 
+  /** Closes C files left open when `main` returns or `std::exit` runs, finishing any pending UTF-8 decode. */
+  closeOpenCFiles(): void {
+    const streams = [...this.openCFiles];
+    this.openCFiles.clear();
+    for (const stream of streams) {
+      if (stream.isOpen) stream.closeFile();
+    }
+  }
+
   /** The exceptions whose handlers are running, the innermost last, which `throw;` rethrows. */
   readonly handling: CppException[] = [];
   private readonly unwinding = new Set<CppException>();

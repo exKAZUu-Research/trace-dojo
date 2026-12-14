@@ -1916,9 +1916,12 @@ test.each(
 
 test.each([
   ['fputc', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fclose(f);'],
+  ['fputc without fclose', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fflush(f);'],
+  ['fputc before exit', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fflush(f); std::exit(0);'],
   ['an unfinished UTF-8 sequence', String.raw`std::ofstream o("w.txt"); o << "\xE3\x81";`],
 ])('rejects writing bytes that are not UTF-8 to a file by %s', (_name, body) => {
   const program = `#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 int main() { ${body} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
