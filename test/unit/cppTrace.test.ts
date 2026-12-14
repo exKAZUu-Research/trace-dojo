@@ -2377,6 +2377,35 @@ int main() {
   expect(traceProgram('cpp', program, program)).toMatchObject({ uncaughtException: undefined, stdout: 'changed\n5\n' });
 });
 
+test('shows only the member of a union in use', () => {
+  const program = `union U {
+  int number;
+  char letter;
+  void show() {
+    int shown = 0;
+  }
+};
+struct V { int tag; union { int number; char letter; }; };
+int main() {
+  U u;
+  u.number = 65;
+  u.letter = 'z';
+  u.show();
+  V v;
+  v.tag = 1;
+  v.number = 65;
+  v.letter = 'z';
+  int end = 0;
+}`;
+  const items = traceProgram('cpp', program, program).traceItems;
+  expect(items.map(({ vars }) => vars)).toContainEqual({ shown: 0, 'this->letter': 'z' });
+  const letter = { kind: 'value', value: 'z' };
+  expect(items.at(-1)?.referenceVars).toEqual({
+    u: { kind: 'object', entries: { letter } },
+    v: { kind: 'object', entries: { tag: { kind: 'value', value: 1 }, letter } },
+  });
+});
+
 test('shows the members of an element that a container constructs in place', () => {
   const program = `#include <vector>
 struct Item {

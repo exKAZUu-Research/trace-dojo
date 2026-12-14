@@ -97,7 +97,7 @@ class Snapshotter {
   private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
     if (owner.isLambda) return this.addCaptures(variables, self, owner, withReferences);
     for (const field of owner.fields) {
-      if (field.owner.isLibrarySource) continue;
+      if (field.owner.isLibrarySource || isInactiveUnionMember(self, field)) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       const shown = shownFieldName(field.name);
@@ -233,7 +233,7 @@ class Snapshotter {
     anonymousOwner?: ClassInfo
   ): void {
     for (const field of cls.fields) {
-      if (field.owner.isLibrarySource) continue;
+      if (field.owner.isLibrarySource || isInactiveUnionMember(value, field)) continue;
       const item = value.values[field.index];
       // An anonymous member's members are members of the class that holds it, as the program names them.
       const owner = anonymousOwner ?? field.owner;
@@ -522,4 +522,9 @@ function aliveReceiver(frame: Frame): CObject | undefined {
     if (error instanceof CppRuntimeError) return undefined;
     throw error;
   }
+}
+
+/** Whether a member of a union is not the one in use, whose bytes the member written last has taken over. */
+function isInactiveUnionMember(object: CObject, field: FieldInfo): boolean {
+  return object.completeClass.isUnion && object.activeMember !== undefined && object.activeMember !== field.index;
 }
