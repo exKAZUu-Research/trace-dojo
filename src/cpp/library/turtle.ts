@@ -105,10 +105,7 @@ export function turtleClass(runtimeError: () => ClassInfo, stringType: () => Typ
     destroy: (frame, object) => {
       const turtle = (object as CObject).turtle;
       if (!turtle?.isAlive) return;
-      if (
-        frame.runtime.deleteDepth > 0 &&
-        (!frame.runtime.hasCapturedFinalTurtles || !frame.fn?.owner?.isLibrarySource)
-      )
+      if (frame.runtime.deleteDepth > 0 && !frame.runtime.hasCapturedFinalTurtles)
         frame.runtime.removedTurtles.add(turtle);
       frame.runtime.world.remove(turtle);
     },
