@@ -514,6 +514,12 @@ export type { Store };
  * It is read raw, since a program's read of a union member would make that member the active one.
  */
 function aliveReceiver(frame: Frame): CObject | undefined {
-  const value = frame.self && readLocation(frame.self);
-  return value instanceof CObject ? value : undefined;
+  try {
+    // Not readLocation: an element a container constructs in place lies past the elements the container counts.
+    const value = frame.self?.readRaw();
+    return value instanceof CObject ? value : undefined;
+  } catch (error) {
+    if (error instanceof CppRuntimeError) return undefined;
+    throw error;
+  }
 }

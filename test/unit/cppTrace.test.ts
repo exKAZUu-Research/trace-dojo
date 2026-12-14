@@ -2376,3 +2376,22 @@ int main() {
 }`;
   expect(traceProgram('cpp', program, program)).toMatchObject({ uncaughtException: undefined, stdout: 'changed\n5\n' });
 });
+
+test('shows the members of an element that a container constructs in place', () => {
+  const program = `#include <vector>
+struct Item {
+  int price;
+  Item(int p) : price(p) {
+    p++;
+  }
+};
+int main() {
+  std::vector<Item> items;
+  items.reserve(2);
+  items.emplace_back(100);
+}`;
+  expect(steps('cpp', program).filter(({ vars }) => 'p' in vars)).toMatchObject([
+    { vars: { p: 100, 'this.price': 100 } },
+    { vars: { p: 101, 'this.price': 100 } },
+  ]);
+});
