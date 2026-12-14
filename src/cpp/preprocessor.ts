@@ -246,8 +246,7 @@ class Preprocessor {
         return this.fail(`#error ${rest}`);
       }
       case 'pragma': {
-        // Packing changes the layout that sizeof and offsetof report; other pragmas leave the output unchanged.
-        if (/^pack\b/.test(rest)) return unsupported(this.row, '#pragma pack');
+        if (isPackPragma(rest)) return unsupported(this.row, '#pragma pack');
         return false;
       }
       case 'warning':
@@ -354,8 +353,8 @@ class Preprocessor {
   private expandLine(line: LogicalLine, next: LogicalLine | undefined): string {
     const rawText = line.code.slice(0, line.rawContinuation ?? 0);
     const tokens = tokenize(line.code.slice(rawText.length));
-    if (!tokens.some((token) => token.kind === 'identifier' && (this.macros.has(token.text) || isDynamic(token.text))))
-      return line.text;
+    const expands = (name: string): boolean => this.macros.has(name) || isDynamic(name) || name === '_Pragma';
+    if (!tokens.some((token) => token.kind === 'identifier' && expands(token.text))) return line.text;
     const expansion = this.expand(tokens);
     const last = expansion.at(-1);
     if (
@@ -371,11 +370,12 @@ class Preprocessor {
     return `${start}${expanded}${line.endsInComment ? ' /*' : ''}`;
   }
 
-  /** Removes `_Pragma("...")`, which asks only for what the interpreter does anyway. */
+  /** Removes `_Pragma("...")`, which asks only for what the interpreter does anyway, as #pragma does. */
   private removePragmaOperators(tokens: Token[]): Token[] {
     const result: Token[] = [];
     for (let index = 0; index < tokens.length; index++) {
       if (tokens[index].text === '_Pragma' && tokens[index + 1]?.text === '(') {
+        if (isPackPragma(tokens[index + 2]?.text.replaceAll(/^L?"|"$/g, '') ?? '')) unsupported(this.row, '#pragma pack');
         index += 3;
         continue;
       }
@@ -712,4 +712,9 @@ function tokenize(code: string): Token[] {
     space = false;
   }
   return tokens;
+}
+
+/** Packing changes the layout that sizeof and offsetof report; other pragmas leave the output unchanged. */
+function isPackPragma(text: string): boolean {
+  return /^\s*pack\b/.test(text);
 }
