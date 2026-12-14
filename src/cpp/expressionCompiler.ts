@@ -113,7 +113,7 @@ import {
   unqualified,
   withConst,
 } from './types';
-import { TYPE_QUERIES, TYPE_TRAITS } from './typeTraits';
+import { traitArity, TYPE_QUERIES, TYPE_TRAITS } from './typeTraits';
 import {
   ArrayStore,
   Box,
@@ -3016,6 +3016,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const typeOf = (node: Syntax): Type =>
       this.expressionAsType(node) ?? this.error(row, `${name} の引数には型を書いてください（${node.text}）。`);
     const types = argNodes.map((arg) => (arg.type === PACK_ELEMENT ? withPackElement(this, arg, typeOf) : typeOf(arg)));
+    const { min, isVariadic } = traitArity(name);
+    if (types.length < min || (!isVariadic && types.length > min))
+      return this.error(row, `${name} には型を${min}つ${isVariadic ? '以上' : ''}書いてください。`);
     if (Object.hasOwn(TYPE_QUERIES, name))
       return constantExpr(SIZE_T, BigInt(TYPE_QUERIES[name](this as never, types, row)), row);
     return constantExpr(BOOL, Number(TYPE_TRAITS[name](this as never, types, row)), row);

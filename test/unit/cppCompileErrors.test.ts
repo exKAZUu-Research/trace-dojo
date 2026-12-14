@@ -3104,3 +3104,15 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '22130a2\ncopy \nmove \n5\n' });
 });
+
+test.each([
+  ['int main() { return __is_void(); }', '__is_void には型を1つ書いてください。'],
+  ['struct A {};\nint main() { return __is_base_of(A); }', '__is_base_of には型を2つ書いてください。'],
+  ['int main() { return __is_constructible(); }', '__is_constructible には型を1つ以上書いてください。'],
+  [
+    'template <class... T> bool f() { return __is_void(T...); }\nint main() { return f<>(); }',
+    '__is_void には型を1つ書いてください。',
+  ],
+])('reports a type trait given the wrong number of types: %s', (program, message) => {
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ message }] });
+});
