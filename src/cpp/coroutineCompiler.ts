@@ -676,7 +676,8 @@ export abstract class CoroutineCompiler extends StatementCompiler {
         const awaiting = declarators.filter((declarator) => isCoroutineCode(declarator));
         if (awaiting.length > 1 || (awaiting[0] && awaiting[0] !== declarators[0]))
           this.unsupported(node.row, '2つ目以降の変数の初期化子の co_await');
-        const declarator = awaiting[0] as Syntax;
+        const declarator = awaiting[0];
+        if (!declarator) return this.unsupported(node.row, '変数の初期化子以外の宣言の中の co_await・co_yield');
         const value = fieldOf(declarator, 'value') as Syntax;
         const lowered = replaceChild(
           declarator,
