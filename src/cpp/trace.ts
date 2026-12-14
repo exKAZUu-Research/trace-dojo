@@ -40,12 +40,7 @@ const NOT_SCALAR = Symbol('notScalar');
 type Scalar = TraceItemVariable[string];
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
-const WRAPPED_MEMBERS = new Map([
-  ['unique_ptr', '__ptr'],
-  ['shared_ptr', '__ptr'],
-  ['reference_wrapper', '__pointer'],
-  ['forward_list', '__items'],
-]);
+const WRAPPED_MEMBERS = new Map([['forward_list', '__items']]);
 
 /** Reads the program's variables as learners see them, leaving out values the program never wrote. */
 class Snapshotter {
@@ -190,11 +185,21 @@ class Snapshotter {
     const wrapped = WRAPPED_MEMBERS.get(value.cls.name);
     if (wrapped) return this.heldNode(memberOf(value, wrapped), seen);
     switch (value.cls.name) {
+      case 'unique_ptr':
+      case 'shared_ptr': {
+        return this.smartPointerNode(value, seen);
+      }
       case 'weak_ptr': {
         const count = memberOf(value, '__count')?.value;
         const block = count instanceof Ptr && !count.isNull ? readLocation(count) : undefined;
         const uses = block instanceof CObject ? Number(memberOf(block, '__uses')?.value ?? 0) : 0;
-        return uses > 0 ? this.heldNode(memberOf(value, '__ptr'), seen) : NULL_NODE;
+        return uses > 0 ? this.smartPointerNode(value, seen) : NULL_NODE;
+      }
+      case 'reference_wrapper': {
+        const pointer = memberOf(value, '__pointer');
+        if (!(pointer?.value instanceof Ptr) || pointer.value.isNull || pointer.type.kind !== 'pointer')
+          return NULL_NODE;
+        return this.nodeOf(readLocation(pointer.value), pointer.type.to, seen) ?? NULL_NODE;
       }
       case 'optional': {
         if (!memberOf(value, '__engaged')?.value) return NULL_NODE;
@@ -242,6 +247,23 @@ class Snapshotter {
       rest = tailValue instanceof CObject ? tailValue : undefined;
     }
     return { kind: 'array', entries };
+  }
+
+  private smartPointerNode(value: CObject, seen: Set<unknown>): DisplayNode {
+    const held = memberOf(value, '__ptr');
+    const targetType = value.cls.templateArgs?.[0];
+    if (targetType?.kind === 'array' && held?.value instanceof Ptr && !held.value.isNull) {
+      try {
+        const store = held.value.target();
+        if (store instanceof ArrayStore && store.allocation === 'newArray' && held.value.index === 0) {
+          this.take(store.values.length);
+          return this.arrayNode(store.values, store.allocatedElementType ?? targetType.of, seen);
+        }
+      } catch (error) {
+        if (!(error instanceof CppRuntimeError)) throw error;
+      }
+    }
+    return this.heldNode(held, seen);
   }
 
   private heldNode(held: { value: Value; type: Type } | undefined, seen: Set<unknown>): DisplayNode {

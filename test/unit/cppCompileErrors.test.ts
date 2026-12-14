@@ -742,10 +742,16 @@ int main() { int (*fp)(int) = f; return fp == f; }`;
 });
 
 test.each([
-  'template <class T> template <class U> struct Outer<T>::Inner { U u; };',
-  'template <class T> template <class U> void Outer<T>::Inner<U>::f() {}',
-])('rejects a member of a member class template defined outside its class: %s', (definition) => {
-  const program = `template <class T> struct Outer { template <class U> struct Inner; };
+  [
+    'template <class T> struct Outer { template <class U> struct Inner; };',
+    'template <class T> template <class U> struct Outer<T>::Inner { U u; };',
+  ],
+  [
+    'template <class T> struct Outer { template <class U> struct Inner { void f(); }; };',
+    'template <class T> template <class U> void Outer<T>::Inner<U>::f() {}',
+  ],
+])('rejects a member of a member class template defined outside its class: %s %s', (prelude, definition) => {
+  const program = `${prelude}
 ${definition}
 int main() {}`;
   expect(executeProgram('cpp', program)).toMatchObject({
@@ -2533,9 +2539,13 @@ test.each([
 });
 
 test('rewrites a comparison to <=> only once', () => {
-  const program = `struct A { int v; A& operator<=>(int) { return *this; } };
-int main() { A a{1}; return a < 0; }`;
-  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+  const program = `struct B { int operator<=>(int) { return -1; } };
+struct A { B operator<=>(int) { return {}; } };
+int main() { return A{} < 0; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: '演算子 < は B と int には使えません。' }],
+  });
 });
 
 test('reports a co_await in a declaration alignment specifier as unsupported', () => {
@@ -2997,7 +3007,7 @@ int main() {
 test.each([
   'struct W { int v = 0; W& operator=(std::initializer_list<int> l) { v = l.size(); return *this; } };',
   'struct P { int a, b; };\nstruct W { int s = 0; W& operator=(P p) { s = p.a; return *this; } };',
-  'struct W { int s = 0; template <class U> W& operator=(U u) { s = u; return *this; } };',
+  'struct P { int a, b; };\nstruct W { W() {} int s = 0; template <class U = P> W& operator=(U u) { s = u.a; return *this; } };',
 ])('rejects a braced list passed to an operator= a class declares: %s', (declarations) => {
   const program = `#include <initializer_list>\n${declarations}\nint main() { W w;\nw = {1, 2}; }`;
   expect(executeProgram('cpp', program)).toMatchObject({

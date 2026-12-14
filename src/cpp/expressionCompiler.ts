@@ -2424,7 +2424,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const test = libraryBool.run;
       return (frame) => test(frame) !== 0;
     }
-    if (expr.functions) return this.error(row, `関数 ${expr.functions.name} の後に (...) を書いて呼び出してください。`);
     if (type.kind === 'void') return this.error(row, '値を返さない関数（void）の結果は条件に使えません。');
     return this.error(row, `${typeName(type)} 型の値は条件に使えません。`);
   }
@@ -3247,7 +3246,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     return this.withArgumentDependentLookup(name, found, operands).filter((fn) => !fn.owner && !fn.native);
   }
 
-  /** Adds the library's functions an unqualified call finds through its arguments' types (C++20 [basic.lookup.argdep]). */
+  /**
+   * Adds the library and program-namespace functions an unqualified call or non-member operator finds through its
+   * arguments' associated namespaces (C++20 [basic.lookup.argdep]).
+   */
   protected abstract withArgumentDependentLookup(name: string, functions: FunctionInfo[], args: Expr[]): FunctionInfo[];
 
   bracedConversion(list: Syntax, to: Type): ConversionSequence | undefined {
