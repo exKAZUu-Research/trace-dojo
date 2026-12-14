@@ -2359,3 +2359,20 @@ test.each(['coroutineTasks.cpp', 'coroutineNestedResumeTemporaries.cpp'])(
     });
   }
 );
+
+test('traces a member function of a union member that makes another member active, as it runs', () => {
+  const program = `#include <iostream>
+union U;
+struct A { int v; void change(U& u); };
+union U { A a; int i; };
+void A::change(U& u) {
+  u.i = 5;
+  std::cout << "changed\\n";
+}
+int main() {
+  U u{A{1}};
+  u.a.change(u);
+  std::cout << u.i << '\\n';
+}`;
+  expect(traceProgram('cpp', program, program)).toMatchObject({ uncaughtException: undefined, stdout: 'changed\n5\n' });
+});

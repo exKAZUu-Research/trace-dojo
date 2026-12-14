@@ -511,12 +511,9 @@ export type { Store };
 /**
  * The object a member function runs on, undefined when its lifetime has ended: a frame may stay on the stack after
  * that, as `await_suspend` does when resuming a continuation destroys its coroutine, as long as it reads no member.
+ * It is read raw, since a program's read of a union member would make that member the active one.
  */
 function aliveReceiver(frame: Frame): CObject | undefined {
-  try {
-    return frame.thisObject;
-  } catch (error) {
-    if (error instanceof CppRuntimeError) return undefined;
-    throw error;
-  }
+  const value = frame.self && readLocation(frame.self);
+  return value instanceof CObject ? value : undefined;
 }
