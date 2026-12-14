@@ -2667,3 +2667,23 @@ int main() {
     stderr: 'Assertion failed: (x < 0), function operator(), file main.cpp, line 9.\n',
   });
 });
+
+test('lets a typedef or an alias declare the name of a class again for the same class', () => {
+  const program = `#include <iostream>
+typedef struct node { int value; struct node* next; } node;
+typedef struct Pair Pair;
+struct Pair { int first; };
+typedef union U { int i; } U;
+int main() {
+  typedef struct L { int q; } L;
+  node n{1, nullptr};
+  Pair p{2};
+  L l{3};
+  std::cout << n.value + p.first + l.q;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '6' });
+  expect(executeProgram('cpp', 'struct A {}; struct B {}; typedef B A; int main() {}')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: 'A はすでに宣言されています。' }],
+  });
+});

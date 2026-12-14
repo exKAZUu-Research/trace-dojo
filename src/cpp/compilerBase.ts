@@ -791,6 +791,7 @@ export abstract class CompilerBase {
     const existing = this.findDeclaredHere(name);
     // A typedef may declare a name again for the same type (C++20 [dcl.typedef]).
     if (existing?.kind === 'type' && sameType(existing.type, type)) return;
+    if (existing?.kind === 'class' && sameType(classType(existing.cls), type)) return;
     if (type.kind === 'class' && type.cls.isUnnamed) type.cls.name = name;
     this.declareHere(name, { kind: 'type', type }, row);
   }

@@ -10,5 +10,11 @@
     "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
     "commit": "5e904bf1ac164e32fd891a1caf53ca8af2619d3e",
     "path": "math/factorial.cpp"
+  },
+  {
+    "file": "avltree.cpp",
+    "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
+    "commit": "5e904bf1ac164e32fd891a1caf53ca8af2619d3e",
+    "path": "data_structures/avltree.cpp"
   }
 ]
