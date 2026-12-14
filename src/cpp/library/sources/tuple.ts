@@ -187,6 +187,7 @@ public:
   template <class U>
     requires(!is_same_v<remove_cvref_t<U>, tuple> && is_constructible_v<H, U &&>)
   constexpr tuple(U&& head) : __leaf(std::forward<U>(head)) {}
+  constexpr tuple(const H& head) : __leaf(head) {}
   template <class UH>
     requires(!is_same_v<UH, H>)
   constexpr tuple(const tuple<UH>& other) : __leaf(other.__first()) {}

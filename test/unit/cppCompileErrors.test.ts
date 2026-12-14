@@ -3076,3 +3076,29 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '313334\n' });
 });
+
+test('initializes the element of a one-element std::tuple from a braced list', () => {
+  const program = `#include <iostream>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+struct T {
+  T() {}
+  T(const T&) { std::cout << "copy "; }
+  T(T&&) noexcept { std::cout << "move "; }
+};
+int main() {
+  std::tuple<std::vector<int>> c{{1, 2}}; std::cout << std::get<0>(c).size();
+  std::tuple<std::vector<int>> c2({1, 2}); std::cout << std::get<0>(c2).size();
+  std::tuple<std::vector<int>> c3{{1}}; std::cout << std::get<0>(c3).size();
+  c = {{1, 2, 3}}; std::cout << std::get<0>(c).size();
+  std::tuple<int> d{{}}; std::cout << std::get<0>(d);
+  std::tuple<std::string> e({"a"}); std::cout << std::get<0>(e);
+  std::tuple<std::pair<int, int>> g{{1, 2}}; std::cout << std::get<0>(g).second << '\\n';
+  T t; std::tuple<T> a{t}; std::cout << '\\n';
+  std::tuple<T> b{T()}; std::cout << '\\n';
+  std::tuple<int> i{5}; std::tuple<long> l{i}; std::cout << std::get<0>(l) << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '22130a2\ncopy \nmove \n5\n' });
+});
