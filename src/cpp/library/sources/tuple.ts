@@ -128,14 +128,16 @@ public:
   tuple(const tuple&) = default;
   tuple(tuple&&) = default;
 
+  // The copy and move reach the elements by casts, not __first() and __tail(), since a container's moves call these
+  // for every element and each call is an operation of the program's budget.
   constexpr tuple& operator=(const tuple& other) {
-    __first() = other.__first();
-    __tail() = other.__tail();
+    static_cast<__leaf&>(*this).__head = static_cast<const __leaf&>(other).__head;
+    static_cast<tuple<R...>&>(*this) = static_cast<const tuple<R...>&>(other);
     return *this;
   }
   constexpr tuple& operator=(tuple&& other) {
-    __first() = std::forward<H>(other.__first());
-    __tail() = std::move(other.__tail());
+    static_cast<__leaf&>(*this).__head = std::forward<H>(static_cast<__leaf&>(other).__head);
+    static_cast<tuple<R...>&>(*this) = static_cast<tuple<R...>&&>(other);
     return *this;
   }
   template <class UH, class... UR>
@@ -193,11 +195,11 @@ public:
   tuple(tuple&&) = default;
 
   constexpr tuple& operator=(const tuple& other) {
-    __first() = other.__first();
+    static_cast<__leaf&>(*this).__head = static_cast<const __leaf&>(other).__head;
     return *this;
   }
   constexpr tuple& operator=(tuple&& other) {
-    __first() = std::forward<H>(other.__first());
+    static_cast<__leaf&>(*this).__head = std::forward<H>(static_cast<__leaf&>(other).__head);
     return *this;
   }
   template <class UH>
@@ -478,35 +480,31 @@ constexpr typename __concatenated<remove_cvref_t<Tuples>...>::type tuple_cat(Tup
       __element_references(std::forward<Tuples>(tuples), make_index_sequence<tuple_size_v<remove_cvref_t<Tuples>>>())...));
 }
 
-template <unsigned long I, unsigned long N>
-struct __tuple_compare {
-  template <class A, class B>
-  static constexpr bool equal(const A& a, const B& b) {
-    return get<I>(a) == get<I>(b) && __tuple_compare<I + 1, N>::equal(a, b);
-  }
-  template <class A, class B>
-  static constexpr bool less(const A& a, const B& b) {
-    if (get<I>(a) < get<I>(b)) return true;
-    if (get<I>(b) < get<I>(a)) return false;
-    return __tuple_compare<I + 1, N>::less(a, b);
-  }
-};
-template <unsigned long N>
-struct __tuple_compare<N, N> {
-  template <class A, class B>
-  static constexpr bool equal(const A&, const B&) {
-    return true;
-  }
-  template <class A, class B>
-  static constexpr bool less(const A&, const B&) {
+// The elements compare through casts to each tuple's first leaf and to the tuple of the rest, since get<I> and
+// __first() are calls, each an operation of the program's budget, and sorting compares often.
+constexpr bool __tuple_equal(const tuple<>&, const tuple<>&) { return true; }
+template <class H, class... R, class UH, class... UR>
+constexpr bool __tuple_equal(const tuple<H, R...>& a, const tuple<UH, UR...>& b) {
+  if (!(static_cast<const __first_leaf<H, R...>&>(a).__head == static_cast<const __first_leaf<UH, UR...>&>(b).__head))
     return false;
-  }
-};
+  if constexpr (sizeof...(R) == 0) return true;
+  else return __tuple_equal(static_cast<const tuple<R...>&>(a), static_cast<const tuple<UR...>&>(b));
+}
+constexpr bool __tuple_less(const tuple<>&, const tuple<>&) { return false; }
+template <class H, class... R, class UH, class... UR>
+constexpr bool __tuple_less(const tuple<H, R...>& a, const tuple<UH, UR...>& b) {
+  const H& x = static_cast<const __first_leaf<H, R...>&>(a).__head;
+  const UH& y = static_cast<const __first_leaf<UH, UR...>&>(b).__head;
+  if (x < y) return true;
+  if (y < x) return false;
+  if constexpr (sizeof...(R) == 0) return false;
+  else return __tuple_less(static_cast<const tuple<R...>&>(a), static_cast<const tuple<UR...>&>(b));
+}
 
 template <class... T, class... U>
   requires(sizeof...(T) == sizeof...(U))
 constexpr bool operator==(const tuple<T...>& a, const tuple<U...>& b) {
-  return __tuple_compare<0, sizeof...(T)>::equal(a, b);
+  return __tuple_equal(a, b);
 }
 template <class... T, class... U>
   requires(sizeof...(T) == sizeof...(U))
@@ -516,7 +514,7 @@ constexpr bool operator!=(const tuple<T...>& a, const tuple<U...>& b) {
 template <class... T, class... U>
   requires(sizeof...(T) == sizeof...(U))
 constexpr bool operator<(const tuple<T...>& a, const tuple<U...>& b) {
-  return __tuple_compare<0, sizeof...(T)>::less(a, b);
+  return __tuple_less(a, b);
 }
 template <class... T, class... U>
   requires(sizeof...(T) == sizeof...(U))
