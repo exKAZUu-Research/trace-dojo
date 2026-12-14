@@ -496,22 +496,25 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    */
   private standardLiteral(suffix: string, literal: Syntax, row: number): Expr {
     if (literal.type === 'char_literal') return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
-    if (['s', 'sv', 'i', 'if', 'il'].includes(suffix) && !this.hasStdLiterals)
+    if (literal.type === 'number_literal') {
+      if (['i', 'if', 'il'].includes(suffix)) return this.unsupported(row, '<complex> の虚数のリテラル');
+      if (['h', 'min', 's', 'ms', 'us', 'ns', 'y', 'd'].includes(suffix))
+        return this.unsupported(row, '<chrono> の時間のリテラル');
+      return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
+    }
+    if (['s', 'sv'].includes(suffix) && !this.hasStdLiterals)
       return this.error(
         row,
         `リテラル演算子 operator""${suffix} は宣言されていません（using namespace std::literals; を書くと使えます）。`
       );
-    if (suffix === 's' && literal.type !== 'number_literal')
+    if (suffix === 's')
       return this.constructObject(
         this.library.stringClass,
         this.narrowStringArguments(suffix, literal, row),
         row,
         false
       );
-    if (['h', 'min', 's', 'ms', 'us', 'ns', 'y', 'd'].includes(suffix))
-      return this.unsupported(row, '<chrono> の時間のリテラル');
-    if (['i', 'if', 'il'].includes(suffix)) return this.unsupported(row, '<complex> の虚数のリテラル');
-    const view = suffix === 'sv' && literal.type !== 'number_literal' ? this.findStdName('string_view') : undefined;
+    const view = suffix === 'sv' ? this.findStdName('string_view') : undefined;
     if (view?.kind === 'class')
       return this.constructObject(view.cls, this.narrowStringArguments(suffix, literal, row), row, false);
     return this.error(row, `リテラルの接尾辞 ${suffix} はありません。`);
