@@ -180,7 +180,9 @@ class LambdaCaptures implements CaptureLookup {
         // member of the class through `this`.
         const isQualified = parent?.type === 'qualified_identifier';
         if (
-          (isQualified ? node.field === 'name' : !scopes.some((scope) => scope.has(node.text)) && !this.lookup(node.text)) &&
+          (isQualified
+            ? node.field === 'name'
+            : !scopes.some((scope) => scope.has(node.text)) && !this.lookup(node.text)) &&
           enclosingClass &&
           this.compiler.namesObjectMember(enclosingClass, node.text)
         )
