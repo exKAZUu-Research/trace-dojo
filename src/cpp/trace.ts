@@ -14,7 +14,7 @@ import { byteArray } from './bytes';
 import type { CompiledProgram } from './compiler';
 import { CppRuntimeError } from './errors';
 import { compileCpp, runProgram } from './execute';
-import { hasMemberNamed } from './expressionCompiler';
+import { hasMemberNamed, hasOwnMemberNamed } from './expressionCompiler';
 import { MapValue, SequenceValue } from './library/containerValues';
 import { StringValue } from './library/string';
 import { type Frame, Runtime } from './runtime';
@@ -412,9 +412,8 @@ function shownFields(cls: ClassInfo): FieldInfo[] {
     for (let o: ClassInfo | undefined = cls; o && o !== field.owner; o = o.base) {
       const used = o.usingMembers.get(field.name);
       if (used?.kind === 'field' && used.field === field) return true;
-      if (o.usingMembers.has(field.name) || o.methods.has(field.name)) return false;
-      if ([...o.ownFields, ...o.anonymousFields].some((f) => f.name === field.name)) return false;
-      if (o.secondaryBases.some((s) => hasMemberNamed(s.cls, field.name))) return false;
+      if (hasOwnMemberNamed(o, field.name) || o.secondaryBases.some((s) => hasMemberNamed(s.cls, field.name)))
+        return false;
     }
     return true;
   });

@@ -4022,11 +4022,19 @@ function promoteBitField(expr: Expr): Expr {
   return { ...convertArithmetic(expr, promotion), bitFieldPromotion: undefined };
 }
 
+export function hasOwnMemberNamed(cls: ClassInfo, name: string): boolean {
+  return (
+    [...cls.ownFields, ...cls.anonymousFields].some((f) => f.name === name) ||
+    [cls.usingMembers, cls.methods, cls.staticFields, cls.constants, cls.memberTypes, cls.memberTemplates].some((m) =>
+      m.has(name)
+    )
+  );
+}
+
 /** Whether a class or one of its bases declares a member of a name. */
 export function hasMemberNamed(cls: ClassInfo, name: string): boolean {
   for (let owner: ClassInfo | undefined = cls; owner; owner = owner.base) {
-    if (owner.ownFields.some((field) => field.name === name) || owner.methods.has(name)) return true;
-    if (owner.staticFields.has(name) || owner.constants.has(name) || owner.memberTypes.has(name)) return true;
+    if (hasOwnMemberNamed(owner, name)) return true;
     if (owner.secondaryBases.some((secondary) => hasMemberNamed(secondary.cls, name))) return true;
   }
   return false;
