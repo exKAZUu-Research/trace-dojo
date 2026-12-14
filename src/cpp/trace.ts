@@ -43,7 +43,6 @@ const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 const WRAPPED_MEMBERS = new Map([
   ['unique_ptr', '__ptr'],
   ['shared_ptr', '__ptr'],
-  ['weak_ptr', '__ptr'],
   ['reference_wrapper', '__pointer'],
   ['forward_list', '__items'],
 ]);
@@ -191,6 +190,12 @@ class Snapshotter {
     const wrapped = WRAPPED_MEMBERS.get(value.cls.name);
     if (wrapped) return this.heldNode(memberOf(value, wrapped), seen);
     switch (value.cls.name) {
+      case 'weak_ptr': {
+        const count = memberOf(value, '__count')?.value;
+        const block = count instanceof Ptr && !count.isNull ? readLocation(count) : undefined;
+        const uses = block instanceof CObject ? Number(memberOf(block, '__uses')?.value ?? 0) : 0;
+        return uses > 0 ? this.heldNode(memberOf(value, '__ptr'), seen) : NULL_NODE;
+      }
       case 'optional': {
         if (!memberOf(value, '__engaged')?.value) return NULL_NODE;
         const storage = memberOf(value, '__storage');
