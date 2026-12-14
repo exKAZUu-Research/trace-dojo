@@ -3164,7 +3164,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (entity?.kind === 'class') return classType(entity.cls);
     if (entity?.kind === 'type') return entity.type;
     if (entity?.kind === 'template') {
-      const nameNode = node.type === 'qualified_identifier' ? fieldOf(node, 'name') : undefined;
+      const nameNode = node.type === 'qualified_identifier' ? innermostName(node) : undefined;
       const argumentList = nameNode ? fieldOf(nameNode, 'arguments') : undefined;
       if (argumentList) return this.instantiateTemplate(entity.template, argumentList, node.row);
       return this.error(node.row, `${node.text} には <...> でテンプレート引数を書いてください。`);
