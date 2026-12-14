@@ -2052,15 +2052,28 @@ int main() {
 // The interpreter's clock stands still here, so the test's own timeout bounds the run: re-encoding the remaining input
 // on every scanf call takes far longer than it for 40,000 numbers.
 test('reads long standard input with scanf in time linear in its length', { timeout: 5000 }, () => {
-  const program = `#include <cstdio>
+  const intProgram = `#include <cstdio>
 int main() {
   long sum = 0;
   int x;
   while (scanf("%d", &x) == 1) sum += x;
   printf("%ld\\n", sum);
 }`;
-  const execution = executeProgram('cpp', program, { stdin: '12345\n'.repeat(40_000) });
-  expect(execution).toMatchObject({ kind: 'executed', stdout: '493800000\n' });
+  expect(executeProgram('cpp', intProgram, { stdin: '12345\n'.repeat(40_000) })).toMatchObject({
+    kind: 'executed',
+    stdout: '493800000\n',
+  });
+
+  const floatProgram = `#include <cstdio>
+int main() {
+  double x, sum = 0;
+  while (scanf("%lf", &x) == 1) sum += x;
+  printf("%.1f\\n", sum);
+}`;
+  expect(executeProgram('cpp', floatProgram, { stdin: '12.5\n'.repeat(40_000) })).toMatchObject({
+    kind: 'executed',
+    stdout: '500000.0\n',
+  });
 });
 
 test('reads and writes the files of the run with fstream and the C file functions', () => {
