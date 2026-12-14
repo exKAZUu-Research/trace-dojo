@@ -61,19 +61,6 @@ export function accessAsMemberOf(
   searched = new Map<ClassInfo, Access | undefined>()
 ): Access | undefined {
   if (cls === owner) return access;
-  if (searched.has(cls)) return searched.get(cls);
-  const result = mostAccessiblePath(access, owner, cls, name, searched);
-  searched.set(cls, result);
-  return result;
-}
-
-function mostAccessiblePath(
-  access: Access,
-  owner: ClassInfo,
-  cls: ClassInfo,
-  name: string | undefined,
-  searched: Map<ClassInfo, Access | undefined>
-): Access | undefined {
   const declared = name === undefined ? undefined : cls.usingAccess.get(name);
   if (declared) return declared;
   // A virtual base reaches `secondaryBases` only once the class's members are declared.
@@ -86,7 +73,10 @@ function mostAccessiblePath(
   // Of several paths to the member, the most accessible one gives its access (C++20 [class.paths]).
   let found: Access | undefined;
   for (const path of paths) {
-    const inherited = accessAsMemberOf(access, owner, path.cls, name, searched);
+    const inherited = searched.has(path.cls)
+      ? searched.get(path.cls)
+      : accessAsMemberOf(access, owner, path.cls, name, searched);
+    searched.set(path.cls, inherited);
     if (!inherited || inherited === 'private') continue;
     const through = path.access === 'public' ? inherited : path.access;
     if (through === 'public') return through;
