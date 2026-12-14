@@ -41,7 +41,7 @@ export function overloadedOperator(
   row: number,
   isPostfix = false,
   implicitAssignment?: ConversionSequence,
-  /** The library's or the built-in operator, which beats declared ones that all convert an operand by a constructor. */
+  /** The library's or the built-in operator, which beats declared ones that convert an operand by a constructor. */
   standardOperator?: () => Expr | undefined
 ): { expr: Expr; ranks: Rank[] } | undefined {
   if (!operands.some((operand) => hasUserType(operand.type))) return undefined;
@@ -63,14 +63,15 @@ export function overloadedOperator(
   if (candidates.length === 0) return undefined;
   if (implicitAssignment) candidates.push({ isMember: true, sequences: [undefined, implicitAssignment] });
   const best = bestOf(candidates, compareCandidates);
+  // The library's or the built-in operator needs no user-defined conversion, which beats declared ones that do.
+  const leading = best ? [best] : unbeaten(candidates, compareCandidates);
+  const allConvertByUser = leading.every((candidate) =>
+    candidate.sequences.some((sequence) => sequence !== undefined && sequence.rank >= Rank.UserDefined)
+  );
+  const standard = allConvertByUser ? standardOperator?.() : undefined;
+  if (standard) return { expr: standard, ranks: operands.map(() => Rank.Exact) };
   if (!best) {
-    const tied = unbeaten(candidates, compareCandidates);
-    const allConvertByUser = tied.every((candidate) =>
-      candidate.sequences.some((sequence) => sequence !== undefined && sequence.rank >= Rank.UserDefined)
-    );
-    const standard = allConvertByUser ? standardOperator?.() : undefined;
-    if (standard) return { expr: standard, ranks: operands.map(() => Rank.Exact) };
-    const functions = tied.flatMap((candidate) => candidate.match?.fn ?? []);
+    const functions = leading.flatMap((candidate) => candidate.match?.fn ?? []);
     if (needsSubsumption(functions)) return compiler.unsupported(row, SUBSUMPTION);
     return compiler.error(row, `演算子 ${symbol} の呼び出しに合うものが複数あり、どれを呼ぶのか決まりません。`);
   }

@@ -1154,11 +1154,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    */
   private withComparisonRewrites(operator: string, left: Expr, right: Expr, row: number): Expr {
     const isComparison = operator === '==' || operator === '!=' || RELATIONAL_OPERATORS.includes(operator);
-    // A probe ties no declared operators that convert by constructors where the library's operator applies.
+    const builtin = (): Expr => this.builtinBinary(operator, left, right, row);
     const probe = (symbol: string, operands: Expr[]): ReturnType<typeof overloadedOperator> =>
-      overloadedOperator(this, symbol, operands, row, false, undefined, () =>
-        standardOperator(operands, () => this.builtinBinary(symbol, operands[0], operands[1], row))
-      );
+      this.declaredComparison(symbol, operands, row, builtin);
     if (!isComparison || probe(operator, [left, right])) return this.withoutRewrites(operator, left, right, row);
     if (operator === '==' || operator === '!=') {
       const equal = probe('==', [left, right]) ?? probe('==', [right, left]);
@@ -1167,12 +1165,36 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (RELATIONAL_OPERATORS.includes(operator)) {
       // `a < b` compares `a <=> b` with 0, or `b <=> a` the other way, with no further rewrite of that comparison
       // (C++20 [over.match.oper]p3, p8).
-      const forward = overloadedOperator(this, '<=>', [left, right], row);
+      const forward = probe('<=>', [left, right]);
       if (forward) return this.withoutRewrites(operator, forward.expr, zeroLiteral(row), row);
-      const reversed = overloadedOperator(this, '<=>', [right, left], row);
+      const reversed = probe('<=>', [right, left]);
       if (reversed) return this.withoutRewrites(operator, zeroLiteral(row), reversed.expr, row);
     }
-    return this.builtinBinary(operator, left, right, row);
+    return builtin();
+  }
+
+  /**
+   * The comparison operator the program declares for operands, undefined when the library's or the built-in comparison
+   * `library` of the operands as written is better: it needs no user-defined conversion, which a declared operator
+   * that converts an operand by a constructor needs (C++20 [over.match.best]).
+   */
+  private declaredComparison(
+    symbol: string,
+    operands: Expr[],
+    row: number,
+    library: () => Expr
+  ): ReturnType<typeof overloadedOperator> {
+    let standard: Expr | undefined;
+    const found = overloadedOperator(
+      this,
+      symbol,
+      operands,
+      row,
+      false,
+      undefined,
+      () => (standard = standardOperator(operands, library))
+    );
+    return found && found.expr === standard ? undefined : found;
   }
 
   /** A binary operator with the operator functions the program declares and the built-in one, rewriting none. */
@@ -1189,11 +1211,16 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
    */
   threeWay(writtenLeft: Expr, writtenRight: Expr, row: number): Expr {
     if (hasUserType(writtenLeft.type) || hasUserType(writtenRight.type)) {
-      const overloaded = overloadedOperator(this, '<=>', [writtenLeft, writtenRight], row);
+      const builtin = (): Expr => this.builtinThreeWay(writtenLeft, writtenRight, row);
+      const overloaded = this.declaredComparison('<=>', [writtenLeft, writtenRight], row, builtin);
       if (overloaded) return overloaded.expr;
-      const reversed = overloadedOperator(this, '<=>', [writtenRight, writtenLeft], row);
+      const reversed = this.declaredComparison('<=>', [writtenRight, writtenLeft], row, builtin);
       if (reversed) return this.reversedOrdering(reversed.expr, row);
     }
+    return this.builtinThreeWay(writtenLeft, writtenRight, row);
+  }
+
+  private builtinThreeWay(writtenLeft: Expr, writtenRight: Expr, row: number): Expr {
     const [left, right] = this.stringComparisonOperands(writtenLeft, writtenRight, row);
     const a = promoteBitField(this.rvalue(left));
     const b = promoteBitField(this.rvalue(right));
