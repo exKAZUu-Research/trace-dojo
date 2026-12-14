@@ -4863,7 +4863,9 @@ export class Compiler extends CoroutineCompiler {
       const designators = node.type === 'initializer_pair' ? fieldsOf(node, 'designator') : [];
       if (designators.length > 0) {
         const designator = designators[0];
-        if (designator.type === 'field_designator') return this.error(node.row, '配列の初期値に .名前 は書けません。');
+        // `name: value`, GNU's old form of `.name = value`, has a field_identifier as its designator.
+        if (designator.type === 'field_designator' || designator.type === 'field_identifier')
+          return this.error(node.row, '配列の初期値に .名前 は書けません。');
         const bound = (field: string): number => {
           const expr = this.rvalue(this.compileExpression(fieldOf(designator, field) ?? designator.children[0]));
           if (expr.constant === undefined || !isInteger(expr.type))

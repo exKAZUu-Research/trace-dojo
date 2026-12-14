@@ -2560,3 +2560,10 @@ int main() { f(); }`;
     diagnostics: [{ row: 3, message: expect.stringContaining('この採点環境では使えません。') }],
   });
 });
+
+test('rejects an old-style field designator in an array initializer', () => {
+  expect(executeProgram('cpp', 'int main() { int x[] = {a: b}; }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: '配列の初期値に .名前 は書けません。' }],
+  });
+});
