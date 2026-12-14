@@ -3104,3 +3104,30 @@ int main() { A${depth} x; A0* p = &x; (void)p; }`;
     diagnostics: [{ message: `A0 は A${depth} の public な親クラスではないので、A${depth} から変換できません。` }],
   });
 });
+
+test('move-constructs the member a union last wrote along with its value', () => {
+  const program = `#include <iostream>
+#include <optional>
+#include <utility>
+#include <vector>
+struct Pt { int x, y; };
+union U { int n; int i[2]; };
+union P { int n; Pt p; };
+union C { int n; int a[2]; C() : n(0) {} };
+struct H { int tag; U u; };
+struct N { union { int i; Pt p; int a[2]; }; };
+U make() { U u; u.n = 5; return u; }
+U pass(U u) { return u; }
+int main() {
+  U a; a.n = 9; U b = std::move(a); std::cout << b.n;
+  P pa; pa.n = 8; P pb = std::move(pa); std::cout << pb.n;
+  std::vector<U> v; v.push_back(std::move(b)); v.push_back(make()); std::cout << v[0].n << v[1].n;
+  std::cout << pass(make()).n;
+  U s1; s1.n = 1; U s2; s2.n = 2; std::swap(s1, s2); std::cout << s1.n << s2.n;
+  std::optional<U> o = make(); std::cout << o->n;
+  C c; C d = std::move(c); std::cout << d.n;
+  H h; h.u.n = 3; H h2 = std::move(h); std::cout << h2.u.n;
+  N m; m.i = 4; N m2 = std::move(m); std::cout << m2.i << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '98955215034\n' });
+});

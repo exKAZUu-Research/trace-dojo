@@ -363,6 +363,8 @@ function transferSubobjects(frame: Frame, cls: ClassInfo, source: CObject, targe
         },
         (index) => (current, value) => destroyMovedPart(current, cls.ownFields[index].type, value)
       );
+      // Making each member marks it as in use, so a union takes the member its source last wrote afterwards.
+      if (cls.isUnion) destination.activeMember = source.activeMember;
       return destination;
     } catch (error) {
       if (error instanceof CppException && base && baseComplete) {
