@@ -38,11 +38,6 @@ export function traceCppProgram(program: string, trace: TraceOptions, input?: Pr
 
 const NOT_SCALAR = Symbol('notScalar');
 type Scalar = TraceItemVariable[string];
-interface ShownField {
-  name: string;
-  owner: ClassInfo;
-  node: DisplayNode;
-}
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows nullptr as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 const WRAPPED_MEMBERS = new Map([
@@ -76,9 +71,10 @@ class Snapshotter {
       this.addVariable(variables, name, value, type.kind === 'reference' ? type.to : type, withReferences);
     }
     if (!withContext) return variables;
-    const self = aliveReceiver(frame);
     const owner = frame.fn?.owner;
-    if (self && owner) this.addReceiver(variables, self, owner, withReferences, locals);
+    if (owner?.isLambda) return variables;
+    const self = aliveReceiver(frame);
+    if (self && owner) this.addReceiver(variables, self, owner, withReferences);
     const runtime = frame.runtime;
     for (const global of this.program.shownGlobals) {
       if (locals.has(global.name)) continue;
@@ -94,61 +90,18 @@ class Snapshotter {
     return variables;
   }
 
-  private addReceiver(
-    variables: TraceVariables,
-    self: CObject,
-    owner: ClassInfo,
-    withReferences: boolean,
-    locals?: ReadonlyMap<string, unknown>
-  ): void {
-    if (owner.isLambda) return this.addCaptures(variables, self, owner, withReferences, locals);
+  private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
     for (const field of owner.fields) {
-      if (field.owner.isLibrarySource) continue;
+      if (field.owner !== owner || field.owner.isLibrarySource || field.name.startsWith('\0')) continue;
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
-      const shown = shownFieldName(field.name);
-      if (shown === undefined) continue;
-      const name = `this->${shown}`;
+      const name = `this->${field.name}`;
       this.take(TRACE_NODE_COST + name.length);
       variables.vars[name] = scalar;
     }
     if (!withReferences) return;
     const node = this.nodeOf(self, { kind: 'class', cls: owner }, new Set(), owner);
     if (node) variables.referenceVars.this = node;
-  }
-
-  /**
-   * A lambda's captures, shown as the variables they capture, which the lambda's own locals shadow, and the object a
-   * captured `this` points to (or `*this` copies), shown as the enclosing member function shows its `this`.
-   */
-  private addCaptures(
-    variables: TraceVariables,
-    closure: CObject,
-    cls: ClassInfo,
-    withReferences: boolean,
-    locals?: ReadonlyMap<string, unknown>
-  ): void {
-    for (const field of cls.fields) {
-      const value = closure.values[field.index];
-      if (field.name === THIS_CAPTURE) {
-        const objectType = field.type.kind === 'pointer' ? field.type.to : field.type;
-        const object = field.type.kind === 'pointer' && value instanceof Ptr ? readLocation(value) : value;
-        if (object instanceof CObject && objectType.kind === 'class')
-          this.addReceiver(variables, object, objectType.cls, withReferences, locals);
-        continue;
-      }
-      const name = shownFieldName(field.name);
-      if (name === undefined || locals?.has(name)) continue;
-      if (field.type.kind === 'reference')
-        this.addVariable(
-          variables,
-          name,
-          value instanceof Ptr ? readLocation(value) : UNINIT,
-          field.type.to,
-          withReferences
-        );
-      else this.addVariable(variables, name, value, field.type, withReferences);
-    }
   }
 
   private addVariable(
@@ -220,48 +173,14 @@ class Snapshotter {
       };
     }
     const entries = this.messageEntries(value);
-    const fields: ShownField[] = [];
-    this.collectFields(fields, value, cls, seen);
-    // The plain name goes to the member the program's `object.name` finds: the one whose class derives from the
-    // classes of all others of that name, or the first when the name is ambiguous.
-    const found = new Map<string, ClassInfo>();
-    for (const { name, owner } of fields) {
-      const earlier = found.get(name);
-      if (!earlier || owner.isDerivedFrom(earlier)) found.set(name, owner);
-    }
-    for (const { name, owner, node } of fields) {
-      const shown = found.get(name) === owner ? name : `${owner.name}::${name}`;
-      this.take(shown.length);
-      entries[shown] = node;
+    for (const field of cls.fields) {
+      if (field.owner !== cls || field.owner.isLibrarySource || field.name.startsWith('\0')) continue;
+      const node = this.nodeOf(value.values[field.index], field.type, seen);
+      if (!node) continue;
+      this.take(field.name.length);
+      entries[field.name] = node;
     }
     return { kind: 'object', entries };
-  }
-
-  private collectFields(
-    fields: ShownField[],
-    value: CObject,
-    cls: ClassInfo,
-    seen: Set<unknown>,
-    anonymousOwner?: ClassInfo
-  ): void {
-    for (const field of cls.fields) {
-      if (field.owner.isLibrarySource) continue;
-      const item = value.values[field.index];
-      // An anonymous member's members are members of the class that holds it, as the program names them.
-      const owner = anonymousOwner ?? field.owner;
-      if (SUBOBJECT_FIELD.test(field.name)) {
-        if (item instanceof CObject && !item.cls.isLibrarySource && !seen.has(item)) {
-          seen.add(item);
-          const holder = field.name.startsWith(ANONYMOUS_FIELD) ? owner : undefined;
-          this.collectFields(fields, item, item.cls, seen, holder);
-        }
-        continue;
-      }
-      const name = shownFieldName(field.name);
-      if (name === undefined) continue;
-      const node = this.nodeOf(item, field.type, seen);
-      if (node) fields.push({ name, owner, node });
-    }
   }
 
   private messageEntries(value: CObject): Record<string, DisplayNode> {
@@ -452,15 +371,6 @@ function activeLocals(frame: Frame, hidesArgs: boolean): Map<string, { slot: Sto
     if (slot !== undefined) locals.set(local.name, { slot, type: local.type });
   }
   return locals;
-}
-
-const THIS_CAPTURE = '\0capture \0this';
-const SUBOBJECT_FIELD = /^\0(?:base |anonymous#)/;
-const ANONYMOUS_FIELD = '\0anonymous#';
-
-function shownFieldName(name: string): string | undefined {
-  const shown = name.startsWith('\0capture ') ? name.slice('\0capture '.length) : name;
-  return shown.startsWith('\0') ? undefined : shown;
 }
 
 /** The value of an object's member of a name, the last one of that name its class has. */

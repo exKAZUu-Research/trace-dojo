@@ -63,10 +63,9 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   try {
     runStartup(runtime, program);
     runtime.destroyStaticObjects();
-    runtime.closeOpenCFiles();
   } catch (error) {
     uncaughtException = describeFailure(error);
-    // std::exit destroys the objects with static storage duration and closes open C files too.
+    // std::exit destroys the objects with static storage duration too.
     if (error instanceof ProgramExit && !error.skipsStatics) uncaughtException = exitWithStatics(runtime);
   }
   runtime.flushOutput();
@@ -108,7 +107,6 @@ function mainArguments(): unknown[] {
 function exitWithStatics(runtime: Runtime): string | undefined {
   try {
     runtime.destroyStaticObjects();
-    runtime.closeOpenCFiles();
     return undefined;
   } catch (error) {
     return describeFailure(error);

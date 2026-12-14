@@ -299,7 +299,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.bracedCast(node);
       }
       case 'lambda_expression': {
-        return this.deducingLambdas?.get(node) ?? this.lambdaExpression(node);
+        return this.lambdaExpression(node);
       }
       case 'extension_expression': {
         return this.compileExpression(node.children[0]);
@@ -2903,21 +2903,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const typeNode = fieldOf(node, 'type') as Syntax;
     // `(T){...}` is a C99 compound literal, which clang++ makes a temporary as `T{...}`.
     const list = fieldOf(node, 'value') as Syntax;
-    if (typeNode.type !== 'type_descriptor' && this.namedClassTemplate(typeNode)) {
-      // `Box{1}` deduces a class template's arguments, from the lambdas it initializes the object with too.
-      const nodes = expandPacks(this, list.children);
-      const args = nodes.map((arg) => this.argument(arg));
-      const saved = this.deducingLambdas;
-      this.deducingLambdas = new Map(saved);
-      for (const [index, arg] of nodes.entries())
-        if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
-      try {
-        const type = this.withDeducedClass(typeNode, args, () => this.resolveTypeSpecifier(typeNode), true);
-        return this.listObject(type, list, node.row);
-      } finally {
-        this.deducingLambdas = saved;
-      }
-    }
+    if (typeNode.type !== 'type_descriptor' && this.namedClassTemplate(typeNode))
+      return this.unsupported(node.row, 'クラステンプレートのテンプレート引数推論（CTAD）');
     const type =
       typeNode.type === 'type_descriptor' ? this.typeDescriptor(typeNode) : this.resolveTypeSpecifier(typeNode);
     return this.listObject(type, list, node.row);
@@ -3052,12 +3039,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.typeTrait(functionNode.text, argNodes, node.row);
     const cast = this.utilityCast(functionNode, argNodes, node.row);
     if (cast) return cast;
-    // `Box(5)` makes an instance of a class template, deducing its arguments from the call's.
-    if (this.namedClassTemplate(functionNode)) {
-      const args = argNodes.map((arg) => this.argument(arg));
-      const deduced = this.withDeducedClass(functionNode, args, () => this.resolveTypeSpecifier(functionNode));
-      if (deduced.kind === 'class') return this.constructObject(deduced.cls, args, node.row, false);
-    }
+    if (this.namedClassTemplate(functionNode))
+      return this.unsupported(node.row, 'クラステンプレートのテンプレート引数推論（CTAD）');
     // The grammar reads a cast to a type named in parentheses, before a parenthesized operand (`(Color)(x)`), as a call.
     if (functionNode.type === 'parenthesized_expression' && argNodes.length === 1) {
       const castTarget = this.callTypeTarget(unparenthesized(functionNode));
@@ -3542,25 +3525,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const typeNode = fieldOf(node, 'type');
     if (!typeNode || !argsNode || fieldOf(node, 'declarator') || !this.namedClassTemplate(typeNode))
       return this.newObject(node, this.specifiedType(node, true));
-    // `new V{1, 2}` deduces a class template's arguments from its initializer, as a declaration does, from the
-    // lambdas it initializes the object with too.
-    const nodes = expandPacks(this, argsNode.children);
-    const args = nodes.map((arg) => this.argument(arg));
-    const saved = this.deducingLambdas;
-    this.deducingLambdas = new Map(saved);
-    for (const [index, arg] of nodes.entries())
-      if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
-    try {
-      const type = this.withDeducedClass(
-        typeNode,
-        args,
-        () => this.specifiedType(node, true),
-        argsNode.type === 'initializer_list'
-      );
-      return this.newObject(node, type);
-    } finally {
-      this.deducingLambdas = saved;
-    }
+    return this.unsupported(node.row, 'クラステンプレートのテンプレート引数推論（CTAD）');
   }
 
   private newObject(node: Syntax, specified: Type): Expr {

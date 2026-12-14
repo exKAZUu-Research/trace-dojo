@@ -4,7 +4,6 @@ import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import { isBaseAccessible, isMemberAccessible } from './access';
 import { byteAt } from './bytes';
-import { deduceProgramClass } from './classTemplateDeduction';
 import { asTemplate, type Declared, hasAuto } from './compilerBase';
 import {
   type ConceptInfo,
@@ -34,7 +33,7 @@ import { type OrderingName, orderingNumber, ORDERINGS } from './library/compare'
 import { provideProgramOperators, type ValueComparison } from './library/elements';
 import { adaptsNativeIterator } from './library/iterators';
 import { type LibrarySource, librarySourcesDeclaring } from './library/librarySources';
-import type { Library, LibraryTemplate } from './library/registry';
+import type { Library } from './library/registry';
 import {
   bindRetainedTemporary,
   constructArray,
@@ -63,7 +62,6 @@ import {
   isSubstitutionFailure,
   positionalText,
   type ProgramTemplate,
-  type TemplateArgument,
   templateArgument,
   TemplateBindings,
   type TemplateParameter,
@@ -263,23 +261,6 @@ export class Compiler extends CoroutineCompiler {
     } finally {
       Object.assign(this, saved);
     }
-  }
-
-  protected override deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type {
-    const info = template.program;
-    // `std::function f = callable;` takes the signature of the callable's `operator()`, which libc++'s guide reads
-    // through a pointer to the member function.
-    const signature = info?.namespace === this.libraryNamespace && info.name === 'function' && callSignature(args);
-    if (signature && info?.kind === 'class') return this.instantiateClassTemplate(info, [signature], row);
-    if (info?.kind === 'class') return deduceProgramClass(this, info, args, row, isList);
-    const deduced = info ? undefined : this.library.deduceTemplateArguments(template.name, args, isList);
-    if (deduced && template.takesArrayBound)
-      return template.instantiate(deduced[0], Number(templateValue(deduced[1] as TemplateArgument)));
-    if (deduced && !template.takesArrayBound) return template.instantiate(deduced, row);
-    return this.error(
-      row,
-      `${template.name} のテンプレート引数を、初期値から推論できません（<...> で書いてください）。`
-    );
   }
 
   protected override tupleLikeSize(type: Type): number | undefined {
@@ -2208,6 +2189,7 @@ export class Compiler extends CoroutineCompiler {
   }
 
   private delegation(cls: ClassInfo, from: FunctionInfo, initializer: Syntax): Exec {
+    this.refuseBracedListCtorInitializer(cls, initializer, initializer.row);
     const args = this.initializerArguments(initializer);
     const resolved = this.resolveConstructor(
       cls,
@@ -2235,6 +2217,14 @@ export class Compiler extends CoroutineCompiler {
     return expandPacks(this, argumentsNode?.children ?? []).map((arg) => this.argument(arg));
   }
 
+  private refuseBracedListCtorInitializer(cls: ClassInfo, initializer: Syntax | undefined, row: number): void {
+    if (
+      initializer?.children[1]?.type === 'initializer_list' &&
+      cls.constructors.some((ctor) => this.takesInitializerList(ctor))
+    )
+      this.unsupported(row, 'std::initializer_list のコンストラクタを持つクラスの、{...} による親クラス・委譲の初期化');
+  }
+
   private baseInitialization(
     base: ClassInfo,
     initializer: Syntax | undefined,
@@ -2242,6 +2232,7 @@ export class Compiler extends CoroutineCompiler {
     receiver: (frame: Frame) => Ptr = (frame) => frame.self as Ptr
   ): Exec {
     this.requireVirtualDefinitions(base, row);
+    this.refuseBracedListCtorInitializer(base, initializer, row);
     const braces = initializer?.children[1];
     if (braces?.type === 'initializer_list' && this.isAggregate(base)) {
       return this.initializeBaseInPlace(base, this.listInitializer(classType(base), braces, row), receiver);
@@ -5517,15 +5508,6 @@ function parsedLibrarySource(source: LibrarySource): Syntax {
     parsedSources.set(source, parsed);
   }
   return parsed;
-}
-
-function callSignature(args: readonly Expr[]): Type | undefined {
-  const [only] = args;
-  const type = args.length === 1 ? nonReference(only.type) : undefined;
-  if (type?.kind !== 'class') return undefined;
-  const [call, ...others] = type.cls.methods.get('operator()') ?? [];
-  if (!call || others.length > 0 || call.templatePattern) return undefined;
-  return { kind: 'function', ret: call.ret, params: call.params.map((param) => param.type) };
 }
 
 function convertsToClass(cls: ClassInfo, target: ClassInfo): boolean {

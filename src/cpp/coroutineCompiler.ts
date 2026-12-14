@@ -760,8 +760,7 @@ export abstract class CoroutineCompiler extends StatementCompiler {
       const callee = fieldOf(node, 'function') as Syntax;
       const args = fieldOf(node, 'arguments') as Syntax;
       // `T(...)` constructs an object, whose constructor's arguments are operands like those of an operator.
-      if (this.namedClassTemplate(callee) || this.callTypeTarget(callee))
-        return replaceChild(node, args, this.lowerExpression(pieces, args));
+      if (this.callTypeTarget(callee)) return replaceChild(node, args, this.lowerExpression(pieces, args));
       if (!isCoroutineCode(args)) return replaceChild(node, callee, this.lowerExpression(pieces, callee));
       // The callee is evaluated before the arguments: a function's name is no value, and a member function's object
       // may only be named (`s.f`, `this->f`), since evaluating anything else would come before the suspension.

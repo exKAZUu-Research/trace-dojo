@@ -122,7 +122,6 @@ export class StreamValue extends Store {
   fill = ' ';
   flags: number = FLAGS.skipws | FLAGS.dec;
   private content = new StringValue('');
-  private encoded: { source: string; bytes: Uint8Array } | undefined;
   /** Where reading continues in the buffer. */
   position = 0;
   /** Where writing continues in the buffer, overwriting what is there, as `basic_stringbuf`'s put area does. */
@@ -212,7 +211,6 @@ export class StreamValue extends Store {
     this.fill = source.fill;
     this.flags = source.flags;
     this.content = source.content;
-    this.encoded = source.encoded;
     this.position = source.position;
     this.writePosition = source.writePosition;
     this.state = source.state;
@@ -224,7 +222,6 @@ export class StreamValue extends Store {
     this.decoder = source.decoder;
     this.mode = source.mode;
     source.content = new StringValue('');
-    source.encoded = undefined;
     source.position = 0;
     source.writePosition = 0;
     source.tied = NULL_PTR;
@@ -281,13 +278,6 @@ export class StreamValue extends Store {
         unsupportedMessage('読み書き両用で開いたファイルを、読み込みと書き込みの両方に使うこと')
       );
     this.fileDirection = direction;
-  }
-
-  /** The buffer as an array, encoded once per content so that repeated `scanf` calls cost only what they read. */
-  get bufferArray(): Uint8Array {
-    const source = this.buffer;
-    if (this.encoded?.source !== source) this.encoded = { source, bytes: byteArray(source) };
-    return this.encoded.bytes;
   }
 
   startWith(bytes: string): void {

@@ -245,7 +245,6 @@ export class Runtime implements TracedRuntime<Frame> {
   refuseInConstantEvaluation(): void {
     if (this.isConstantEvaluation) throw new CppRuntimeError('custom', '定数式の中では入出力や乱数は使えません。');
   }
-  readonly openCFiles = new Set<StreamValue>();
   /** The objects with static storage duration that have destructors, in the order their construction completed. */
   readonly staticObjects: { box: Box; destroy: (frame: Frame, value: Value) => void }[] = [];
 
@@ -263,15 +262,6 @@ export class Runtime implements TracedRuntime<Frame> {
       }
     } finally {
       this.popFrame();
-    }
-  }
-
-  /** Closes C files left open when `main` returns or `std::exit` runs, finishing any pending UTF-8 decode. */
-  closeOpenCFiles(): void {
-    const streams = [...this.openCFiles];
-    this.openCFiles.clear();
-    for (const stream of streams) {
-      if (stream.isOpen) stream.closeFile();
     }
   }
 

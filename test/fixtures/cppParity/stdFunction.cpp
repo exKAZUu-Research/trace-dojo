@@ -38,7 +38,7 @@ int main() {
   std::function<bool(int, int)> less = [](int a, int b) { return a < b; };
   std::sort(v.begin(), v.end(), less);
   std::cout << v[0] << v[1] << v[2] << " " << cmp(5, 3) << "\n";
-  std::function fib = [](int n) { return n * 2; };
+  std::function<int(int)> fib = [](int n) { return n * 2; };
   std::function<int(int)> rec = [&rec](int n) { return n <= 1 ? n : rec(n - 1) + rec(n - 2); };
   std::cout << fib(4) << " " << rec(10) << "\n";
   auto moved = std::move(g);

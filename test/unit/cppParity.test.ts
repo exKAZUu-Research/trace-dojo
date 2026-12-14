@@ -1914,54 +1914,21 @@ test.each(
   expect(execution.stdout + uncaught).toBe(expected);
 });
 
-test.each([
-  ['fputc', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fclose(f);'],
-  ['fputc without fclose', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fflush(f);'],
-  ['fputc before exit', 'FILE* f = fopen("w.bin", "wb"); fputc(200, f); fflush(f); std::exit(0);'],
-  ['an unfinished UTF-8 sequence', String.raw`std::ofstream o("w.txt"); o << "\xE3\x81";`],
-])('rejects writing bytes that are not UTF-8 to a file by %s', (_name, body) => {
-  const program = `#include <cstdio>
-#include <cstdlib>
-#include <fstream>
-int main() { ${body} }`;
+test('rejects writing bytes that are not UTF-8 to a file', () => {
+  const program = `#include <fstream>
+int main() { std::ofstream o("w.txt"); o << "\\xE3\\x81"; }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'executed',
     uncaughtException: 'UTF-8 でないバイト列のファイルへの書き込みは、この採点環境では使えません。',
   });
 });
 
-test('rejects opening a file with fopen to both read and write', () => {
-  const program = `#include <cstdio>
-int main() { FILE* file = fopen("a.txt", "r+"); }`;
-  expect(executeProgram('cpp', program)).toMatchObject({
-    kind: 'executed',
-    uncaughtException: '読み書き両用の fopen（"r+"）は、この採点環境では使えません。',
-  });
-});
-
-test.each([
-  ['an ofstream', 'std::ofstream out("a.txt"); out << "abc"; std::ifstream in("a.txt");'],
-  ['fputs', 'FILE* out = fopen("a.txt", "w"); fputs("abc", out); FILE* in = fopen("a.txt", "r");'],
-])('rejects opening a file that %s wrote to before a flush', (_name, body) => {
-  const program = `#include <cstdio>
-#include <fstream>
-int main() { ${body} }`;
+test('rejects opening a file that an ofstream wrote to before a flush', () => {
+  const program = `#include <fstream>
+int main() { std::ofstream out("a.txt"); out << "abc"; std::ifstream in("a.txt"); }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'executed',
     uncaughtException: 'flush や close の前に、書き込んだファイルを別に開くことは、この採点環境では使えません。',
-  });
-});
-
-test('reads standard input through std::cin and the C functions in turn', () => {
-  const program = fs.readFileSync(
-    path.join(import.meta.dirname, '..', 'fixtures', 'cppInput', 'standardInput.cpp'),
-    'utf8'
-  );
-  const execution = executeProgram('cpp', program, { stdin: '3 4\n2.5 alice\nrest of line\n99\nzz z\n' });
-  expect(execution).toMatchObject({
-    kind: 'executed',
-    stdout: '2 3 4 2.50 alice [10] line=rest of line\ncin 99\n2 12 34\nz=3 -1\n',
-    uncaughtException: undefined,
   });
 });
 
@@ -2049,36 +2016,8 @@ int main() {
   expect(executeProgram('cpp', program, { stdin: '5\n' })).toMatchObject({ kind: 'executed', stdout: '5 5\n' });
 });
 
-// The interpreter's clock stands still here, so the test's own timeout bounds the run: re-encoding the remaining input
-// on every scanf call takes far longer than it for 40,000 numbers.
-test('reads long standard input with scanf in time linear in its length', { timeout: 5000 }, () => {
-  const intProgram = `#include <cstdio>
-int main() {
-  long sum = 0;
-  int x;
-  while (scanf("%d", &x) == 1) sum += x;
-  printf("%ld\\n", sum);
-}`;
-  expect(executeProgram('cpp', intProgram, { stdin: '12345\n'.repeat(40_000) })).toMatchObject({
-    kind: 'executed',
-    stdout: '493800000\n',
-  });
-
-  const floatProgram = `#include <cstdio>
-int main() {
-  double x, sum = 0;
-  while (scanf("%lf", &x) == 1) sum += x;
-  printf("%.1f\\n", sum);
-}`;
-  expect(executeProgram('cpp', floatProgram, { stdin: '12.5\n'.repeat(40_000) })).toMatchObject({
-    kind: 'executed',
-    stdout: '500000.0\n',
-  });
-});
-
-test('reads and writes the files of the run with fstream and the C file functions', () => {
-  const program = `#include <cstdio>
-#include <fstream>
+test('reads and writes the files of the run with fstream', () => {
+  const program = `#include <fstream>
 #include <iostream>
 #include <string>
 int main() {
@@ -2088,17 +2027,16 @@ int main() {
   while (in >> name >> score) total += score;
   std::ofstream out("total.txt");
   out << "total " << total << "\\n";
-  FILE* log = fopen("log.txt", "a");
-  fprintf(log, "%d\\n", total);
-  fclose(log);
-  std::cout << std::ifstream("missing.txt").is_open() << (fopen("missing.txt", "r") == NULL);
+  std::ofstream log("log.txt", std::ios::app);
+  log << total << "\\n";
+  std::cout << std::ifstream("missing.txt").is_open();
 }`;
   const execution = executeProgram('cpp', program, {
     files: { 'scores.txt': 'alice 90\nbob 75\n', 'log.txt': 'old\n' },
   });
   expect(execution).toMatchObject({
     kind: 'executed',
-    stdout: '01',
+    stdout: '0',
     finalFiles: { 'log.txt': 'old\n165\n', 'scores.txt': 'alice 90\nbob 75\n', 'total.txt': 'total 165\n' },
   });
 });

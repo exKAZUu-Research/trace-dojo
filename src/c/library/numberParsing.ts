@@ -129,28 +129,29 @@ function floatPrefixEnd(bytes: Uint8Array, start: number, limit: number): number
   if (start >= limit) return start;
   const first = bytes[start] | 0x20;
   if (first === 0x69) return Math.min(limit, start + 8);
-  if (first === 0x6e) {
-    if (start + 3 < limit && bytes[start + 3] === 0x28) {
-      let end = start + 4;
-      while (end < limit && (digitValue(bytes[end]) < 36 || bytes[end] === 0x5f)) end++;
-      if (end < limit && bytes[end] === 0x29) end++;
-      return end;
-    }
-    return Math.min(limit, start + 3);
-  }
+  if (first === 0x6e) return nanPrefixEnd(bytes, start, limit);
   const isHex = bytes[start] === 0x30 && start + 1 < limit && (bytes[start + 1] | 0x20) === 0x78;
   const radix = isHex ? 16 : 10;
-  let end = isHex ? start + 2 : start;
-  while (end < limit && digitValue(bytes[end]) < radix) end++;
-  if (end < limit && bytes[end] === 0x2e) {
-    end++;
-    while (end < limit && digitValue(bytes[end]) < radix) end++;
-  }
+  let end = scanDigits(bytes, isHex ? start + 2 : start, limit, radix);
+  if (end < limit && bytes[end] === 0x2e) end = scanDigits(bytes, end + 1, limit, radix);
   if (end < limit && (bytes[end] | 0x20) === (isHex ? 0x70 : 0x65)) {
     end++;
     if (end < limit && (bytes[end] === 0x2b || bytes[end] === 0x2d)) end++;
-    while (end < limit && digitValue(bytes[end]) < 10) end++;
+    end = scanDigits(bytes, end, limit, 10);
   }
+  return end;
+}
+
+function nanPrefixEnd(bytes: Uint8Array, start: number, limit: number): number {
+  if (start + 3 >= limit || bytes[start + 3] !== 0x28) return Math.min(limit, start + 3);
+  let end = start + 4;
+  while (end < limit && (digitValue(bytes[end]) < 36 || bytes[end] === 0x5f)) end++;
+  return end < limit && bytes[end] === 0x29 ? end + 1 : end;
+}
+
+function scanDigits(bytes: Uint8Array, start: number, limit: number, radix: number): number {
+  let end = start;
+  while (end < limit && digitValue(bytes[end]) < radix) end++;
   return end;
 }
 

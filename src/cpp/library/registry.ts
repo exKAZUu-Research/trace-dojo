@@ -2,7 +2,6 @@ import { FileSystemError } from '../../interpreter/programIo';
 import type { ConceptInfo } from '../concepts';
 import { coroutineFunctions } from '../coroutines';
 import { CppRuntimeError, ProgramAbort, ProgramExit, unsupportedMessage } from '../errors';
-import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { invoke } from '../objectCompiler';
 import type { ClassTemplateInfo } from '../programTemplates';
@@ -12,16 +11,13 @@ import {
   CHAR,
   ClassInfo,
   classType,
-  decay,
   type FunctionInfo,
   INT,
   LLONG,
   LONG,
-  nonReference,
   pointerTo,
   referenceTo,
   sameParameters,
-  sameType,
   SCHAR,
   SHORT,
   type Type,
@@ -29,7 +25,6 @@ import {
   UINT,
   ULLONG,
   ULONG,
-  unqualified,
   USHORT,
   VOID,
 } from '../types';
@@ -43,16 +38,7 @@ import { constantsOf } from './constants';
 import { containerTemplates } from './containers';
 import { exceptionPointerFunctions } from './exceptionPointers';
 import { exceptionClasses } from './exceptions';
-import {
-  FLAGS,
-  IO_STATE,
-  ManipulatorValue,
-  OPEN_MODE,
-  skipWhitespace,
-  Streams,
-  type StreamValue,
-  StreamValue as StreamValueClass,
-} from './iostream';
+import { FLAGS, ManipulatorValue, skipWhitespace, Streams, type StreamValue } from './iostream';
 import {
   conflictsWithLibcGlobal,
   conflictsWithStdName,
@@ -66,12 +52,10 @@ import {
 } from './libcGlobals';
 import { mathFunctions } from './math';
 import { randomEngines } from './random';
-import { iteratorElement } from './sequences';
 import { stringClass, stringFunctions } from './string';
 import { asNumber, CONST_CHAR_PTR, cStringText, generic, native } from './support';
 import { turtleClass } from './turtle';
 import { hashFunctions } from './unordered';
-import { FUNCTOR_NAMES } from './utility';
 import { headerOf, isCtypeFunction, isVisible } from './visibility';
 
 export type LibraryTemplate =
@@ -134,6 +118,21 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
 };
 
 const UNSUPPORTED_C_NAMES: Record<string, string> = {
+  scanf: '標準入力（scanf）',
+  vscanf: '標準入力（vscanf）',
+  getchar: '標準入力（getchar）',
+  stdin: '標準入力（stdin）',
+  getc: '標準入力・ファイル（getc）',
+  fgetc: '標準入力・ファイル（fgetc）',
+  fgets: '標準入力・ファイル（fgets）',
+  fscanf: 'ファイルの読み書き（fscanf）',
+  vfscanf: 'ファイルの読み書き（vfscanf）',
+  sscanf: '文字列からの読み込み（sscanf）',
+  vsscanf: '文字列からの読み込み（vsscanf）',
+  fopen: 'ファイルの読み書き（fopen）',
+  fclose: 'ファイルの読み書き（fclose）',
+  feof: 'ファイルの読み書き（feof）',
+  ferror: 'ファイルの読み書き（ferror）',
   time: '時刻（std::time）',
   clock: '時刻（std::clock）',
   system: '外部のコマンドの実行（std::system）',
@@ -175,7 +174,7 @@ export class Library {
   private readonly headers = new Set<string>();
   private readonly incomplete = new Map<ClassInfo, string>();
   readonly fileClass: ClassInfo;
-  private readonly files = new Map<'stdin' | 'stdout' | 'stderr', Box>();
+  private readonly files = new Map<'stdout' | 'stderr', Box>();
   private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {
     try {
       frame.runtime.io.files.remove(cStringText(path as Ptr, frame.runtime));
@@ -192,7 +191,7 @@ export class Library {
     this.fileClass.isNoncopyable = true;
     this.fileClass.isAssignmentDeleted = true;
     this.fileClass.library = { kind: 'FILE', args: [], size: 152, align: 8 };
-    for (const name of ['stdin', 'stdout', 'stderr'] as const) this.files.set(name, new Box(undefined));
+    for (const name of ['stdout', 'stderr'] as const) this.files.set(name, new Box(undefined));
     this.stringClass = stringClass(this);
     this.exceptions = exceptionClasses(() => this.stringType);
     this.turtle = turtleClass(
@@ -207,46 +206,8 @@ export class Library {
     return classType(this.stringClass);
   }
 
-  fileStore(name: 'stdin' | 'stdout' | 'stderr'): Box {
+  fileStore(name: 'stdout' | 'stderr'): Box {
     return this.files.get(name) as Box;
-  }
-
-  /**
-   * The stream a `FILE*` reads from: standard input, or a file `fopen` opened to read; undefined for standard output or
-   * error and a file opened only to write, from which a read gives `EOF` and sets the file's error indicator.
-   */
-  inputStream(pointer: Ptr, frame: Frame): StreamValue | undefined {
-    const stream = this.fileStream(pointer, frame);
-    if (!stream || stream.mode & OPEN_MODE.in) return stream;
-    stream.state |= IO_STATE.badbit;
-  }
-
-  fileStream(pointer: Ptr, frame: Frame): StreamValue | undefined {
-    if (pointer.isNull) throw new CppRuntimeError('nullAccess');
-    if (pointer.store === this.files.get('stdin')) return frame.runtime.standardInput();
-    const file = pointer.store instanceof Box ? pointer.store.value : undefined;
-    if (file instanceof StreamValueClass) return file;
-  }
-
-  /**
-   * Writes bytes to what a `FILE*` points to: standard output or error, or a file `fopen` opened to write, telling
-   * whether it could, which a file opened only to read cannot and sets its error indicator.
-   */
-  writeFile(pointer: Ptr, frame: Frame, bytes: string): boolean {
-    if (pointer.isNull) throw new CppRuntimeError('nullAccess');
-    if (pointer.store === this.files.get('stdout') || pointer.store === this.files.get('stderr')) {
-      frame.runtime.write(this.fileTarget(pointer), bytes);
-      return true;
-    }
-    const file = pointer.store instanceof Box ? pointer.store.value : undefined;
-    if (!(file instanceof StreamValueClass) || !file.isOpen)
-      throw new CppRuntimeError('custom', '閉じたファイルには書き込めません。');
-    if (!(file.mode & (OPEN_MODE.out | OPEN_MODE.app))) {
-      file.state |= IO_STATE.badbit;
-      return false;
-    }
-    file.write(frame, bytes);
-    return true;
   }
 
   fileTarget(pointer: Ptr): 'stdout' | 'stderr' {
@@ -270,44 +231,6 @@ export class Library {
       cls.isComplete = true;
       this.incomplete.delete(cls);
     }
-  }
-
-  /**
-   * The template arguments of a library class template that an initializer's arguments deduce, as its deduction
-   * guides do (`std::vector v{1, 2}`, `std::pair p(1, 2.5)`, `std::array a{1, 2, 3}`, `std::set s(v.begin(), v.end())`),
-   * or undefined when they deduce none. A class template that takes an array bound gives its element type, then its
-   * bound. `isList` tells a braced initializer, whose elements are the container's elements even when they are iterators.
-   */
-  deduceTemplateArguments(name: string, args: readonly Expr[], isList: boolean): Type[] | undefined {
-    const [only] = args;
-    if (args.length === 1 && only.braced && DEDUCIBLE_CONTAINERS.has(name))
-      return this.compiler.unsupported(
-        only.row,
-        `std::${name} のテンプレート引数を、( ) の中の {...} から推論すること`
-      );
-    if (args.some((arg) => arg.braced)) return undefined;
-    const types = args.map((arg) => decay(unqualified(nonReference(arg.type))));
-    const [first, second] = types;
-    // A function object of `<functional>` defaults its only parameter to `void`, as `std::greater{}` deduces.
-    if (!first) return FUNCTOR_NAMES.includes(name) ? [] : undefined;
-    // An instance of the template deduces itself.
-    const library = first.kind === 'class' ? first.cls.library : undefined;
-    if (types.length === 1 && library?.kind === name) {
-      const bound = library.aggregateArray?.type.length;
-      return bound === undefined ? [...library.args] : [library.args[0], arrayBound(bound)];
-    }
-    const allSame = types.every((type) => sameType(type, first, false));
-    if (name === 'pair') return types.length === 2 ? types : undefined;
-    if (name === 'array') return allSame ? [first, arrayBound(types.length)] : undefined;
-    if (!DEDUCIBLE_CONTAINERS.has(name)) return undefined;
-    const isMap = MAP_CONTAINERS.has(name);
-    const iterated = !isList && types.length === 2 && allSame ? iteratorElement(first) : undefined;
-    if (iterated) return isMap ? pairArguments(unqualified(iterated)) : [unqualified(iterated)];
-    // A list's elements deduce the `std::initializer_list<T>` constructor's T; no constructor takes one element alone.
-    if (isList && allSame && !isMap) return [first];
-    if (types.length === 2 && first.kind === 'int' && second && !isMap)
-      return this.compiler.unsupported(args[0].row, `std::${name} のテンプレート引数を、要素の数と値から推論すること`);
-    return isMap && allSame ? pairArguments(first) : undefined;
   }
 
   declaresStd(name: string): boolean {
@@ -688,31 +611,6 @@ const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> 
   ws: skipWhitespace,
   noskipws: (stream) => (stream.flags &= ~FLAGS.skipws),
 };
-
-const DEDUCIBLE_CONTAINERS = new Set([
-  'vector',
-  'deque',
-  'list',
-  'forward_list',
-  'set',
-  'multiset',
-  'unordered_set',
-  'unordered_multiset',
-  'map',
-  'multimap',
-  'unordered_map',
-  'unordered_multimap',
-]);
-const MAP_CONTAINERS = new Set(['map', 'multimap', 'unordered_map', 'unordered_multimap']);
-
-function pairArguments(type: Type): Type[] | undefined {
-  const pair = type.kind === 'class' && type.cls.library?.kind === 'pair' ? type.cls.library.args : undefined;
-  return pair && [unqualified(pair[0]), pair[1]];
-}
-
-function arrayBound(length: number): Type {
-  return { kind: 'int', name: 'ulong', templateValue: BigInt(length) };
-}
 
 const HANDLER: Type = pointerTo({ kind: 'function', ret: VOID, params: [] });
 

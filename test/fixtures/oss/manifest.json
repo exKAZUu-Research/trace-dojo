@@ -42,13 +42,6 @@
     "license": "MIT"
   },
   {
-    "name": "template_class_type_deduction",
-    "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
-    "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
-    "path": "Chapter01/template_class_type_deduction.cpp",
-    "license": "MIT"
-  },
-  {
     "name": "huffman_coding",
     "repository": "https://github.com/mandliya/algorithms_and_data_structures",
     "commit": "60f95dae236d13bd17f20df63268b524a776c8e1",

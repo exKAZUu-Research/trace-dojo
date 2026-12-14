@@ -91,20 +91,30 @@ int main() {
   });
 });
 
-test.each([
-  'struct A { int x = 1; }; struct B : A { int x = 2; };',
-  'struct A { struct { int x = 1; }; }; struct B : A { int x = 2; };',
-  'struct A { int x = 1; }; struct B : A { struct { int x; }; B() { x = 2; } };',
-])('shows a shadowed base member qualified and the member `s.x` reads plain in %s', (classes) => {
-  const program = `${classes}
-struct S : B {};
-int main() { S s; int read = s.x; }`;
-  const last = traceProgram('cpp', program, program).traceItems.at(-1);
-  expect(last?.vars).toEqual({ read: 2 });
-  expect(last?.referenceVars.s).toEqual({
+test('shows direct declared fields of a derived class and omits lambda captures/globals in lambda frames', () => {
+  const derivedProgram = `struct First { int y = 3; };
+struct Base { int x = 1; };
+struct Derived : First, Base { int x; int z = 4; };
+int main() { Derived d; int n = d.Base::x; }`;
+  const derivedLast = traceProgram('cpp', derivedProgram, derivedProgram).traceItems.at(-1);
+  expect(derivedLast?.vars).toEqual({ n: 1 });
+  expect(derivedLast?.referenceVars.d).toEqual({
     kind: 'object',
-    entries: { x: { kind: 'value', value: 2 }, 'A::x': { kind: 'value', value: 1 } },
+    entries: { z: { kind: 'value', value: 4 } },
   });
+
+  const lambdaProgram = `#include <cstdio>
+int x = 12;
+int main() {
+  int x = 5;
+  auto f = [x] {
+    int local = 9;
+    std::printf("%d %d", x, ::x);
+  };
+  f();
+}`;
+  const lambdaStep = traceProgram('cpp', lambdaProgram, lambdaProgram).traceItems.find((item) => item.line === 7);
+  expect(lambdaStep?.vars).toEqual({ local: 9 });
 });
 
 test.each([

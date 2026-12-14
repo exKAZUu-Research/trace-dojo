@@ -463,8 +463,10 @@ test.each([
   ['filesystem', 'return std::filesystem::exists("a.txt");', 'ファイルシステム（std::filesystem）'],
   ['filesystem', 'namespace fs = std::filesystem;', 'ファイルシステム（std::filesystem）'],
   ['complex', 'std::complex<double> number(1, 2);', '複素数（std::complex）'],
-  ['cstdio', 'FILE* file = fopen("a.txt", "r"); fseek(file, 0, SEEK_END);', 'ファイルの読み書き（fseek）'],
-  ['cstdio', 'ungetc(getchar(), stdin);', '標準入力・ファイル（ungetc）'],
+  ['cstdio', 'fseek(stdout, 0, SEEK_END);', 'ファイルの読み書き（fseek）'],
+  ['cstdio', 'fopen("a.txt", "r");', 'ファイルの読み書き（fopen）'],
+  ['cstdio', 'int x; scanf("%d", &x);', '標準入力（scanf）'],
+  ['cstdio', 'ungetc(0, stdout);', '標準入力・ファイル（ungetc）'],
   ['iostream', "std::cin.putback('a');", 'std::istream::putback'],
   ['fstream', 'std::ifstream ifs("a.txt"); ifs.seekg(0);', 'std::ifstream::seekg'],
   ['fstream', 'std::ofstream ofs("a.txt", std::ios::ate);', 'std::ios::ate'],
@@ -889,18 +891,20 @@ int main() { Outer::In i; return i.f(); }`;
   }
 );
 
-test.each(['std::vector v(5);'])(
-  'rejects deducing a container from arguments no constructor takes: %s',
-  (statement) => {
-    const program = `#include <vector>
-#include <set>
+test.each([
+  'std::vector v(5);',
+  'std::vector v{1, 2};',
+  'auto p = std::pair(1, 2);',
+  'auto* q = new std::vector{1, 2};',
+])('rejects class template argument deduction as unsupported: %s', (statement) => {
+  const program = `#include <utility>
+#include <vector>
 int main() { ${statement} }`;
-    expect(executeProgram('cpp', program)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: [{ row: 2, message: expect.stringContaining('テンプレート引数を、初期値から推論できません') }],
-    });
-  }
-);
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
 
 test('reports a key type without std::hash for an unordered container', () => {
   const program = `#include <unordered_map>
@@ -2477,17 +2481,39 @@ test.each([
   });
 });
 
-test('reports ambiguous constructors of a class template whose arguments are deduced as a compile error', () => {
+test('rejects deduction guides and bare class template declarations as unsupported', () => {
   expect(
-    executeProgram('cpp', 'template <class T> struct D { D(T, int) {} D(int, T) {} };\nint main() { D d(1, 1); }')
+    executeProgram(
+      'cpp',
+      'template <class T> struct Box { Box(T) {} };\ntemplate <class T> Box(T) -> Box<T>;\nint main() {}'
+    )
   ).toMatchObject({
     kind: 'compileError',
-    diagnostics: [
-      {
-        row: 1,
-        message: 'クラステンプレート D のテンプレート引数を推論できる候補が複数あり、どれを使うのか決まりません。',
-      },
-    ],
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+
+  expect(executeProgram('cpp', 'template <class... T> struct B {};\nint main() { B b; }')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+});
+
+test('rejects braced base or delegating initializers for classes with an initializer_list constructor', () => {
+  const baseProgram = `#include <initializer_list>
+struct B { B(int, int) {} B(std::initializer_list<int>) {} };
+struct D : B { D() : B{1, 2} {} };
+int main() { D d; }`;
+  expect(executeProgram('cpp', baseProgram)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません') }],
+  });
+
+  const delegateProgram = `#include <initializer_list>
+struct E { E(int, int) {} E(std::initializer_list<int>) {} E() : E{1, 2} {} };
+int main() { E e; }`;
+  expect(executeProgram('cpp', delegateProgram)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('この採点環境では使えません') }],
   });
 });
 

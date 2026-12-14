@@ -1,5 +1,4 @@
 import { CompileError } from '../interpreter/diagnostics';
-import type { DeductionGuide } from './classTemplateDeduction';
 import type { Compiler } from './compiler';
 import { functionTypeOf, singleFunction } from './conversions';
 import { UnsupportedFeatureError } from './errors';
@@ -672,7 +671,6 @@ export interface ClassTemplateInfo extends ProgramTemplate {
   readonly kind: 'class' | 'alias' | 'variable';
   readonly instances: Map<string, Type>;
   readonly variables: Map<string, Entity>;
-  readonly guides: DeductionGuide[];
   readonly specializations: ClassSpecialization[];
   readonly outOfClassMembers: {
     parameters: TemplateParameter[];

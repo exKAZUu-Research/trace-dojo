@@ -216,7 +216,6 @@ function classTemplate(
     stdNames: compiler.stdNamesInEffect,
     instances: new Map(),
     variables: new Map(),
-    guides: [],
     specializations: [],
     outOfClassMembers: [],
   };
@@ -226,7 +225,7 @@ function classTemplate(
  * Declares a deduction guide (`template <class T> Box(T) -> Box<T>;`) when a declaration is one: a function
  * declaration without a return type, named after a class template, with a trailing result.
  */
-export function declareDeductionGuide(compiler: Compiler, parameters: TemplateParameter[], node: Syntax): boolean {
+export function declareDeductionGuide(compiler: Compiler, _parameters: TemplateParameter[], node: Syntax): boolean {
   if (node.type !== 'declaration' || fieldOf(node, 'type')) return false;
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const name = declarator && fieldOf(declarator, 'declarator');
@@ -236,8 +235,8 @@ export function declareDeductionGuide(compiler: Compiler, parameters: TemplatePa
     name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text);
   const info = entity?.kind === 'template' ? entity.template.program : undefined;
   if (info?.kind !== 'class') return false;
-  info.guides.push({ parameters, node, enclosing: [...compiler.templateScopes] });
-  return true;
+  if (compiler.isLibraryCode) return true;
+  compiler.unsupported(node.row, 'クラステンプレートの推論ガイド');
 }
 
 function declareVariableTemplate(

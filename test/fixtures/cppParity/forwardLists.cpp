@@ -68,7 +68,7 @@ int main() {
   for (int x : odd) std::cout << x;
   std::cout << " " << *unerased << "\n";
   std::string word = "ab";
-  std::forward_list deduced(word.begin(), word.end());
-  std::forward_list counted(2, 5);
+  std::forward_list<char> deduced(word.begin(), word.end());
+  std::forward_list<int> counted(2, 5);
   std::cout << deduced.front() << counted.front() << "\n";
 }

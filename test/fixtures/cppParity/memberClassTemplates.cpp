@@ -94,7 +94,7 @@ int main() {
   Outer<int>::Inner<char>::Deep<double> deep{1, 'y', 2.5};
   typename Outer<int>::template Inner<long>::template Deep<int> other{3, 4, 5};
   std::cout << deep.t << deep.u << deep.v << " " << other.t + other.u + other.v << "\n";
-  geo::Shape::Size size(3.5);
+  geo::Shape::Size<double> size(3.5);
   Size<int> alias{4};
   Derived d;
   std::cout << size.w << " " << alias.w << " " << d.c.u << d.b.u << "\n";

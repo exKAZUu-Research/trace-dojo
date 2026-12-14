@@ -417,37 +417,9 @@ export abstract class StatementCompiler extends ExpressionCompiler {
    */
   protected declarationType(node: Syntax): Type {
     const typeNode = fieldOf(node, 'type');
-    const declarators = fieldsOf(node, 'declarator');
-    if (!typeNode || !this.namedClassTemplate(typeNode)) return this.specifiedType(node, true);
-    if (declarators.length > 1)
-      return this.unsupported(node.row, 'テンプレート引数を書かないクラステンプレートでの、複数の変数の宣言');
-    const [written] = declarators;
-    // The grammar reads `S x(raw);` as a function's declaration, which names no type of a parameter.
-    const declarator =
-      written.type === 'function_declarator' ? (this.asDirectInitialization(written, written) ?? written) : written;
-    const value =
-      declarator.type === 'init_declarator' ? (fieldOf(declarator, 'value') ?? declarator.children[1]) : undefined;
-    if (!value) {
-      // `D a;` deduces from the default constructor, which leaves every parameter its default argument.
-      const program = this.namedClassTemplate(typeNode)?.program;
-      const allDefaulted =
-        program?.kind === 'class' && program.parameters.every((parameter) => parameter.defaultValue !== undefined);
-      return declarator.type === 'identifier' && allDefaulted
-        ? this.withDeducedClass(typeNode, [], () => this.specifiedType(node, true), false)
-        : this.specifiedType(node, true);
-    }
-    const nodes =
-      value.type === 'argument_list' || value.type === 'initializer_list' ? expandPacks(this, value.children) : [value];
-    const args = nodes.map((arg) => this.argument(arg));
-    this.deducingLambdas = new Map();
-    for (const [index, arg] of nodes.entries())
-      if (arg.type === 'lambda_expression') this.deducingLambdas.set(arg, args[index]);
-    return this.withDeducedClass(
-      typeNode,
-      args,
-      () => this.specifiedType(node, true),
-      value.type === 'initializer_list'
-    );
+    if (typeNode && this.namedClassTemplate(typeNode))
+      return this.unsupported(node.row, 'クラステンプレートのテンプレート引数推論（CTAD）');
+    return this.specifiedType(node, true);
   }
 
   private blockDeclaration(node: Syntax): Exec {
@@ -460,11 +432,7 @@ export abstract class StatementCompiler extends ExpressionCompiler {
     node: Syntax,
     recordStep = true
   ): { exec: Exec; recordsStep: boolean; enter?: Exec | false } {
-    try {
-      return this.localDeclarationOf(node, recordStep);
-    } finally {
-      this.deducingLambdas = undefined;
-    }
+    return this.localDeclarationOf(node, recordStep);
   }
 
   private localDeclarationOf(

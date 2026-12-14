@@ -19,7 +19,7 @@ int main() {
   std::cout << sum(raw) << " " << sum(vec) << " " << sum(arr) << "\n";
   doubleAll(vec);
   std::cout << vec[0] << vec[1] << vec[2] << "\n";
-  std::span s(raw);
+  std::span<int, 4> s(raw);
   std::cout << s.size() << s.size_bytes() << s.front() << s.back() << s.extent << "\n";
   auto mid = s.subspan(1, 2);
   std::cout << mid.size() << mid[0] << mid[1] << "\n";

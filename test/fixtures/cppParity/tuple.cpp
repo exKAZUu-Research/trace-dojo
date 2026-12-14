@@ -39,7 +39,7 @@ int main() {
   std::cout << std::apply(add3, std::make_tuple(1, 2, 3)) << "\n";
   auto joined = std::tuple_cat(std::make_tuple(1), std::make_tuple('z', 2.5));
   std::cout << std::get<1>(joined) << std::tuple_size_v<decltype(joined)> << "\n";
-  std::tuple deduced{1, 2.0};
+  std::tuple<int, double> deduced{1, 2.0};
   std::tuple_element_t<1, decltype(deduced)> dv = std::get<1>(deduced);
   std::cout << dv << "\n";
   std::tuple<int, int> p = std::make_pair(5, 6);

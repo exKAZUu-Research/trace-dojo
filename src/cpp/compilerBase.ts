@@ -78,12 +78,6 @@ export abstract class CompilerBase {
   protected allowsVariableLength: boolean | undefined;
   /** The row of the program's statement or declaration compiled last, where errors in the library's code show. */
   protected userRow = 0;
-  private deducedClass?: { node: Syntax; type: Type };
-  /**
-   * The lambda expressions of the declaration compiled now whose closure types deduced a class template's arguments,
-   * which the declaration's initialization uses as they are, since each compilation of a lambda makes a new type.
-   */
-  protected deducingLambdas?: Map<Syntax, Expr>;
 
   constructor(protected readonly library: Library) {}
 
@@ -276,23 +270,6 @@ export abstract class CompilerBase {
     return std;
   }
 
-  /**
-   * Resolves a type with a class template's name without arguments at `node` (`std::vector v{1, 2};`) as the class an
-   * initializer's arguments deduce, which `deduce` gives (C++20 [over.match.class.deduct]). `isList` tells a braced
-   * initializer's elements, which list-initialization gives the initializer-list constructors first.
-   */
-  protected withDeducedClass<T>(node: Syntax, args: Expr[], resolve: () => T, isList = false): T {
-    const template = this.namedClassTemplate(node);
-    if (!template) return resolve();
-    const saved = this.deducedClass;
-    this.deducedClass = { node, type: this.deduceClassTemplate(template, args, node.row, isList) };
-    try {
-      return resolve();
-    } finally {
-      this.deducedClass = saved;
-    }
-  }
-
   protected namedClassTemplate(node: Syntax): LibraryTemplate | undefined {
     const template = this.namedTemplate(node);
     return !template?.program || template.program.kind === 'class' ? template : undefined;
@@ -313,8 +290,6 @@ export abstract class CompilerBase {
   }
 
   protected abstract functionNameLiteral(row: number): Expr;
-
-  protected abstract deduceClassTemplate(template: LibraryTemplate, args: Expr[], row: number, isList: boolean): Type;
 
   /** What `std::name` denotes when the library defines it in C++ source, which is compiled on its first use. */
   protected librarySourceEntity(_name: string): Entity | undefined {
@@ -940,8 +915,6 @@ export abstract class CompilerBase {
         return entity.type;
       }
       case 'template': {
-        const deduced = this.deducedClass;
-        if (deduced && deduced.node.start === node.start && deduced.node.end === node.end) return deduced.type;
         return this.error(node.row, `${entity.template.name} には <...> でテンプレート引数を書いてください。`);
       }
       default: {
