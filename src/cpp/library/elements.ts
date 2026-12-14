@@ -530,6 +530,8 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
     if (cls.base) moveValue(frame, classType(cls.base), to, from);
     for (const field of cls.ownFields)
       to.values[field.index] = moveField(frame, field.type, to.values[field.index], from.values[field.index]);
+    // As the implicit copy assignment does, a union takes over the member its source last wrote.
+    if (cls.isUnion) to.activeMember = from.activeMember;
   } else return cls.operations?.assign(frame, target, source) ?? target;
   return target;
 }

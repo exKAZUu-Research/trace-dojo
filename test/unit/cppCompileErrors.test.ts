@@ -2873,3 +2873,22 @@ int main() {
 }`;
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '37a\n' });
 });
+
+test('moves the member a union last wrote along with its value', () => {
+  const program = `#include <iostream>
+#include <utility>
+#include <vector>
+union U { int n; float f; };
+struct S { int tag; U u; };
+U make() { U u; u.n = 1; return u; }
+S makeS() { S s; s.tag = 0; s.u.n = 4; return s; }
+int main() {
+  U w; w.f = 2; w = make(); std::cout << w.n;
+  w.f = 2; w = U{5}; std::cout << w.n;
+  U v; v.n = 3; w.f = 2; w = std::move(v); std::cout << w.n;
+  S s; s.u.f = 1; s = makeS(); std::cout << s.u.n;
+  std::vector<U> us(3); us[0].f = 1; us[1].n = 6; us[2].n = 7;
+  us.erase(us.begin()); std::cout << us[0].n << us[1].n << '\\n';
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '153467\n' });
+});
