@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
@@ -7,17 +8,7 @@ import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefe
 import { ProblemPreparation } from '@/components/problem/ProblemPreparation';
 import { RegularProblemBody } from '@/components/problem/RegularProblemBody';
 import { StepModeButton } from '@/components/problem/StepModeButton';
-import {
-  Alert,
-  AlertIcon,
-  Button,
-  Heading,
-  HStack,
-  Link,
-  Spacer,
-  Text,
-  VStack,
-} from '@/infrastructures/useClient/chakra';
+import { Heading, HStack, Link, Text, VStack } from '@/infrastructures/useClient/chakra';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
 import type { ProblemType } from '@/types';
 
@@ -38,6 +29,7 @@ interface Progress {
 }
 
 export const PublicProblemPageOnClient: React.FC<Props> = ({ courseName, lectureNumber, title, programTemplate }) => {
+  const router = useRouter();
   const [seed] = useState(() => crypto.randomUUID());
   const instantiation = useInstantiatedProblem('python', { programTemplate, seed });
   const [progress, updateProgress] = useImmer<Progress>({
@@ -80,20 +72,8 @@ export const PublicProblemPageOnClient: React.FC<Props> = ({ courseName, lecture
         </HStack>
       </VStack>
 
-      {progress.isCompleted && (
-        <Alert rounded="md" status="success">
-          <AlertIcon />
-          この問題は完了です。
-          <Spacer />
-          <Button as={NextLinkWithoutPrefetch} colorScheme="brand" href={LIST_PATH}>
-            公開問題の一覧に戻る
-          </Button>
-        </Alert>
-      )}
-
       {instantiation.status === 'ready' ? (
         <RegularProblemBody
-          completionGuide="公開問題の一覧に戻って、次の問題に挑戦してください。"
           countIncorrectSubmissions={() => progress.incorrectCount}
           isCompleted={progress.isCompleted}
           moveToStep={moveToStep}
@@ -107,6 +87,9 @@ export const PublicProblemPageOnClient: React.FC<Props> = ({ courseName, lecture
             });
           }}
           traceItemIndex={progress.traceItemIndex}
+          onCompletionClosed={() => {
+            router.push(LIST_PATH);
+          }}
         />
       ) : (
         <ProblemPreparation failed={instantiation.status === 'failed'} />

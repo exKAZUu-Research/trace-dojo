@@ -31,7 +31,6 @@ export const ProblemBody: React.FC<Props> = (props) => {
   return (
     <RegularProblemBody
       adminPreviousIndex={isAdmin}
-      completionGuide="問題一覧ページに戻りますので、次の問題に挑戦してください。"
       countIncorrectSubmissions={async () => {
         const response = await fetchIncorrectSubmissionsCount();
         return response.data ?? 0;

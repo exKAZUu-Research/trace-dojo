@@ -22,15 +22,15 @@ interface Props {
   traceItemIndex: number;
   adminPreviousIndex?: boolean;
   isCompleted?: boolean;
-  /** What the learner is told to do after solving the problem. */
-  completionGuide: string;
   /** Counts the incorrect submissions before the current one. */
   countIncorrectSubmissions: () => number | Promise<number>;
   recordSubmission: (isCorrect: boolean, isCompleted: boolean) => void | Promise<void>;
   moveToStep: (traceItemIndex: number) => void | Promise<void>;
-  /** Called when the learner closes the dialog that tells the problem is solved. */
-  onCompletionClosed?: () => void;
+  /** Called when the learner closes the dialog that tells the problem is solved; it must open the problem list. */
+  onCompletionClosed: () => void;
 }
+
+const COMPLETION_GUIDE = '問題一覧ページに戻りますので、次の問題に挑戦してください。';
 
 // code-gauge-allow functionCognitiveComplexity -- Each mode's submission reads top to bottom; splitting it further would only pass the same props around.
 // code-gauge-allow functionNcss -- Each mode's submission reads top to bottom; splitting it further would only pass the same props around.
@@ -42,7 +42,6 @@ export const RegularProblemBody: React.FC<Props> = ({
   traceItemIndex,
   adminPreviousIndex,
   isCompleted: isAlreadyCompleted = false,
-  completionGuide,
   countIncorrectSubmissions,
   recordSubmission,
   moveToStep,
@@ -73,7 +72,7 @@ export const RegularProblemBody: React.FC<Props> = ({
   const submitExecutionResult = async ({ status, incorrectLocations }: RegularGradingResult): Promise<void> => {
     if (status === 'correct') {
       await recordSubmission(true, true);
-      openAlertDialog('正解', `一発正解です！この問題は完了です。${completionGuide}`, onCompletionClosed);
+      openAlertDialog('正解', `一発正解です！この問題は完了です。${COMPLETION_GUIDE}`, onCompletionClosed);
       return;
     }
 
@@ -105,7 +104,7 @@ export const RegularProblemBody: React.FC<Props> = ({
       );
       setViewingTraceItemIndex(previousTraceItemIndex);
     } else if (isLastStep) {
-      openAlertDialog('正解', `正解です。この問題は完了です。${completionGuide}`, onCompletionClosed);
+      openAlertDialog('正解', `正解です。この問題は完了です。${COMPLETION_GUIDE}`, onCompletionClosed);
     } else {
       await moveToStep(currentTraceItemIndex + 1);
       openAlertDialog('正解', '正解です。次のステップに進みます。');
