@@ -38,7 +38,6 @@ function collectCandidates(source: string, rules: readonly GenerationRule[], bla
       candidates.push(...operators(root, 'binary_expression', ['+', '-', '*', '/', '%']));
     if (selectors.has('assignmentOperator'))
       candidates.push(...operators(root, 'augmented_assignment_expression', ['+=', '-=', '*=', '/=', '%=']));
-    if (selectors.has('variableReference')) candidates.push(...copies(root));
     candidates.push(...conditionCandidates(root, selectors), ...loopCandidates(root, selectors));
     const declarations = rules.filter((rule) => rule.selector === 'declarationKeyword');
     if (declarations.length > 0) {
@@ -107,18 +106,4 @@ function operators(root: Node, type: string, replacements: string[]): Candidate[
     if (!operator || !replacements.includes(operator.text)) return [];
     return [{ start: operator.startIndex, end: operator.endIndex, replacements }];
   });
-}
-
-function copies(root: Node): Candidate[] {
-  const candidates: Candidate[] = [];
-  const names = new Set<string>();
-  for (const node of root.descendantsOfType(['variable_declarator', 'assignment_expression'])) {
-    const declaration = node.type === 'variable_declarator';
-    const value = node.childForFieldName(declaration ? 'value' : 'right');
-    if (value?.type === 'identifier')
-      candidates.push({ start: value.startIndex, end: value.endIndex, replacements: [...names] });
-    const name = node.childForFieldName('name');
-    if (name?.type === 'identifier' && (value?.type === 'number' || value?.type === 'identifier')) names.add(name.text);
-  }
-  return candidates;
 }

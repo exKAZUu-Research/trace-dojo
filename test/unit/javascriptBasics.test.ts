@@ -15,7 +15,17 @@ import { getCourseLanguage, getLecture, getMainEntry } from '../../src/problems/
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const courseId = 'javascriptBasics';
-const chapters = ['movement', 'variables', 'branches', 'loops', 'functions', 'arrays', 'collections', 'objects'];
+const chapters = [
+  'movement',
+  'variables',
+  'dataTypes',
+  'branches',
+  'loops',
+  'functions',
+  'arrays',
+  'collections',
+  'objects',
+];
 const formats = ['regular', 'fillInBlank', 'bugFix'] as const;
 const seed = 'catalog-coverage';
 
@@ -69,6 +79,27 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
     }
   }
   if (lectureId === 'loops') expect(solvedWithEquality.length, solvedWithEquality.join(', ')).toBeLessThanOrEqual(1);
+});
+
+test('fractional values appear in the trace and affect an integer turtle coordinate', async () => {
+  const program = chapterProgram('dataTypes', 2);
+  const model = await trace(program);
+  const changed = await trace(program.replace('5 / 2', '3 / 2'));
+  expect(changed.uncaughtException).toBeUndefined();
+  expect(model.traceItems.some(({ vars }) => Object.values(vars).includes(2.5))).toBe(true);
+  expect(changed.traceItems.some(({ vars }) => Object.values(vars).includes(1.5))).toBe(true);
+  expect(changed.finalTurtles).not.toEqual(model.finalTurtles);
+});
+
+test('addition and concatenation both affect the turtle in the same exercise', async () => {
+  const program = chapterProgram('dataTypes', 5);
+  const model = await trace(program);
+  const changed = await trace(program.replace('1 + 2', '1 + 3').replace("'1' + '2'", "'1' + '23'"));
+  expect(changed.uncaughtException).toBeUndefined();
+  expect(Object.values(model.finalVars)).toContain('12');
+  expect(Object.values(changed.finalVars)).toContain('123');
+  expect(model.finalTurtles).toMatchObject([{ x: 3, y: 2 }]);
+  expect(changed.finalTurtles).toMatchObject([{ x: 4, y: 3 }]);
 });
 
 test('the second branch exercise stores a comparison that controls movement', async () => {

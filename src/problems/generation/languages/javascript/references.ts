@@ -2,14 +2,23 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { Candidate, Selector } from '../../types';
 import { collectionCandidates } from './collections';
+import { stringConstants, variableCandidates } from './variables';
 
 export function referenceCandidates(root: Node, selectors: ReadonlySet<Selector>): Candidate[] {
-  if (!selectors.has('call') && !selectors.has('literal') && !selectors.has('member') && !selectors.has('assignment'))
+  if (
+    !selectors.has('variableReference') &&
+    !selectors.has('call') &&
+    !selectors.has('literal') &&
+    !selectors.has('member') &&
+    !selectors.has('assignment')
+  )
     return [];
+  const constants = topLevelConstants(root);
+  const strings = stringConstants(constants);
+  const candidates = selectors.has('variableReference') ? variableCandidates(root, strings) : [];
   const objects = new Map<string, string[]>();
   const collections = new Map<string, 'Map' | 'Set'>();
-  const candidates: Candidate[] = [];
-  for (const [name, value] of topLevelConstants(root)) {
+  for (const [name, value] of constants) {
     const ctor = value.childForFieldName('constructor')?.text;
     if ((ctor === 'Map' || ctor === 'Set') && value.childForFieldName('arguments')?.namedChildCount === 0) {
       collections.set(name, ctor);
@@ -19,9 +28,9 @@ export function referenceCandidates(root: Node, selectors: ReadonlySet<Selector>
     if (names) objects.set(name, names);
     else if (selectors.has('assignment')) candidates.push(...copyCandidates(value, objects));
   }
-  if (objects.size === 0 && collections.size === 0) return candidates;
+  if (objects.size === 0 && collections.size === 0 && strings.size === 0) return candidates;
   const members = root.descendantsOfType('member_expression').filter(visibleReceiver);
-  if (selectors.has('member')) candidates.push(...members.flatMap((member) => fields(member, objects)));
+  if (selectors.has('member')) candidates.push(...members.flatMap((member) => fields(member, objects, strings)));
   for (const [name, kind] of collections) {
     const uses = members.filter((member) => member.childForFieldName('object')?.text === name);
     candidates.push(...collectionCandidates(kind, uses, selectors));
@@ -85,10 +94,12 @@ function declares(node: Node | null | undefined, name: string): boolean {
   );
 }
 
-function fields(member: Node, objects: ReadonlyMap<string, string[]>): Candidate[] {
+function fields(member: Node, objects: ReadonlyMap<string, string[]>, strings: ReadonlyMap<string, Node>): Candidate[] {
   const receiver = member.childForFieldName('object');
   const property = member.childForFieldName('property');
   if (!receiver || !property) return [];
+  if (strings.has(receiver.text) && property.text === 'length')
+    return [{ start: property.startIndex, end: property.endIndex, replacements: [] }];
   const names = objects.get(receiver.text);
   if (!names?.includes(property.text)) return [];
   return [{ start: property.startIndex, end: property.endIndex, replacements: names }];
