@@ -99,9 +99,17 @@ test('concurrent opens share a session; retries and other learners keep independ
   expect(generatedProblemSchema.parse(JSON.parse(resumed.initialProblemSession.generatedProblem!))).toEqual(snapshot);
   expect(history(repair)?.completedAt).toBeNull();
   expect(history(repair)).toMatchObject({ submissions: [{ code: snapshot.displayProgram, isCorrect: false }] });
+  const activity = { id: simultaneous.initialProblemSession.id, incrementalElapsedMilliseconds: 321 };
+  await caller.updateProblemSession(activity);
   await report(resumed, 'bugFix', regular.mainEntry.program, true);
   const completed = history(repair);
   expect(completed?.completedAt).toBeInstanceOf(Date);
+  expect(completed?.elapsedMilliseconds).toBe(321);
+  await caller.updateProblemSession(activity);
+  await expect(report(simultaneous, 'bugFix', regular.mainEntry.program, true)).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
+  expect(history(repair)).toEqual(completed);
   expect(completed?.submissions.map(({ isCorrect }) => isCorrect)).toEqual([false, true]);
   expect(history(blank)?.completedAt).toBeNull();
   expect(history(regular)?.completedAt).toBeNull();
@@ -236,6 +244,7 @@ test('code reports cannot complete regular entries, and legitimate trace mode ch
   await caller.updateProblemSession({ id: page.initialProblemSession.id, problemType: 'step', traceItemIndex: 1 });
   await expect(traceCompletion(page)).rejects.toMatchObject({ code: 'CONFLICT' });
   await traceCompletion(page, 'step');
+  await expect(traceCompletion(page, 'step')).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(history(page)?.completedAt).toBeInstanceOf(Date);
 });
 
