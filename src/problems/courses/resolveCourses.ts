@@ -83,8 +83,6 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
         (lecture[mode]?.[format] ?? []).map((key) => {
           const source = lookup(key);
           if (format !== 'regular') generationRulesFor(source, format, lecture.id);
-          if (format === 'regular' && extractBlanks(source.program).answers.length > 0)
-            throw new Error(`Regular ${mode} definition contains blanks: ${source.sourceId}`);
           ids.add(source.sourceId);
           return source.sourceId;
         });
@@ -117,6 +115,7 @@ function indexCourses(courses: readonly CourseManifest[]): Pick<Catalog, 'course
       for (const [key, problem] of Object.entries(lecture.problems)) {
         const sourceId = course.problemIdPrefix + key;
         if (sourcesById.has(sourceId)) throw new Error(`Duplicate source ID: ${sourceId}`);
+        if (extractBlanks(problem.program).answers.length > 0) throw new Error(`Source contains blanks: ${sourceId}`);
         sourcesById.set(sourceId, { ...problem, sourceId, courseId: course.id, lectureIndex });
       }
     }

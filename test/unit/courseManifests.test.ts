@@ -108,7 +108,7 @@ test('a key must resolve in its own lecture', async () => {
   }
 });
 
-test.each(['practice', 'challenge'])('regular %s must be traceable', async (mode) => {
+test('catalog sources must contain complete programs before publication', async () => {
   await expect(
     loadCourse({
       ...course,
@@ -117,7 +117,7 @@ test.each(['practice', 'challenge'])('regular %s must be traceable', async (mode
           ...lines,
           practice: {},
           challenge: {},
-          [mode]: { regular: ['first-step'] },
+          main: [bugFix('first-step')],
           problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program: 'int x = @[1]@;' } },
         },
       ],
