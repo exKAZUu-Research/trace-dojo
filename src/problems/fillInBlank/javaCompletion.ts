@@ -122,7 +122,9 @@ function insertTurtleCall(view: EditorView, completion: Completion, from: number
   const changes = state.changeByRange((range) => {
     const start = range.from - prefix.length;
     if (start < 0 || state.sliceDoc(start, range.from) !== prefix) return { range };
-    const end = range.to + identifier.exec(state.sliceDoc(range.to))![0].length;
+    const rest = state.sliceDoc(start);
+    const name = /^【[1-9]\d*】/.exec(rest)?.[0] ?? identifier.exec(rest)![0];
+    const end = start + name.length;
     const next = maskJavaNonCode(state.sliceDoc(end)).trimStart()[0];
     const hasSuffix = next === '(' || (completion.type === 'class' && next === '[');
     const insert = completion.label + (hasSuffix ? '' : '()');
