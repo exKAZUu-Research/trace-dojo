@@ -42,5 +42,5 @@
     "src/**/*",
     "test/**/*"
   ],
-  "exclude": ["node_modules", "test/fixtures/oss"]
+  "exclude": ["node_modules"]
 }
