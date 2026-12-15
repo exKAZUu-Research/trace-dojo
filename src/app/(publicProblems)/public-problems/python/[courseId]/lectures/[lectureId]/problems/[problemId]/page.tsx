@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { openProblemSession } from '@/app/utils/problemSessions';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
+import { type PublicLectureLocation, pythonSessionCourseId } from '@/problems/publicProblemPaths';
 import type { PublicProblem } from '@/problems/publicProblems';
 
 import {
@@ -29,30 +31,29 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: findProblem(await params).problem.title };
 }
 
-const PublicProblemPage: MyAuthorizedNextPageOrLayout<Params> = ({ params }) => {
-  const { course, lectureIndex, problem } = findProblem(params);
+const PublicProblemPage: MyAuthorizedNextPageOrLayout<Params> = async ({ params, session }) => {
+  const { location, problem } = findProblem(params);
+  const problemSession = await openProblemSession({
+    userId: session.superTokensUserId,
+    courseId: pythonSessionCourseId(location.courseId),
+    lectureId: location.lectureId,
+    problemId: problem.id,
+  });
   return (
     <PublicProblemPageOnClient
-      key={problem.id}
-      courseId={course.courseId}
-      courseName={course.name}
-      lectureId={params.lectureId}
-      lectureIndex={lectureIndex}
-      problemId={problem.id}
+      key={problemSession.id}
+      initialProblemSession={problemSession}
+      location={location}
       programTemplate={problem.programTemplate}
       title={problem.title}
     />
   );
 };
 
-function findProblem(params: Params): {
-  course: { courseId: string; name: string };
-  lectureIndex: number;
-  problem: PublicProblem;
-} {
-  const { course, lecture } = findPublicLectureOrNotFound(params);
+function findProblem(params: Params): { location: PublicLectureLocation; problem: PublicProblem } {
+  const { lecture, location } = findPublicLectureOrNotFound(params);
   const problem = lecture.regularProblems.find(({ id }) => id === params.problemId) ?? notFound();
-  return { course, lectureIndex: lecture.index, problem };
+  return { location, problem };
 }
 
 export default withAuthorizationOnServer(PublicProblemPage);

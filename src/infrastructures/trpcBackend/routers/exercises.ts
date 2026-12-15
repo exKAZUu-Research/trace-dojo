@@ -6,6 +6,7 @@ import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import { challengeBases } from '@/problems/catalog/java/definitions';
+import { pythonChallengeBases } from '@/problems/catalog/python/definitions';
 import { extractBlanks } from '@/problems/fillInBlank/blanks';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
@@ -21,6 +22,8 @@ import {
   courseIdToLectureIndexToProblemIds,
   getProblemProgram,
 } from '@/problems/problemData';
+import { courseIdOfPythonSession } from '@/problems/publicProblemPaths';
+import { findPublicLecture, type PublicLecture } from '@/problems/publicProblems';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
 
 import { type ExerciseSession, exerciseSessions, exerciseSubmissions } from '../../../../db/schema';
@@ -300,12 +303,20 @@ const serialize = async <T>(key: string, action: () => T | Promise<T>): Promise<
     if (queues.get(key) === queued) queues.delete(key);
   }
 };
-const checkedLecture = (courseId: string, lectureId: string): void => {
-  if (
-    !Object.hasOwn(courseIdToLectureIds, courseId) ||
-    !courseIdToLectureIds[courseId as CourseId]?.includes(lectureId)
-  )
-    throw new TRPCError({ code: 'NOT_FOUND' });
+const checkedLecture = (courseId: string, lectureId: string): number => {
+  const lectureIndex = findPythonLecture(courseId, lectureId)?.index ?? javaLectureIndex(courseId, lectureId);
+  if (lectureIndex === undefined) throw new TRPCError({ code: 'NOT_FOUND' });
+  return lectureIndex;
+};
+const javaLectureIndex = (courseId: string, lectureId: string): number | undefined => {
+  const lectureIndex = Object.hasOwn(courseIdToLectureIds, courseId)
+    ? courseIdToLectureIds[courseId as CourseId].indexOf(lectureId)
+    : -1;
+  return lectureIndex === -1 ? undefined : lectureIndex;
+};
+const findPythonLecture = (courseId: string, lectureId: string): PublicLecture | undefined => {
+  const pythonCourseId = courseIdOfPythonSession(courseId);
+  return pythonCourseId === undefined ? undefined : findPublicLecture(pythonCourseId, lectureId)?.lecture;
 };
 const periodStart = (at = new Date()): Date | undefined => getLearningPeriodFilter(at).createdAt?.gte;
 const validateRegularState = (session: ExerciseSession): void => {
@@ -350,6 +361,8 @@ const ownedSession = (
 };
 const candidatesFor = (courseId: string, lectureId: string, format: ProblemFormat, mode: LearningMode): string[] => {
   if (mode === 'practice') return getPracticeProblemIds(courseId, lectureId);
+  const pythonLecture = findPythonLecture(courseId, lectureId);
+  if (pythonLecture) return pythonLecture.challengeProblems.map(({ id }) => id);
   const lectureIndex = courseIdToLectureIds[courseId as CourseId].indexOf(lectureId);
   if (format === 'regular' && (courseId === 'tuBeginner1' || courseId === 'tuBeginner2'))
     return challengeBases
@@ -422,7 +435,7 @@ const createFromCandidates = (
       ticket,
       predecessor,
       courseId,
-      lectureIndex: courseIdToLectureIds[courseId as CourseId].indexOf(lectureId),
+      lectureIndex: checkedLecture(courseId, lectureId),
       format,
     };
   }
@@ -461,7 +474,9 @@ const regularProgramTemplate = (problemId: string, mode: LearningMode): string =
       ? Object.hasOwn(practiceIdToDefinition, problemId)
         ? practiceIdToDefinition[problemId].program
         : undefined
-      : (challengeBases.find(({ id }) => id === problemId)?.java ?? getProblemProgram(problemId));
+      : (challengeBases.find(({ id }) => id === problemId)?.java ??
+        pythonChallengeBases.find(({ id }) => id === problemId)?.python ??
+        getProblemProgram(problemId));
   if (!template || extractBlanks(template).answers.length > 0)
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `Invalid regular problem: ${problemId}` });
   return template;

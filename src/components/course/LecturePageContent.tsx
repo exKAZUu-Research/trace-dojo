@@ -36,6 +36,26 @@ export interface LectureProblemRow {
   firstCompletedAt?: Date;
 }
 
+/** The rows of a lecture's problems, from the learner's problem sessions of the lecture, oldest first. */
+export function lectureProblemRows(
+  problems: readonly { id: string; name: string; href: string }[],
+  sessions: readonly { problemId: string; completedAt: Date | null; submissions: { isCorrect: boolean }[] }[]
+): LectureProblemRow[] {
+  return problems.map(({ id, name, href }) => {
+    const problemSessions = sessions.filter((session) => session.problemId === id);
+    const firstSession = problemSessions[0];
+    return {
+      id,
+      name,
+      href,
+      isCompleted: problemSessions.some((session) => session.completedAt),
+      isSuspended: problemSessions.some((session) => !session.completedAt),
+      firstIncorrectCount: firstSession?.submissions.filter((submission) => !submission.isCorrect).length ?? 0,
+      firstCompletedAt: firstSession?.completedAt ?? undefined,
+    };
+  });
+}
+
 interface Props {
   courseName: string;
   courseHref: string;

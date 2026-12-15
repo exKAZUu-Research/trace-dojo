@@ -1,9 +1,8 @@
 import { notFound } from 'next/navigation';
 
+import { findCourseProblemSessions } from '@/app/utils/problemSessions';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
-import { db } from '@/infrastructures/database';
-import { logger } from '@/infrastructures/pino';
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import type { CourseId } from '@/problems/problemData';
 import { courseIdToLectureIds } from '@/problems/problemData';
@@ -14,12 +13,10 @@ const CoursePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId }> = async (
   if (!(params.courseId in courseIdToLectureIds)) notFound();
 
   const periodFilter = getLearningPeriodFilter();
-  const currentUserProblemSessions = await db.query.problemSessions.findMany({
-    orderBy: { completedAt: 'desc' },
-    columns: { problemId: true, completedAt: true },
-    where: { ...periodFilter, userId: session.superTokensUserId, courseId: params.courseId },
+  const currentUserProblemSessions = await findCourseProblemSessions({
+    userId: session.superTokensUserId,
+    courseId: params.courseId,
   });
-  logger.trace('currentUserProblemSessions: %o', currentUserProblemSessions);
 
   return (
     <CoursePageOnClient

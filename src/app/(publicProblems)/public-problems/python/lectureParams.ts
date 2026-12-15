@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 
+import type { PublicLectureLocation } from '@/problems/publicProblemPaths';
 import { findPublicLecture, type PublicCourse, publicCourses, type PublicLecture } from '@/problems/publicProblems';
 
 export interface PublicLectureParams {
@@ -15,6 +16,17 @@ export function publicLectureParams(): PublicLectureParams[] {
 export function findPublicLectureOrNotFound({ courseId, lectureId }: PublicLectureParams): {
   course: PublicCourse;
   lecture: PublicLecture;
+  location: PublicLectureLocation;
 } {
-  return findPublicLecture(courseId, lectureId) ?? notFound();
+  const { course, lecture } = findPublicLecture(courseId, lectureId) ?? notFound();
+  return {
+    course,
+    lecture,
+    location: {
+      courseId: course.courseId,
+      courseName: course.name,
+      lectureId: lecture.id,
+      lectureIndex: lecture.index,
+    },
+  };
 }

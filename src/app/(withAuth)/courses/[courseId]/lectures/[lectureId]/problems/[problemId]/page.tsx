@@ -1,14 +1,11 @@
 import { notFound } from 'next/navigation';
 
+import { openProblemSession } from '@/app/utils/problemSessions';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
-import { db } from '@/infrastructures/database';
-import { logger } from '@/infrastructures/pino';
-import { getLearningPeriodFilter } from '@/learningPeriod';
 import { courseIdToLectureIds, courseIdToLectureIndexToProblemIds, getProblemProgram } from '@/problems/problemData';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 
-import { problemSessions } from '../../../../../../../../../db/schema';
 import { ProblemPageOnClient } from './pageOnClient';
 
 const ProblemPage: MyAuthorizedNextPageOrLayout<{
@@ -30,30 +27,12 @@ const ProblemPage: MyAuthorizedNextPageOrLayout<{
   )
     notFound();
   const programTemplate = getProblemProgram(params.problemId) ?? notFound();
-  let incompleteProblemSession = await db.query.problemSessions.findFirst({
-    where: {
-      ...getLearningPeriodFilter(),
-      userId: session.superTokensUserId,
-      courseId: params.courseId,
-      lectureId: params.lectureId,
-      problemId: params.problemId,
-      completedAt: { isNull: true },
-    },
+  const incompleteProblemSession = await openProblemSession({
+    userId: session.superTokensUserId,
+    courseId: params.courseId,
+    lectureId: params.lectureId,
+    problemId: params.problemId,
   });
-  incompleteProblemSession ??= db
-    .insert(problemSessions)
-    .values({
-      userId: session.superTokensUserId,
-      courseId: params.courseId,
-      lectureId: params.lectureId,
-      problemId: params.problemId,
-      problemVariablesSeed: Date.now().toString(),
-      problemType: 'executionResult',
-      traceItemIndex: 0,
-    })
-    .returning()
-    .get()!;
-  logger.debug('incompleteProblemSession: %o', incompleteProblemSession);
 
   return (
     <ProblemPageOnClient

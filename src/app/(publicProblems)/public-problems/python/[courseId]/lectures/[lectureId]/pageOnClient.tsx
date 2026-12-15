@@ -1,26 +1,21 @@
 'use client';
 
+import type { LectureProblemSession } from '@/app/utils/problemSessions';
 import { ChallengeModeButton } from '@/components/challenge/ChallengeModeButton';
-import { LecturePageContent } from '@/components/course/LecturePageContent';
-import { publicCoursePath, publicLecturePath } from '@/problems/publicProblemPaths';
-import { usePublicProgress } from '@/problems/publicProgress';
+import { LecturePageContent, lectureProblemRows } from '@/components/course/LecturePageContent';
+import { publicCoursePath, type PublicLectureLocation, publicLecturePath } from '@/problems/publicProblemPaths';
 
 interface Props {
-  courseId: string;
-  courseName: string;
-  lectureId: string;
-  lectureIndex: number;
+  location: PublicLectureLocation;
   problems: { id: string; title: string }[];
+  problemSessions: LectureProblemSession[];
 }
 
 export const PublicLecturePageOnClient: React.FC<Props> = ({
-  courseId,
-  courseName,
-  lectureId,
-  lectureIndex,
+  location: { courseId, courseName, lectureId, lectureIndex },
   problems,
+  problemSessions,
 }) => {
-  const progress = usePublicProgress();
   const lecturePath = publicLecturePath(courseId, lectureId);
   return (
     <LecturePageContent
@@ -28,19 +23,10 @@ export const PublicLecturePageOnClient: React.FC<Props> = ({
       courseName={courseName}
       footer={<ChallengeModeButton challengePath={`${lecturePath}/challenge`} />}
       lectureIndex={lectureIndex}
-      problems={problems.map(({ id, title }) => {
-        const attempts = progress.problems[id] ?? [];
-        const firstCompletedAt = attempts[0]?.completedAt;
-        return {
-          id,
-          name: title,
-          href: `${lecturePath}/problems/${id}`,
-          isCompleted: attempts.some((attempt) => attempt.completedAt),
-          isSuspended: attempts.some((attempt) => !attempt.completedAt),
-          firstIncorrectCount: attempts[0]?.incorrectCount ?? 0,
-          firstCompletedAt: firstCompletedAt ? new Date(firstCompletedAt) : undefined,
-        };
-      })}
+      problems={lectureProblemRows(
+        problems.map(({ id, title }) => ({ id, name: title, href: `${lecturePath}/problems/${id}` })),
+        problemSessions
+      )}
       relearningLabel="二回目以降の学習中"
     />
   );

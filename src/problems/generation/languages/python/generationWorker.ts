@@ -1,14 +1,14 @@
-import type { PythonGenerationRequest } from './instantiate';
+import type { GenerationOffer } from '../../offer';
 
-// Register before loading the grammar: the caller can post its request while WASM is still initializing.
-globalThis.addEventListener('message', (event: MessageEvent<PythonGenerationRequest>) => {
+// Register before loading the grammar: the caller can post its offer while WASM is still initializing.
+globalThis.addEventListener('message', (event: MessageEvent<GenerationOffer>) => {
   void generate(event.data);
 });
 
-async function generate(request: PythonGenerationRequest): Promise<void> {
+async function generate(offer: GenerationOffer): Promise<void> {
   try {
-    const { generatePythonChallenge } = await import('./instantiate');
-    globalThis.postMessage({ result: generatePythonChallenge(request) });
+    const { generatePythonConfirmation } = await import('./instantiate');
+    globalThis.postMessage({ result: generatePythonConfirmation(offer) });
   } catch (error) {
     globalThis.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }

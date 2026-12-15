@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 
+import { findLectureProblemSessions } from '@/app/utils/problemSessions';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
+import { pythonSessionCourseId } from '@/problems/publicProblemPaths';
 
 import { findPublicLectureOrNotFound, type PublicLectureParams, publicLectureParams } from '../../../lectureParams';
 import { PublicLecturePageOnClient } from './pageOnClient';
@@ -21,14 +23,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `${course.name} 第${lecture.index + 1}回` };
 }
 
-const PublicLecturePage: MyAuthorizedNextPageOrLayout<PublicLectureParams> = ({ params }) => {
-  const { course, lecture } = findPublicLectureOrNotFound(params);
+const PublicLecturePage: MyAuthorizedNextPageOrLayout<PublicLectureParams> = async ({ params, session }) => {
+  const { course, lecture, location } = findPublicLectureOrNotFound(params);
+  const problemSessions = await findLectureProblemSessions({
+    userId: session.superTokensUserId,
+    courseId: pythonSessionCourseId(course.courseId),
+    lectureId: lecture.id,
+  });
   return (
     <PublicLecturePageOnClient
-      courseId={course.courseId}
-      courseName={course.name}
-      lectureId={lecture.id}
-      lectureIndex={lecture.index}
+      location={location}
+      problemSessions={problemSessions}
       problems={lecture.regularProblems.map(({ id, title }) => ({ id, title }))}
     />
   );

@@ -28,16 +28,13 @@ const PublicChallengePage: MyAuthorizedNextPageOrLayout<PublicLectureParams, { f
   params,
   searchParams,
 }) => {
-  const { course, lecture } = findPublicLectureOrNotFound(params);
+  const { course, lecture, location } = findPublicLectureOrNotFound(params);
   return (
     <PublicChallengePageOnClient
       key={`${course.courseId}:${lecture.id}`}
-      courseId={course.courseId}
-      courseName={course.name}
       format={FORMATS.find((candidate) => candidate === searchParams.format)}
-      lectureId={lecture.id}
-      lectureIndex={lecture.index}
-      problems={lecture.challengeProblems}
+      location={location}
+      problemIdToTitle={Object.fromEntries(lecture.challengeProblems.map(({ id, title }) => [id, title]))}
     />
   );
 };

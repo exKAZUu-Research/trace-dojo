@@ -1769,3 +1769,66 @@ test('bugFix rejects wrong ownership, location, format and expired attempts with
   });
   expect(exerciseRows()).toEqual(expired);
 });
+
+test('records the Python problems and challenges of the public pages for each signed-in learner', async () => {
+  const { openProblemSession } = await import('../../src/app/utils/problemSessions');
+  const { generatePythonConfirmation } = await import('../../src/problems/generation/languages/python/instantiate');
+  const { pythonChallengeBases } = await import('../../src/problems/catalog/python/definitions');
+  const { pythonOrdinaryPrograms } = await import('../../src/problems/catalog/python/regular');
+  const python = { courseId: 'python:tuBeginner1', lectureId: '1' };
+  const lectureBases = pythonChallengeBases.filter(
+    ({ courseId, lectureIndex }) => courseId === 'tuBeginner1' && lectureIndex === 0
+  );
+
+  const problemSession = await openProblemSession({ userId: 'student', ...python, problemId: 'pythonStraight' });
+  expect(Object.hasOwn(pythonOrdinaryPrograms, problemSession.problemId)).toBe(true);
+  await serverCaller.createProblemSubmission({
+    sessionId: problemSession.id,
+    problemType: 'executionResult',
+    traceItemIndex: 0,
+    isCorrect: true,
+    incrementalElapsedMilliseconds: 0,
+    isCompleted: true,
+  });
+  expect(normalRows().sessions).toEqual([expect.objectContaining({ ...python, completedAt: expect.any(Number) })]);
+  const otherLearnerSession = await openProblemSession({ userId: 'other', ...python, problemId: 'pythonStraight' });
+  expect(otherLearnerSession.completedAt).toBeNull();
+
+  const regular = z
+    .object({ problemId: z.string(), programTemplate: z.string() })
+    .passthrough()
+    .parse(await serverCaller.startExercise({ ...python, problemFormat: 'regular', tracesInBrowser: true }));
+  expect(regular.programTemplate).toBe(lectureBases.find(({ id }) => id === regular.problemId)?.python);
+
+  const offer = z
+    .object({ status: z.literal('generate') })
+    .passthrough()
+    .parse(await serverCaller.startExercise({ ...python, problemFormat: 'bugFix', generatesInBrowser: true }));
+  const confirmation = generatePythonConfirmation(offer as never);
+  if (!confirmation) throw new Error('A Python bug-fix exercise must be generated');
+  const bugFix = exerciseSchema.parse(
+    await serverCaller.startExercise({ ...python, problemFormat: 'bugFix', generatesInBrowser: true, confirmation })
+  );
+  expect(bugFix.displayProgram).toBe(confirmation.snapshot.displayProgram);
+  await serverCaller.submitExercise({
+    ...python,
+    problemFormat: 'bugFix',
+    sessionId: bugFix.sessionId,
+    code: bugFix.displayProgram,
+    status: 'correct',
+  });
+  expect(
+    exerciseSchema.parse(
+      await serverCaller.startExercise({ ...python, problemFormat: 'bugFix', generatesInBrowser: true })
+    ).completed
+  ).toBe(true);
+
+  await expect(
+    serverCaller.startExercise({
+      courseId: 'python:tuBeginner1',
+      lectureId: '9',
+      problemFormat: 'regular',
+      tracesInBrowser: true,
+    })
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});

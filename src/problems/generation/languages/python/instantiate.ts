@@ -1,8 +1,8 @@
-import { Random } from '../../../../app/utils/random';
 import { pythonChallengeBases } from '../../../catalog/python/definitions';
 import { selectorsFor } from '../../../courses/generationPolicies';
+import { drawConfirmation } from '../../drawConfirmation';
+import type { Confirmation, GenerationOffer } from '../../offer';
 import { fillPlaceholders } from '../../placeholders';
-import { type GeneratedProblemSnapshot, snapshotOf } from '../../snapshot';
 import type { ChallengeFormat } from '../../types';
 import { generatePythonExercise } from './generate';
 
@@ -22,22 +22,7 @@ export function instantiatePythonChallenge(
   });
 }
 
-export interface PythonGenerationRequest {
-  problemIds: string[];
-  seed: string;
-  format: ChallengeFormat;
-}
-
-/** The first of the shuffled problems that yields an exercise, as the course pages' challenge generation chooses. */
-export function generatePythonChallenge({
-  problemIds,
-  seed,
-  format,
-}: PythonGenerationRequest): { problemId: string; snapshot: GeneratedProblemSnapshot } | undefined {
-  // Each draw restarts its own Random, so sharing `seed` would tie the chosen source to the range drawn from it.
-  for (const problemId of new Random(`${seed}:source`).shuffle([...problemIds])) {
-    const problem = instantiatePythonChallenge(problemId, seed, format);
-    if (problem) return { problemId, snapshot: snapshotOf(problem) };
-  }
-  return;
+/** Generates the offered challenge in Python, from the base problems the offer lists. */
+export function generatePythonConfirmation(offer: GenerationOffer): Confirmation | undefined {
+  return drawConfirmation(offer, (problemId) => instantiatePythonChallenge(problemId, offer.seed, offer.format));
 }

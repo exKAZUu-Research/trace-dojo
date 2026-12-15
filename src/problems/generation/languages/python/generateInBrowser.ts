@@ -1,12 +1,9 @@
 import { runGenerationWorker } from '../../generateInBrowser';
-import type { GeneratedProblemSnapshot } from '../../snapshot';
-import type { PythonGenerationRequest } from './instantiate';
+import type { Confirmation, GenerationOffer } from '../../offer';
 
-export async function generatePythonInBrowser(
-  request: PythonGenerationRequest
-): Promise<{ problemId: string; snapshot: GeneratedProblemSnapshot } | undefined> {
+export async function generatePythonInBrowser(offer: GenerationOffer): Promise<Confirmation | undefined> {
   return await runGenerationWorker(
     new Worker(new URL('generationWorker.ts', import.meta.url), { type: 'module' }),
-    request
+    offer
   );
 }

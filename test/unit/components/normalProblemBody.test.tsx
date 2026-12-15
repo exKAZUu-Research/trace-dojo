@@ -20,7 +20,7 @@ vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   },
 }));
 
-import { ProblemBody } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/ProblmBody';
+import { ProblemSessionBody } from '../../../src/components/problem/ProblemSessionBody';
 import { instantiateProblem } from '../../helpers/nodeProblems';
 
 test.each(['executionResult', 'step'] as const)(
@@ -30,7 +30,9 @@ test.each(['executionResult', 'step'] as const)(
     const problem = await instantiateProblem('test3', 'normal-component');
     const { container } = render(
       <ChakraProvider>
-        <ProblemBody
+        <ProblemSessionBody
+          lectureHref="/courses/test/lectures/test"
+          programmingLanguageId="java"
           problem={problem}
           problemSession={{ id: 7, problemType, traceItemIndex: problemType === 'step' ? 1 : 0 } as never}
           createSubmissionUpdatingProblemSession={vi.fn()}
@@ -54,7 +56,9 @@ test('keeps the normal three-wrong automatic fallback through the real editor', 
   const user = userEvent.setup();
   render(
     <ChakraProvider>
-      <ProblemBody
+      <ProblemSessionBody
+        lectureHref="/courses/test/lectures/test"
+        programmingLanguageId="java"
         problem={problem}
         problemSession={
           {
@@ -94,7 +98,9 @@ test.each([
     const user = userEvent.setup();
     render(
       <ChakraProvider>
-        <ProblemBody
+        <ProblemSessionBody
+          lectureHref="/courses/test/lectures/test"
+          programmingLanguageId="java"
           problem={problem}
           problemSession={{ id: 2, problemType: 'step', traceItemIndex } as never}
           createSubmissionUpdatingProblemSession={createSubmission}
@@ -118,7 +124,9 @@ test('renders the normal step instruction with concrete current and previous lin
   const problem = await instantiateProblem('test3', 'normal-component');
   render(
     <ChakraProvider>
-      <ProblemBody
+      <ProblemSessionBody
+        lectureHref="/courses/test/lectures/test"
+        programmingLanguageId="java"
         problem={problem}
         problemSession={{ id: 3, problemType: 'step', traceItemIndex: 2 } as never}
         createSubmissionUpdatingProblemSession={vi.fn()}
@@ -141,7 +149,9 @@ test.each([
     const problem = await instantiateProblem('test3', 'normal-component');
     render(
       <ChakraProvider>
-        <ProblemBody
+        <ProblemSessionBody
+          lectureHref="/courses/test/lectures/test"
+          programmingLanguageId="java"
           problem={problem}
           problemSession={{ id: 5, problemType: 'step', traceItemIndex } as never}
           createSubmissionUpdatingProblemSession={vi.fn()}
@@ -163,7 +173,9 @@ test('resets the close guard so Escape and a later close each finish one interme
   const user = userEvent.setup();
   const rendered = render(
     <ChakraProvider>
-      <ProblemBody
+      <ProblemSessionBody
+        lectureHref="/courses/test/lectures/test"
+        programmingLanguageId="java"
         problem={problem}
         problemSession={{ id: 6, problemType: 'step', traceItemIndex: 1 } as never}
         createSubmissionUpdatingProblemSession={createSubmission}
@@ -181,7 +193,9 @@ test('resets the close guard so Escape and a later close each finish one interme
 
   rendered.rerender(
     <ChakraProvider>
-      <ProblemBody
+      <ProblemSessionBody
+        lectureHref="/courses/test/lectures/test"
+        programmingLanguageId="java"
         problem={problem}
         problemSession={{ id: 6, problemType: 'step', traceItemIndex: 2 } as never}
         createSubmissionUpdatingProblemSession={createSubmission}
@@ -203,7 +217,9 @@ test('runs a completed normal post-alert action only once when close and Escape 
   const user = userEvent.setup();
   render(
     <ChakraProvider>
-      <ProblemBody
+      <ProblemSessionBody
+        lectureHref="/courses/test/lectures/test"
+        programmingLanguageId="java"
         problem={problem}
         problemSession={{ id: 4, problemType: 'step', traceItemIndex: 5 } as never}
         createSubmissionUpdatingProblemSession={vi.fn()}

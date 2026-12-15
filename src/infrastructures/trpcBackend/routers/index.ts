@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
+import { pythonOrdinaryPrograms } from '@/problems/catalog/python/regular';
 import { getProblemProgram } from '@/problems/problemData';
 import { isTraceProblemType } from '@/types';
 
@@ -39,7 +40,7 @@ export const backendRouter = router({
         where: { id, userId: ctx.session.superTokensUserId, ...getLearningPeriodFilter() },
       });
       if (!ownedSession) throw new TRPCError({ code: 'NOT_FOUND' });
-      if (!getProblemProgram(ownedSession.problemId) || !isTraceProblemType(ownedSession.problemType))
+      if (!isRegularProblem(ownedSession.problemId) || !isTraceProblemType(ownedSession.problemType))
         throw new TRPCError({ code: 'BAD_REQUEST' });
       const start = getLearningPeriodFilter().createdAt?.gte;
       const problemSession = db
@@ -61,8 +62,7 @@ export const backendRouter = router({
         .returning()
         .get();
       if (!problemSession) throw new TRPCError({ code: 'NOT_FOUND' });
-      revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
-      console.log(`revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');`);
+      revalidateLecturePages();
       return problemSession;
     }),
 
@@ -89,7 +89,7 @@ export const backendRouter = router({
         if (!session) throw new TRPCError({ code: 'NOT_FOUND' });
         if (session.userId !== ctx.session.superTokensUserId) throw new TRPCError({ code: 'UNAUTHORIZED' });
 
-        if (!getProblemProgram(session.problemId) || !isTraceProblemType(session.problemType))
+        if (!isRegularProblem(session.problemId) || !isTraceProblemType(session.problemType))
           throw new TRPCError({ code: 'BAD_REQUEST' });
 
         const updatedSession = tx
@@ -112,7 +112,7 @@ export const backendRouter = router({
           })
           .run();
       });
-      revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
+      revalidateLecturePages();
     }),
 
   countIncorrectSubmissions: procedure
@@ -134,5 +134,13 @@ export const backendRouter = router({
       return submissions.length;
     }),
 });
+
+const isRegularProblem = (problemId: string): boolean =>
+  getProblemProgram(problemId) !== undefined || Object.hasOwn(pythonOrdinaryPrograms, problemId);
+
+const revalidateLecturePages = (): void => {
+  revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
+  revalidatePath('/public-problems/python/[courseId]/lectures/[lectureId]', 'page');
+};
 
 export type BackendRouter = typeof backendRouter;
