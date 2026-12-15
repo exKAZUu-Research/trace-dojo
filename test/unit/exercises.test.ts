@@ -282,6 +282,19 @@ test('stores identity and seed with a durable snapshot, returning a safe DTO', a
   expect(await start()).toEqual(first);
 });
 
+test('a withdrawn challenge remains accessible only to its learner when the list becomes empty', async () => {
+  const exercise = await start();
+  offerGenerated();
+  challenge.regular = [];
+  const { default: page } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/page');
+  const open = page as unknown as (props: { params: Promise<Location> }) => Promise<ReactNode>;
+  await expect(open({ params: Promise.resolve(locationOnly()) })).resolves.toBeDefined();
+  expect(await start()).toEqual(exercise);
+  auth.userId = 'other';
+  await expect(open({ params: Promise.resolve(locationOnly()) })).rejects.toThrow('NEXT_NOT_FOUND');
+});
+
 test('uses explicit challenge membership and distinguishes empty and invalid configurations', async () => {
   const exercise = await start();
   expect(exercise.problemId).toBe('fillInBlank2');

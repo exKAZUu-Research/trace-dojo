@@ -42,6 +42,7 @@ import { ChallengeModeButton } from './ChallengeModeButton';
 import { availableFormats } from './exerciseFormats';
 
 interface Props {
+  challengeFormats?: ReturnType<typeof availableFormats>;
   learningPeriodStart?: string;
   lectureIndex: number;
   problemSessions: (Pick<ProblemSession, 'problemId' | 'completedAt'> & {
@@ -58,7 +59,7 @@ export const Lecture: React.FC<Props> = (props) => {
 
   const lectureProblemIds = courseIdToLectureIndexToProblemIds[params.courseId][props.lectureIndex];
   const practiceFormats = availableFormats(params.courseId, params.lectureId, 'practice');
-  const challengeFormats = availableFormats(params.courseId, params.lectureId, 'challenge');
+  const challengeFormats = props.challengeFormats ?? availableFormats(params.courseId, params.lectureId, 'challenge');
   const completedProblemCount = lectureProblemIds.filter((problemId) => completedProblemIdSet.has(problemId)).length;
   const isLessonCompleted = completedProblemCount >= lectureProblemIds.length;
 

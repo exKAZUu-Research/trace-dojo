@@ -366,7 +366,17 @@ interface SessionScope {
 }
 type ChallengeScope = SessionScope & { mode: LearningMode; format: ProblemFormat };
 type DisplayResult = ExerciseDisplay | RegularExerciseDisplay | GenerationOffer | { status: 'noProblems' };
-const startOrResume = (scope: ChallengeScope, confirmation?: Confirmation): DisplayResult => {
+export function hasResumableChallenge(
+  userId: string,
+  courseId: string,
+  lectureId: string,
+  format: ProblemFormat
+): boolean {
+  const { selected } = exerciseHistory({ userId, courseId, lectureId, format, mode: 'challenge' });
+  return Boolean(selected);
+}
+
+function exerciseHistory(scope: ChallengeScope): { selected?: ExerciseSession; previous?: ExerciseSession } {
   const { courseId, lectureId, format, mode } = scope;
   const start = periodStart();
   const rows = db
@@ -379,7 +389,12 @@ const startOrResume = (scope: ChallengeScope, confirmation?: Confirmation): Disp
   const resumable = endedIndex === -1 ? rows : rows.slice(0, endedIndex);
   const eligible = resumable.filter(resumableProblem(courseId, lectureId, format, mode));
   const selected = eligible.find((row) => row.completedAt === null) ?? eligible[0];
-  return selected ? toDisplay(selected, format) : createFromCandidates(scope, rows[0], confirmation);
+  return { selected, previous: rows[0] };
+}
+
+const startOrResume = (scope: ChallengeScope, confirmation?: Confirmation): DisplayResult => {
+  const { selected, previous } = exerciseHistory(scope);
+  return selected ? toDisplay(selected, scope.format) : createFromCandidates(scope, previous, confirmation);
 };
 const createFromCandidates = (
   scope: ChallengeScope,
