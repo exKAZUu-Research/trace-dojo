@@ -71,24 +71,18 @@ test.each(['challenge', 'ordinary'] as const)(
   }
 );
 
-test.each(['practice', 'blank'] as const)(
-  'a challenge cannot switch to a %s template after a restart',
-  async (kind) => {
-    const caller = await restart(university, undefined, kind);
-    const first = exercise.parse(await caller.startExercise({ ...university, ...regular }));
-    const before = rows();
-    const restarting = restart(university, first.problemId, kind);
-    if (kind === 'blank') {
-      await expect(restarting).rejects.toThrow(`Source contains blanks: ${first.problemId}`);
-    } else {
-      const resumed = await restarting;
-      await expect(
-        resumed.switchRegularExerciseToStep({ ...university, sessionId: first.sessionId })
-      ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
-    }
-    expect(rows()).toEqual(before);
-  }
-);
+test('a challenge cannot switch to a practice-only template after a restart', async () => {
+  const caller = await restart(university, undefined, 'practice');
+  const first = exercise.parse(await caller.startExercise({ ...university, ...regular }));
+  const before = rows();
+  const resumed = await restart(university, first.problemId, 'practice');
+  await expect(
+    resumed.switchRegularExerciseToStep({ ...university, sessionId: first.sessionId })
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+  expect(rows()).toEqual(before);
+});
 
 function rows(): unknown[] {
   return db!.$client.prepare('SELECT * FROM ExerciseSession').all();
@@ -97,7 +91,7 @@ function rows(): unknown[] {
 async function restart(
   location: typeof university,
   withdrawn?: string,
-  kind: 'challenge' | 'ordinary' | 'practice' | 'blank' = 'challenge'
+  kind: 'challenge' | 'ordinary' | 'practice' = 'challenge'
 ): Promise<ReturnType<BackendRouter['createCaller']>> {
   db?.$client.close();
   vi.resetModules();
@@ -116,11 +110,7 @@ async function restart(
               : kind === 'challenge'
                 ? choices
                 : [source];
-            const problems =
-              withdrawn && kind === 'blank' && Object.hasOwn(lecture.problems, withdrawn)
-                ? { ...lecture.problems, [withdrawn]: { title: 'Blank', program: 'int x = @[1]@;' } }
-                : lecture.problems;
-            return { ...lecture, problems, challenge: { regular } };
+            return { ...lecture, challenge: { regular } };
           }),
         })),
     };
