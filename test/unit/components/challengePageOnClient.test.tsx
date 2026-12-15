@@ -53,6 +53,9 @@ vi.mock('@/app/utils/withAuth', () => ({
       page({ params: await params, searchParams: await searchParams }),
 }));
 vi.mock('next/navigation', () => ({
+  redirect: (path: string) => {
+    throw new Error(`Redirect to ${path}`);
+  },
   useParams: () => ({ courseId: navigation.courseId, lectureId: navigation.lectureId }),
   useRouter: () => navigation,
 }));
@@ -136,6 +139,15 @@ beforeEach(() => {
   generate.mockReset();
   transport.end.mockResolvedValue({ status: 'ended' });
   localStorage.clear();
+});
+
+test('reloading a withdrawn practice format returns to the available practice choices', async () => {
+  const props = {
+    params: Promise.resolve({ courseId: 'drawingFixture', lectureId: 'movement', locale: 'ja' }),
+    searchParams: Promise.resolve({ format: 'bugFix' }),
+  };
+  const page = PracticePage as React.FC<typeof props>;
+  await expect(page(props)).rejects.toThrow('Redirect to /courses/drawingFixture/lectures/movement/practice');
 });
 
 test('configured formats open a Java practice blank and offer only the configured repair on the challenge page', async () => {
