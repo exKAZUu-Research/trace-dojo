@@ -12,7 +12,10 @@ import { getNullableSessionOnServer } from '@/utils/session';
 import { NextLinkWithoutPrefetch } from '../atoms/NextLinkWithoutPrefetch';
 import { AuthButtons } from '../molecules/AuthButtons';
 
-const MENU_ITEMS: readonly [string, string][] = [['/usage', '使い方']];
+const MENU_ITEMS: readonly [string, string][] = [
+  ['/usage', '使い方'],
+  ['/postgresql-problems', '公開問題'],
+];
 const ADMIN_MENU_ITEMS = [...MENU_ITEMS, ['/admin/statistics', '統計情報']];
 
 export const DefaultHeader: NextPage = async () => {
