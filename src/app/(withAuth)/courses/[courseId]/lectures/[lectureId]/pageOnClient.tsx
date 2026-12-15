@@ -39,6 +39,10 @@ import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/
 import { ChallengeModeButton } from './ChallengeModeButton';
 import { formatIcons } from './formatIcons';
 
+const incorrectLabel = '初回の不正解';
+
+const completionLabel = '初回の完了日時';
+
 interface Props {
   learningPeriodStart?: string;
   lectureIndex: number;
@@ -102,27 +106,33 @@ export const Lecture: React.FC<Props> = (props) => {
               練習する（成績に影響しません）
             </Button>
             <Table
-              mx={-5}
+              display={{ base: 'block', md: 'table' }}
+              mx={{ base: 0, md: -5 }}
               sx={{
-                'td:not(:first-of-type), th:not(:first-of-type)': { ps: 1.5 },
-                'td:not(:last-of-type), th:not(:last-of-type)': { pe: 1.5 },
+                'td:not(:first-of-type), th:not(:first-of-type)': { ps: { base: 0, md: 1.5 } },
+                'tbody td': {
+                  py: { base: 0, md: 4 },
+                  px: { base: 0, md: 6 },
+                  borderBottomWidth: { base: 0, md: '1px' },
+                },
+                'td:not(:last-of-type), th:not(:last-of-type)': { pe: { base: 0, md: 1.5 } },
               }}
               w="unset"
             >
-              <Thead>
-                <Tr whiteSpace={{ base: 'normal', md: 'nowrap' }}>
+              <Thead display={{ base: 'none', md: 'table-header-group' }}>
+                <Tr whiteSpace="nowrap">
                   <Th w="0" />
                   <Th w="auto" />
                   <Th isNumeric minW="4.5rem" w="0">
-                    初回の不正解
+                    {incorrectLabel}
                   </Th>
                   <Th isNumeric minW="6rem" w="0">
-                    初回の完了日時
+                    {completionLabel}
                   </Th>
                 </Tr>
               </Thead>
 
-              <Tbody>
+              <Tbody display={{ base: 'block', md: 'table-row-group' }}>
                 {lectureProblemIds.map((id) => (
                   <ProblemRow
                     key={id}
@@ -154,7 +164,13 @@ const ProblemRow: React.FC<ProblemRowProps> = ({ entry, lectureId, isProblemComp
   const firstSession = sessions[0];
   const hasSuspendedSession = sessions.some((session) => !session.completedAt);
   return (
-    <Tr>
+    <Tr
+      display={{ base: 'grid', md: 'table-row' }}
+      gridTemplateColumns="auto minmax(0, 1fr)"
+      gap={2}
+      py={4}
+      borderBottomWidth={{ base: '1px', md: 0 }}
+    >
       <Td>
         <Icon
           as={isProblemCompleted ? MdCheckCircle : MdCheckCircleOutline}
@@ -165,6 +181,15 @@ const ProblemRow: React.FC<ProblemRowProps> = ({ entry, lectureId, isProblemComp
       </Td>
       <Td textOverflow="ellipsis">
         <VStack align="start" spacing={2}>
+          <Link
+            overflowWrap="anywhere"
+            as={NextLinkWithoutPrefetch}
+            href={`${encodeURIComponent(lectureId)}/problems/${encodeURIComponent(entry.id)}`}
+          >
+            <Icon aria-hidden as={formatIcons[entry.format]} me={1} />
+            <VisuallyHidden>{formatNames[entry.format]} </VisuallyHidden>
+            {sourcesById.get(entry.sourceId)!.title}
+          </Link>
           {hasSuspendedSession &&
             (isProblemCompleted ? (
               <Tag colorScheme="brand" fontWeight="bold" size="sm" variant="outline">
@@ -175,25 +200,24 @@ const ProblemRow: React.FC<ProblemRowProps> = ({ entry, lectureId, isProblemComp
                 挑戦中
               </Tag>
             ))}
-          <Link
-            as={NextLinkWithoutPrefetch}
-            href={`${encodeURIComponent(lectureId)}/problems/${encodeURIComponent(entry.id)}`}
-          >
-            <Icon aria-hidden as={formatIcons[entry.format]} me={1} />
-            <VisuallyHidden>{formatNames[entry.format]} </VisuallyHidden>
-            {sourcesById.get(entry.sourceId)!.title}
-          </Link>
         </VStack>
       </Td>
-      <Td isNumeric color="gray.600">
+      <ProgressCell label={incorrectLabel}>
         {firstSession?.submissions.filter((a) => !a.isCorrect).length ?? 0}
         <Box as="span" fontSize="xs" ms={1}>
           回
         </Box>
-      </Td>
-      <Td isNumeric color="gray.600">
-        {firstSession?.completedAt?.toLocaleString() ?? '未完了'}
-      </Td>
+      </ProgressCell>
+      <ProgressCell label={completionLabel}>{firstSession?.completedAt?.toLocaleString() ?? '未完了'}</ProgressCell>
     </Tr>
   );
 };
+
+const ProgressCell: React.FC<React.PropsWithChildren<{ label: string }>> = ({ label, children }) => (
+  <Td gridColumn="1 / -1" isNumeric color="gray.600" fontSize={{ base: 'sm', md: 'md' }}>
+    <Box as="span" float="left" display={{ base: 'inline', md: 'none' }} me={2}>
+      {label}
+    </Box>
+    {children}
+  </Td>
+);
