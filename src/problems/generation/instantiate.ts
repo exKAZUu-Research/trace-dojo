@@ -1,6 +1,7 @@
 import { Random } from '../../app/utils/random';
 import { getGenerationTemplate } from '../courses/generationPolicies';
 import { generateJavaExercise } from './languages/java/generate';
+import { GenerationTimeoutError } from './limits';
 import { type GeneratedProblemSnapshot, snapshotOf } from './snapshot';
 import type { ChallengeFormat, GenerationRule, MainGenerationInput } from './types';
 
@@ -10,7 +11,12 @@ export function instantiateGeneratedChallenge(
   format: ChallengeFormat
 ): ReturnType<typeof generateJavaExercise> {
   const { program, selectors } = getGenerationTemplate(problemId, format);
-  return generateJavaTemplate(program, seed, format, selectors, placeholderSeed(seed));
+  try {
+    return generateJavaTemplate(program, seed, format, selectors, placeholderSeed(seed));
+  } catch (error) {
+    if (error instanceof GenerationTimeoutError) return undefined;
+    throw error;
+  }
 }
 
 export function instantiateMainExercise(input: MainGenerationInput): GeneratedProblemSnapshot | undefined {

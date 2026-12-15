@@ -1,6 +1,6 @@
 import { Random } from '../../app/utils/random';
 import { uniqueCandidates } from './candidates';
-import { GenerationLimitError, MAX_REPLACEMENTS } from './limits';
+import { GenerationLimitError, GenerationTimeoutError, MAX_REPLACEMENTS } from './limits';
 import type { Candidate, Evaluation, GeneratedExercise, GenerationAdapter, GenerationInput } from './types';
 
 const MAX_SOURCE_LENGTH = 20_000;
@@ -92,9 +92,9 @@ function evaluateWithin<T>(
   { adapter, deadline }: Pick<Generation<T>, 'adapter' | 'deadline'>,
   source: string
 ): Evaluation<T> {
-  if (performance.now() > deadline) throw new Error('Exercise generation timed out');
+  if (performance.now() > deadline) throw new GenerationTimeoutError();
   const result = adapter.evaluate(source);
-  if (performance.now() > deadline || result.kind === 'timeout') throw new Error('Exercise generation timed out');
+  if (performance.now() > deadline || result.kind === 'timeout') throw new GenerationTimeoutError();
   return result;
 }
 
