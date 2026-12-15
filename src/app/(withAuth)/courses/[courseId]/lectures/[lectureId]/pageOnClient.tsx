@@ -29,7 +29,12 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import type { CourseId } from '@/problems/problemData';
-import { courseIdToLectureIndexToProblemIds, courseIdToName, problemIdToName } from '@/problems/problemData';
+import {
+  courseIdToLectureIndexToProblemIds,
+  courseIdToName,
+  getLectureTitle,
+  problemIdToName,
+} from '@/problems/problemData';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/schema';
@@ -80,7 +85,9 @@ export const Lecture: React.FC<Props> = (props) => {
               fontSize="3xl"
               mx="-0.125em"
             />
-            <Heading size="md">第{props.lectureIndex + 1}回</Heading>
+            <Heading size="md">
+              {getLectureTitle(params.courseId, params.lectureId) ?? `第${props.lectureIndex + 1}回`}
+            </Heading>
           </CardHeader>
 
           <CardBody align="stretch" as={VStack} pb={2}>
@@ -151,7 +158,10 @@ export const Lecture: React.FC<Props> = (props) => {
                                 挑戦中
                               </Tag>
                             ))}
-                          <Link as={NextLinkWithoutPrefetch} href={`${params.lectureId}/problems/${problemId}`}>
+                          <Link
+                            as={NextLinkWithoutPrefetch}
+                            href={`${encodeURIComponent(params.lectureId)}/problems/${encodeURIComponent(problemId)}`}
+                          >
                             {problemIdToName[problemId]}
                           </Link>
                         </VStack>

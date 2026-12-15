@@ -3,13 +3,14 @@ import { expect, test } from 'vitest';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
-import type { Selector } from '../../src/problems/generation/types';
+import type { GenerationRule, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const wrap = (body: string): string => `class Main { public static void main(String[] args) { ${body} } }`;
 const source = wrap('Turtle 亀 = new Turtle(); for (int i = 0; i < 3; i++) { 亀.前に進む(); }');
 
-// These assertions exercise source spans exposed by the authoring API, not parser-node implementation details.
+const rules = (...selectors: Selector[]): GenerationRule[] => selectors.map((selector) => ({ selector }));
+
 test('overlapping selectors do not multiply ranges or change seeded selection', () => {
   const selectors: Selector[] = [
     'for',
@@ -28,18 +29,18 @@ test('overlapping selectors do not multiply ranges or change seeded selection', 
   expect(candidates.some(({ start, end }) => source.slice(start, end) === '<')).toBe(true);
   for (let seed = 0; seed < 20; seed++) {
     const input = { source, format: 'fillInBlank' as const, seed: String(seed) };
-    expect(generateJavaExercise({ ...input, selectors })).toEqual(
+    expect(generateJavaExercise({ ...input, selectors: rules(...selectors) })).toEqual(
       generateJavaExercise({
         ...input,
-        selectors: [
+        selectors: rules(
           ...selectors,
           'comparisonOperator',
           'arithmeticOperator',
           'logicalOperator',
           'assignmentOperator',
           'updateOperator',
-          'for',
-        ],
+          'for'
+        ),
       })
     );
   }
@@ -105,7 +106,7 @@ test('every produced hole restores the canonical source exactly, including multi
   for (let seed = 0; seed < 40; seed++) {
     const result = generateJavaExercise({
       source: text,
-      selectors: ['array', 'call'],
+      selectors: rules('array', 'call'),
       format: 'fillInBlank',
       seed: String(seed),
     });
@@ -126,7 +127,7 @@ test('range selection is approximately uniform and duplicate rules cannot weight
   for (let seed = 0; seed < 400; seed++) {
     const result = generateJavaExercise({
       source: text,
-      selectors: ['literal', 'literal'],
+      selectors: rules('literal', 'literal'),
       format: 'fillInBlank',
       seed: String(seed),
     });
@@ -140,12 +141,12 @@ test('range selection is approximately uniform and duplicate rules cannot weight
 test('generation fails closed for empty policies, unavailable candidates and unsuccessful baselines', () => {
   expect(generateJavaExercise({ source, selectors: [], format: 'fillInBlank', seed: 'empty' })).toBeUndefined();
   expect(
-    generateJavaExercise({ source, selectors: ['throw', 'return'], format: 'bugFix', seed: 'missing' })
+    generateJavaExercise({ source, selectors: rules('throw', 'return'), format: 'bugFix', seed: 'missing' })
   ).toBeUndefined();
   expect(
     generateJavaExercise({
       source: wrap('throw new RuntimeException();'),
-      selectors: ['throw', 'return'],
+      selectors: rules('throw', 'return'),
       format: 'fillInBlank',
       seed: 'exception',
     })
@@ -153,53 +154,55 @@ test('generation fails closed for empty policies, unavailable candidates and uns
   expect(
     generateJavaExercise({
       source: source + ' '.repeat(20_001),
-      selectors: ['literal'],
+      selectors: rules('literal'),
       format: 'fillInBlank',
       seed: 'large',
     })
   ).toBeUndefined();
 });
 
-test.each(['logical', 'syntax'] as const)(
-  '%s mutants fail grading while their original source passes',
-  async (bugKind) => {
-    for (let seed = 0; seed < 12; seed++) {
-      const result = generateJavaExercise({
-        source: source.replace('new Turtle()', 'new Turtle(1, 2)'),
-        selectors: [
-          'construction',
-          'for',
-          'comparisonOperator',
-          'arithmeticOperator',
-          'logicalOperator',
-          'assignmentOperator',
-          'updateOperator',
-          'call',
-          'literal',
-        ],
-        format: 'bugFix',
-        bugKind,
-        seed: String(seed),
-      });
-      expect(result).toBeDefined();
-      if (!result) throw new Error('Missing mutant');
-      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
-      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toMatchObject({
-        status: 'incorrect',
-        detail: bugKind === 'logical' ? 'The final state differs from the expected one.' : 'Compile error.',
-      });
-      expect(result.bugKind).toBe(bugKind);
-    }
+test('generated repairs include both compile failures and different final states', async () => {
+  const details = new Set<string>();
+  for (let seed = 0; seed < 24; seed++) {
+    const result = generateJavaExercise({
+      source: source.replace('new Turtle()', 'new Turtle(1, 2)'),
+      selectors: rules(
+        'construction',
+        'for',
+        'comparisonOperator',
+        'arithmeticOperator',
+        'logicalOperator',
+        'assignmentOperator',
+        'updateOperator',
+        'call',
+        'literal'
+      ),
+      format: 'bugFix',
+      seed: String(seed),
+    });
+    if (!result) throw new Error('Missing repair');
+    expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
+    const verdict = await gradeFillInBlankCode(nodeRunner, result, result.displayProgram);
+    if (verdict.status !== 'incorrect') throw new Error('Expected an incorrect starter');
+    details.add(verdict.detail);
   }
-);
+  expect(details).toEqual(new Set(['The final state differs from the expected one.', 'Compile error.']));
+});
 
-const mechanisms: { name: string; source: string; selectors: Selector[]; matches: RegExp }[] = [
+test('a repair cannot rely on an uncaught exception to fail grading', () => {
+  const text = wrap('Turtle t = new Turtle(); if (true && false) t.backward();');
+  expect(
+    generateJavaExercise({ source: text, selectors: rules('logicalOperator'), format: 'bugFix', seed: 'outside' })
+  ).toBeUndefined();
+});
+
+const mechanisms: { name: string; source: string; selectors: GenerationRule[]; matches: RegExp }[] = [
   {
     name: 'shared state',
     source:
       wrap('A a = new A(); A b = new A(); a.n = 2; for(int i=0;i<b.n;i++) b.t.forward();') +
       ' class A { static int n = 1; Turtle t = new Turtle(); }',
-    selectors: ['modifier'],
+    selectors: rules('modifier'),
     matches: /class A \{\s+int n/,
   },
   {
@@ -207,14 +210,14 @@ const mechanisms: { name: string; source: string; selectors: Selector[]; matches
     source:
       wrap('A a = new B(); a.go();') +
       ' class A { Turtle t = new Turtle(); void go(){ t.forward(); } } class B extends A { void go(){ t.forward(); t.forward(); } }',
-    selectors: ['construction'],
+    selectors: rules('construction'),
     matches: /A a = new A\(/,
   },
   {
     name: 'overload selection',
     source:
       'class Main { static Turtle t = new Turtle(); public static void main(String[] args){ go(2); } static void go(){ t.forward(); } static void go(int n){ for(int i=0;i<n;i++) t.forward(); } }',
-    selectors: ['call'],
+    selectors: rules('call'),
     matches: /main\(String\[\] args\)\{ go\(\);/,
   },
   {
@@ -222,7 +225,7 @@ const mechanisms: { name: string; source: string; selectors: Selector[]; matches
     source: wrap(
       'Turtle t = new Turtle(); try { go(t); t.forward(); } catch (RuntimeException e) { t.turnRight(); }'
     ).replace(/ } }$/, ' } static void go(Turtle t){ t.forward(); throw new RuntimeException(); } }'),
-    selectors: ['throw', 'return'],
+    selectors: rules('throw', 'return'),
     matches: /return;/,
   },
 ];
@@ -235,16 +238,15 @@ test.each(mechanisms)('can generate a repair exercise for $name', async ({ sourc
       source: text,
       selectors,
       format: 'bugFix',
-      bugKind: 'logical',
       seed: String(seed),
     });
-    if (!result) continue;
+    if (!result || !matches.test(result.displayProgram)) continue;
     expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram)).toEqual({ status: 'correct' });
     expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toEqual({
       status: 'incorrect',
       detail: 'The final state differs from the expected one.',
     });
-    found = matches.test(result.displayProgram);
+    found = true;
   }
   expect(found).toBe(true);
 });
@@ -253,19 +255,19 @@ test.each([
   {
     name: 'reference alias',
     body: 'Turtle a = new Turtle(); Turtle b = new Turtle(2, 2); Turtle alias = a; alias.forward();',
-    selectors: ['variableDeclaration', 'variableReference'] as Selector[],
+    selectors: rules('variableDeclaration', 'variableReference'),
     changed: 'Turtle alias = b',
   },
   {
     name: 'argument order',
     body: 'Turtle t = new Turtle(1, 2); t.forward();',
-    selectors: ['construction'] as Selector[],
+    selectors: rules('construction'),
     changed: 'new Turtle(2, 1)',
   },
   {
     name: 'array index order',
     body: 'int[][] ns = {{1, 2}, {3, 1}}; Turtle t = new Turtle(); for(int i=0;i<ns[0][1];i++) t.forward();',
-    selectors: ['array'] as Selector[],
+    selectors: rules('array'),
     changed: 'ns[1][0]',
   },
 ])('preserves $name as an observable mutation mechanism', async ({ body, selectors, changed }) => {
@@ -275,7 +277,6 @@ test.each([
       source: wrap(body),
       selectors,
       format: 'bugFix',
-      bugKind: 'logical',
       seed: String(seed),
     });
     if (!result) continue;
@@ -299,18 +300,16 @@ test('logical mutation selection does not weight a range by its number of valid 
   for (let seed = 0; seed < 240; seed++) {
     const result = generateJavaExercise({
       source: text,
-      selectors: ['literal'],
+      selectors: rules('literal'),
       format: 'bugFix',
-      bugKind: 'logical',
       seed: String(seed),
     });
     if (!result) throw new Error('Missing coordinate mutation');
     expect(result).toEqual(
       generateJavaExercise({
         source: text,
-        selectors: ['literal', 'literal'],
+        selectors: rules('literal', 'literal'),
         format: 'bugFix',
-        bugKind: 'logical',
         seed: String(seed),
       })
     );
@@ -343,13 +342,13 @@ test.each([
     source:
       wrap('A a = new A(2); a.go();') +
       ' class A { int n; Turtle t = new Turtle(); A(int n){ this.n = n; } void go(){ for(int i=0;i<n;i++) t.forward(); } }',
-    selectors: ['member', 'variableReference'] as Selector[],
+    selectors: rules('member', 'variableReference'),
     changed: ' n = n;',
   },
   {
     name: 'predicate pruning',
     source: wrap('Turtle t = new Turtle(); int n = -1; if(n >= 0 && n <= 2) t.forward();'),
-    selectors: ['if', 'logicalOperator', 'comparisonOperator'] as Selector[],
+    selectors: rules('if', 'logicalOperator', 'comparisonOperator'),
     changed: 'if(n <= 2)',
   },
 ])('generates a logical $name repair', async ({ source: text, selectors, changed }) => {
@@ -360,7 +359,6 @@ test.each([
       source: text,
       selectors,
       format: 'bugFix',
-      bugKind: 'logical',
       seed: String(seed),
     });
     if (!result?.displayProgram.includes(changed)) continue;
@@ -377,7 +375,7 @@ test.each([
 test('candidate limits reject an otherwise executable source instead of sampling its prefix', () => {
   const text = wrap(`int n = 0; ${'n++;'.repeat(1100)} new Turtle().forward();`);
   expect(
-    generateJavaExercise({ source: text, selectors: ['assignment'], format: 'fillInBlank', seed: 'bounded' })
+    generateJavaExercise({ source: text, selectors: rules('assignment'), format: 'fillInBlank', seed: 'bounded' })
   ).toBeUndefined();
 });
 
@@ -412,7 +410,7 @@ test('oversized argument permutation sets abort generation before enumerating th
   const arguments_ = Array.from({ length: 30 }, () => '1').join(',');
   const text = `class Main { public static void main(String[] args){ f(${arguments_}); } static void f(${parameters}){ new Turtle().forward(); } }`;
   expect(
-    generateJavaExercise({ source: text, selectors: ['call'], format: 'bugFix', seed: 'bounded' })
+    generateJavaExercise({ source: text, selectors: rules('call'), format: 'bugFix', seed: 'bounded' })
   ).toBeUndefined();
 });
 
@@ -461,7 +459,7 @@ test('mutation alternatives never inject placeholder identifiers into real sourc
 
 test('a keyword without meaningful mutations remains a hole but cannot force a bug', () => {
   const text = wrap('Turtle t = new Turtle(); for (;;) { break; }');
-  const input = { source: text, selectors: ['for'] as Selector[], seed: 'keyword-only' };
+  const input = { source: text, selectors: rules('for'), seed: 'keyword-only' };
   const blank = generateJavaExercise({ ...input, format: 'fillInBlank' });
   expect(blank?.answer).toBe('for');
   expect(generateJavaExercise({ ...input, format: 'bugFix' })).toBeUndefined();
@@ -474,14 +472,13 @@ test.each([
   const text = wrap(`Turtle t = new Turtle(); if (true ${original} false) t.forward();`);
   const result = generateJavaExercise({
     source: text,
-    selectors: ['logicalOperator'],
+    selectors: rules('logicalOperator'),
     format: 'bugFix',
     seed: 'boolean-swap',
   });
   expect(result).toBeDefined();
   if (!result) throw new Error('Missing logical mutant');
   expect(result.displayProgram).toBe(text.replace(original, changed));
-  expect(result.bugKind).toBe('logical');
   expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram)).toMatchObject({
     status: 'incorrect',
     detail: 'The final state differs from the expected one.',
@@ -496,7 +493,7 @@ test('arithmetic selection excludes comparison and logical tokens in nested cond
   for (let seed = 0; seed < 8; seed++) {
     const blank = generateJavaExercise({
       source: text,
-      selectors: ['arithmeticOperator'],
+      selectors: rules('arithmeticOperator'),
       format: 'fillInBlank',
       seed: String(seed),
     });
@@ -507,7 +504,12 @@ test('arithmetic selection excludes comparison and logical tokens in nested cond
 test('whole conditions cannot bypass unlearned logical operators', () => {
   const text = wrap('Turtle t = new Turtle(); if (true && false) t.forward();');
   expect(
-    generateJavaExercise({ source: text, selectors: ['if', 'arithmeticOperator'], format: 'bugFix', seed: 'guard' })
+    generateJavaExercise({
+      source: text,
+      selectors: rules('if', 'arithmeticOperator'),
+      format: 'bugFix',
+      seed: 'guard',
+    })
   ).toBeUndefined();
   const candidates = collectJavaCandidates(text, ['if', 'logicalOperator']);
   expect(candidates.find((c) => text.slice(c.start, c.end) === 'true && false')?.replacements).toContain('true');
@@ -547,7 +549,7 @@ test('numeric declaration type confusion produces a repairable truncation error'
   expect(candidates.flatMap((c) => c.replacements)).not.toContain('boolean');
   const generated = generateJavaExercise({
     source: text,
-    selectors: ['variableDeclaration', 'arithmeticOperator'],
+    selectors: rules('variableDeclaration', 'arithmeticOperator'),
     format: 'bugFix',
     seed: 'numeric-type',
   });
@@ -564,19 +566,26 @@ test('a blank must change the final state when its answer is deleted', () => {
   const text = wrap('Turtle t = new Turtle(); t.forward();');
   for (let seed = 0; seed < 8; seed++)
     expect(
-      generateJavaExercise({ source: text, selectors: ['modifier'], format: 'fillInBlank', seed: String(seed) })
+      generateJavaExercise({ source: text, selectors: rules('modifier'), format: 'fillInBlank', seed: String(seed) })
     ).toBeUndefined();
 });
 
 test('a source without a final turtle yields no exercise', () => {
   const text = wrap('int a = 1; int b = a * 2;');
   for (const format of ['fillInBlank', 'bugFix'] as const)
-    expect(generateJavaExercise({ source: text, selectors: ['literal'], format, seed: 'no-turtle' })).toBeUndefined();
+    expect(
+      generateJavaExercise({ source: text, selectors: rules('literal'), format, seed: 'no-turtle' })
+    ).toBeUndefined();
 });
 
 test('turtles that only exchange creation order reach the same final state', async () => {
   const text = wrap('Turtle a = new Turtle(1, 1); Turtle b = new Turtle(3, 3); a.forward(); b.forward();');
-  const generated = generateJavaExercise({ source: text, selectors: ['literal'], format: 'bugFix', seed: 'order' });
+  const generated = generateJavaExercise({
+    source: text,
+    selectors: rules('literal'),
+    format: 'bugFix',
+    seed: 'order',
+  });
   if (!generated) throw new Error('Missing exercise');
   const reordered = wrap('Turtle b = new Turtle(3, 3); Turtle a = new Turtle(1, 1); a.forward(); b.forward();');
   expect(await gradeFillInBlankCode(nodeRunner, generated, reordered)).toEqual({ status: 'correct' });

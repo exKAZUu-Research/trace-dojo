@@ -16,7 +16,6 @@ export interface SelectedCell {
 
 export type ProblemType = 'executionResult' | 'step';
 
-/** Problem sessions created before Java challenges moved to exercise sessions may also hold `fillInBlank` or `bugFix`. */
 export function isTraceProblemType(problemType: string): problemType is ProblemType {
   return problemType === 'executionResult' || problemType === 'step';
 }
