@@ -157,7 +157,7 @@ test('the jagged traversal visits extra elements of the longer row', async () =>
 test('the map traversal visits a new key and includes its value in the result', async () => {
   const program = chapterProgram('collections', 4);
   const original = await trace(program);
-  const extended = await trace(program.replace('let total', "lengths.set('middle', 1);\nlet total"));
+  const extended = await trace(program.replace('let total', "steps.set('middle', 1);\nlet total"));
   expect(extended.uncaughtException).toBeUndefined();
   expect(extended.traceItems.some((item) => item.vars.key === 'middle')).toBe(true);
   expect(extended.finalTurtles[0]!.x).toBe(original.finalTurtles[0]!.x + 1);

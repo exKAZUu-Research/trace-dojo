@@ -11,21 +11,21 @@ export const problems = {
   readMap: {
     title: '辞書を使おう',
     program: `const key = 'left';
-const lengths = new Map();
-lengths.set('left', 2);
-lengths.set('right', 4);
-const x = lengths.get(key);
-const y = lengths.get('right');
+const steps = new Map();
+steps.set('left', 2);
+steps.set('right', 4);
+const x = steps.get(key);
+const y = steps.get('right');
 const 亀 = new Turtle(x, y);`,
   },
   editMap: {
     title: '辞書の内容を変更しよう',
-    program: `const lengths = new Map();
-lengths.set('left', 2);
-lengths.set('right', 3);
-lengths.set('left', 4);
-lengths.delete('right');
-const 亀 = new Turtle(lengths.get('left'), lengths.size);`,
+    program: `const steps = new Map();
+steps.set('left', 2);
+steps.set('right', 3);
+steps.set('left', 4);
+steps.delete('right');
+const 亀 = new Turtle(steps.get('left'), steps.size);`,
   },
   checkKey: {
     title: 'キーが存在するか確認しよう',
@@ -41,14 +41,14 @@ if (steps.has('right')) {
   },
   visitKeys: {
     title: '辞書を順番に処理しよう',
-    program: `const lengths = new Map();
-lengths.set('left', 2);
-lengths.set('right', 3);
+    program: `const steps = new Map();
+steps.set('left', 2);
+steps.set('right', 3);
 let total = 0;
-for (const key of lengths.keys()) {
-  total += lengths.get(key);
+for (const key of steps.keys()) {
+  total += steps.get(key);
 }
-const 亀 = new Turtle(total, lengths.size);`,
+const 亀 = new Turtle(total, steps.size);`,
   },
   countKeys: {
     title: 'キーごとに回数を数えよう',
@@ -77,10 +77,10 @@ if (values.has(2)) {
   readLength: {
     generation: { fillInBlank: calls },
     title: '辞書の値を使おう',
-    program: `const lengths = new Map();
-lengths.set('short', 1);
-lengths.set('long', 4);
-const y = lengths.get('long');
+    program: `const steps = new Map();
+steps.set('short', 1);
+steps.set('long', 4);
+const y = steps.get('long');
 const 亀 = new Turtle(3, y);`,
   },
   updateMap: {
@@ -93,23 +93,23 @@ const 亀 = new Turtle(steps.size, steps.get('up'));`,
   testKey: {
     generation: { fillInBlank: calls },
     title: '辞書と条件を追おう',
-    program: `const lengths = new Map();
-lengths.set('left', 0);
+    program: `const steps = new Map();
+steps.set('left', 0);
 let x = 1;
-if (lengths.has('left') && lengths.get('left') === 0) {
+if (steps.has('left') && steps.get('left') === 0) {
   x++;
 }
-const 亀 = new Turtle(x, lengths.size);`,
+const 亀 = new Turtle(x, steps.size);`,
   },
   totalLength: {
     generation: { fillInBlank: assignments },
     title: '辞書の値をまとめよう',
-    program: `const lengths = new Map();
-lengths.set('top', 3);
-lengths.set('bottom', 1);
+    program: `const steps = new Map();
+steps.set('top', 3);
+steps.set('bottom', 1);
 let total = 0;
-for (const key of lengths.keys()) {
-  total += lengths.get(key);
+for (const key of steps.keys()) {
+  total += steps.get(key);
 }
 const 亀 = new Turtle(2, total);`,
   },
@@ -123,21 +123,21 @@ const 亀 = new Turtle(values.size, 4);`,
   selectLength: {
     generation: { bugFix: keys },
     title: '辞書の値を使おう',
-    program: `const lengths = new Map();
-lengths.set('top', 5);
-lengths.set('bottom', 2);
-const x = lengths.get('bottom');
+    program: `const steps = new Map();
+steps.set('top', 5);
+steps.set('bottom', 2);
+const x = steps.get('bottom');
 const 亀 = new Turtle(x, 3);`,
   },
   deleteKey: {
     generation: { bugFix: keys },
     title: '辞書の変化を追おう',
-    program: `const lengths = new Map();
-lengths.set('left', 2);
-lengths.set('right', 4);
-lengths.delete('left');
-const 亀 = new Turtle(lengths.size, 2);
-if (lengths.has('right')) {
+    program: `const steps = new Map();
+steps.set('left', 2);
+steps.set('right', 4);
+steps.delete('left');
+const 亀 = new Turtle(steps.size, 2);
+if (steps.has('right')) {
   亀.右を向く();
 }`,
   },
@@ -186,11 +186,11 @@ const 亀 = new Turtle(steps.get('right'), steps.get('up'));`,
   changeLength: {
     generation: { fillInBlank: keys, bugFix: keys },
     title: '辞書の更新を追おう',
-    program: `const lengths = new Map();
-lengths.set('top', 1);
-lengths.set('bottom', 3);
-lengths.set('top', 4);
-const 亀 = new Turtle(lengths.get('top'), lengths.size);`,
+    program: `const steps = new Map();
+steps.set('top', 1);
+steps.set('bottom', 3);
+steps.set('top', 4);
+const 亀 = new Turtle(steps.get('top'), steps.size);`,
   },
   setSize: {
     generation: setChallenge,
@@ -229,14 +229,14 @@ const 亀 = new Turtle(x, turns.size);`,
   sumLengths: {
     generation: { fillInBlank: calls, bugFix: arithmetic },
     title: '辞書を使って計算しよう',
-    program: `const lengths = new Map();
-lengths.set('top', 4);
-lengths.set('bottom', 2);
+    program: `const steps = new Map();
+steps.set('top', 4);
+steps.set('bottom', 2);
 let total = 0;
-for (const key of lengths.keys()) {
-  total = total + lengths.get(key);
+for (const key of steps.keys()) {
+  total = total + steps.get(key);
 }
-const 亀 = new Turtle(lengths.size, total);`,
+const 亀 = new Turtle(steps.size, total);`,
   },
   uniqueSteps: {
     generation: { fillInBlank: sizes, bugFix: keys },
