@@ -319,3 +319,50 @@ test('C++ challenges retain the regular trace position and each generated target
     expect(await caller.startExercise(input)).toEqual(saved);
   }
 });
+
+test('C++ main exercises reopen at the saved trace step or with the admitted target', async () => {
+  const { getLecture, getMainEntry } = await import('../../src/problems/problemData');
+  const { instantiateMainExercise } = await import('../../src/problems/generation/instantiate');
+  const { default: route } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/page');
+  const chapter = { courseId: 'cppBasics', lectureId: 'movement' };
+  const entries = getLecture(chapter.courseId, chapter.lectureId)!.main.map((id) =>
+    getMainEntry(chapter.courseId, chapter.lectureId, id)!
+  );
+  const page = route as unknown as (params: typeof chapter & { problemId: string }) => Promise<unknown>;
+  const schema = z.object({
+    props: z.object({
+      initialProblemSession: z.object({
+        id: z.number(),
+        problemVariablesSeed: z.string(),
+        traceItemIndex: z.number(),
+        generatedProblem: z.string().nullable(),
+      }),
+    }),
+  });
+  for (const format of ['regular', 'fillInBlank', 'bugFix'] as const) {
+    const entry = entries.find((item) => item.format === format)!;
+    const params = { ...chapter, problemId: entry.id };
+    const saved = schema.parse(await page(params)).props.initialProblemSession;
+    expect(saved.problemVariablesSeed).toBe(entry.seed);
+    if (format === 'regular') {
+      await caller.updateProblemSession({ id: saved.id, problemType: 'step', traceItemIndex: 2 });
+      const resumed = schema.parse(await page(params)).props.initialProblemSession;
+      expect(resumed).toMatchObject({ id: saved.id, traceItemIndex: 2 });
+    } else {
+      const snapshot = await instantiateMainExercise({
+        kind: 'main',
+        language: entry.language,
+        seed: saved.problemVariablesSeed,
+        programTemplate: entry.program,
+        selectors: entry.selectors,
+        format,
+      });
+      if (!snapshot) throw new Error('Missing C++ target');
+      await caller.admitGeneratedProblem({ sessionId: saved.id, problemId: entry.id, problemFormat: format, snapshot });
+      const resumed = schema.parse(await page(params)).props.initialProblemSession;
+      expect(resumed.id).toBe(saved.id);
+      expect(JSON.parse(resumed.generatedProblem!)).toEqual(snapshot);
+    }
+  }
+});

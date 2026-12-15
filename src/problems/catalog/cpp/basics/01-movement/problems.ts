@@ -78,8 +78,8 @@ export const problems = {
 亀.前に進む();
 亀.右を向く();
 亀.前に進む();
-亀.左を向く();
-亀.前に進む();`),
+亀.前に進む();
+亀.左を向く();`),
   },
   arch: {
     generation: { fillInBlank: calls },
@@ -107,7 +107,7 @@ export const problems = {
     title: '亀を動かそう（2）',
     program: program(`Turtle 亀(2, 3);
 亀.後に戻る();
-亀.前に進む();
+亀.後に戻る();
 亀.前に進む();`),
   },
   faceLeft: {
@@ -115,8 +115,8 @@ export const problems = {
     title: '亀の向きに注目しよう（1）',
     program: program(`Turtle 亀(3, 1);
 亀.前に進む();
-亀.前に進む();
-亀.左を向く();`),
+亀.左を向く();
+亀.前に進む();`),
   },
   stepLeft: {
     generation: { bugFix: calls },
