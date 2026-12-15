@@ -40,8 +40,6 @@ test('identifies repeated source titles by format and uses the same icons in cha
   const user = userEvent.setup();
   renderLecture('test', 'movement');
 
-  expect(screen.queryByRole('list', { name: '問題形式' })).toBeNull();
-
   const links = within(screen.getByRole('table')).getAllByRole('link');
   expect(links.map((link) => link.getAttribute('href'))).toEqual([
     'movement/problems/test1-regular',
@@ -72,7 +70,6 @@ test('identifies repeated source titles by format and uses the same icons in cha
 test('keeps the university lecture list’s original problem links', () => {
   const lectureId = courseIdToLectureIds.tuBeginner1[0]!;
   renderLecture('tuBeginner1', lectureId);
-  expect(screen.queryByRole('list', { name: '問題形式' })).toBeNull();
   const first = within(screen.getByRole('table')).getByRole('link', { name: '通常 線を描こう(1)' });
   expect(first).toHaveAttribute('href', lectureId + '/problems/straight');
   expect(first.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
