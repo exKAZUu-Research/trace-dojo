@@ -564,6 +564,19 @@ test.each([
   }
 );
 
+test('Turtle completion cannot insert a second name before a spaced identifier', async () => {
+  await renderBlankChallenge();
+  const editor = await screen.findByRole('textbox', { name: /Java/ });
+  const source = 'class Main { void draw(Turtle t) { t. 前に進む();';
+  await replaceJavaSource(editor, source);
+  const view = EditorView.findFromDOM(editor)!;
+  view.dispatch({ selection: { anchor: source.indexOf(' 前') } });
+  fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
+  expect(completionStatus(view.state)).toBe('pending');
+  await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
+  expect(screen.queryByRole('option', { name: /前に進む/ })).not.toBeInTheDocument();
+});
+
 test('Turtle member completion follows a return keyword', async () => {
   const user = userEvent.setup();
   await renderBlankChallenge();

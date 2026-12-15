@@ -152,6 +152,7 @@ function turtleTarget(
   if (!selection.empty && (selection.from !== from || selection.to !== from + name.length)) return;
   const next = rest.slice(name.length).trimStart()[0];
   if (next === '(' || (constructorCall && next === '[')) return { name, suffix: '' };
+  if (next && /[\p{L}\p{N}_$【]/u.test(next)) return;
   const following = state.sliceDoc(from + name.length).trimStart();
   if (/^(?:[(/[]|\+\+|[+&|^]=)/u.test(following)) return;
   return { name, suffix: '()' };
