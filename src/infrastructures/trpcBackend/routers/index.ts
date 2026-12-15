@@ -100,12 +100,9 @@ export const backendRouter = router({
       db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
         const entry = sessionEntry(session);
-        if (
-          entry.format !== 'regular' ||
-          input.problemType !== session.problemType ||
-          input.traceItemIndex !== session.traceItemIndex
-        )
-          throw new TRPCError({ code: 'BAD_REQUEST' });
+        if (entry.format !== 'regular') throw new TRPCError({ code: 'BAD_REQUEST' });
+        if (input.problemType !== session.problemType || input.traceItemIndex !== session.traceItemIndex)
+          throw new TRPCError({ code: 'CONFLICT' });
 
         const updatedSession = tx
           .update(problemSessions)

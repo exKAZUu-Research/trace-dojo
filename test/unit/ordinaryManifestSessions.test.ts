@@ -129,6 +129,9 @@ test('changing format under a published ID starts a compatible session and prese
     })),
   });
   await connect();
+  await expect(report(first, 'fillInBlank', snapshot.displayProgram, false)).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
   const second = await open('fillInBlank');
   expect(second.initialProblemSession.problemType).toBe('bugFix');
   expect(second.initialProblemSession.generatedProblem).toBeNull();
@@ -231,6 +234,7 @@ test('code reports cannot complete regular entries, and legitimate trace mode ch
   }
   expect(history(page)).toEqual(before);
   await caller.updateProblemSession({ id: page.initialProblemSession.id, problemType: 'step', traceItemIndex: 1 });
+  await expect(traceCompletion(page)).rejects.toMatchObject({ code: 'CONFLICT' });
   await traceCompletion(page, 'step');
   expect(history(page)?.completedAt).toBeInstanceOf(Date);
 });
