@@ -114,6 +114,27 @@ test('concurrent opens share a session; retries and other learners keep independ
   expect(history(independent)?.submissions).toEqual([]);
 });
 
+test('changing format under a published ID starts a compatible session and preserves prior work', async () => {
+  const first = await open('fillInBlank');
+  const snapshot = await generate(first, 'fillInBlank');
+  await admit(first, 'fillInBlank', snapshot);
+  const before = history(first);
+  db.$client.close();
+  vi.resetModules();
+  register({
+    ...manifestSessionCourse,
+    lectures: manifestSessionCourse.lectures.map((lecture) => ({
+      ...lecture,
+      main: [{ key: 'corner', format: 'bugFix', id: sourceId + '-fillInBlank' }],
+    })),
+  });
+  await connect();
+  const second = await open('fillInBlank');
+  expect(second.initialProblemSession.problemType).toBe('bugFix');
+  expect(second.initialProblemSession.generatedProblem).toBeNull();
+  expect(history(first)).toEqual(before);
+});
+
 test('a repair still grades against its admitted target after a course source edit', async () => {
   const page = await open('bugFix');
   const saved = await generate(page, 'bugFix');
