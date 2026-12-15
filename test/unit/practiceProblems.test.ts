@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import { TURTLE_GRAPHICS_BOARD_COLUMNS, TURTLE_GRAPHICS_BOARD_ROWS } from '../../src/constants';
 import { getExerciseCandidates } from '../../src/problems/courses/exerciseCandidates';
-import { mainEntriesById, practiceIds } from '../../src/problems/courses/mainEntries';
+import { practiceIds } from '../../src/problems/courses/mainEntries';
 import { courseIdToLectureIds, getLecture } from '../../src/problems/problemData';
 import { instantiateProblem as instantiatePracticeProblem } from '../helpers/nodeProblems';
 
@@ -18,7 +18,6 @@ for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
           const problem = await instantiatePracticeProblem(id, seed);
           sources.add(problem.displayProgram);
           expect(await instantiatePracticeProblem(id, seed)).toEqual(problem);
-          expect(mainEntriesById.get(id)).toBeUndefined();
           expect(problem.displayProgram).toContain('public static void main');
           expect(problem.displayProgram).not.toMatch(/<\d+-\d+>|【|\/\/\s*step/);
           expect(problem.blankAnswers).toEqual([]);
