@@ -3,6 +3,8 @@ import { movement } from './01-movement/manifest';
 import { variables } from './02-variables/manifest';
 import { branches } from './03-branches/manifest';
 import { loops } from './04-loops/manifest';
+import { functions } from './05-functions/manifest';
+import { arrays } from './06-arrays/manifest';
 
 export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
   defineCourse({
@@ -14,5 +16,5 @@ export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
     linkAvailability: 'always',
     challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
-    lectures: [movement, variables, branches, loops],
+    lectures: [movement, variables, branches, loops, functions, arrays],
   });

@@ -15,7 +15,7 @@ import { getCourseLanguage, getLecture, getMainEntry } from '../../src/problems/
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const courseId = 'javascriptBasics';
-const chapters = ['movement', 'variables', 'branches', 'loops'];
+const chapters = ['movement', 'variables', 'branches', 'loops', 'functions', 'arrays'];
 const formats = ['regular', 'fillInBlank', 'bugFix'] as const;
 const seed = 'catalog-coverage';
 
@@ -26,7 +26,7 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   expect(language).toBe('javascript');
   const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
   const editCount = lectureId === 'variables' ? 6 : 5;
-  const regularCount = lectureId === 'loops' ? 6 : editCount;
+  const regularCount = lectureId === 'arrays' ? 7 : ['loops', 'functions'].includes(lectureId) ? 6 : editCount;
   expect(main.map(({ format }) => format)).toEqual(
     formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : editCount }, () => format))
   );
@@ -75,6 +75,55 @@ test('the second branch exercise stores a comparison that controls movement', as
   expect(changed.finalVars.shouldMove).toBe(false);
   expect(original.finalTurtles).toMatchObject([{ x: 0, y: 1 }]);
   expect(changed.finalTurtles).toMatchObject([{ x: 0, y: 0 }]);
+});
+
+test('nested calls return through both frames before the result places the turtle', async () => {
+  const program = chapterProgram('functions', 5);
+  const model = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
+  const depths = model.traceItems.map(({ callLines }) => callLines.length);
+  const inner = depths.indexOf(2);
+  expect(inner).toBeGreaterThan(0);
+  expect(depths.slice(inner)).toContain(1);
+  expect(depths.at(-1)).toBe(0);
+  expect(model.finalVars.x).toEqual(expect.any(Number));
+  expect(model.finalTurtles).toMatchObject([{ x: model.finalVars.x }]);
+});
+
+test('the short-circuit exercise skips the first call and shows later calls', async () => {
+  const program = chapterProgram('functions', 6);
+  const original = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
+  const changed = await instantiateTemplate(nodeRunner, program.replace('i > 0', 'i >= 0'), seed, 'javascript');
+  expect(changed.uncaughtException).toBeUndefined();
+  const argumentsSeen = (model: typeof original): Set<unknown> =>
+    new Set(model.traceItems.filter((step) => step.callLines.length > 0).map((step) => step.vars.value));
+  expect(argumentsSeen(original)).toEqual(new Set([1, 2]));
+  expect(argumentsSeen(changed)).toEqual(new Set([0, 1, 2]));
+  expect(changed.finalTurtles).not.toEqual(original.finalTurtles);
+});
+
+test('removing and appending an array element both affect the final position', async () => {
+  const program = chapterProgram('arrays', 2);
+  const original = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
+  const lengths = original.traceItems.flatMap(({ referenceVars }) => {
+    const array = referenceVars.values;
+    return array?.kind === 'array' ? [Object.keys(array.entries).length] : [];
+  });
+  expect(lengths).toContain(1);
+  expect(lengths.at(-1)).toBe(2);
+  for (const changed of [program.replace('values.pop();', ''), program.replace('values.push(1)', 'values.push(2)')]) {
+    const variant = await instantiateTemplate(nodeRunner, changed, seed, 'javascript');
+    expect(variant.uncaughtException).toBeUndefined();
+    expect(variant.finalTurtles).not.toEqual(original.finalTurtles);
+  }
+});
+
+test('the jagged traversal visits extra elements of the longer row', async () => {
+  const program = chapterProgram('arrays', 7);
+  const original = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
+  const extended = await instantiateTemplate(nodeRunner, program.replace('[2, 1]', '[2, 1, 1]'), seed, 'javascript');
+  expect(extended.uncaughtException).toBeUndefined();
+  expect(extended.traceItems.length).toBeGreaterThan(original.traceItems.length);
+  expect(extended.finalTurtles).not.toEqual(original.finalTurtles);
 });
 
 test('a compound assignment can turn a let declaration into a repair', async () => {
@@ -162,6 +211,14 @@ test.each(chapters)('%s offers playable extra challenges in every format', async
   }
 });
 
+function chapterProgram(lectureId: string, ordinal: number): string {
+  const lecture = getLecture(courseId, lectureId);
+  assert.isDefined(lecture);
+  const entry = getMainEntry(courseId, lectureId, lecture.main[ordinal - 1]!);
+  assert.isDefined(entry);
+  return entry.program;
+}
+
 async function checkUpdateDirection(
   exercise: ChallengeTarget & { displayProgram: string },
   format: ChallengeFormat
@@ -195,7 +252,17 @@ async function checkTrace(
   expect(steps.length, program).toBeGreaterThan(1);
   const lines = new Set(steps.map(({ line }) => line));
   if (lectureId === 'loops') expect(lines.size, program).toBeLessThan(steps.length);
-  else expect(lines.size, program).toBe(steps.length);
+  else if (lectureId === 'functions')
+    expect(
+      steps.some((step) => step.callLines.length > 0),
+      program
+    ).toBe(true);
+  else if (lectureId === 'arrays') {
+    expect(
+      steps.some((step) => Object.values(step.referenceVars).some((node) => node.kind === 'array')),
+      program
+    ).toBe(true);
+  } else expect(lines.size, program).toBe(steps.length);
   if (lectureId !== 'variables') {
     const final = { board: model.finalBoard, turtles: model.finalTurtles };
     expect(
@@ -228,7 +295,12 @@ async function checkEdit(
   if (lectureId === 'movement') expect(changes[0]).toMatch(/\.(?:前に進む|後に戻る|右を向く|左を向く|【1】)\(\);$/);
   else if (lectureId === 'variables') expect(changes[0]).not.toMatch(/new Turtle|\.\S+\(\)/);
   else if (lectureId === 'branches') expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(/);
-  else expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(|^\s*(?:break|continue|\w*【1】);$/);
+  else if (lectureId === 'loops')
+    expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(|^\s*(?:break|continue|\w*【1】);$/);
+  else {
+    expect(changes[0]).not.toMatch(/\*=|\/=|%=/);
+    expect(displayProgram.match(/new Turtle\(/g)).toEqual(model.match(/new Turtle\(/g));
+  }
   if (format === 'fillInBlank') {
     expect(displayProgram.split('【1】')).toHaveLength(2);
     expect(await grade(displayProgram.replace('【1】', ''))).toMatchObject({ status: 'incorrect' });

@@ -7,14 +7,16 @@ import { javascriptTurtleCommands } from '../../../javascriptTurtleCommands';
 import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtleExercise';
 import { supportsRule } from '../../rules';
 import type { Candidate, GenerationInput, GenerationRule } from '../../types';
+import { arrayCandidates } from './arrays';
 import { conditionCandidates } from './conditions';
+import { functionCandidates } from './functions';
 import { loopCandidates } from './loops';
 
 export function generateJavaScriptExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('javascript', rule))) return;
   return generateTurtleExercise(input, interpreter, {
     canonicalize: (source) => removeAnnotations(source, interpreter.findTraceAnnotations(source)),
-    collect: collectCandidates,
+    collect: (source, rules) => collectCandidates(source, rules, input.format === 'fillInBlank'),
     acceptsRepairFailure: (failure, original, replacement) =>
       original === 'let' &&
       replacement === 'const' &&
@@ -22,10 +24,10 @@ export function generateJavaScriptExercise(input: GenerationInput): TurtleExerci
   });
 }
 
-function collectCandidates(source: string, rules: readonly GenerationRule[]): Candidate[] {
+function collectCandidates(source: string, rules: readonly GenerationRule[], blank: boolean): Candidate[] {
   const selectors = new Set(rules.map((rule) => rule.selector));
   return withJavaScriptSyntaxTree(source, (root) => {
-    const candidates: Candidate[] = [];
+    const candidates = [...functionCandidates(root, selectors, blank), ...arrayCandidates(root, selectors)];
     if (selectors.has('call')) candidates.push(...root.descendantsOfType('call_expression').flatMap(movementCalls));
     if (selectors.has('arithmeticOperator'))
       candidates.push(...operators(root, 'binary_expression', ['+', '-', '*', '/', '%']));
