@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -31,18 +30,16 @@ export const staticMembers = defineLecture({
     publishedRegular('staticField5'),
     publishedRegular('staticField6'),
   ],
-  practice: {
-    regular: [
-      'practiceEasyV1Beginner2L4StaticCallV1',
-      'practiceEasyV1Beginner2L4StaticCallV2',
-      'practiceEasyV1Beginner2L4StaticCallV3',
-      'practiceEasyV1Beginner2L4StaticFieldV1',
-      'practiceEasyV1Beginner2L4StaticFieldV2',
-      'practiceEasyV1Beginner2L4StaticFieldV3',
-      'practiceEasyV1Beginner2L4SharedFieldV1',
-      'practiceEasyV1Beginner2L4SharedFieldV2',
-      'practiceEasyV1Beginner2L4SharedFieldV3',
-    ],
-  },
+  practice: [
+    'practiceEasyV1Beginner2L4StaticCallV1',
+    'practiceEasyV1Beginner2L4StaticCallV2',
+    'practiceEasyV1Beginner2L4StaticCallV3',
+    'practiceEasyV1Beginner2L4StaticFieldV1',
+    'practiceEasyV1Beginner2L4StaticFieldV2',
+    'practiceEasyV1Beginner2L4StaticFieldV3',
+    'practiceEasyV1Beginner2L4SharedFieldV1',
+    'practiceEasyV1Beginner2L4SharedFieldV2',
+    'practiceEasyV1Beginner2L4SharedFieldV3',
+  ],
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

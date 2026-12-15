@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -31,18 +30,16 @@ export const jumps = defineLecture({
     publishedRegular('continue4'),
     publishedRegular('continue5'),
   ],
-  practice: {
-    regular: [
-      'practiceEasyV1Beginner1L6StopBeforeTurnV1',
-      'practiceEasyV1Beginner1L6StopBeforeTurnV2',
-      'practiceEasyV1Beginner1L6StopBeforeTurnV3',
-      'practiceEasyV1Beginner1L6SkipTurnV1',
-      'practiceEasyV1Beginner1L6SkipTurnV2',
-      'practiceEasyV1Beginner1L6SkipTurnV3',
-      'practiceEasyV1Beginner1L6ContinueUpdateV1',
-      'practiceEasyV1Beginner1L6ContinueUpdateV2',
-      'practiceEasyV1Beginner1L6ContinueUpdateV3',
-    ],
-  },
+  practice: [
+    'practiceEasyV1Beginner1L6StopBeforeTurnV1',
+    'practiceEasyV1Beginner1L6StopBeforeTurnV2',
+    'practiceEasyV1Beginner1L6StopBeforeTurnV3',
+    'practiceEasyV1Beginner1L6SkipTurnV1',
+    'practiceEasyV1Beginner1L6SkipTurnV2',
+    'practiceEasyV1Beginner1L6SkipTurnV3',
+    'practiceEasyV1Beginner1L6ContinueUpdateV1',
+    'practiceEasyV1Beginner1L6ContinueUpdateV2',
+    'practiceEasyV1Beginner1L6ContinueUpdateV3',
+  ],
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

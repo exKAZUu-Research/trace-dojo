@@ -257,119 +257,18 @@ test('admission and grading cannot change a session from a previous learning per
 
 test('the default lecture allocates no practice or challenge sessions', async () => {
   await open('regular');
-  for (const learningMode of ['practice', 'challenge'] as const) {
-    for (const problemFormat of ['regular', 'fillInBlank', 'bugFix'] as const) {
-      await expectEmptyBank(learningMode, problemFormat);
-    }
+  await expect(
+    caller.startExercise({ ...location, learningMode: 'practice', problemFormat: 'regular', tracesInBrowser: true })
+  ).resolves.toEqual({ status: 'noProblems' });
+  for (const problemFormat of ['regular', 'fillInBlank', 'bugFix'] as const) {
+    const request =
+      problemFormat === 'regular'
+        ? { ...location, problemFormat, tracesInBrowser: true as const }
+        : { ...location, problemFormat, generatesInBrowser: true as const };
+    await expect(caller.startExercise(request)).resolves.toEqual({ status: 'noProblems' });
   }
   expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
 });
-
-test('an offer cannot move from practice to challenge even when both use the same source and format', async () => {
-  db.$client.close();
-  vi.resetModules();
-  const bank = { fillInBlank: ['corner'] };
-  register({
-    ...manifestSessionCourse,
-    lectures: manifestSessionCourse.lectures.map((lecture) => ({ ...lecture, practice: bank, challenge: bank })),
-  });
-  await connect();
-  const input = { ...location, problemFormat: 'fillInBlank', generatesInBrowser: true } as const;
-  const offer = await caller.startExercise({ ...input, learningMode: 'practice' });
-  if (!('status' in offer) || offer.status !== 'generate') throw new Error('Expected a practice offer');
-  const { generateConfirmation } = await import('../../src/problems/generation/confirm');
-  const confirmation = generateConfirmation(offer);
-  await expect(caller.startExercise({ ...input, learningMode: 'challenge', confirmation })).rejects.toMatchObject({
-    code: 'CONFLICT',
-  });
-  expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
-});
-
-test('withdrawn generated practice prompts an open page to reload even when regular practice remains', async () => {
-  db.$client.close();
-  vi.resetModules();
-  register({
-    ...manifestSessionCourse,
-    lectures: manifestSessionCourse.lectures.map((lecture) => ({
-      ...lecture,
-      practice: { regular: ['straight'], fillInBlank: ['corner'] },
-    })),
-  });
-  await connect();
-  const { finishGeneration } = await import('../helpers/finishGeneration');
-  const input = {
-    ...location,
-    learningMode: 'practice',
-    problemFormat: 'fillInBlank',
-    generatesInBrowser: true,
-  } as const;
-  const { sessionId } = z.object({ sessionId: z.number() }).parse(await finishGeneration(caller.startExercise, input));
-  const { getLecture } = await import('../../src/problems/courses/mainEntries');
-  getLecture(location.courseId, location.lectureId)!.practice.fillInBlank.length = 0;
-  await expect(
-    caller.submitExercise({ ...input, sessionId, code: 'answer', status: 'incorrect' })
-  ).rejects.toMatchObject({ code: 'CONFLICT' });
-  await expect(caller.nextExercise({ ...input, sessionId })).rejects.toMatchObject({ code: 'CONFLICT' });
-  await expect(
-    caller.endExercise({ ...location, learningMode: 'practice', problemFormat: 'fillInBlank', sessionId })
-  ).rejects.toMatchObject({ code: 'CONFLICT' });
-});
-
-test('each configured optional format selects its own bank and records the reported verdict without ordinary completions', async () => {
-  const practice = {
-    learningMode: 'practice',
-    problemFormat: 'fillInBlank',
-    candidate: 'straight',
-  } as const;
-  const challenge = {
-    learningMode: 'challenge',
-    problemFormat: 'bugFix',
-    candidate: 'corner',
-  } as const;
-  db.$client.close();
-  vi.resetModules();
-  register({
-    ...manifestSessionCourse,
-    lectures: manifestSessionCourse.lectures.map((lecture) => ({
-      ...lecture,
-      practice: { fillInBlank: [practice.candidate] },
-      challenge: { bugFix: [challenge.candidate] },
-    })),
-  });
-  await connect();
-  const { finishGeneration } = await import('../helpers/finishGeneration');
-  const { sourcesById } = await import('../../src/problems/courses/mainEntries');
-  for (const { learningMode, problemFormat, candidate } of [practice, challenge]) {
-    const input = { ...location, learningMode, problemFormat, generatesInBrowser: true as const };
-    const display = z.object({ sessionId: z.number(), problemId: z.string(), displayProgram: z.string() });
-    const result = display.parse(await finishGeneration(caller.startExercise, input));
-    expect(result.problemId).toBe(`${location.courseId}-${candidate}`);
-    const code = sourcesById.get(result.problemId)!.program;
-    expect(result.displayProgram).not.toBe(code);
-    await caller.submitExercise({ ...input, sessionId: result.sessionId, code, status: 'correct' });
-    expect(await caller.startExercise(input)).toMatchObject({ sessionId: result.sessionId, completed: true });
-  }
-  await expectEmptyBank('practice', 'regular');
-  await expectEmptyBank('practice', 'bugFix');
-  await expectEmptyBank('challenge', 'regular');
-  await expectEmptyBank('challenge', 'fillInBlank');
-  const sessions = await db.query.exerciseSessions.findMany({ with: { submissions: true } });
-  expect(sessions).toHaveLength(2);
-  for (const session of sessions) expect(session.submissions).toMatchObject([{ status: 'correct' }]);
-  expect(await db.query.problemSessions.findMany()).toHaveLength(0);
-});
-
-async function expectEmptyBank(
-  learningMode: 'practice' | 'challenge',
-  problemFormat: 'regular' | ChallengeFormat
-): Promise<void> {
-  const locationAndMode = { ...location, learningMode };
-  const request =
-    problemFormat === 'regular'
-      ? { ...locationAndMode, problemFormat, tracesInBrowser: true as const }
-      : { ...locationAndMode, problemFormat, generatesInBrowser: true as const };
-  await expect(caller.startExercise(request)).resolves.toEqual({ status: 'noProblems' });
-}
 
 function register(course: CourseManifest): void {
   vi.doMock(manifestModule, () => ({ bindCourses: () => [course] }));

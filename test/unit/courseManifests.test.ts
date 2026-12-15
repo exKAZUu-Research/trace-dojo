@@ -20,8 +20,7 @@ const lines = defineLecture({
   title: 'Lines',
   problems,
   main: [regular('first-step'), fillInBlank('first-step')],
-  challenge: { bugFix: ['first-step'] },
-  practice: { regular: ['first-step'], fillInBlank: ['first-step'] },
+  challenge: { fillInBlank: ['first-step'], bugFix: ['first-step'] },
 });
 const course = defineCourse({
   id: 'fixture',
@@ -30,7 +29,6 @@ const course = defineCourse({
   problemIdPrefix: 'drawing-',
   mainDefaults: { title: 'withFormat', seed: 'exerciseId' },
   linkAvailability: 'always',
-  challengeAccess: 'currentList',
   regularChallengeResume: 'currentList',
   lectures: [lines],
 });
@@ -64,10 +62,6 @@ test('published links retain their source and seed after reordering and adding a
   });
   expect(changed.getMainEntry('test', 'lines', ids[0])).toBeUndefined();
   expect(changed.getMainEntry('fixture', 'lines', ids[0])?.program).toBe(problems['first-step'].program);
-  const { availableFormats } =
-    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/exerciseFormats');
-  expect(availableFormats('fixture', 'lines', 'challenge')).toEqual(['bugFix']);
-  expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular', 'fillInBlank']);
 });
 
 test('only a regular item can publish its own source ID', async () => {
@@ -80,7 +74,7 @@ test('only a regular item can publish its own source ID', async () => {
 });
 
 test('registration rejects ambiguous course, lecture, source and main identities', async () => {
-  const other = { ...lines, problems: { another: problems['first-step'] }, main: [], practice: {}, challenge: {} };
+  const other = { ...lines, problems: { another: problems['first-step'] }, main: [], challenge: {} };
   await expect(loadCourse(course, { ...course, lectures: [] })).rejects.toThrow('fixture');
   await expect(loadCourse({ ...course, lectures: [lines, other] })).rejects.toThrow('lines');
   await expect(loadCourse({ ...course, lectures: [lines, { ...lines, id: 'more' }] })).rejects.toThrow(
@@ -108,17 +102,26 @@ test('a key must resolve in its own lecture', async () => {
   }
 });
 
-test('catalog sources must contain complete programs before publication', async () => {
+test.each([
+  { main: [regular('first-step', { id: 'alias' })], challenge: {} },
+  { main: [], challenge: { bugFix: ['first-step'] } },
+])('practice sources cannot also supply graded work or challenges', async (publication) => {
+  await expect(
+    loadCourse({ ...course, lectures: [{ ...lines, ...publication, practice: ['first-step'] }] })
+  ).rejects.toThrow('Reserved practice source');
+});
+
+test.each(['int x = @[1]@;', '  '])('catalog sources require complete programs (%s)', async (program) => {
   await expect(
     loadCourse({
       ...course,
       lectures: [
         {
           ...lines,
-          practice: {},
+
           challenge: {},
           main: [bugFix('first-step')],
-          problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program: 'int x = @[1]@;' } },
+          problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program } },
         },
       ],
     })
@@ -146,8 +149,7 @@ test('main and optional exercises use the same source policy for each format', a
       selectors,
       seed,
     });
-    const mode = format === 'fillInBlank' ? 'practice' : 'challenge';
-    const [sourceId] = lecture[mode][format];
+    const [sourceId] = lecture.challenge[format];
     const extra = await instantiateGeneratedChallenge(sourceId, seed, format);
     const expected = format === 'fillInBlank' ? program.replace('+', '【1】') : program.replace('&&', '||');
     expect(main?.displayProgram).toBe(expected);
@@ -155,11 +157,11 @@ test('main and optional exercises use the same source policy for each format', a
   }
 });
 
-test.each(['main', 'practice', 'challenge'] as const)('%s rejects an incomplete generation policy', async (mode) => {
+test.each(['main', 'challenge'] as const)('%s rejects an incomplete generation policy', async (mode) => {
   const selected = {
     ...lines,
     main: mode === 'main' ? [bugFix('first-step')] : [],
-    practice: mode === 'practice' ? { bugFix: ['first-step'] } : {},
+
     challenge: mode === 'challenge' ? { bugFix: ['first-step'] } : {},
   };
   for (const generation of [undefined, { fillInBlank: [{ selector: 'call' }] }, { bugFix: [] }] as const) {

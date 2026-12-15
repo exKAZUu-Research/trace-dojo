@@ -5,7 +5,7 @@ Each course under `src/problems/catalog/java/` has a `manifest.ts` that imports 
 Each numbered lecture directory has two files.
 
 - In `problems.ts`, give each problem a local key, title and program. Preserve the exact program text, including whitespace. A `<1-4>` placeholder selects an integer from 1 through 3 using the problem seed.
-- In `manifest.ts`, use `defineLecture` to select problems by local key. Declare `main` in display order and choose ordered `practice` and `challenge` lists independently for each format. Omitted lists are empty.
+- In `manifest.ts`, use `defineLecture` to select problems by local key. Declare `main` in display order and provide a list of dedicated tracing keys in `practice`. Choose an ordered `challenge` list for each format. Omitted lists are empty.
 
 The resolver prefixes each key with the course's `problemIdPrefix` to produce a globally unique source ID. The main item helpers from `mainItemsFor(problems)` accept a key and optional `{ id, seed }`. An explicit ID is the full public exercise ID. Otherwise the resolver appends a hyphen and the format to the source ID. Only a regular item may reuse its own source ID. Preserve public IDs because existing URLs, sessions and grades depend on them.
 
@@ -17,7 +17,7 @@ To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` 
 
 The universities share the same dedicated challenge list across all three formats within each lecture. The checking course uses its main sources for challenges. Practice has a separate list of ordinary tracing problems.
 
-For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Practice-only sources and templates with blanks cannot supply a regular challenge. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
+For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Registration rejects blank markers, empty programs and practice keys reused in main assignments or challenges. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
 
 ## Generated exercises
 
@@ -45,13 +45,13 @@ Each rule selects eligible source ranges. The generator combines their matches, 
 
 For the university Java courses, use the cumulative sets in `src/problems/catalog/java/selectors.ts`, such as `generation: generation.variables`. The Java generator also uses the entire selected set to check the prerequisites of replacement edits. Narrowing this set can change both the eligible ranges and the replacements available at each one.
 
-The same rules apply to main assignments, practice and challenges for the same source and format. Keep fixed seeds on main items or use the course defaults. New challenges use random seeds.
+The same rules apply to main assignments and challenges for the same source and format. Keep fixed seeds on main items or use the course defaults. New challenges use random seeds.
 
 The candidate contracts are documented beside `rules` in `src/problems/generation/languages/java/rules.ts`. Selection and resource limits are documented in `src/problems/generation/generate.ts` and `candidates.ts`.
 
 Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs without a turtle at the end cannot serve as generated exercises, because grading compares only the final board and turtles. Neither can programs that fail compilation, exceed execution limits, or terminate with an uncaught exception. Of the latter, only programs that intentionally end with an uncaught exception can still serve as ordinary tracing problems; compilation failures and execution-limit failures cannot be traced.
 
-The browser worker generates a new practice or challenge exercise from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated practice and challenge sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
+The browser worker generates a new challenge exercise from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated challenge sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
 
 ## Trace annotations
 

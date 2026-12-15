@@ -104,7 +104,16 @@ async function restart(
           lectures: course.lectures.map((lecture) => {
             if (course.id !== location.courseId || lecture.id !== location.lectureId) return lecture;
             const choices = lecture.challenge?.regular ?? [];
-            const source = kind === 'practice' ? lecture.practice!.regular![0] : lecture.main[0].key;
+            if (kind === 'practice') {
+              const source = 'isolatedPractice';
+              return {
+                ...lecture,
+                problems: { ...lecture.problems, [source]: lecture.problems[lecture.main[0].key] },
+                practice: withdrawn ? [source] : [],
+                challenge: { regular: withdrawn ? [] : [source] },
+              };
+            }
+            const source = lecture.main[0].key;
             const regular = withdrawn
               ? choices.filter((key) => key !== withdrawn)
               : kind === 'challenge'

@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -31,18 +30,16 @@ export const movement = defineLecture({
     publishedRegular('turnLeftAndRight3'),
     publishedRegular('turnLeftAndRight4'),
   ],
-  practice: {
-    regular: [
-      'practiceEasyV1Beginner1L1TerminalTurnV1',
-      'practiceEasyV1Beginner1L1TerminalTurnV2',
-      'practiceEasyV1Beginner1L1TerminalTurnV3',
-      'practiceEasyV1Beginner1L1FinishBackwardV1',
-      'practiceEasyV1Beginner1L1FinishBackwardV2',
-      'practiceEasyV1Beginner1L1FinishBackwardV3',
-      'practiceEasyV1Beginner1L1OppositeBackwardV1',
-      'practiceEasyV1Beginner1L1OppositeBackwardV2',
-      'practiceEasyV1Beginner1L1OppositeBackwardV3',
-    ],
-  },
+  practice: [
+    'practiceEasyV1Beginner1L1TerminalTurnV1',
+    'practiceEasyV1Beginner1L1TerminalTurnV2',
+    'practiceEasyV1Beginner1L1TerminalTurnV3',
+    'practiceEasyV1Beginner1L1FinishBackwardV1',
+    'practiceEasyV1Beginner1L1FinishBackwardV2',
+    'practiceEasyV1Beginner1L1FinishBackwardV3',
+    'practiceEasyV1Beginner1L1OppositeBackwardV1',
+    'practiceEasyV1Beginner1L1OppositeBackwardV2',
+    'practiceEasyV1Beginner1L1OppositeBackwardV3',
+  ],
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });
