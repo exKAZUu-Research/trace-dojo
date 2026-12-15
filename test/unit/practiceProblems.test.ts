@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { TURTLE_GRAPHICS_BOARD_COLUMNS, TURTLE_GRAPHICS_BOARD_ROWS } from '../../src/constants';
 import { getExerciseCandidates } from '../../src/problems/courses/exerciseCandidates';
 import { mainEntriesById, practiceIds } from '../../src/problems/courses/mainEntries';
-import { courseIdToLectureIds } from '../../src/problems/problemData';
+import { courseIdToLectureIds, getLecture } from '../../src/problems/problemData';
 import { instantiateProblem as instantiatePracticeProblem } from '../helpers/nodeProblems';
 
 for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
@@ -52,7 +52,7 @@ test('all authored templates remain reachable through configured lecture pools',
   const reachable = new Set(
     Object.entries(courseIdToLectureIds).flatMap(([courseId, lectures]) =>
       lectures.flatMap((lectureId) =>
-        lectureId ? getExerciseCandidates(courseId, lectureId, 'practice', 'regular') : []
+        lectureId ? Object.values(getLecture(courseId, lectureId)!.practice).flat() : []
       )
     )
   );
