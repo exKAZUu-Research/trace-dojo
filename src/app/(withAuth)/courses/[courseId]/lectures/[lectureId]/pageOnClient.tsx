@@ -81,9 +81,7 @@ export const Lecture: React.FC<Props> = (props) => {
               fontSize="3xl"
               mx="-0.125em"
             />
-            <Heading size="md">
-              {getLectureTitle(params.courseId, params.lectureId) ?? `第${props.lectureIndex + 1}回`}
-            </Heading>
+            <Heading size="md">{getLectureTitle(params.courseId, params.lectureId)}</Heading>
           </CardHeader>
 
           <CardBody align="stretch" as={VStack} pb={2}>
