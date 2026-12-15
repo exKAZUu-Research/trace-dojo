@@ -81,11 +81,11 @@ vi.mock(import('../../../src/problems/fillInBlank/grade'), async (importOriginal
 
 import { ChallengePageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/pageOnClient';
 import { ProblemPageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/pageOnClient';
+import { getLecture, getMainEntry, getRegularProgram } from '../../../src/problems/courses/mainEntries';
 import type * as Registry from '../../../src/problems/courses/registeredCourses';
 import { gradeFillInBlankCode } from '../../../src/problems/fillInBlank/grade';
 import { generateMainInBrowser } from '../../../src/problems/generation/generateInBrowser';
 import { instantiateGeneratedChallenge, instantiateMainExercise } from '../../../src/problems/generation/instantiate';
-import { getMainEntry } from '../../../src/problems/problemData';
 import { instantiateProblem } from '../../helpers/blankProblem';
 import { javascriptSessionCourse, manifestSessionCourse } from '../../helpers/manifestSessionCourse';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
@@ -1587,3 +1587,108 @@ test.each(['fillInBlank', 'bugFix'] as const)(
     expect(localStorage.getItem(entry.key)).toBeNull();
   }
 );
+
+test.each(['main', 'challenge'])('resumes C# %s tracing with Japanese movement commands', async (mode) => {
+  const entry = csharpEntry('regular');
+  const session = {
+    id: 63,
+    problemId: entry.id,
+    problemType: 'step',
+    problemVariablesSeed: entry.seed,
+    traceItemIndex: 2,
+  };
+  const source = getLecture(entry.courseId, 'movement')!.challenge.regular[0]!;
+  infrastructure.start.mockResolvedValue({
+    problemFormat: 'regular',
+    problemId: source,
+    sessionId: session.id,
+    programTemplate: getRegularProgram(source, 'challenge'),
+    seed: 'resume',
+    problemType: session.problemType,
+    traceItemIndex: 2,
+    completed: false,
+  });
+  const { container } = render(
+    <ChakraProvider>
+      {mode === 'main' ? (
+        <ProblemPageOnClient initialProblemSession={session as never} mainEntry={entry} userId="user-1" />
+      ) : (
+        <ChallengePageOnClient initialFormat="regular" />
+      )}
+    </ChakraProvider>
+  );
+  expect(await screen.findByRole('button', { name: /提出/ })).toBeVisible();
+  expect(screen.getByRole('button', { name: '1ステップ前を表示' })).toBeVisible();
+  expect(container.querySelector('code')).toHaveTextContent('前に進む');
+  expect(screen.queryByRole('group', { name: 'Java の構文ヒント' })).not.toBeInTheDocument();
+});
+
+test.each(['fillInBlank', 'bugFix'] as const)('resumes C# %s from both saved targets', async (format) => {
+  const user = userEvent.setup();
+  const entry = csharpEntry(format);
+  const main = await instantiateMainExercise({
+    kind: 'main',
+    language: entry.language,
+    programTemplate: entry.program,
+    format,
+    selectors: entry.selectors,
+    seed: entry.seed!,
+  });
+  const session = {
+    id: 64,
+    problemId: entry.id,
+    problemType: format,
+    problemVariablesSeed: entry.seed,
+    generatedProblem: JSON.stringify(main),
+  };
+  const view = render(
+    <ChakraProvider>
+      <ProblemPageOnClient initialProblemSession={session as never} mainEntry={entry} userId="user-1" />
+    </ChakraProvider>
+  );
+  const editor = await screen.findByRole('textbox', { name: 'C#コード' });
+  expectJavaSource(editor, main!.displayProgram);
+  await replaceJavaSource(editor, 'Turtle 亀 = new Turtle();\n亀');
+  await user.keyboard('.');
+  expect(await screen.findByRole('option', { name: /^前に進めるか/ })).toHaveTextContent('bool 前に進めるか()');
+  await user.keyboard('{Escape}');
+  await replaceJavaSource(editor, entry.program);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(infrastructure.save).toHaveBeenCalledWith(expect.objectContaining({ problemId: entry.id, isCorrect: true }));
+  view.unmount();
+
+  const source = getLecture(entry.courseId, 'movement')!.challenge[format][0]!;
+  const exercise = (await instantiateGeneratedChallenge(source, 'resume', format))!;
+  infrastructure.start.mockResolvedValue({
+    problemId: source,
+    problemFormat: format,
+    sessionId: 65,
+    completed: false,
+    ...exercise,
+  });
+  render(
+    <ChakraProvider>
+      <ChallengePageOnClient initialFormat={format} />
+    </ChakraProvider>
+  );
+  const challengeEditor = await screen.findByRole('textbox', { name: 'C#コード' });
+  expectJavaSource(challengeEditor, exercise.displayProgram);
+  await replaceJavaSource(challengeEditor, exercise.correctProgram);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(infrastructure.save).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 65, status: 'correct' }));
+});
+
+function csharpEntry(format: 'regular' | 'fillInBlank' | 'bugFix'): NonNullable<ReturnType<typeof getMainEntry>> {
+  infrastructure.courseId = 'csharpBasics';
+  infrastructure.lectureId = 'movement';
+  const lecture = getLecture(infrastructure.courseId, infrastructure.lectureId);
+  if (!lecture) throw new Error('C# movement chapter missing');
+  const entry = lecture.main
+    .map((id) => getMainEntry('csharpBasics', 'movement', id))
+    .find((e) => e?.format === format);
+  if (!entry) throw new Error('C# exercise missing');
+  infrastructure.problemId = entry.id;
+  return entry;
+}
