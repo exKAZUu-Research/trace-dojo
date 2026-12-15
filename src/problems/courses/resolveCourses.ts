@@ -83,8 +83,8 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
         (lecture[mode]?.[format] ?? []).map((key) => {
           const source = lookup(key);
           if (format !== 'regular') generationRulesFor(source, format, lecture.id);
-          if (mode === 'practice' && format === 'regular' && extractBlanks(source.program).answers.length > 0)
-            throw new Error(`Practice definition contains blanks: ${source.sourceId}`);
+          if (format === 'regular' && extractBlanks(source.program).answers.length > 0)
+            throw new Error(`Regular ${mode} definition contains blanks: ${source.sourceId}`);
           ids.add(source.sourceId);
           return source.sourceId;
         });

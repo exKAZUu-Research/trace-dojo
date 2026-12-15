@@ -100,18 +100,24 @@ test('registration rejects ambiguous course, lecture, source and main identities
   ).rejects.toThrow('drawing-another');
 });
 
-test('a key must resolve in its own lecture and regular practice must be traceable', async () => {
+test('a key must resolve in its own lecture', async () => {
   for (const invalid of [{ main: [regular('first-step')] }, { challenge: { bugFix: ['first-step'] } }]) {
     await expect(
       loadCourse({ ...course, lectures: [lines, { id: 'more', problems: {}, main: [], ...invalid }] })
     ).rejects.toThrow('first-step');
   }
+});
+
+test.each(['practice', 'challenge'])('regular %s must be traceable', async (mode) => {
   await expect(
     loadCourse({
       ...course,
       lectures: [
         {
           ...lines,
+          practice: {},
+          challenge: {},
+          [mode]: { regular: ['first-step'] },
           problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program: 'int x = @[1]@;' } },
         },
       ],
