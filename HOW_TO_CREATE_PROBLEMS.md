@@ -17,7 +17,7 @@ To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` 
 
 The universities share the same dedicated challenge list across all three formats within each lecture. The checking course uses its main sources for challenges. Practice has a separate list of ordinary tracing problems.
 
-For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Registration rejects blank markers, empty programs and practice keys reused in main assignments or challenges. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
+When withdrawing a tracing challenge, keep its original program and key in `problems.ts` and leave the key out of `practice` while learners still have open attempts. Moving the key to practice blocks those attempts. Registration rejects blank markers, empty programs and practice keys reused in main assignments or challenges. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
 
 ## Generated exercises
 
