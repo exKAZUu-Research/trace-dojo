@@ -119,13 +119,15 @@ function memberCompletion(
 function insertTurtleCall(view: EditorView, completion: Completion, from: number, to: number): void {
   const { state } = view;
   const prefix = state.sliceDoc(from, to);
+  const source = maskJavaNonCode(state.doc.toString());
   const changes = state.changeByRange((range) => {
-    const start = range.from - prefix.length;
-    if (start < 0 || state.sliceDoc(start, range.from) !== prefix) return { range };
-    const rest = state.sliceDoc(start);
+    const fromPrefix = range.from - prefix.length;
+    if (fromPrefix < 0 || state.sliceDoc(fromPrefix, range.from) !== prefix) return { range };
+    const start = range.to - source.slice(fromPrefix, range.to).trimStart().length;
+    const rest = source.slice(start);
     const name = /^【[1-9]\d*】/.exec(rest)?.[0] ?? identifier.exec(rest)![0];
     const end = start + name.length;
-    const next = maskJavaNonCode(state.sliceDoc(end)).trimStart()[0];
+    const next = source.slice(end).trimStart()[0];
     const hasSuffix = next === '(' || (completion.type === 'class' && next === '[');
     const insert = completion.label + (hasSuffix ? '' : '()');
     return { changes: { from: start, to: end, insert }, range: EditorSelection.cursor(start + insert.length) };
