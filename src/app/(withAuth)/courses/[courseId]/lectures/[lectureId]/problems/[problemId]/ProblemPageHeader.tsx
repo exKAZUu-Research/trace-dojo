@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 
 import { ProblemPageHeader as SharedProblemPageHeader } from '@/components/problem/ProblemPageHeader';
 import type { CourseId, ProblemId } from '@/problems/problemData';
-import { courseIdToLectureIds, courseIdToName, problemIdToName } from '@/problems/problemData';
+import { courseIdToName, getLectureTitle, problemIdToName } from '@/problems/problemData';
 
 type Props = {
   courseId: CourseId;
@@ -18,7 +18,7 @@ export const ProblemPageHeader: React.FC<Props> = ({ courseId, lectureId, proble
     courseHref={`/courses/${courseId}`}
     courseName={courseIdToName[courseId]}
     lectureHref={`/courses/${courseId}/lectures/${lectureId}`}
-    lectureIndex={courseIdToLectureIds[courseId].indexOf(lectureId)}
+    lectureTitle={getLectureTitle(courseId, lectureId) ?? ''}
     title={title ?? problemIdToName[problemId!]}
   />
 );

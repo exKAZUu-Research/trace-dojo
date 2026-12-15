@@ -19,21 +19,18 @@ import {
 } from '@/infrastructures/useClient/chakra';
 
 interface Props {
-  lectureIndex: number;
+  title: string;
   problemCount: number;
   completedProblemCount: number;
-  href: string;
-  isDisabled?: boolean;
+  /** The lecture page, or nothing while the lecture cannot be opened. */
+  href?: string;
+  /** What opens the lecture, shown while it cannot be opened. */
+  disabledNotice?: string;
 }
 
 /** A course page's card that shows how much of a lecture is solved. */
-export const LectureCard: React.FC<Props> = ({
-  lectureIndex,
-  problemCount,
-  completedProblemCount,
-  href,
-  isDisabled = false,
-}) => {
+export const LectureCard: React.FC<Props> = ({ title, problemCount, completedProblemCount, href, disabledNotice }) => {
+  const isDisabled = href === undefined;
   const isLectureCompleted = completedProblemCount >= problemCount;
   return (
     <Card p={2}>
@@ -44,9 +41,9 @@ export const LectureCard: React.FC<Props> = ({
           fontSize="3xl"
           mx="-0.125em"
         />
-        <Heading size="md">第{lectureIndex + 1}回</Heading>
+        <Heading size="md">{title}</Heading>
         <Spacer />
-        <Link href={isDisabled ? '#' : href}>
+        <Link href={href}>
           <Button colorScheme="brand" isDisabled={isDisabled} mt={4}>
             課題を解く
           </Button>
@@ -54,9 +51,9 @@ export const LectureCard: React.FC<Props> = ({
       </CardHeader>
 
       <CardBody align="stretch" as={VStack}>
-        {isDisabled && (
+        {isDisabled && disabledNotice && (
           <Text color="red.500" fontSize="sm">
-            第{lectureIndex + 1}回の配布資料のURLから問題を一度開くと、ボタンが有効になります。
+            {disabledNotice}
           </Text>
         )}
         <Progress

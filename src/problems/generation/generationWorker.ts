@@ -1,14 +1,20 @@
 import type { GenerationOffer } from './offer';
+import type { MainGenerationInput } from './types';
 
-// Register before loading the grammar: the caller can post its offer while WASM is still initializing.
-globalThis.addEventListener('message', (event: MessageEvent<GenerationOffer>) => {
+// Register before loading the grammar: the caller can post its request while WASM is still initializing.
+globalThis.addEventListener('message', (event: MessageEvent<GenerationOffer | MainGenerationInput>) => {
   void generate(event.data);
 });
 
-async function generate(offer: GenerationOffer): Promise<void> {
+async function generate(input: GenerationOffer | MainGenerationInput): Promise<void> {
   try {
-    const { generateConfirmation } = await import('./confirm');
-    globalThis.postMessage({ result: generateConfirmation(offer) });
+    if ('kind' in input) {
+      const { instantiateMainExercise } = await import('./instantiate');
+      globalThis.postMessage({ snapshot: instantiateMainExercise(input) });
+    } else {
+      const { generateConfirmation } = await import('./confirm');
+      globalThis.postMessage({ confirmation: generateConfirmation(input) });
+    }
   } catch (error) {
     globalThis.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }

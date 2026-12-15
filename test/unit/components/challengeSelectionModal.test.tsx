@@ -5,9 +5,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 
+import { courseIdToLectureIds } from '../../../src/problems/problemData';
+
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useParams: () => ({ courseId: 'test', lectureId: 'lecture-1' }),
+  useParams: () => ({ courseId: 'test', lectureId: courseIdToLectureIds.test[0] }),
   useRouter: () => navigation,
 }));
 vi.mock('@willbooster/shared-lib-react', () => ({ useLocalStorage: () => [false, vi.fn()] }));
@@ -28,7 +30,7 @@ test('the lecture offers practice immediately before the graded assignments and 
   renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} />);
   const practice = screen.getByRole('link', { name: '練習する（成績に影響しません）' });
   expect(practice).toBeVisible();
-  expect(practice).toHaveAttribute('href', '/courses/test/lectures/lecture-1/practice');
+  expect(practice).toHaveAttribute('href', `/courses/test/lectures/${courseIdToLectureIds.test[0]}/practice`);
   const assignments = screen.getByRole('table');
   const firstAssignment = within(assignments).getAllByRole('link')[0];
   expect(firstAssignment).toBeVisible();
@@ -54,7 +56,9 @@ test('the lecture trigger opens a labelled dialog, focuses the regular native ca
   expect(regular.querySelector('button')).toBeNull();
   expect(blank.querySelector('button')).toBeNull();
   await user.keyboard('{Enter}');
-  expect(navigation.push).toHaveBeenCalledWith('/courses/test/lectures/lecture-1/challenge?format=regular');
+  expect(navigation.push).toHaveBeenCalledWith(
+    `/courses/test/lectures/${courseIdToLectureIds.test[0]}/challenge?format=regular`
+  );
 });
 
 test.each([
@@ -123,5 +127,7 @@ test('bug repair can be selected from the lecture', async () => {
   renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} />);
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   await user.click(screen.getByRole('button', { name: /バグ修正/ }));
-  expect(navigation.push).toHaveBeenCalledWith('/courses/test/lectures/lecture-1/challenge?format=bugFix');
+  expect(navigation.push).toHaveBeenCalledWith(
+    `/courses/test/lectures/${courseIdToLectureIds.test[0]}/challenge?format=bugFix`
+  );
 });

@@ -5,7 +5,7 @@ import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import type { CourseId } from '@/problems/problemData';
-import { courseIdToLectureIds } from '@/problems/problemData';
+import { getLecture } from '@/problems/problemData';
 
 import { Lecture } from './pageOnClient';
 
@@ -13,10 +13,7 @@ const LecturePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId; lectureId:
   params,
   session,
 }) => {
-  if (!(params.courseId in courseIdToLectureIds)) notFound();
-
-  const lectureIndex = courseIdToLectureIds[params.courseId].indexOf(params.lectureId);
-  if (lectureIndex === -1) notFound();
+  const { index: lectureIndex } = getLecture(params.courseId, params.lectureId) ?? notFound();
 
   const periodFilter = getLearningPeriodFilter();
   const currentUserProblemSessions = await findLectureProblemSessions({

@@ -22,8 +22,8 @@ export const PublicCoursePageOnClient: React.FC<Props> = ({ completedProblemIds,
             key={id}
             completedProblemCount={problemIds.filter((problemId) => completedProblemIds.includes(problemId)).length}
             href={publicLecturePath(courseId, id)}
-            lectureIndex={lectureIndex}
             problemCount={problemIds.length}
+            title={`第${lectureIndex + 1}回`}
           />
         ))}
       </SimpleGrid>

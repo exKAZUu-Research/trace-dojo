@@ -8,7 +8,7 @@ import { Heading, HStack, Link, Text, VStack } from '@/infrastructures/useClient
 interface Props {
   courseName: string;
   courseHref: string;
-  lectureIndex: number;
+  lectureTitle: string;
   lectureHref: string;
   title: string;
   actions?: ReactNode;
@@ -17,7 +17,7 @@ interface Props {
 export const ProblemPageHeader: React.FC<Props> = ({
   courseName,
   courseHref,
-  lectureIndex,
+  lectureTitle,
   lectureHref,
   title,
   actions,
@@ -29,7 +29,7 @@ export const ProblemPageHeader: React.FC<Props> = ({
       </Link>
       <Text color="gray.600">{'>'}</Text>
       <Link as={NextLinkWithoutPrefetch} color="gray.600" fontWeight="bold" href={lectureHref}>
-        第{lectureIndex + 1}回
+        {lectureTitle}
       </Link>
     </HStack>
     <HStack justify="space-between" spacing={2}>

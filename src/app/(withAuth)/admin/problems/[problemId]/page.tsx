@@ -5,8 +5,8 @@ import { getLearningPeriodFilter } from '@/learningPeriod';
 import { db } from '../../../../../infrastructures/database';
 import { logger } from '../../../../../infrastructures/pino';
 import { Box, Heading, Table, Tbody, Td, Th, Thead, Tr, VStack } from '../../../../../infrastructures/useClient/chakra';
-import type { CourseId, ProblemId } from '../../../../../problems/problemData';
-import { courseIdToLectureIds } from '../../../../../problems/problemData';
+import type { ProblemId } from '../../../../../problems/problemData';
+import { getLecture } from '../../../../../problems/problemData';
 import { getEmailFromSession } from '../../../../../utils/session';
 import { dayjs } from '../../../../utils/dayjs';
 
@@ -97,17 +97,8 @@ async function fetchUserProblemInfo(problemId: ProblemId): Promise<UserProblemIn
 }
 
 function getLectureIndex(courseId: string, lectureId: string): number {
-  const lectureIds = courseIdToLectureIds[courseId as CourseId];
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (lectureIds?.length === 0) {
-    logger.warn(`Course (${courseId}) not found.`);
-    return -1;
-  }
-  for (const [index, lectureId_] of lectureIds.entries()) {
-    if (lectureId_.includes(lectureId)) {
-      return index;
-    }
-  }
+  const lecture = getLecture(courseId, lectureId);
+  if (lecture) return lecture.index;
   logger.warn(`Lecture (${lectureId}) not found in course (${courseId}).`);
   return -1;
 }

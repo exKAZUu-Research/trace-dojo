@@ -1,0 +1,1 @@
+ALTER TABLE `ProblemSession` ADD `generatedProblem` text;

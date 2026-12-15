@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation';
 import { openProblemSession } from '@/app/utils/problemSessions';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
-import { courseIdToLectureIds, courseIdToLectureIndexToProblemIds, getProblemProgram } from '@/problems/problemData';
+import { db } from '@/infrastructures/database';
+import { getMainEntry } from '@/problems/problemData';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 
 import { ProblemPageOnClient } from './pageOnClient';
@@ -13,33 +14,26 @@ const ProblemPage: MyAuthorizedNextPageOrLayout<{
   lectureId: string;
   problemId: ProblemId;
 }> = async ({ params, session }) => {
-  if (
-    !Object.hasOwn(courseIdToLectureIds, params.courseId) ||
-    !Object.hasOwn(courseIdToLectureIndexToProblemIds, params.courseId)
-  )
-    notFound();
-  const lectureIndex = courseIdToLectureIds[params.courseId]?.indexOf(params.lectureId);
-  if (
-    lectureIndex === undefined ||
-    lectureIndex < 0 ||
-    !courseIdToLectureIndexToProblemIds[params.courseId]?.[lectureIndex]?.includes(params.problemId) ||
-    !getProblemProgram(params.problemId)
-  )
-    notFound();
-  const programTemplate = getProblemProgram(params.problemId) ?? notFound();
-  const incompleteProblemSession = await openProblemSession({
-    userId: session.superTokensUserId,
-    courseId: params.courseId,
-    lectureId: params.lectureId,
-    problemId: params.problemId,
-  });
+  const mainEntry = getMainEntry(params.courseId, params.lectureId, params.problemId) ?? notFound();
+  const { courseId, lectureId, problemId } = params;
+  const identity = { courseId, lectureId, problemId, userId: session.superTokensUserId };
+  const incompleteProblemSession = openProblemSession(identity, mainEntry);
+  const lastSubmission =
+    mainEntry.format !== 'regular'
+      ? await db.query.problemSubmissions.findFirst({
+          where: { sessionId: incompleteProblemSession.id },
+          columns: { code: true },
+          orderBy: { id: 'desc' },
+        })
+      : undefined;
 
   return (
     <ProblemPageOnClient
       key={incompleteProblemSession.id}
-      programTemplate={programTemplate}
       initialProblemSession={incompleteProblemSession}
-      userId={session.superTokensUserId}
+      mainEntry={mainEntry}
+      lastSubmittedCode={lastSubmission?.code ?? undefined}
+      userId={identity.userId}
     />
   );
 };

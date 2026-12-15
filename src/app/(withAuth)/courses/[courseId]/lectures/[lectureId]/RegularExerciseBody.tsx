@@ -4,7 +4,7 @@ import {
   RegularExerciseBody as SharedRegularExerciseBody,
   type RegularExerciseSubmission,
 } from '@/components/problem/RegularExerciseBody';
-import { practiceIdToDefinition } from '@/problems/practice/definitions';
+import { sourcesById } from '@/problems/courses/mainEntries';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
 
@@ -36,8 +36,8 @@ export const RegularExerciseBody: React.FC<Props> = ({ mode, courseId, lectureId
       <ProblemPageHeader
         courseId={courseId as CourseId}
         lectureId={lectureId}
-        {...(mode === 'practice'
-          ? { title: practiceIdToDefinition[problemId].title }
+        {...(mode === 'practice' && sourcesById.has(problemId)
+          ? { title: sourcesById.get(problemId)!.title }
           : { problemId: problemId as ProblemId })}
         actions={actions}
       />

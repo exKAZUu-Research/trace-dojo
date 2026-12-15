@@ -59,7 +59,7 @@ export function lectureProblemRows(
 interface Props {
   courseName: string;
   courseHref: string;
-  lectureIndex: number;
+  lectureTitle: string;
   problems: LectureProblemRow[];
   /** The tag on a problem that is solved and being solved again. */
   relearningLabel: string;
@@ -73,7 +73,7 @@ interface Props {
 export const LecturePageContent: React.FC<Props> = ({
   courseName,
   courseHref,
-  lectureIndex,
+  lectureTitle,
   problems,
   relearningLabel,
   header,
@@ -99,7 +99,7 @@ export const LecturePageContent: React.FC<Props> = ({
               fontSize="3xl"
               mx="-0.125em"
             />
-            <Heading size="md">第{lectureIndex + 1}回</Heading>
+            <Heading size="md">{lectureTitle}</Heading>
           </CardHeader>
 
           <CardBody align="stretch" as={VStack} pb={2}>

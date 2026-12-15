@@ -4,16 +4,13 @@ import { useLocalStorage } from '@willbooster/shared-lib-react';
 import { useParams } from 'next/navigation';
 
 import { LectureCard } from '@/components/course/LectureCard';
+import { coursesById, lecturesByCourse } from '@/problems/courses/mainEntries';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import { useAuthContextSelector } from '../../../../contexts/AuthContext';
 import { Heading, SimpleGrid, VStack } from '../../../../infrastructures/useClient/chakra';
 import type { CourseId } from '../../../../problems/problemData';
-import {
-  courseIdToLectureIds,
-  courseIdToLectureIndexToProblemIds,
-  courseIdToName,
-} from '../../../../problems/problemData';
+import { courseIdToLectureIndexToProblemIds, courseIdToName } from '../../../../problems/problemData';
 
 interface Props {
   learningPeriodStart?: string;
@@ -70,15 +67,22 @@ const CourseLectureCard: React.FC<LectureCardProps> = ({
     getLectureStorageKey(courseId, lectureIndex, currentUserId, learningPeriodStart),
     false
   );
-  const isDisabled = !isOpened && problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId));
+  const lecture = lecturesByCourse.get(courseId)?.[lectureIndex];
+  const isDisabled =
+    !lecture?.id ||
+    (coursesById.get(courseId)?.linkAvailability !== 'always' &&
+      !isOpened &&
+      problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId)));
 
   return (
     <LectureCard
       completedProblemCount={completedProblemCount}
-      href={`${courseId}/lectures/${courseIdToLectureIds[courseId][lectureIndex]}`}
-      isDisabled={isDisabled}
-      lectureIndex={lectureIndex}
+      disabledNotice={
+        lecture?.id ? `第${lectureIndex + 1}回の配布資料のURLから問題を一度開くと、ボタンが有効になります。` : undefined
+      }
+      href={isDisabled ? undefined : `${courseId}/lectures/${lecture.id}`}
       problemCount={problemIds.length}
+      title={lecture?.title ?? ''}
     />
   );
 };

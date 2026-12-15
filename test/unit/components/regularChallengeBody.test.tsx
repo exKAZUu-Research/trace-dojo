@@ -9,8 +9,8 @@ import {
   RegularExerciseBody,
   type RegularExerciseTransport,
 } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/RegularExerciseBody';
-import { challengeBases } from '../../../src/problems/catalog/java/definitions';
 import type { RegularExerciseDisplay } from '../../../src/problems/regular/exerciseProblem';
+import { challengeBases } from '../../helpers/courseSources';
 import { getProgramTemplate } from '../../helpers/nodeProblems';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
@@ -64,7 +64,7 @@ test.each(['executionResult', 'step'] as const)(
 );
 
 test('renders the independent problem title from public metadata', async () => {
-  const { id: problemId, title } = challengeBases[0];
+  const { sourceId: problemId, title } = challengeBases[0];
   await renderBody({ display: { ...executionDisplay, problemId, programTemplate: getProgramTemplate(problemId) } });
   expect(screen.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 });

@@ -1,9 +1,10 @@
 'use client';
 
-import { notFound } from 'next/navigation';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
+import { useImmer } from 'use-immer';
 
+import { FillInBlankBody } from '@/components/problem/FillInBlankBody';
 import { ProblemPageHeader } from '@/components/problem/ProblemPageHeader';
 import { ProblemPreparation } from '@/components/problem/ProblemPreparation';
 import { ProblemSessionBody } from '@/components/problem/ProblemSessionBody';
@@ -14,36 +15,57 @@ import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
 import { Button, HStack, VStack } from '@/infrastructures/useClient/chakra';
 import type { BrowserReadyLanguage } from '@/interpreter/browserReadyInterpreters';
+import type { EditingProblemLanguage } from '@/problems/fillInBlank/editingSource';
+import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
+import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
+import { type JavaDraftContext, javaDraftKey, removeJavaDraft } from '@/problems/fillInBlank/javaDraft';
+import type { GeneratedProblemSnapshot } from '@/problems/generation/snapshot';
+import type { ChallengeFormat } from '@/problems/generation/types';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
-import { isTraceProblemType, type ProblemType } from '@/types';
-import { isProblemSessionExpired } from '@/utils/problemSessionError';
+import type { ProblemType } from '@/types';
+import { isProblemSessionStale } from '@/utils/problemSessionError';
 
 import type { ProblemSession } from '../../../db/schema';
 
 interface Props {
   initialProblemSession: ProblemSession;
-  /** The program the session's seed instantiates. */
+  /** The program the session's seed instantiates, which a tracing problem traces. */
   programTemplate: string;
   programmingLanguageId: BrowserReadyLanguage;
   header: Omit<React.ComponentProps<typeof ProblemPageHeader>, 'actions'>;
   stepModeTooltip: string;
+  /** The fill-in-blank or bug-fix problem the session stores, which the learner edits instead of tracing. */
+  generated?: GeneratedSessionProblem;
+}
+
+export interface GeneratedSessionProblem {
+  format: ChallengeFormat;
+  problemId: string;
+  programmingLanguageId: EditingProblemLanguage;
+  snapshot: GeneratedProblemSnapshot;
+  draftContext: JavaDraftContext;
+  lastSubmittedCode?: string;
 }
 
 /** A lecture problem, whose progress the problem session records on the server. */
+// code-gauge-allow functionCognitiveComplexity -- Session updates and grading share the active session guard and elapsed-time tracker.
+// code-gauge-allow functionNcss -- Session updates and grading share the active session guard and elapsed-time tracker.
 export const ProblemSessionPage: React.FC<Props> = (props) => {
   const isAdmin = useAuthContextSelector((c) => c.isAdmin);
 
-  const instantiation = useInstantiatedProblem(props.programmingLanguageId, {
-    programTemplate: props.programTemplate,
-    seed: props.initialProblemSession.problemVariablesSeed,
-  });
-  const problem = instantiation.status === 'ready' ? instantiation.problem : undefined;
+  const instantiation = useInstantiatedProblem(
+    props.programmingLanguageId,
+    props.generated
+      ? undefined
+      : { programTemplate: props.programTemplate, seed: props.initialProblemSession.problemVariablesSeed }
+  );
+  const problem = props.generated?.snapshot ?? (instantiation.status === 'ready' ? instantiation.problem : undefined);
 
-  const [problemSession, setProblemSession] = useState(props.initialProblemSession);
+  const [problemSession, setProblemSession] = useImmer(props.initialProblemSession);
 
   const lastActionTimeRef = useRef(0);
-  const { isSessionExpired, onSessionError } = useSessionExpiry();
-  useMonitorUserActivity(props, lastActionTimeRef, onSessionError, isSessionExpired, problem !== undefined);
+  const { isSessionStale, onSessionError, isCurrentSession } = useSessionStaleness();
+  useMonitorUserActivity(props, lastActionTimeRef, onSessionError, isSessionStale, problem !== undefined);
 
   const updateProblemSessionMutation = backendTrpcReact.updateProblemSession.useMutation({ onError: onSessionError });
   const createProblemSubmissionMutation = backendTrpcReact.createProblemSubmission.useMutation({
@@ -64,6 +86,34 @@ export const ProblemSessionPage: React.FC<Props> = (props) => {
     [problemSession, createProblemSubmissionMutation, lastActionTimeRef]
   );
 
+  const createFillInBlankSubmissionMutation = backendTrpcReact.createFillInBlankSubmission.useMutation({
+    onError: onSessionError,
+  });
+  const gradeCode = async (generated: GeneratedSessionProblem, code: string): Promise<FillInBlankVerdict> => {
+    const newProblemSession = await updateProblemSessionMutation.mutateAsync({
+      id: problemSession.id,
+      incrementalElapsedMilliseconds: getIncrementalElapsedMilliseconds(lastActionTimeRef),
+    });
+    if (!isCurrentSession.current) return { status: 'ungradable', detail: 'The problem session changed.' };
+    return await gradeInBrowser(
+      generated.snapshot,
+      code,
+      async (status) => {
+        if (!isCurrentSession.current) return;
+        await createFillInBlankSubmissionMutation.mutateAsync({
+          sessionId: problemSession.id,
+          code,
+          elapsedMilliseconds: newProblemSession.elapsedMilliseconds,
+          problemId: generated.problemId,
+          problemFormat: generated.format,
+          isCorrect: status === 'correct',
+        });
+        removeJavaDraft(javaDraftKey(generated.draftContext), code);
+      },
+      generated.programmingLanguageId
+    );
+  };
+
   const updateProblemSession = useCallback(
     async (newProblemType: string, newTraceItemIndex: number): Promise<void> => {
       try {
@@ -74,29 +124,29 @@ export const ProblemSessionPage: React.FC<Props> = (props) => {
         });
         setProblemSession(newProblemSession);
       } catch (error) {
-        if (!isProblemSessionExpired(error)) throw error;
+        if (!isProblemSessionStale(error)) throw error;
       }
     },
-    [problemSession.id, updateProblemSessionMutation]
+    [problemSession.id, setProblemSession, updateProblemSessionMutation]
   );
 
-  if (!isTraceProblemType(problemSession.problemType)) notFound();
-
-  if (isSessionExpired) {
+  if (isSessionStale) {
     return (
       <ReloadNotice
         message="ページを再読み込みして、現在の学習期間の問題を開いてください。"
-        title="学習セッションの有効期限が切れました"
+        title="この学習セッションは終了しました"
       />
     );
   }
+
+  const { generated } = props;
 
   return (
     <VStack align="stretch" spacing={4}>
       <ProblemPageHeader
         {...props.header}
         actions={
-          problem ? (
+          problem && 'traceItems' in problem ? (
             <StepModeActions
               isAdmin={isAdmin}
               problemSession={problemSession}
@@ -110,7 +160,21 @@ export const ProblemSessionPage: React.FC<Props> = (props) => {
 
       {!problem ? (
         <ProblemPreparation failed={instantiation.status === 'failed'} />
-      ) : (
+      ) : generated ? (
+        <FillInBlankBody
+          key={`${problemSession.id}:${generated.snapshot.displayProgram}`}
+          draftContext={generated.draftContext}
+          gradeCode={(code) => gradeCode(generated, code)}
+          lastSubmittedCode={generated.lastSubmittedCode}
+          problem={{
+            problemFormat: generated.format,
+            displayProgram: generated.snapshot.displayProgram,
+            finalBoard: generated.snapshot.finalBoard,
+            finalTurtles: generated.snapshot.finalTurtles,
+          }}
+          programmingLanguageId={generated.programmingLanguageId}
+        />
+      ) : 'traceItems' in problem ? (
         <ProblemSessionBody
           createSubmissionUpdatingProblemSession={createSubmissionUpdatingProblemSession}
           lectureHref={props.header.lectureHref}
@@ -119,7 +183,7 @@ export const ProblemSessionPage: React.FC<Props> = (props) => {
           problemSession={problemSession}
           updateProblemSession={updateProblemSession}
         />
-      )}
+      ) : undefined}
     </VStack>
   );
 };
@@ -153,7 +217,11 @@ const StepModeActions: React.FC<{
   );
 };
 
-function useSessionExpiry(): { isSessionExpired: boolean; onSessionError: (error: unknown) => void } {
+function useSessionStaleness(): {
+  isSessionStale: boolean;
+  onSessionError: (error: unknown) => void;
+  isCurrentSession: React.RefObject<boolean>;
+} {
   const isCurrentSession = useRef(false);
   useLayoutEffect(() => {
     isCurrentSession.current = true;
@@ -161,18 +229,18 @@ function useSessionExpiry(): { isSessionExpired: boolean; onSessionError: (error
       isCurrentSession.current = false;
     };
   }, []);
-  const [isSessionExpired, setIsSessionExpired] = useState(false);
+  const [isSessionStale, setIsSessionStale] = useState(false);
   const onSessionError = (error: unknown): void => {
-    if (isCurrentSession.current && isProblemSessionExpired(error)) setIsSessionExpired(true);
+    if (isCurrentSession.current && isProblemSessionStale(error)) setIsSessionStale(true);
   };
-  return { isSessionExpired, onSessionError };
+  return { isSessionStale, onSessionError, isCurrentSession };
 }
 
 function useMonitorUserActivity(
   props: Props,
   lastActionTimeRef: React.RefObject<number>,
   onSessionError: (error: unknown) => void,
-  isSessionExpired: boolean,
+  isSessionStale: boolean,
   isProblemShown: boolean
 ): void {
   // The time a learner spends on a problem starts when it is shown, not while the browser prepares it.
@@ -181,7 +249,7 @@ function useMonitorUserActivity(
   }, [isProblemShown, lastActionTimeRef]);
   const updateProblemSessionMutation = backendTrpcReact.updateProblemSession.useMutation({ onError: onSessionError });
   useIdleTimer({
-    disabled: isSessionExpired || !isProblemShown,
+    disabled: isSessionStale || !isProblemShown,
     onAction() {
       updateProblemSessionMutation.mutate({
         id: props.initialProblemSession.id,

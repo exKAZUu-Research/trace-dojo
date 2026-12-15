@@ -51,6 +51,7 @@ const feedbackSummaries: Record<EditingProblemLanguage, string> = {
 
 interface Props {
   programmingLanguageId: EditingProblemLanguage;
+  lastSubmittedCode?: string;
   draftContext: JavaDraftContext;
   problem: {
     problemFormat?: 'fillInBlank' | 'bugFix';
@@ -81,8 +82,8 @@ const DraftRestoration: React.FC<Props & { baseline: string; draftKey: string }>
   const [restored, setRestored] = useImmer<JavaDraftRestoration | undefined>(undefined);
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- Browser storage is read only after hydration, before the editor mounts.
-    setRestored(restoreJavaDraft(props.draftKey, props.baseline, Boolean(props.isCompleted)));
-  }, [props.baseline, props.draftKey, props.isCompleted, setRestored]);
+    setRestored(restoreJavaDraft(props.draftKey, props.baseline, Boolean(props.isCompleted), props.lastSubmittedCode));
+  }, [props.baseline, props.draftKey, props.isCompleted, props.lastSubmittedCode, setRestored]);
   if (!restored) return <Box as="output">コードを準備しています</Box>;
   return <EditingBody {...props} restored={restored} />;
 };
@@ -95,6 +96,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
   const [code, setCode] = useState(props.restored.code);
   const [saveFailed, setSaveFailed] = useState(props.restored.failed);
   const completedRef = useRef(Boolean(props.isCompleted));
+  const lastSubmittedCode = useRef(props.lastSubmittedCode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [alert, setAlert] = useImmer<
     { title: string; message: string; isCompleted: boolean; diagnostics?: JavaDiagnostic[] } | undefined
@@ -172,6 +174,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           break;
         }
         case 'incorrect': {
+          if (props.draftContext.mode === 'ordinary') lastSubmittedCode.current = code;
           const diagnostics = result.detail.startsWith('Compile error')
             ? readJavaDiagnostics(result.diagnostics, code.split('\n').length)
             : undefined;
@@ -200,13 +203,13 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
 
   return (
     <>
-      <Flex alignItems="stretch" gap={6}>
+      <Flex alignItems="stretch" direction={{ base: 'column', lg: 'row' }} gap={6}>
         <VStack align="stretch" flexBasis={0} flexGrow={1} minW={0} spacing={4}>
           <VStack align="stretch" as={Card} overflow="hidden" spacing={0}>
             <VStack align="stretch" borderBottomWidth="1px" p={5}>
               <Heading size="md">問題</Heading>
               <Box>
-                プログラムを実行した後の盤面と亀の位置・向きが右側のようになるように、{languageName}
+                プログラムを実行した後の盤面と亀の位置・向きが「実行後の盤面」と一致するように、{languageName}
                 のコードを編集して提出してください。
                 {props.problem.problemFormat === 'bugFix'
                   ? 'プログラムには誤りが1か所あります。授業で学んだ構文や処理を確認して修正してください。プログラム全体を書き換えられます。'
@@ -223,7 +226,8 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
             onChange={(value) => {
               invalidate();
               setCode(value);
-              if (!completedRef.current) setSaveFailed(!saveJavaDraft(props.draftContext, props.baseline, value));
+              if (!completedRef.current)
+                setSaveFailed(!saveJavaDraft(props.draftContext, props.baseline, value, lastSubmittedCode.current));
             }}
             onInvalidate={invalidate}
             diagnostics={feedback?.isStale ? undefined : feedback?.diagnostics}
@@ -298,7 +302,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
 
         <VStack align="stretch" bgColor="gray.50" flexBasis={0} flexGrow={1} p={5} rounded="md" spacing={4}>
           <Heading size="md">実行後の盤面</Heading>
-          <Center>
+          <Center overflowX="auto" justifyContent="safe center">
             <BoardViewer board={props.problem.finalBoard} turtles={props.problem.finalTurtles} />
           </Center>
         </VStack>
@@ -326,7 +330,9 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
                 onClick={() => {
                   if (isLocked) return;
                   invalidate();
-                  setSaveFailed(!removeJavaDraft(props.draftKey));
+                  setSaveFailed(
+                    !saveJavaDraft(props.draftContext, props.baseline, props.baseline, lastSubmittedCode.current)
+                  );
                   editor.current?.replace(props.baseline);
                   setIsResetOpen(false);
                 }}

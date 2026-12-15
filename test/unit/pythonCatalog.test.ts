@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { pythonChallengeBases } from '../../src/problems/catalog/python/definitions';
+import { lecturesByCourse } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiatePythonChallenge } from '../../src/problems/generation/languages/python/instantiate';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
-import { courseIdToLectureIndexToProblemIds, problemIdToName } from '../../src/problems/problemData';
+import { problemIdToName } from '../../src/problems/problemData';
 import { publicCourses, publicProblems } from '../../src/problems/publicProblems';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -13,10 +13,9 @@ import { nodeRunner } from '../helpers/nodeProblems';
 const problemsEndingWithException = new Set(['pythonException2', 'pythonException5']);
 
 test.each(publicCourses)('$courseId has as many Python problems as Java ones in each lecture', (course) => {
-  const javaCounts = courseIdToLectureIndexToProblemIds[course.courseId].map((ids, lectureIndex) => ({
-    regular: ids.length,
-    challenge: challengeBases.filter((base) => base.courseId === course.courseId && base.lectureIndex === lectureIndex)
-      .length,
+  const javaCounts = lecturesByCourse.get(course.courseId)?.map(({ main, challenge }) => ({
+    regular: main.length,
+    challenge: challenge.regular.length,
   }));
   expect(
     course.lectures.map(({ regularProblems, challengeProblems }) => ({

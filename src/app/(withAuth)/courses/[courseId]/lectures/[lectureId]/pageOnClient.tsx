@@ -11,7 +11,12 @@ import { LecturePageContent, lectureProblemRows } from '@/components/course/Lect
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { Button } from '@/infrastructures/useClient/chakra';
 import type { CourseId } from '@/problems/problemData';
-import { courseIdToLectureIndexToProblemIds, courseIdToName, problemIdToName } from '@/problems/problemData';
+import {
+  courseIdToLectureIndexToProblemIds,
+  courseIdToName,
+  getLectureTitle,
+  problemIdToName,
+} from '@/problems/problemData';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 interface Props {
@@ -53,12 +58,12 @@ export const Lecture: React.FC<Props> = (props) => {
           練習する（成績に影響しません）
         </Button>
       }
-      lectureIndex={props.lectureIndex}
+      lectureTitle={getLectureTitle(params.courseId, params.lectureId) ?? `第${props.lectureIndex + 1}回`}
       problems={lectureProblemRows(
         lectureProblemIds.map((problemId) => ({
           id: problemId,
           name: problemIdToName[problemId],
-          href: `${params.lectureId}/problems/${problemId}`,
+          href: `${encodeURIComponent(params.lectureId)}/problems/${encodeURIComponent(problemId)}`,
         })),
         props.problemSessions
       )}

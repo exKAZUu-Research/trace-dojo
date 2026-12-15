@@ -22,7 +22,7 @@ export const PublicLecturePageOnClient: React.FC<Props> = ({
       courseHref={publicCoursePath(courseId)}
       courseName={courseName}
       footer={<ChallengeModeButton challengePath={`${lecturePath}/challenge`} />}
-      lectureIndex={lectureIndex}
+      lectureTitle={`第${lectureIndex + 1}回`}
       problems={lectureProblemRows(
         problems.map(({ id, title }) => ({ id, name: title, href: `${lecturePath}/problems/${id}` })),
         problemSessions

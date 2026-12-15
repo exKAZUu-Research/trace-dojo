@@ -23,11 +23,11 @@ export const publicLecturePath = (courseId: string, lectureId: string): string =
 export const publicProblemHeader = (
   { courseId, courseName, lectureId, lectureIndex }: PublicLectureLocation,
   title: string
-): { courseHref: string; courseName: string; lectureHref: string; lectureIndex: number; title: string } => ({
+): { courseHref: string; courseName: string; lectureHref: string; lectureTitle: string; title: string } => ({
   courseHref: publicCoursePath(courseId),
   courseName,
   lectureHref: publicLecturePath(courseId, lectureId),
-  lectureIndex,
+  lectureTitle: `第${lectureIndex + 1}回`,
   title,
 });
 

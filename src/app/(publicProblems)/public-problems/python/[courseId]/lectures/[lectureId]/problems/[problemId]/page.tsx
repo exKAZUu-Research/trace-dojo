@@ -31,14 +31,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: findProblem(await params).problem.title };
 }
 
-const PublicProblemPage: MyAuthorizedNextPageOrLayout<Params> = async ({ params, session }) => {
+const PublicProblemPage: MyAuthorizedNextPageOrLayout<Params> = ({ params, session }) => {
   const { location, problem } = findProblem(params);
-  const problemSession = await openProblemSession({
-    userId: session.superTokensUserId,
-    courseId: pythonSessionCourseId(location.courseId),
-    lectureId: location.lectureId,
-    problemId: problem.id,
-  });
+  const problemSession = openProblemSession(
+    {
+      userId: session.superTokensUserId,
+      courseId: pythonSessionCourseId(location.courseId),
+      lectureId: location.lectureId,
+      problemId: problem.id,
+    },
+    { format: 'regular' }
+  );
   return (
     <PublicProblemPageOnClient
       key={problemSession.id}
