@@ -4,7 +4,7 @@ import { Box, HStack, IconButton } from '@chakra-ui/react';
 import { closeCompletion } from '@codemirror/autocomplete';
 import { indentWithTab, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { java, javaLanguage } from '@codemirror/lang-java';
-import { python } from '@codemirror/lang-python';
+import { pythonLanguage } from '@codemirror/lang-python';
 import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting } from '@codemirror/lint';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
@@ -29,12 +29,13 @@ import type { JavaDiagnostic } from '@/problems/fillInBlank/javaDiagnostics';
 import styles from './CodeEditor.module.css';
 
 /**
- * Only Java offers completion, whose candidates come from the Java library the problems use. Python indents by the four
- * spaces of its problems, since a line indented otherwise does not run.
+ * Only Java offers completion, whose candidates come from the Java library the problems use; Python takes the bare
+ * language, because `python()` would add CodeMirror's completion of Python built-ins. Python indents by the four spaces
+ * of its problems, since a line indented otherwise does not run.
  */
 const languageExtensions: Record<EditingProblemLanguage, () => Extension> = {
   java: () => [java(), javaEditorDiagnostics, javaLanguage.data.of({ autocomplete: javaCompletion })],
-  python: () => [python(), pythonEditorDiagnostics, indentUnit.of('    ')],
+  python: () => [pythonLanguage, pythonEditorDiagnostics, indentUnit.of('    ')],
 };
 
 function languageSetup(programmingLanguageId: EditingProblemLanguage): Extension {
