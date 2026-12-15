@@ -2,7 +2,5 @@
 export class GenerationLimitError extends Error {}
 export const MAX_REPLACEMENTS = 256;
 export class GenerationTimeoutError extends Error {
-  constructor() {
-    super('Exercise generation timed out');
-  }
+  override message = 'Exercise generation timed out';
 }
