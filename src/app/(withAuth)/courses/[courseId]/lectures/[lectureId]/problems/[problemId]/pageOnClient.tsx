@@ -12,6 +12,7 @@ import { Button, HStack, Tooltip, VStack } from '@/infrastructures/useClient/cha
 import type { MainEntry } from '@/problems/courses/resolveCourses';
 import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
+import { type JavaDraftContext, javaDraftKey, removeJavaDraft } from '@/problems/fillInBlank/javaDraft';
 import { generateMainInBrowser } from '@/problems/generation/generateInBrowser';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '@/problems/generation/snapshot';
 import type { ChallengeTarget } from '@/problems/generation/types';
@@ -145,6 +146,17 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
   const createFillInBlankSubmissionMutation = backendTrpcReact.createFillInBlankSubmission.useMutation({
     onError: onSessionError,
   });
+  const draftContext = (format: GeneratedProps['format']): JavaDraftContext => ({
+    userId: props.userId,
+    mode: 'ordinary',
+    problemFormat: format,
+    courseId: params.courseId,
+    lectureId: params.lectureId,
+    problemId: params.problemId,
+    sessionId: problemSession.id,
+    seed: props.initialProblemSession.problemVariablesSeed,
+  });
+
   const gradeCode = async (
     problem: ChallengeTarget,
     problemFormat: GeneratedProps['format'],
@@ -165,6 +177,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
         problemFormat,
         isCorrect: status === 'correct',
       });
+      removeJavaDraft(javaDraftKey(draftContext(problemFormat)), code);
     });
   };
 
@@ -218,16 +231,7 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
       ) : format !== 'regular' ? (
         <FillInBlankBody
           key={`${problemSession.id}:${problem.displayProgram}`}
-          draftContext={{
-            userId: props.userId,
-            mode: 'ordinary',
-            problemFormat: format,
-            courseId: params.courseId,
-            lectureId: params.lectureId,
-            problemId: params.problemId,
-            sessionId: problemSession.id,
-            seed: props.initialProblemSession.problemVariablesSeed,
-          }}
+          draftContext={draftContext(format)}
           lastSubmittedCode={props.lastSubmittedCode}
           gradeCode={(code) => gradeCode(problem, format, code)}
           problem={{

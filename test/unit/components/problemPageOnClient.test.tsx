@@ -208,6 +208,17 @@ test('a resumed repair restores submitted code and grades against the admitted t
   expect(generateMainInBrowser).not.toHaveBeenCalled();
 });
 
+test('a submitted repair does not mask a newer submission from another device', async () => {
+  const { view } = renderRepair();
+  await replaceJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), incorrectRepair);
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+  view.unmount();
+  const newer = incorrectRepair + ' // revised';
+  renderRepair(newer);
+  expectJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), newer);
+});
+
 test('reset after an incorrect repair survives reopening the session with the submitted code', async () => {
   const user = userEvent.setup();
   const { view } = renderRepair();
