@@ -53,7 +53,7 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
             formats={formats}
             isPending={isPending}
             onSelect={onSelect}
-            regularButtonRef={initialFocusRef}
+            firstButtonRef={initialFocusRef}
           />
         </ModalBody>
       </ModalContent>

@@ -11,14 +11,14 @@ interface Props {
   formats?: ChallengeProblemFormat[];
   isPending: boolean;
   onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
-  regularButtonRef?: Ref<HTMLButtonElement>;
+  firstButtonRef?: Ref<HTMLButtonElement>;
 }
 
 export const ChallengeSelection: React.FC<Props> = ({
   formats = ['regular', 'fillInBlank', 'bugFix'],
   isPending,
   onSelect,
-  regularButtonRef,
+  firstButtonRef,
 }) => (
   <SimpleGrid columns={{ base: 1, md: 3 }} gap={5}>
     {formats.includes('regular') && (
@@ -28,12 +28,12 @@ export const ChallengeSelection: React.FC<Props> = ({
         description="盤面や変数の実行結果を作る問題です。"
         icon={MdCode}
         onClick={() => onSelect('regular')}
-        buttonRef={regularButtonRef}
+        buttonRef={firstButtonRef}
       />
     )}
     {formats.includes('fillInBlank') && (
       <Choice
-        buttonRef={formats[0] === 'fillInBlank' ? regularButtonRef : undefined}
+        buttonRef={!formats.includes('regular') ? firstButtonRef : undefined}
         disabled={isPending}
         title="穴埋め問題"
         description="プログラムの空欄を埋める問題です。"
@@ -43,7 +43,7 @@ export const ChallengeSelection: React.FC<Props> = ({
     )}
     {formats.includes('bugFix') && (
       <Choice
-        buttonRef={formats[0] === 'bugFix' ? regularButtonRef : undefined}
+        buttonRef={formats.length === 1 ? firstButtonRef : undefined}
         disabled={isPending}
         title="バグ修正"
         description="プログラムの誤りを見つけて直す問題です。"

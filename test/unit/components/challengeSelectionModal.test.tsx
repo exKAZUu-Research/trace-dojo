@@ -46,7 +46,9 @@ test('the lecture offers practice immediately before the graded assignments and 
 test('the lecture trigger opens a labelled dialog, focuses the regular native card, and Enter navigates', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} />);
+  renderInChakra(
+    <Lecture lectureIndex={0} problemSessions={[]} challengeFormats={['fillInBlank', 'bugFix', 'regular']} />
+  );
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
   await waitFor(() => expect(dialog).toBeVisible());
