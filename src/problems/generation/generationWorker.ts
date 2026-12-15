@@ -10,10 +10,10 @@ async function generate(input: GenerationOffer | MainGenerationInput): Promise<v
   try {
     if ('kind' in input) {
       const { instantiateMainExercise } = await import('./instantiate');
-      globalThis.postMessage({ snapshot: instantiateMainExercise(input) });
+      globalThis.postMessage({ snapshot: await instantiateMainExercise(input) });
     } else {
       const { generateConfirmation } = await import('./confirm');
-      globalThis.postMessage({ confirmation: generateConfirmation(input) });
+      globalThis.postMessage({ confirmation: await generateConfirmation(input) });
     }
   } catch (error) {
     globalThis.postMessage({ error: error instanceof Error ? error.message : String(error) });

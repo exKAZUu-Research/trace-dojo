@@ -1,6 +1,6 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` has a `manifest.ts` that imports lectures in teaching order. Keep the configured lecture ID at its original array index. The slot also determines deadlines and visit history. A missing ID leaves the slot visible in the course with no handout link. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep each configured lecture ID at its original array index. The slot also determines deadlines and visit history. A missing ID leaves the slot visible in the course with no handout link. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
@@ -44,6 +44,12 @@ export const problems = {
 Each rule selects eligible source ranges. The generator combines their matches, merges duplicate ranges and samples the distinct ranges without giving earlier rules priority. A language can narrow a selector with an optional `context`. Java accepts only rules without a context.
 
 For the university Java courses, use the cumulative sets in `src/problems/catalog/java/selectors.ts`, such as `generation: generation.variables`. The Java generator also uses the entire selected set to check the prerequisites of replacement edits. Narrowing this set can change both the eligible ranges and the replacements available at each one.
+
+For JavaScript, `{ selector: 'declarationKeyword', context: 'reassignedVariable' }` selects the `let` keyword of a single initialized variable with a later assignment, compound assignment or update directly in the same block. Omitting the context also allows blanks on other single initialized declarations. A repair changes `let` to `const` and can produce the constant assignment TypeError. Grading still compares the final board and turtles, so another valid declaration such as `var` can also pass.
+
+In JavaScript, use `context: 'branchCondition'` for `if` and `else if` conditions, including guards for `break` and `continue`. The `comparisonOperator` rule swaps `===` with `!==`, `<` with `<=`, or `>` with `>=`. The `logicalOperator` rule swaps `&&` with `||`. Parentheses and `!` stay in place.
+
+Use `{ selector: 'comparisonOperator', context: 'loopCondition' }` for a single ordering comparison in a bounded `while` or `for` loop. Repairs preserve the comparison direction and the counter update. Choose inputs that reach the boundary, keep the counter advancing on every path that repeats, and leave room for one extra iteration on the board. Without a context, each rule covers all its supported conditions.
 
 The same rules apply to main assignments, practice and challenges for the same source and format. Keep fixed seeds on main items or use the course defaults. New challenges use random seeds.
 

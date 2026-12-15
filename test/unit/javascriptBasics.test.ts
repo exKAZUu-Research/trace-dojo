@@ -1,0 +1,219 @@
+import { assert, expect, test } from 'vitest';
+
+import { getExerciseCandidates } from '../../src/problems/courses/exerciseCandidates';
+import { getRegularProgram } from '../../src/problems/courses/mainEntries';
+import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
+import { isSameTurtleState } from '../../src/problems/fillInBlank/javaProgram';
+import {
+  instantiateGeneratedChallenge,
+  instantiateMainExercise,
+  placeholderSeed,
+} from '../../src/problems/generation/instantiate';
+import type { ChallengeFormat, ChallengeTarget } from '../../src/problems/generation/types';
+import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { getCourseLanguage, getLecture, getMainEntry } from '../../src/problems/problemData';
+import { nodeRunner } from '../helpers/nodeProblems';
+
+const courseId = 'javascriptBasics';
+const chapters = ['movement', 'variables', 'branches', 'loops'];
+const formats = ['regular', 'fillInBlank', 'bugFix'] as const;
+const seed = 'catalog-coverage';
+
+test.each(chapters)('%s teaches each skill before asking for edits', async (lectureId) => {
+  const lecture = getLecture(courseId, lectureId);
+  assert.isDefined(lecture);
+  const language = getCourseLanguage(courseId);
+  expect(language).toBe('javascript');
+  const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
+  const regularCount = lectureId === 'loops' ? 6 : 5;
+  expect(main.map(({ format }) => format)).toEqual(
+    formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : 5 }, () => format))
+  );
+  for (const entry of main) {
+    const { program, selectors, format, id } = entry;
+    const attempt = entry.seed ?? seed;
+    const model = await checkTrace(program, attempt, lectureId, 'main');
+    if (format === 'regular') continue;
+    const exercise = await instantiateMainExercise({
+      kind: 'main',
+      language: entry.language,
+      programTemplate: program,
+      seed: attempt,
+      selectors,
+      format,
+    });
+    assert.isDefined(exercise, id);
+    if (entry.sourceId === 'javascriptBasics-remember')
+      expect(exercise.displayProgram).toBe(model.replace('let y', '【1】 y'));
+    const repairDeclaration = entry.sourceId === 'javascriptBasics-decrease';
+    if (repairDeclaration) expect(exercise.displayProgram.replace('const ', 'let ')).toBe(model);
+    await checkEdit(exercise, model, format, lectureId, 'main', repairDeclaration);
+  }
+});
+
+test('the second branch exercise stores a comparison that controls movement', async () => {
+  const lecture = getLecture(courseId, 'branches');
+  assert.isDefined(lecture);
+  const entry = getMainEntry(courseId, 'branches', lecture.main[1]!);
+  assert.isDefined(entry);
+  const original = await instantiateTemplate(nodeRunner, entry.program, seed, entry.language);
+  const fewerSteps = entry.program.replace('steps = 3', 'steps = 0');
+  const changed = await instantiateTemplate(nodeRunner, fewerSteps, seed, entry.language);
+  expect(original.uncaughtException).toBeUndefined();
+  expect(changed.uncaughtException).toBeUndefined();
+  expect(original.finalVars.shouldMove).toBe(true);
+  expect(changed.finalVars.shouldMove).toBe(false);
+  expect(original.finalTurtles).toMatchObject([{ x: 0, y: 1 }]);
+  expect(changed.finalTurtles).toMatchObject([{ x: 0, y: 0 }]);
+});
+
+test('a compound assignment can turn a let declaration into a repair', async () => {
+  const programTemplate = 'let x = 4; x -= 1; const 亀 = new Turtle(x, 1);';
+  const exercise = await instantiateMainExercise({
+    kind: 'main',
+    language: 'javascript',
+    programTemplate,
+    format: 'bugFix',
+    selectors: [{ selector: 'declarationKeyword', context: 'reassignedVariable' }],
+    seed,
+  });
+  expect(exercise?.displayProgram).toBe('const x = 4; x -= 1; const 亀 = new Turtle(x, 1);');
+});
+
+test.each([
+  'let x = 1; function move(x) { x = 2; } move(3);',
+  'let point = { x: 1 }; point.x = 2;',
+  'let x = 1, y = 2; x = 3;',
+])('a declaration blank requires a single reassigned binding in %s', async (source) => {
+  const programTemplate = `${source}\nconst 亀 = new Turtle();`;
+  expect(await nodeRunner.executeProgram('javascript', programTemplate)).toMatchObject({
+    kind: 'executed',
+    finalTurtles: [{ x: 0, y: 0 }],
+  });
+  expect(
+    await instantiateMainExercise({
+      kind: 'main',
+      language: 'javascript',
+      programTemplate,
+      format: 'fillInBlank',
+      selectors: [{ selector: 'declarationKeyword', context: 'reassignedVariable' }],
+      seed,
+    })
+  ).toBeUndefined();
+});
+
+test.each([
+  'const x = 18 - 13; const 亀 = new Turtle(x, 1);',
+  'const x = 18 - 13; if (x !== 5) { const y = 1; y = 2; } const 亀 = new Turtle();',
+])(
+  'arithmetic repairs reject runtime errors including unrelated constant assignments in %s',
+  async (programTemplate) => {
+    expect(
+      await instantiateMainExercise({
+        kind: 'main',
+        language: 'javascript',
+        programTemplate,
+        format: 'bugFix',
+        selectors: [{ selector: 'arithmeticOperator' }],
+        seed,
+      })
+    ).toBeUndefined();
+  }
+);
+
+test.each(chapters)('%s offers playable extra challenges in every format', async (lectureId) => {
+  const lecture = getLecture(courseId, lectureId);
+  assert.isDefined(lecture);
+  const assigned = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!.program);
+  const bank = new Set(lecture.challenge.regular.map((id) => getRegularProgram(id, 'challenge')));
+  expect(bank.size).toBe(10);
+  for (const format of formats) {
+    expect(getExerciseCandidates(courseId, lectureId, 'practice', format)).toEqual([]);
+    const ids = getExerciseCandidates(courseId, lectureId, 'challenge', format);
+    expect(ids).toHaveLength(10);
+    const programs = new Set<string>();
+    for (const id of ids) {
+      const program = getRegularProgram(id, 'challenge');
+      assert.isDefined(program, id);
+      expect(assigned).not.toContain(program);
+      programs.add(program);
+      const model = await checkTrace(
+        program,
+        format === 'regular' ? seed : placeholderSeed(seed),
+        lectureId,
+        'challenge'
+      );
+      if (format === 'regular') continue;
+      const exercise = await instantiateGeneratedChallenge(id, seed, format);
+      assert.isDefined(exercise, id);
+      await checkEdit(exercise, model, format, lectureId, 'challenge', id === 'javascriptBasics-savedValue');
+    }
+    expect(programs).toEqual(bank);
+  }
+});
+
+async function checkTrace(
+  program: string,
+  attempt: string,
+  lectureId: string,
+  mode: 'main' | 'challenge'
+): Promise<string> {
+  const model = await instantiateTemplate(nodeRunner, program, attempt, getCourseLanguage(courseId));
+  expect(model.uncaughtException, program).toBeUndefined();
+  const steps = model.traceItems.slice(1);
+  if (mode === 'main') expect(model.finalTurtles, program).toHaveLength(1);
+  else {
+    expect(model.finalTurtles.length, program).toBeGreaterThan(0);
+    expect(steps.length, program).toBeLessThanOrEqual(15);
+  }
+  for (const { turtles } of steps) {
+    for (const turtle of turtles) expect(turtle.color, program).toBe('#');
+  }
+  expect(steps.length, program).toBeGreaterThan(1);
+  const lines = new Set(steps.map(({ line }) => line));
+  if (lectureId === 'loops') expect(lines.size, program).toBeLessThan(steps.length);
+  else expect(lines.size, program).toBe(steps.length);
+  if (lectureId !== 'variables') {
+    const final = { board: model.finalBoard, turtles: model.finalTurtles };
+    expect(
+      steps.some((step) => !isSameTurtleState(step, final)),
+      program
+    ).toBe(true);
+  } else {
+    const values = Object.values(model.finalVars);
+    expect(values.length, program).toBeGreaterThan(0);
+    expect(values.every(Number.isInteger), program).toBe(true);
+  }
+  return model.displayProgram;
+}
+
+async function checkEdit(
+  exercise: ChallengeTarget & { displayProgram: string },
+  model: string,
+  format: ChallengeFormat,
+  lectureId: string,
+  mode: 'main' | 'challenge',
+  repairDeclaration = false
+): Promise<void> {
+  const { displayProgram } = exercise;
+  const grade = (program: string): ReturnType<typeof gradeFillInBlankCode> =>
+    gradeFillInBlankCode(nodeRunner, exercise, program, 'javascript');
+  expect(await grade(model), model).toEqual({ status: 'correct' });
+  const lines = model.split('\n');
+  const changes = displayProgram.split('\n').filter((line, index) => line !== lines[index]);
+  expect(changes, displayProgram).toHaveLength(1);
+  if (lectureId === 'movement') expect(changes[0]).toMatch(/\.(?:前に進む|後に戻る|右を向く|左を向く|【1】)\(\);$/);
+  else if (lectureId === 'variables') expect(changes[0]).not.toMatch(/new Turtle|\.\S+\(\)/);
+  else expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(/);
+  if (format === 'fillInBlank') {
+    expect(displayProgram.split('【1】')).toHaveLength(2);
+    expect(await grade(displayProgram.replace('【1】', ''))).toMatchObject({ status: 'incorrect' });
+  } else {
+    const starter = await nodeRunner.traceProgram('javascript', displayProgram, displayProgram);
+    if (mode === 'challenge') expect(starter.traceItems.slice(1).length, displayProgram).toBeLessThanOrEqual(15);
+    expect(starter.uncaughtException, displayProgram).toBe(
+      repairDeclaration ? 'TypeError: Assignment to constant variable.' : undefined
+    );
+    expect(await grade(displayProgram), displayProgram).toMatchObject({ status: 'incorrect' });
+  }
+}

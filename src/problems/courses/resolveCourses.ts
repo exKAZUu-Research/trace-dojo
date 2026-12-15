@@ -1,4 +1,5 @@
 import { extractBlanks } from '../fillInBlank/blanks';
+import { supportsRule } from '../generation/rules';
 import type { ChallengeFormat, GenerationRule, GenerationRules } from '../generation/types';
 import type { CourseManifest, ExerciseFormat, ExerciseMode, LectureManifest, Problem } from './manifest';
 
@@ -82,7 +83,7 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
       const candidates = (format: ExerciseFormat): string[] =>
         (lecture[mode]?.[format] ?? []).map((key) => {
           const source = lookup(key);
-          if (format !== 'regular') generationRulesFor(source, format, lecture.id);
+          if (format !== 'regular') generationRulesFor(source, format, course.language, lecture.id);
           if (mode === 'practice' && format === 'regular' && extractBlanks(source.program).answers.length > 0)
             throw new Error(`Practice definition contains blanks: ${source.sourceId}`);
           ids.add(source.sourceId);
@@ -140,18 +141,24 @@ function resolveMain(
     lectureId: lecture.id,
     seed: item.seed ?? (course.mainDefaults.seed === 'exerciseId' ? id : undefined),
     language: course.language,
-    selectors: item.format === 'regular' ? [] : generationRulesFor(source, item.format, lecture.id),
+    selectors: item.format === 'regular' ? [] : generationRulesFor(source, item.format, course.language, lecture.id),
     title: course.mainDefaults.title === 'original' ? title : `${formatNames[item.format]} · ${title}`,
     program,
   };
 }
 
-export function generationRulesFor(source: Source, format: ChallengeFormat, lectureId?: string): GenerationRules {
+export function generationRulesFor(
+  source: Source,
+  format: ChallengeFormat,
+  language: CourseManifest['language'],
+  lectureId?: string
+): GenerationRules {
   const rules = source.generation?.[format];
   const location = `${source.courseId}/${lectureId ?? source.lectureIndex}/${source.sourceId}/${format}`;
   if (!rules?.length) throw new Error(`Missing generation rules: ${location}`);
   for (const rule of rules) {
-    if (rule.context !== undefined) throw new Error(`Unsupported context ${rule.context}: ${location}`);
+    if (!supportsRule(language, rule))
+      throw new Error(`Unsupported rule ${rule.selector} ${rule.context ?? ''}: ${location}`);
   }
   return rules;
 }

@@ -11,7 +11,7 @@ import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
 import { generateInBrowser } from '@/problems/generation/generateInBrowser';
 import { requestExercise } from '@/problems/generation/offer';
-import type { CourseId, ProblemId } from '@/problems/problemData';
+import { type CourseId, getCourseLanguage, type ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay } from '@/problems/regular/exerciseProblem';
 import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
@@ -63,6 +63,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   lectureId,
 }) => {
   const router = useRouter();
+  const language = getCourseLanguage(courseId);
   const [exercise, setExercise] = useState<Display>();
   const [format, setFormat] = useState<ChallengeProblemFormat | undefined>(initialFormat);
   const [retryGeneration, setRetryGeneration] = useState(0);
@@ -262,7 +263,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   const gradeCode = async (problem: JavaProblemPresentation, code: string): Promise<FillInBlankVerdict> => {
     if (!exercise || exercise.problemFormat === 'regular') throw new Error('No active code exercise');
     const isCurrent = currentAttempt(exercise.sessionId, exercise.problemFormat);
-    return await gradeInBrowser(problem, code, (status) =>
+    return await gradeInBrowser(problem, code, language, (status) =>
       detectStaleSession(
         submitCode.mutateAsync({
           ...modeFields[mode],
@@ -341,6 +342,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
         <VStack key={`${exercise.problemFormat}:${exercise.sessionId}`} align="stretch" spacing={4}>
           <ProblemPageHeader courseId={courseId} lectureId={lectureId} problemId={exercise.problemId as ProblemId} />
           <FillInBlankBody
+            language={language}
             draftContext={{
               userId,
               mode,

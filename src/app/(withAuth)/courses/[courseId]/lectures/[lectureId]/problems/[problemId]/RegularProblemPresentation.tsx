@@ -78,7 +78,7 @@ export const RegularProblemPresentation: React.FC<Props> = ({
         <SyntaxHighlighter
           code={problem.displayProgram}
           enableSyntaxHints={enableSyntaxHints}
-          programmingLanguageId="java"
+          programmingLanguageId={problem.language}
           callerLines={
             view.problemType === 'step' ? problem.traceItems[view.currentTraceItemIndex].callLines : undefined
           }

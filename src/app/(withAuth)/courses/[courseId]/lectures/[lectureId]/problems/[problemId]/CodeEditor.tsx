@@ -6,22 +6,25 @@ import { indentWithTab, isolateHistory, redo, redoDepth, undo, undoDepth } from 
 import { java, javaLanguage } from '@codemirror/lang-java';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting } from '@codemirror/lint';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import type React from 'react';
-import { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { lazy, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { MdOutlineZoomIn, MdOutlineZoomOut } from 'react-icons/md';
 
+import { type CourseLanguage, languageNames } from '@/problems/courses/manifest';
 import { javaAssistanceTheme } from '@/problems/fillInBlank/javaAssistanceTheme';
 import { javaCompletion } from '@/problems/fillInBlank/javaCompletion';
 import type { JavaDiagnostic } from '@/problems/fillInBlank/javaDiagnostics';
 import { compilerFeedback, javaComposition, javaEditorDiagnostics } from '@/problems/fillInBlank/javaEditorDiagnostics';
+import { hasIncompleteJavaPlaceholders } from '@/problems/fillInBlank/javaSource';
 
-import styles from './JavaCodeEditor.module.css';
+import styles from './CodeEditor.module.css';
 
-export interface JavaCodeEditorHandle {
+export interface CodeEditorHandle {
+  hasIncompletePlaceholders: () => boolean;
   undo: () => void;
   redo: () => void;
   /** Replaces the whole document as one undoable change; it reaches the parent through `onChange`. */
@@ -34,7 +37,8 @@ export interface EditorHistoryAvailability {
 }
 
 interface Props {
-  ref?: React.Ref<JavaCodeEditorHandle>;
+  language: CourseLanguage;
+  ref?: React.Ref<CodeEditorHandle>;
   onHistoryChange: (availability: EditorHistoryAvailability) => void;
   initialValue: string;
   disabled: boolean;
@@ -43,8 +47,30 @@ interface Props {
   onInvalidate?: () => void;
 }
 
-export const JavaCodeEditor: React.FC<Props> = ({
+interface EditorSupport {
+  extensions: Extension;
+  hasIncompletePlaceholders: (source: string) => boolean;
+}
+
+const javaEditor: EditorSupport = {
+  extensions: [java(), javaEditorDiagnostics, javaLanguage.data.of({ autocomplete: javaCompletion })],
+  hasIncompletePlaceholders: hasIncompleteJavaPlaceholders,
+};
+
+export const CodeEditor: React.FC<Props> = (props) =>
+  props.language === 'java' ? <MountedEditor {...props} support={javaEditor} /> : <JavaScriptEditor {...props} />;
+
+const JavaScriptEditor = lazy(async () => {
+  const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={javascriptEditor} /> };
+});
+
+// code-gauge-allow functionCognitiveComplexity -- The mounted view shares its refs across the composition, history, and diagnostics handlers.
+// code-gauge-allow functionNcss -- Keep CodeMirror setup and teardown together so reconfiguration preserves the same document and undo history.
+const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
+  support,
   ref,
+  language,
   initialValue,
   disabled,
   onChange,
@@ -65,18 +91,9 @@ export const JavaCodeEditor: React.FC<Props> = ({
   useImperativeHandle(
     ref,
     () => ({
-      undo: () => {
-        const view = editor.current;
-        if (disabled || !view || view.state.readOnly) return;
-        undo(view);
-        view.focus();
-      },
-      redo: () => {
-        const view = editor.current;
-        if (disabled || !view || view.state.readOnly) return;
-        redo(view);
-        view.focus();
-      },
+      hasIncompletePlaceholders: () => support.hasIncompletePlaceholders(editor.current?.state.doc.toString() ?? ''),
+      undo: () => changeHistory(editor.current, disabled, undo),
+      redo: () => changeHistory(editor.current, disabled, redo),
       replace: (source) => {
         const view = editor.current;
         if (!view || source === view.state.doc.toString()) return;
@@ -86,7 +103,7 @@ export const JavaCodeEditor: React.FC<Props> = ({
         });
       },
     }),
-    [disabled]
+    [disabled, support]
   );
 
   useEffect(() => {
@@ -105,18 +122,16 @@ export const JavaCodeEditor: React.FC<Props> = ({
       doc: initialDocument.current,
       extensions: [
         basicSetup,
-        java(),
-        javaEditorDiagnostics,
+        support.extensions,
         javaAssistanceTheme,
-        javaLanguage.data.of({ autocomplete: javaCompletion }),
         EditorView.domEventHandlers({
           compositionstart: (_event, view) => {
             closeCompletion(view);
-            view.dispatch({ effects: javaComposition.of(true) });
+            if (language === 'java') view.dispatch({ effects: javaComposition.of(true) });
             onInvalidateRef.current?.();
           },
           compositionend: (_event, view) => {
-            view.dispatch({ effects: javaComposition.of(false) });
+            if (language === 'java') view.dispatch({ effects: javaComposition.of(false) });
           },
         }),
         syntaxHighlighting(
@@ -125,14 +140,20 @@ export const JavaCodeEditor: React.FC<Props> = ({
             { tag: [tags.keyword, tags.operator], color: '#cf222e' },
             { tag: tags.string, color: '#0a3069' },
             { tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)], color: '#0550ae' },
-            { tag: tags.function(tags.variableName), color: '#8250df' },
+            {
+              tag:
+                language === 'javascript'
+                  ? [tags.function(tags.variableName), tags.function(tags.propertyName)]
+                  : tags.function(tags.variableName),
+              color: '#8250df',
+            },
             { tag: [tags.typeName, tags.className], color: '#953800' },
           ])
         ),
         keymap.of([indentWithTab]),
         editing.current.of([]),
         fontSizeTheme.current.of([]),
-        EditorView.contentAttributes.of({ 'aria-label': 'Javaコード' }),
+        EditorView.contentAttributes.of({ 'aria-label': `${languageNames[language]}コード` }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString());
           onHistoryChangeRef.current({ canUndo: undoDepth(update.state) > 0, canRedo: redoDepth(update.state) > 0 });
@@ -165,14 +186,14 @@ export const JavaCodeEditor: React.FC<Props> = ({
       view.destroy();
       editor.current = undefined;
     };
-  }, []);
+  }, [language, support]);
 
   useEffect(() => {
     const view = editor.current;
-    if (!view) return;
+    if (!view || language !== 'java') return;
     view.dispatch({ effects: compilerFeedback.of(diagnostics ?? []) });
     forceLinting(view);
-  }, [diagnostics]);
+  }, [diagnostics, language]);
 
   useEffect(() => {
     if (disabled && editor.current) closeCompletion(editor.current);
@@ -229,3 +250,9 @@ export const JavaCodeEditor: React.FC<Props> = ({
     </Box>
   );
 };
+
+function changeHistory(view: EditorView | undefined, disabled: boolean, command: typeof undo): void {
+  if (disabled || !view || view.state.readOnly) return;
+  command(view);
+  view.focus();
+}

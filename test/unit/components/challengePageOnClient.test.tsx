@@ -154,7 +154,7 @@ test('configured formats open a Java practice blank and offer only the configure
     );
   };
   const sourceId = 'drawingFixture-corner';
-  const snapshot = instantiateMainExercise({
+  const snapshot = await instantiateMainExercise({
     kind: 'main',
     programTemplate: getProgramTemplate(sourceId),
     seed: 'configured',

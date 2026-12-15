@@ -1,36 +1,36 @@
-import { Random } from '../../app/utils/random';
 import { getGenerationTemplate } from '../courses/generationPolicies';
-import { generateJavaExercise } from './languages/java/generate';
+import { instantiateNumbers } from '../instantiateTemplate';
+import type { TurtleExercise } from './generateTurtleExercise';
 import { type GeneratedProblemSnapshot, snapshotOf } from './snapshot';
-import type { ChallengeFormat, GenerationRule, MainGenerationInput } from './types';
+import type { ChallengeFormat, MainGenerationInput } from './types';
 
-export function instantiateGeneratedChallenge(
+export async function instantiateGeneratedChallenge(
   problemId: string,
   seed: string,
   format: ChallengeFormat
-): ReturnType<typeof generateJavaExercise> {
-  const { program, selectors } = getGenerationTemplate(problemId, format);
-  return generateJavaTemplate(program, seed, format, selectors, placeholderSeed(seed));
+): Promise<TurtleExercise | undefined> {
+  const template = getGenerationTemplate(problemId, format);
+  return await generateTemplate({ ...template, seed, format }, placeholderSeed(seed));
 }
 
-export function instantiateMainExercise(input: MainGenerationInput): GeneratedProblemSnapshot | undefined {
-  if (input.language !== 'java') throw new Error(`Unsupported generation language: ${input.language}`);
-  const exercise = generateJavaTemplate(input.programTemplate, input.seed, input.format, input.selectors);
+export async function instantiateMainExercise(
+  input: MainGenerationInput
+): Promise<GeneratedProblemSnapshot | undefined> {
+  const exercise = await generateTemplate(input, input.seed);
   return exercise && snapshotOf(exercise);
 }
 
-function generateJavaTemplate(
-  template: string,
-  seed: string,
-  format: ChallengeFormat,
-  selectors: readonly GenerationRule[],
-  numberSeed = seed
-): ReturnType<typeof generateJavaExercise> {
-  const random = new Random(numberSeed);
-  const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) =>
-    random.getInteger(Number(min), Number(max)).toString()
-  );
-  return generateJavaExercise({ source, seed, format, selectors });
+async function generateTemplate(
+  { language, programTemplate, seed, format, selectors }: Omit<MainGenerationInput, 'kind'>,
+  numberSeed: string
+): Promise<TurtleExercise | undefined> {
+  const input = { source: instantiateNumbers(programTemplate, numberSeed), seed, format, selectors };
+  if (language === 'javascript') {
+    const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
+    return generateJavaScriptExercise(input);
+  }
+  const { generateJavaExercise } = await import('./languages/java/generate');
+  return generateJavaExercise(input);
 }
 
 /** The seed of a source's `<min-max>` placeholders, kept apart from the seed that samples its ranges. */

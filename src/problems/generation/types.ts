@@ -1,3 +1,4 @@
+import type { CourseLanguage } from '../courses/manifest';
 import type { TurtleTrace } from '../trace';
 
 export type Selector =
@@ -12,6 +13,7 @@ export type Selector =
   | 'updateOperator'
   | 'literal'
   | 'variableReference'
+  | 'declarationKeyword'
   | 'variableDeclaration'
   | 'assignment'
   | 'call'
@@ -24,10 +26,11 @@ export type Selector =
   | 'continue'
   | 'modifier';
 export type ChallengeFormat = 'fillInBlank' | 'bugFix';
-export interface GenerationRule {
-  selector: Selector;
-  context?: 'reassignedVariable';
-}
+export type GenerationRule =
+  | { selector: 'declarationKeyword'; context?: 'reassignedVariable' }
+  | { selector: 'comparisonOperator'; context?: 'branchCondition' | 'loopCondition' }
+  | { selector: 'logicalOperator'; context?: 'branchCondition' }
+  | { selector: Exclude<Selector, 'declarationKeyword' | 'comparisonOperator' | 'logicalOperator'>; context?: never };
 export type GenerationRules = readonly [GenerationRule, ...GenerationRule[]];
 export interface ChallengeTarget {
   finalBoard: string;
@@ -55,6 +58,7 @@ export interface GeneratedExercise<T> {
 }
 export interface EvaluationFailure {
   kind: 'compileError' | 'invalid' | 'timeout';
+  uncaughtException?: string;
 }
 export type Evaluation<T> = { kind: 'success'; target: T } | EvaluationFailure;
 
@@ -71,7 +75,7 @@ export interface GenerationAdapter<T> {
 
 export interface MainGenerationInput {
   kind: 'main';
-  language: 'java' | 'javascript';
+  language: CourseLanguage;
   programTemplate: string;
   format: ChallengeFormat;
   selectors: readonly GenerationRule[];

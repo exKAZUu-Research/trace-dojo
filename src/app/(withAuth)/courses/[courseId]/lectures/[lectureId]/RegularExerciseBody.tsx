@@ -15,6 +15,7 @@ import {
 } from '@/infrastructures/useClient/chakra';
 import { practiceIdToDefinition } from '@/problems/practice/definitions';
 import type { CourseId, ProblemId } from '@/problems/problemData';
+import { getCourseLanguage } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
 
@@ -76,7 +77,7 @@ const RegularExerciseSession: React.FC<Props> = ({
   const editor = useRef<TurtleGraphicsHandle>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [viewing, setViewing] = useImmer<{ contextKey: string; index: number } | undefined>(undefined);
-  const instantiation = useInstantiatedProblem(display);
+  const instantiation = useInstantiatedProblem({ ...display, language: getCourseLanguage(courseId) });
   const problem = instantiation.status === 'ready' ? instantiation.problem : undefined;
   // The editor resets its draft whenever the view's variables change identity.
   const view = useMemo(
