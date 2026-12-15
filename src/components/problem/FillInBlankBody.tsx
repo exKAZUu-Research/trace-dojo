@@ -1,6 +1,5 @@
 'use client';
 
-import { useParams, useRouter } from 'next/navigation';
 import type React from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { MdRedo, MdUndo } from 'react-icons/md';
@@ -25,6 +24,11 @@ import {
   IconButton,
   VStack,
 } from '@/infrastructures/useClient/chakra';
+import {
+  editingLanguageNames,
+  type EditingProblemLanguage,
+  hasIncompletePlaceholders,
+} from '@/problems/fillInBlank/editingSource';
 import { type FillInBlankVerdict, INTERPRETER_FAILURE_DETAIL } from '@/problems/fillInBlank/grade';
 import { type JavaDiagnostic, javaFeedbackSummary, readJavaDiagnostics } from '@/problems/fillInBlank/javaDiagnostics';
 import {
@@ -35,14 +39,18 @@ import {
   restoreJavaDraft,
   saveJavaDraft,
 } from '@/problems/fillInBlank/javaDraft';
-import { hasIncompleteJavaPlaceholders } from '@/problems/fillInBlank/javaSource';
-import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { TurtleTrace } from '@/problems/trace';
 
-import { type EditorHistoryAvailability, JavaCodeEditor, type JavaCodeEditorHandle } from './JavaCodeEditor';
-import { JavaDiagnosticList } from './JavaDiagnosticList';
+import { CodeEditor, type CodeEditorHandle, type EditorHistoryAvailability } from './CodeEditor';
+import { DiagnosticList } from './DiagnosticList';
+
+const feedbackSummaries: Record<EditingProblemLanguage, string> = {
+  java: javaFeedbackSummary,
+  python: 'コードを実行する前に、確認が必要な箇所が見つかりました。（構文エラー）',
+};
 
 interface Props {
+  programmingLanguageId: EditingProblemLanguage;
   draftContext: JavaDraftContext;
   problem: {
     problemFormat?: 'fillInBlank' | 'bugFix';
@@ -82,8 +90,8 @@ const DraftRestoration: React.FC<Props & { baseline: string; draftKey: string }>
 const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restored: JavaDraftRestoration }> = (
   props
 ) => {
-  const params = useParams<{ courseId: CourseId; lectureId: string; problemId: ProblemId }>();
-  const router = useRouter();
+  const languageName = editingLanguageNames[props.programmingLanguageId];
+  const feedbackSummary = feedbackSummaries[props.programmingLanguageId];
   const [code, setCode] = useState(props.restored.code);
   const [saveFailed, setSaveFailed] = useState(props.restored.failed);
   const completedRef = useRef(Boolean(props.isCompleted));
@@ -111,7 +119,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
       if (draft) draft.isStale = true;
     });
   };
-  const editor = useRef<JavaCodeEditorHandle>(null);
+  const editor = useRef<CodeEditorHandle>(null);
   const cancelReset = useRef<HTMLButtonElement>(null);
   const resetButton = useRef<HTMLButtonElement>(null);
   const isIncomplete = code.trim() === '';
@@ -122,10 +130,10 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
 
   const handleSubmit = async (): Promise<void> => {
     if (isEditorLocked || isIncomplete) return;
-    if (hasIncompleteJavaPlaceholders(code)) {
+    if (hasIncompletePlaceholders(code, props.programmingLanguageId)) {
       setAlert({
         title: 'コードが未完成です',
-        message: '【1】などの空欄をJavaのコードに書き換えてから提出してください。',
+        message: `【1】などの空欄を${languageName}のコードに書き換えてから提出してください。`,
         isCompleted: false,
       });
       return;
@@ -170,7 +178,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           if (diagnostics) setFeedback({ diagnostics, isStale: false });
           setAlert({
             title: '不正解',
-            message: toIncorrectMessage(result.detail),
+            message: toIncorrectMessage(result.detail, feedbackSummary),
             diagnostics,
             isCompleted: false,
           });
@@ -198,7 +206,8 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
             <VStack align="stretch" borderBottomWidth="1px" p={5}>
               <Heading size="md">問題</Heading>
               <Box>
-                プログラムを実行した後の盤面と亀の位置・向きが右側のようになるように、Javaのコードを編集して提出してください。
+                プログラムを実行した後の盤面と亀の位置・向きが右側のようになるように、{languageName}
+                のコードを編集して提出してください。
                 {props.problem.problemFormat === 'bugFix'
                   ? 'プログラムには誤りが1か所あります。授業で学んだ構文や処理を確認して修正してください。プログラム全体を書き換えられます。'
                   : '【1】などの空欄を含め、プログラム全体を書き換えられます。'}
@@ -206,8 +215,9 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
             </VStack>
           </VStack>
 
-          <JavaCodeEditor
+          <CodeEditor
             ref={editor}
+            programmingLanguageId={props.programmingLanguageId}
             initialValue={props.restored.code}
             disabled={isEditorLocked}
             onChange={(value) => {
@@ -236,7 +246,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
                 {feedback.isStale &&
                   'これは前回提出したコードの確認結果です。修正を確認するには、もう一度提出してください。'}
               </Box>
-              <JavaDiagnosticList diagnostics={feedback.diagnostics} />
+              <DiagnosticList diagnostics={feedback.diagnostics} />
             </Box>
           )}
           <VStack align="stretch" as={Card} p={5} spacing={3}>
@@ -333,8 +343,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           ? { actions: props.completionActions }
           : {
               onClose: () => {
-                if (isCompleted) router.push(`/courses/${params.courseId}/lectures/${params.lectureId}`);
-                else setAlert(undefined);
+                setAlert(undefined);
               },
             })}
         isOpen={Boolean(alert) || Boolean(props.isCompleted)}
@@ -342,9 +351,9 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           alert?.diagnostics ? (
             <Box whiteSpace="normal" maxH="60dvh" overflowY="auto">
               <Box as="p" mb={4}>
-                {javaFeedbackSummary}
+                {feedbackSummary}
               </Box>
-              <JavaDiagnosticList diagnostics={alert.diagnostics} />
+              <DiagnosticList diagnostics={alert.diagnostics} />
               <Box as="p" mt={4}>
                 閉じてコードを修正し、もう一度提出してください。
               </Box>
@@ -365,8 +374,8 @@ function toUngradableMessage(detail: string): string {
     : '問題が切り替わったため、採点しませんでした。ページを再読み込みしてから、もう一度提出してください。';
 }
 
-function toIncorrectMessage(detail: string): string {
-  if (detail.startsWith('Compile error')) return `${javaFeedbackSummary}入力したコードを見直してください。`;
+function toIncorrectMessage(detail: string, feedbackSummary: string): string {
+  if (detail.startsWith('Compile error')) return `${feedbackSummary}入力したコードを見直してください。`;
   if (detail.startsWith('Time limit'))
     return 'プログラムが終了しませんでした。無限ループになっていないか確認してください。';
   if (detail.startsWith('The program threw an exception')) {

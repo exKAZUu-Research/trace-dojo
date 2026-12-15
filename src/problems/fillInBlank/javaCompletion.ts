@@ -7,7 +7,7 @@ import {
 } from '@codemirror/autocomplete';
 import { ensureSyntaxTree } from '@codemirror/language';
 
-import { isJavaComposing } from './javaEditorDiagnostics';
+import { isEditorComposing } from './editorDiagnostics';
 import { maskJavaNonCode } from './javaSource';
 
 type SyntaxNode = NonNullable<ReturnType<typeof ensureSyntaxTree>>['topNode'];
@@ -72,7 +72,7 @@ const snippets = [
 
 export function javaCompletion(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;
-  if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return null;
+  if (state.readOnly || isEditorComposing(state) || state.doc.length > 20_000) return null;
   if (!maskJavaNonCode(state.sliceDoc(0, pos) + 'x').endsWith('x')) return null;
   const tree = ensureSyntaxTree(state, pos, 20);
   const node = tree?.resolveInner(pos, -1);

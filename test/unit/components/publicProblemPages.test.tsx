@@ -5,9 +5,19 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 
+import { replaceJavaSource } from '../../helpers/javaEditor';
+
 vi.mock('../../../src/problems/browserProblemRunner', async () => {
   const { nodeRunner } = await import('../../helpers/nodeProblems');
   return { getBrowserProblemRunner: () => nodeRunner };
+});
+
+vi.mock('../../../src/problems/generation/languages/python/generateInBrowser', async () => {
+  const { generatePythonChallenge } = await import('../../../src/problems/generation/languages/python/instantiate');
+  return {
+    generatePythonInBrowser: (request: Parameters<typeof generatePythonChallenge>[0]) =>
+      Promise.resolve(generatePythonChallenge(request)),
+  };
 });
 
 const push = vi.fn();
@@ -16,6 +26,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 import { PublicChallengePageOnClient } from '../../../src/app/(publicProblems)/public-problems/python/[courseId]/lectures/[lectureId]/challenge/pageOnClient';
 import { PublicLecturePageOnClient } from '../../../src/app/(publicProblems)/public-problems/python/[courseId]/lectures/[lectureId]/pageOnClient';
 import { PublicProblemPageOnClient } from '../../../src/app/(publicProblems)/public-problems/python/[courseId]/lectures/[lectureId]/problems/[problemId]/pageOnClient';
+import { pythonChallengeBases } from '../../../src/problems/catalog/python/definitions';
 
 const LECTURE = { courseId: 'tuBeginner1', courseName: '初級プログラミングⅠ', lectureId: '1', lectureIndex: 0 };
 const LECTURE_PATH = '/public-problems/python/tuBeginner1/lectures/1';
@@ -99,13 +110,38 @@ const renderChallenge = (): ReturnType<typeof render> =>
   renderInChakra(
     <PublicChallengePageOnClient
       {...LECTURE}
-      isFormatChosen
+      format="regular"
       problems={[
         { id: 'two', title: '2になる問題', programTemplate: 'x = 1\nx += 1' },
         { id: 'five', title: '5になる問題', programTemplate: 'x = 5' },
       ]}
     />
   );
+
+test('the public challenge mode also generates fill-in-blank problems that are solved by editing Python', async () => {
+  const problems = pythonChallengeBases
+    .filter((base) => base.courseId === 'tuBeginner1' && base.lectureIndex === 0)
+    .map(({ id, title, python }) => ({ id, title, programTemplate: python }));
+  const renderChallenge = (): ReturnType<typeof render> =>
+    renderInChakra(<PublicChallengePageOnClient {...LECTURE} format="fillInBlank" problems={problems} />);
+  const firstPage = renderChallenge();
+  const firstHeading = await screen.findByRole('heading', { level: 1 });
+  const firstTitle = firstHeading.textContent ?? '';
+  firstPage.unmount();
+  renderChallenge();
+  // Reloading the page resumes the generated problem instead of drawing another.
+  await screen.findByRole('heading', { level: 1, name: firstTitle });
+
+  const editor = await screen.findByRole('textbox', { name: 'Pythonコード' });
+  expect(editor).toHaveTextContent('【1】');
+  // The first lecture's programs have no random numbers, so the original program is a correct answer.
+  await replaceJavaSource(editor, problems.find(({ title }) => title === firstTitle)!.programTemplate);
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent('正解です！次の問題へ進めます。');
+  await userEvent.setup().click(within(dialog).getByRole('button', { name: '次の問題へ' }));
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(firstTitle));
+}, 60_000);
 
 const renderInChakra = (node: React.ReactNode): ReturnType<typeof render> =>
   render(<ChakraProvider>{node}</ChakraProvider>);

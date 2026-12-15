@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { GenerationLimitError, MAX_REPLACEMENTS } from '../../limits';
+import { argumentListChanges } from '../../arguments';
 import type { Selector } from '../../types';
 import { operatorReplacements, operatorsLearned } from './operators';
 import { expressionType, isVariableUse, isVoidMethod, relatedClasses, visibleBindings } from './sourceFacts';
@@ -165,23 +165,12 @@ function invocationChanges(node: Node, learned: readonly Selector[]): string[] {
   return results;
 }
 
-/** Missing arguments and pair swaps model arity/order mistakes; the interpreter checks whether they affect the exercise. */
 function argumentChanges(node: Node, text: string): string[] {
   const args = node.namedChildren.filter((child): child is Node => !!child && !child.type.endsWith('comment'));
-  const count = args.length;
-  if (1 + count + (count * (count - 1)) / 2 > MAX_REPLACEMENTS)
-    throw new GenerationLimitError('Too many argument permutations');
-  const values = args.map((child) => child.text),
-    results = [''];
-  for (let i = 0; i < values.length; i++) {
-    results.push(values.filter((_, index) => index !== i).join(', '));
-    for (let j = i + 1; j < values.length; j++) {
-      const swapped = [...values];
-      [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
-      results.push(swapped.join(', '));
-    }
-  }
-  return [...new Set(results)].filter((value) => value !== text);
+  return argumentListChanges(
+    args.map((child) => child.text),
+    text
+  );
 }
 function patch(node: Node, start: number, end: number, replacement: string): string {
   return node.text.slice(0, start - node.startIndex) + replacement + node.text.slice(end - node.startIndex);

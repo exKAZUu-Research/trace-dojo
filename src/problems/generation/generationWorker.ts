@@ -8,7 +8,7 @@ globalThis.addEventListener('message', (event: MessageEvent<GenerationOffer>) =>
 async function generate(offer: GenerationOffer): Promise<void> {
   try {
     const { generateConfirmation } = await import('./confirm');
-    globalThis.postMessage({ confirmation: generateConfirmation(offer) });
+    globalThis.postMessage({ result: generateConfirmation(offer) });
   } catch (error) {
     globalThis.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }

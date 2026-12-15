@@ -26,7 +26,7 @@ export const PublicLecturePageOnClient: React.FC<Props> = ({
     <LecturePageContent
       courseHref={publicCoursePath(courseId)}
       courseName={courseName}
-      footer={<ChallengeModeButton challengePath={`${lecturePath}/challenge`} formats={['regular']} />}
+      footer={<ChallengeModeButton challengePath={`${lecturePath}/challenge`} />}
       lectureIndex={lectureIndex}
       problems={problems.map(({ id, title }) => {
         const attempts = progress.problems[id] ?? [];

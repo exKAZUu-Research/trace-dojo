@@ -4,9 +4,10 @@ import { Box, HStack, IconButton } from '@chakra-ui/react';
 import { closeCompletion } from '@codemirror/autocomplete';
 import { indentWithTab, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { java, javaLanguage } from '@codemirror/lang-java';
+import { python } from '@codemirror/lang-python';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting } from '@codemirror/lint';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
@@ -14,14 +15,33 @@ import type React from 'react';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { MdOutlineZoomIn, MdOutlineZoomOut } from 'react-icons/md';
 
+import { editingLanguageNames, type EditingProblemLanguage } from '@/problems/fillInBlank/editingSource';
+import {
+  compilerFeedback,
+  editorComposition,
+  javaEditorDiagnostics,
+  pythonEditorDiagnostics,
+} from '@/problems/fillInBlank/editorDiagnostics';
 import { javaAssistanceTheme } from '@/problems/fillInBlank/javaAssistanceTheme';
 import { javaCompletion } from '@/problems/fillInBlank/javaCompletion';
 import type { JavaDiagnostic } from '@/problems/fillInBlank/javaDiagnostics';
-import { compilerFeedback, javaComposition, javaEditorDiagnostics } from '@/problems/fillInBlank/javaEditorDiagnostics';
 
-import styles from './JavaCodeEditor.module.css';
+import styles from './CodeEditor.module.css';
 
-export interface JavaCodeEditorHandle {
+/** Only Java offers completion, whose candidates come from the Java library the problems use. */
+const languageExtensions: Record<EditingProblemLanguage, () => Extension> = {
+  java: () => [java(), javaEditorDiagnostics, javaLanguage.data.of({ autocomplete: javaCompletion })],
+  python: () => [python(), pythonEditorDiagnostics],
+};
+
+function languageSetup(programmingLanguageId: EditingProblemLanguage): Extension {
+  return [
+    languageExtensions[programmingLanguageId](),
+    EditorView.contentAttributes.of({ 'aria-label': `${editingLanguageNames[programmingLanguageId]}コード` }),
+  ];
+}
+
+export interface CodeEditorHandle {
   undo: () => void;
   redo: () => void;
   /** Replaces the whole document as one undoable change; it reaches the parent through `onChange`. */
@@ -34,7 +54,8 @@ export interface EditorHistoryAvailability {
 }
 
 interface Props {
-  ref?: React.Ref<JavaCodeEditorHandle>;
+  ref?: React.Ref<CodeEditorHandle>;
+  programmingLanguageId: EditingProblemLanguage;
   onHistoryChange: (availability: EditorHistoryAvailability) => void;
   initialValue: string;
   disabled: boolean;
@@ -43,8 +64,11 @@ interface Props {
   onInvalidate?: () => void;
 }
 
-export const JavaCodeEditor: React.FC<Props> = ({
+// code-gauge-allow functionCognitiveComplexity -- Each effect keeps one CodeMirror setting in step with a prop; splitting them would only pass the view around.
+// code-gauge-allow functionNcss -- Each effect keeps one CodeMirror setting in step with a prop; splitting them would only pass the view around.
+export const CodeEditor: React.FC<Props> = ({
   ref,
+  programmingLanguageId,
   initialValue,
   disabled,
   onChange,
@@ -61,6 +85,7 @@ export const JavaCodeEditor: React.FC<Props> = ({
   const onInvalidateRef = useRef(onInvalidate);
   const initialDocument = useRef(initialValue);
   const onHistoryChangeRef = useRef(onHistoryChange);
+  const programmingLanguageIdRef = useRef(programmingLanguageId);
 
   useImperativeHandle(
     ref,
@@ -90,13 +115,10 @@ export const JavaCodeEditor: React.FC<Props> = ({
   );
 
   useEffect(() => {
-    onHistoryChangeRef.current = onHistoryChange;
-  }, [onHistoryChange]);
-
-  useEffect(() => {
     onChangeRef.current = onChange;
     onInvalidateRef.current = onInvalidate;
-  }, [onChange, onInvalidate]);
+    onHistoryChangeRef.current = onHistoryChange;
+  }, [onChange, onInvalidate, onHistoryChange]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -105,18 +127,16 @@ export const JavaCodeEditor: React.FC<Props> = ({
       doc: initialDocument.current,
       extensions: [
         basicSetup,
-        java(),
-        javaEditorDiagnostics,
+        languageSetup(programmingLanguageIdRef.current),
         javaAssistanceTheme,
-        javaLanguage.data.of({ autocomplete: javaCompletion }),
         EditorView.domEventHandlers({
           compositionstart: (_event, view) => {
             closeCompletion(view);
-            view.dispatch({ effects: javaComposition.of(true) });
+            view.dispatch({ effects: editorComposition.of(true) });
             onInvalidateRef.current?.();
           },
           compositionend: (_event, view) => {
-            view.dispatch({ effects: javaComposition.of(false) });
+            view.dispatch({ effects: editorComposition.of(false) });
           },
         }),
         syntaxHighlighting(
@@ -132,7 +152,6 @@ export const JavaCodeEditor: React.FC<Props> = ({
         keymap.of([indentWithTab]),
         editing.current.of([]),
         fontSizeTheme.current.of([]),
-        EditorView.contentAttributes.of({ 'aria-label': 'Javaコード' }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString());
           onHistoryChangeRef.current({ canUndo: undoDepth(update.state) > 0, canRedo: redoDepth(update.state) > 0 });

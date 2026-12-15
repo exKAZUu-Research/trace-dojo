@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { type ChallengeProblemFormat } from '@/components/challenge/ChallengeSelection';
 import { ChallengeSelectionModal } from '@/components/challenge/ChallengeSelectionModal';
+import { FillInBlankBody } from '@/components/problem/FillInBlankBody';
 import { ReloadNotice } from '@/components/problem/ReloadNotice';
 import type { CompletionAction } from '@/components/problem/ResultAlertDialog';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
@@ -19,7 +20,6 @@ import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay } from '@/problems/regular/exerciseProblem';
 import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
-import { FillInBlankBody } from '../problems/[problemId]/FillInBlankBody';
 import { ProblemPageHeader } from '../problems/[problemId]/ProblemPageHeader';
 import { RegularChallengeBody } from './RegularChallengeBody';
 
@@ -312,6 +312,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
         <VStack key={`${exercise.problemFormat}:${exercise.sessionId}`} align="stretch" spacing={4}>
           <ProblemPageHeader courseId={courseId} lectureId={lectureId} problemId={exercise.problemId as ProblemId} />
           <FillInBlankBody
+            programmingLanguageId="java"
             draftContext={{
               userId,
               mode: 'challenge',

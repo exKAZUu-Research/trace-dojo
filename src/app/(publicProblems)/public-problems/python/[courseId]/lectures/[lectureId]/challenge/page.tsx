@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 
+import type { ChallengeProblemFormat } from '@/components/challenge/ChallengeSelection';
+
 import { findPublicLectureOrNotFound, type PublicLectureParams, publicLectureParams } from '../../../../lectureParams';
 import { PublicChallengePageOnClient } from './pageOnClient';
 
@@ -7,6 +9,8 @@ interface Props {
   params: Promise<PublicLectureParams>;
   searchParams: Promise<{ format?: string | string[] }>;
 }
+
+const FORMATS: readonly ChallengeProblemFormat[] = ['regular', 'fillInBlank', 'bugFix'];
 
 export const dynamicParams = false;
 
@@ -27,7 +31,7 @@ const PublicChallengePage = async ({ params, searchParams }: Props): Promise<Rea
       key={`${course.courseId}:${lecture.id}`}
       courseId={course.courseId}
       courseName={course.name}
-      isFormatChosen={format === 'regular'}
+      format={FORMATS.find((candidate) => candidate === format)}
       lectureId={lecture.id}
       lectureIndex={lecture.index}
       problems={lecture.challengeProblems}

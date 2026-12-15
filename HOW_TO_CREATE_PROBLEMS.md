@@ -8,7 +8,7 @@ The challenge bank for the two Java beginner courses lives in `src/problems/cata
 
 ## Python problems
 
-The public problem pages under `/public-problems`, which need no sign-in and keep each learner's progress only in the browser's `localStorage`, offer Python counterparts of the Java problems from `src/problems/catalog/python/`. The directory mirrors `src/problems/catalog/java/`: `regular.ts` holds the ordinary templates, and `tuBeginner1/` and `tuBeginner2/` hold the challenge bank, from which the public pages' challenge mode draws. Register each ordinary problem's name and lecture in `regularLectures.ts`, not in `src/problems/courses/definitions.ts`, whose problems appear in the courses that require signing in.
+The public problem pages under `/public-problems`, which need no sign-in and keep each learner's progress only in the browser's `localStorage`, offer Python counterparts of the Java problems from `src/problems/catalog/python/`. The directory mirrors `src/problems/catalog/java/`: `regular.ts` holds the ordinary templates, and `tuBeginner1/` and `tuBeginner2/` hold the challenge bank, from which the public pages' challenge mode draws regular problems and, through `src/problems/generation/languages/python/`, fill-in-blank and bug-fix exercises. Register each ordinary problem's name and lecture in `regularLectures.ts`, not in `src/problems/courses/definitions.ts`, whose problems appear in the courses that require signing in.
 
 Prefix every ID with `python`, and give each lecture as many problems as its Java counterpart. Keep the learning objective and a similar number of trace steps, but change the route, the values, and the title, so that the answer to the Java problem does not solve the Python one.
 

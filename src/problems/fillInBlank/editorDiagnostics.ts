@@ -1,54 +1,92 @@
 import { javaLanguage } from '@codemirror/lang-java';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { pythonLanguage } from '@codemirror/lang-python';
+import { ensureSyntaxTree, type LRLanguage, syntaxTree } from '@codemirror/language';
 import { type Diagnostic, linter, setDiagnosticsEffect } from '@codemirror/lint';
 import { EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 
+import { pythonPlaceholderRanges } from './editingSource';
 import type { JavaDiagnostic } from './javaDiagnostics';
 import { javaPlaceholderRanges, maskJavaNonCode } from './javaSource';
 
 export const compilerFeedback = StateEffect.define<JavaDiagnostic[]>();
-export const javaComposition = StateEffect.define<boolean>();
+export const editorComposition = StateEffect.define<boolean>();
 const feedbackState = StateField.define<{ diagnostics: JavaDiagnostic[]; composing: boolean }>({
   create: () => ({ diagnostics: [], composing: false }),
   update(value, transaction) {
     let next = transaction.docChanged ? { ...value, diagnostics: [] } : value;
     for (const effect of transaction.effects) {
       if (effect.is(compilerFeedback)) next = { ...next, diagnostics: effect.value };
-      if (effect.is(javaComposition)) next = { diagnostics: [], composing: effect.value };
+      if (effect.is(editorComposition)) next = { diagnostics: [], composing: effect.value };
     }
     return next;
   },
 });
 
-export const javaEditorDiagnostics: Extension = [
-  feedbackState,
-  linter((view) => combinedDiagnostics(view.state), {
-    delay: 250,
-    needsRefresh: (update) =>
-      update.startState.field(feedbackState).composing !== update.state.field(feedbackState).composing ||
-      syntaxTree(update.startState) !== syntaxTree(update.state),
-  }),
-  EditorState.transactionExtender.of((transaction) => {
-    if (
-      transaction.docChanged ||
-      transaction.effects.some(
-        (effect) => effect.is(javaComposition) || effect.is(compilerFeedback) || effect.is(setDiagnosticsEffect)
-      )
-    ) {
-      return { effects: setDiagnosticsEffect.of(transaction.docChanged ? [] : combinedDiagnostics(transaction.state)) };
-    }
-    // oxlint-disable-next-line unicorn/no-null -- CodeMirror requires null when an extender has no effects.
-    return null;
-  }),
-];
+interface SourceChecks {
+  language: LRLanguage;
+  /** Where submitted feedback says it came from. */
+  feedbackSource: string;
+  placeholderRanges: (source: string) => { from: number; to: number }[];
+  /** A same-length copy of the source in which each placeholder parses as code. */
+  substitutePlaceholders: (source: string, placeholders: { from: number; to: number }[]) => string;
+  contextualHint?: (node: ReturnType<typeof syntaxTree>['topNode'], source: string) => string | undefined;
+}
 
-export function isJavaComposing(state: EditorState): boolean {
+export const javaEditorDiagnostics: Extension = editorDiagnostics({
+  language: javaLanguage,
+  feedbackSource: '提出後の確認（コンパイル）',
+  placeholderRanges: javaPlaceholderRanges,
+  substitutePlaceholders: substituteJavaPlaceholders,
+  contextualHint: javaContextualHint,
+});
+
+// Python reads a lone name as a whole statement, so every placeholder can become `x`.
+export const pythonEditorDiagnostics: Extension = editorDiagnostics({
+  language: pythonLanguage,
+  feedbackSource: '提出後の確認（構文）',
+  placeholderRanges: pythonPlaceholderRanges,
+  substitutePlaceholders: (source, placeholders) =>
+    placeholders.reduce(
+      (substituted, { from, to }) => substituted.slice(0, from) + 'x'.padEnd(to - from, ' ') + substituted.slice(to),
+      source
+    ),
+});
+
+function editorDiagnostics(checks: SourceChecks): Extension {
+  return [
+    feedbackState,
+    linter((view) => combinedDiagnostics(view.state, checks), {
+      delay: 250,
+      needsRefresh: (update) =>
+        update.startState.field(feedbackState).composing !== update.state.field(feedbackState).composing ||
+        syntaxTree(update.startState) !== syntaxTree(update.state),
+    }),
+    EditorState.transactionExtender.of((transaction) => {
+      if (
+        transaction.docChanged ||
+        transaction.effects.some(
+          (effect) => effect.is(editorComposition) || effect.is(compilerFeedback) || effect.is(setDiagnosticsEffect)
+        )
+      ) {
+        return {
+          effects: setDiagnosticsEffect.of(
+            transaction.docChanged ? [] : combinedDiagnostics(transaction.state, checks)
+          ),
+        };
+      }
+      // oxlint-disable-next-line unicorn/no-null -- CodeMirror requires null when an extender has no effects.
+      return null;
+    }),
+  ];
+}
+
+export function isEditorComposing(state: EditorState): boolean {
   return state.field(feedbackState).composing;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- The function predates this change, which only drops a removed field.
 // code-gauge-allow functionNcss -- The function predates this change, which only drops a removed field.
-function combinedDiagnostics(state: EditorState): Diagnostic[] {
+function combinedDiagnostics(state: EditorState, checks: SourceChecks): Diagnostic[] {
   const feedback = state.field(feedbackState);
   if (feedback.composing) return [];
   const diagnostics: Diagnostic[] = [];
@@ -61,16 +99,16 @@ function combinedDiagnostics(state: EditorState): Diagnostic[] {
       to: line.to,
       severity: 'error',
       message: item.message,
-      source: '提出後の確認（コンパイル）',
+      source: checks.feedbackSource,
     });
     occupiedLines.add(line.number);
   }
   if (state.doc.length > 20_000) return diagnostics;
   const rawSource = state.doc.toString();
-  const placeholders = javaPlaceholderRanges(rawSource);
-  const source = placeholders.length > 0 ? substitutePlaceholders(rawSource, placeholders) : rawSource;
+  const placeholders = checks.placeholderRanges(rawSource);
+  const source = placeholders.length > 0 ? checks.substitutePlaceholders(rawSource, placeholders) : rawSource;
   const completeTree =
-    placeholders.length > 0 ? javaLanguage.parser.parse(source) : ensureSyntaxTree(state, state.doc.length, 20);
+    placeholders.length > 0 ? checks.language.parser.parse(source) : ensureSyntaxTree(state, state.doc.length, 20);
   const allowContext = Boolean(completeTree) && !/\\u/.test(source);
   let isFirstError = true;
   (completeTree ?? syntaxTree(state)).iterate({
@@ -88,7 +126,7 @@ function combinedDiagnostics(state: EditorState): Diagnostic[] {
         to: Math.min(line.to, Math.max(from + 1, node.to)),
         severity: 'error',
         message:
-          (useContext ? contextualHint(node.node, source) : undefined) ??
+          (useContext ? checks.contextualHint?.(node.node, source) : undefined) ??
           'コード全体で、括弧の対応や記号の抜けを確認してください。原因が表示位置より前にあることもあります。',
       });
     },
@@ -98,7 +136,7 @@ function combinedDiagnostics(state: EditorState): Diagnostic[] {
 
 // Unfilled placeholders are not Java, so the hints parse a same-length copy in which each one is valid Java:
 // an expression placeholder becomes an identifier and a placeholder standing alone as a statement becomes `x;`.
-function substitutePlaceholders(source: string, placeholders: { from: number; to: number }[]): string {
+function substituteJavaPlaceholders(source: string, placeholders: { from: number; to: number }[]): string {
   const code = maskJavaNonCode(source);
   let substituted = source;
   for (const { from, to } of placeholders) {
@@ -110,7 +148,7 @@ function substitutePlaceholders(source: string, placeholders: { from: number; to
   return substituted;
 }
 
-function contextualHint(node: ReturnType<typeof syntaxTree>['topNode'], source: string): string | undefined {
+function javaContextualHint(node: ReturnType<typeof syntaxTree>['topNode'], source: string): string | undefined {
   const operator = node.prevSibling;
   if (
     node.from !== node.to ||

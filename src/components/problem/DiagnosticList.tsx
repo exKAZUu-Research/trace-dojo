@@ -3,7 +3,7 @@ import type React from 'react';
 import { Box, Heading } from '@/infrastructures/useClient/chakra';
 import type { JavaDiagnostic } from '@/problems/fillInBlank/javaDiagnostics';
 
-export const JavaDiagnosticList: React.FC<{ diagnostics: JavaDiagnostic[] }> = ({ diagnostics }) => (
+export const DiagnosticList: React.FC<{ diagnostics: JavaDiagnostic[] }> = ({ diagnostics }) => (
   <Box as="ul" listStyleType="none" m={0} p={0} whiteSpace="normal">
     {diagnostics.map((item, index) => (
       <Box

@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 
-import { FillInBlankBody } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/FillInBlankBody';
+import { FillInBlankBody } from '../../../src/components/problem/FillInBlankBody';
 import type { FillInBlankVerdict } from '../../../src/problems/fillInBlank/grade';
 import { readRenderedJavaSource, replaceJavaSource } from '../../helpers/javaEditor';
 
@@ -32,6 +32,7 @@ const problem = {
 const body = (grade: () => Promise<FillInBlankVerdict>, key = 'first', displayProgram = source): React.ReactNode => (
   <ChakraProvider>
     <FillInBlankBody
+      programmingLanguageId="java"
       draftContext={{
         userId: 'feedback-user',
         mode: 'challenge',
@@ -148,6 +149,7 @@ test('compiler diagnostic on the empty final CRLF learner line stays on that lin
   render(
     <ChakraProvider>
       <FillInBlankBody
+        programmingLanguageId="java"
         draftContext={{
           userId: 'feedback-user',
           mode: 'challenge',

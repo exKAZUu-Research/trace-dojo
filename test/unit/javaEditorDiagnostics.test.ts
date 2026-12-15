@@ -4,7 +4,7 @@ import { diagnosticCount, forceLinting } from '@codemirror/lint';
 import { EditorView } from '@codemirror/view';
 import { expect, test } from 'vitest';
 
-import { javaEditorDiagnostics } from '../../src/problems/fillInBlank/javaEditorDiagnostics';
+import { javaEditorDiagnostics } from '../../src/problems/fillInBlank/editorDiagnostics';
 import { blankPrograms as fillInBlankProblemDefinitions } from '../fixtures/blankPrograms';
 import { instantiateProblem } from '../helpers/blankProblem';
 

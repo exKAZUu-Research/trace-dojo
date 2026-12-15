@@ -203,7 +203,7 @@ test('marker-looking comments, strings, character literals, and text blocks are 
 }`;
   await replaceJavaSource(editor, code);
   await user.click(screen.getByRole('button', { name: '提出' }));
-  await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code));
+  await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code, 'java'));
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('採点できませんでした');
   expect(readRenderedJavaSource(editor)).toBe(code);
   expect(editor).toHaveAttribute('contenteditable', 'false');
@@ -996,7 +996,7 @@ test('local draft storage read failures warn but do not block editing or explici
     const code = 'class AvailableEditor {}';
     await replaceJavaSource(editor, code);
     await user.click(screen.getByRole('button', { name: '提出' }));
-    await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code));
+    await waitFor(() => expect(grade).toHaveBeenCalledWith(expect.anything(), expect.anything(), code, 'java'));
     expect(infrastructure.save).not.toHaveBeenCalled();
     expect(readRenderedJavaSource(editor)).toBe(code);
   } finally {

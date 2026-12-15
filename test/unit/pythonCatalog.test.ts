@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest';
 
 import { challengeBases } from '../../src/problems/catalog/java/definitions';
+import { pythonChallengeBases } from '../../src/problems/catalog/python/definitions';
+import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
+import { instantiatePythonChallenge } from '../../src/problems/generation/languages/python/instantiate';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { courseIdToLectureIndexToProblemIds, problemIdToName } from '../../src/problems/problemData';
 import { publicCourses, publicProblems } from '../../src/problems/publicProblems';
@@ -48,3 +51,20 @@ test.each(publicProblems)('$id runs to its end and leaves turtles that learners 
     }
   }
 });
+
+test.each(['fillInBlank', 'bugFix'] as const)(
+  'every Python challenge problem generates playable %s exercises',
+  async (format) => {
+    for (const base of pythonChallengeBases) {
+      const result = instantiatePythonChallenge(base.id, 'catalog-coverage', format);
+      expect(result, base.id).toBeDefined();
+      if (!result) continue;
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram, 'python'), base.id).toEqual({
+        status: 'correct',
+      });
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram, 'python'), base.id).toMatchObject({
+        status: 'incorrect',
+      });
+    }
+  }
+);

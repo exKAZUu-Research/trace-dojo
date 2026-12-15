@@ -3,26 +3,23 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { uniqueCandidates } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
+import { applyRules } from '../../visit';
 import { replacementsFor } from './mutations';
 import { type Emit, meaningfulChildren, rules } from './rules';
 
 const parser = await loadParser('@willbooster/tree-sitter-java/tree-sitter-java.wasm');
 
-/** DFS visits nested constructs even when their ancestors are disabled. Parser nodes never escape the lifetime of parseSource. */
-// code-gauge-allow functionCognitiveComplexity -- The DFS stack and enabled-rule dispatch share one traversal lifetime.
+/** Parser nodes never escape the lifetime of parseSource. */
 export function collectJavaCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
-    const emit = emitter(source, candidates, selectors);
-    const stack = [root];
-    while (stack.length > 0) {
-      const node = stack.pop()!;
-      for (const rule of enabled) if (rule.nodeTypes.includes(node.type)) rule.collect(node, emit);
-      if (node.type.endsWith('comment') || node.type === 'string_literal' || node.type === 'character_literal')
-        continue;
-      for (const child of node.children.toReversed()) if (child) stack.push(child);
-    }
+    applyRules(
+      root,
+      enabled,
+      emitter(source, candidates, selectors),
+      (node) => node.type.endsWith('comment') || node.type === 'string_literal' || node.type === 'character_literal'
+    );
     return uniqueCandidates(candidates);
   });
 }

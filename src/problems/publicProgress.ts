@@ -1,6 +1,7 @@
 import { useLocalStorage } from '@willbooster/shared-lib-react';
 import { z } from 'zod';
 
+import { generatedProblemSchema, type GeneratedProblemSnapshot } from './generation/snapshot';
 import type { RegularExerciseState } from './regular/exerciseProblem';
 
 const STORAGE_KEY = 'trace-dojo.publicProblems.python';
@@ -25,18 +26,29 @@ const challengeSchema = z.object({
   ended: z.boolean(),
 });
 
+const editingChallengeSchema = z.object({
+  sessionId: z.number().int().positive(),
+  problemId: z.string(),
+  problem: generatedProblemSchema,
+  completed: z.boolean(),
+  ended: z.boolean(),
+});
+
 const progressSchema = z.object({
   /** Every attempt at each regular problem, oldest first, as a course page keeps a problem session for each. */
   problems: z.record(z.string(), z.array(attemptSchema)),
-  /** The latest challenge of each lecture, keyed by `courseId/lectureId`. */
+  /** The latest regular challenge of each lecture, keyed by `courseId/lectureId`. */
   challenges: z.record(z.string(), challengeSchema),
+  /** The latest fill-in-blank or bug-fix challenge of each lecture, keyed by `courseId/lectureId/format`. */
+  editingChallenges: z.record(z.string(), editingChallengeSchema).default({}),
 });
 
 export type PublicProblemAttempt = z.infer<typeof attemptSchema>;
 type PublicProgress = z.infer<typeof progressSchema>;
 type Challenge = z.infer<typeof challengeSchema>;
+export type EditingChallenge = z.infer<typeof editingChallengeSchema>;
 
-const EMPTY_PROGRESS: PublicProgress = { problems: {}, challenges: {} };
+const EMPTY_PROGRESS: PublicProgress = { problems: {}, challenges: {}, editingChallenges: {} };
 
 /** What this browser has recorded about the public problems; it is empty until the page hydrates. */
 export function usePublicProgress(): PublicProgress {
@@ -134,6 +146,40 @@ export function submitChallenge(
   });
 }
 
+/** The lecture's fill-in-blank or bug-fix challenge, which a page resumes unless it was ended. */
+export function readEditingChallenge(challengeKey: string): EditingChallenge | undefined {
+  return readProgress().editingChallenges[challengeKey];
+}
+
+/** Records a newly generated exercise as the challenge's next problem. */
+export function saveEditingChallenge(
+  challengeKey: string,
+  { problemId, snapshot }: { problemId: string; snapshot: GeneratedProblemSnapshot }
+): EditingChallenge {
+  return updateProgress(({ editingChallenges }) => {
+    const sessionId = (editingChallenges[challengeKey]?.sessionId ?? 0) + 1;
+    return (editingChallenges[challengeKey] = {
+      sessionId,
+      problemId,
+      problem: snapshot,
+      completed: false,
+      ended: false,
+    });
+  });
+}
+
+export function completeEditingChallenge(challengeKey: string, sessionId: number): void {
+  updateEditingChallenge(challengeKey, sessionId, (challenge) => {
+    challenge.completed = true;
+  });
+}
+
+export function endEditingChallenge(challengeKey: string, sessionId: number): void {
+  updateEditingChallenge(challengeKey, sessionId, (challenge) => {
+    challenge.ended = true;
+  });
+}
+
 function drawChallenge(previous: Challenge | undefined, candidates: readonly string[]): Challenge {
   const choices = candidates.length > 1 ? candidates.filter((id) => id !== previous?.problemId) : candidates;
   const problemId = choices[Math.floor(Math.random() * choices.length)];
@@ -178,6 +224,19 @@ function updateChallenge<T>(
     if (challenge?.sessionId !== sessionId || challenge.ended)
       throw new Error('The challenge has moved on in another tab');
     return update(challenge, challenges);
+  });
+}
+
+function updateEditingChallenge(
+  challengeKey: string,
+  sessionId: number,
+  update: (challenge: EditingChallenge) => void
+): void {
+  updateProgress(({ editingChallenges }) => {
+    const challenge = editingChallenges[challengeKey];
+    if (challenge?.sessionId !== sessionId || challenge.ended)
+      throw new Error('The challenge has moved on in another tab');
+    update(challenge);
   });
 }
 

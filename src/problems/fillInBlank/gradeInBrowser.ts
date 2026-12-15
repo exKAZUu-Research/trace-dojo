@@ -1,5 +1,6 @@
 import { getBrowserProblemRunner } from '../browserProblemRunner';
 import type { ChallengeTarget } from '../generation/types';
+import type { EditingProblemLanguage } from './editingSource';
 import { type FillInBlankVerdict, gradeFillInBlankCode } from './grade';
 
 /**
@@ -10,9 +11,10 @@ import { type FillInBlankVerdict, gradeFillInBlankCode } from './grade';
 export async function gradeInBrowser(
   problem: ChallengeTarget,
   code: string,
-  report: (status: 'correct' | 'incorrect') => Promise<unknown>
+  report: (status: 'correct' | 'incorrect') => Promise<unknown>,
+  programmingLanguageId: EditingProblemLanguage = 'java'
 ): Promise<FillInBlankVerdict> {
-  const verdict = await gradeFillInBlankCode(getBrowserProblemRunner(), problem, code);
+  const verdict = await gradeFillInBlankCode(getBrowserProblemRunner(), problem, code, programmingLanguageId);
   if (verdict.status !== 'ungradable') await report(verdict.status);
   return verdict;
 }
