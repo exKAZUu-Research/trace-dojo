@@ -16,7 +16,6 @@ const MAX_GENERATION_MILLISECONDS = 3000;
  * Eligibility is exhaustive and seed-independent. Resource caps reject the whole input, never a prefix of its ranges.
  * Wall-clock timeouts abort generation rather than making machine load decide which range is eligible.
  */
-// code-gauge-allow functionCognitiveComplexity -- Each early return rejects an input that no range of it can serve, and splitting them would scatter the eligibility contract above.
 export function generateExercise<T>(
   input: GenerationInput,
   adapter: GenerationAdapter<T>
