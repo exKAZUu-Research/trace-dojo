@@ -217,3 +217,85 @@ int b = 2;
   expect(finalVars).toEqual({ a: 1, b: 2 });
   expect(stdout).toBe('x\nm\nabandoned\n');
 });
+
+test('an iterator’s steps are called from the line that moves it, not the one that created it', () => {
+  const program = `var seq = Gen(2);
+var total = 0;
+foreach (var x in seq)
+{
+    total += x;
+}
+IEnumerable<int> Gen(int n)
+{
+    for (int i = 0; i < n; i++)
+    {
+        yield return i * 10;
+    }
+}
+`;
+  const { traceItems } = traceProgram('csharp', program, program);
+  expect(traceItems.filter(({ line }) => line > 6).map(({ line, callLines }) => [line, callLines])).toEqual([
+    [9, [3]],
+    [11, [3]],
+    [9, [3]],
+    [11, [3]],
+    [9, [3]],
+  ]);
+  const throughLinq = `foreach (var x in Gen().Where(v => v > 0))
+{
+    Console.WriteLine(x);
+}
+IEnumerable<int> Gen()
+{
+    yield return 1;
+    yield return 2;
+}
+`;
+  const linqItems = traceProgram('csharp', throughLinq, throughLinq).traceItems;
+  expect(linqItems.filter(({ line }) => line > 4).map(({ line, callLines }) => [line, callLines])).toEqual([
+    [7, [1]],
+    [8, [1]],
+  ]);
+  const stream = `var q = Gen();
+await foreach (var x in q)
+{
+    Console.WriteLine(x);
+}
+async IAsyncEnumerable<int> Gen()
+{
+    yield return 1;
+    yield return 2;
+}
+`;
+  const streamItems = traceProgram('csharp', stream, stream).traceItems;
+  expect(streamItems.filter(({ line }) => line > 5).map(({ line, callLines }) => [line, callLines])).toEqual([
+    [8, [2]],
+    [9, [2]],
+  ]);
+});
+
+test('an awaiter’s members are steps called from the await, OnCompleted among them', () => {
+  const program = `using System.Runtime.CompilerServices;
+int v = await new Gate();
+
+class Gate : INotifyCompletion
+{
+    public Gate GetAwaiter() => this;
+    public bool IsCompleted
+    { get { int checks = 1; return false; } }
+    public int GetResult()
+    { int result = 4; return result; }
+    public void OnCompleted(Action c)
+    { int calls = 1; Task.Run(c); }
+}
+`;
+  const { traceItems } = traceProgram('csharp', program, program);
+  expect(traceItems.map(({ line, callLines }) => [line, callLines])).toEqual([
+    [0, []],
+    [8, [2]],
+    [12, [2]],
+    [12, [2]],
+    [10, [2]],
+    [2, []],
+  ]);
+});
