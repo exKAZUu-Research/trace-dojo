@@ -3,11 +3,11 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
-  insertCompletionText,
   pickedCompletion,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { ensureSyntaxTree } from '@codemirror/language';
+import { EditorSelection } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 import { isJavaComposing } from './javaEditorDiagnostics';
@@ -118,10 +118,22 @@ function memberCompletion(
 
 function insertTurtleCall(view: EditorView, completion: Completion, from: number, to: number): void {
   const { state } = view;
-  const end = to + identifier.exec(state.sliceDoc(to))![0].length;
-  const hasArguments = /^\s*\(/.test(maskJavaNonCode(state.sliceDoc(end)));
-  const text = completion.label + (hasArguments ? '' : '()');
-  view.dispatch({ ...insertCompletionText(state, text, from, end), annotations: pickedCompletion.of(completion) });
+  const prefix = state.sliceDoc(from, to);
+  const changes = state.changeByRange((range) => {
+    const start = range.from - prefix.length;
+    if (start < 0 || state.sliceDoc(start, range.from) !== prefix) return { range };
+    const end = range.to + identifier.exec(state.sliceDoc(range.to))![0].length;
+    const next = maskJavaNonCode(state.sliceDoc(end)).trimStart()[0];
+    const hasSuffix = next === '(' || (completion.type === 'class' && next === '[');
+    const insert = completion.label + (hasSuffix ? '' : '()');
+    return { changes: { from: start, to: end, insert }, range: EditorSelection.cursor(start + insert.length) };
+  });
+  view.dispatch({
+    ...changes,
+    scrollIntoView: true,
+    userEvent: 'input.complete',
+    annotations: pickedCompletion.of(completion),
+  });
 }
 
 function documentOptions(context: CompletionContext, from: number, existing: Completion[]): Completion[] {

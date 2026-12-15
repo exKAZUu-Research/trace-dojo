@@ -538,6 +538,7 @@ test.each([
   { input: '亀.前|();', option: /前に進む/, expected: '亀.前に進む();' },
   { input: '亀.|();', option: /前に進む/, expected: '亀.前に進む();' },
   { input: '亀.前|に進む();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
+  { input: 'Turtle[] ts = new Tu|[3];', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
   { input: 'new Tu|;', option: /^Turtle亀を作る$/, expected: 'new Turtle();' },
   { input: 'new Tu|(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
   { input: 'new /* start */ Tu| (2, 3);', option: /^Turtle亀を作る$/, expected: 'new /* start */ Turtle (2, 3);' },
