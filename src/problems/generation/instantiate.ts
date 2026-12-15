@@ -34,16 +34,22 @@ function generateJavaTemplate(
   numberSeed: string,
   draws = 1
 ): ReturnType<typeof generateJavaExercise> {
-  const random = new Random(numberSeed);
-  const tried = new Set<string>();
   for (let draw = 0; draw < draws; draw++) {
-    const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) =>
-      random.getInteger(Number(min), Number(max)).toString()
-    );
-    if (tried.has(source)) continue;
-    tried.add(source);
+    const random = new Random(numberSeed);
+    let remaining = draw;
+    const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) => {
+      const start = Number(min);
+      const width = Number(max) - start;
+      const first = random.getInteger(start, Number(max));
+      if (width <= 1) return first.toString();
+      // Each placeholder consumes one mixed-radix digit, starting at its seeded value.
+      const offset = remaining % width;
+      remaining = Math.floor(remaining / width);
+      return (start + ((first - start + offset) % width)).toString();
+    });
+    if (remaining > 0) break;
     const exercise = generateJavaExercise({ source, seed, format, selectors });
-    if (exercise || source === template) return exercise;
+    if (exercise) return exercise;
   }
   return undefined;
 }

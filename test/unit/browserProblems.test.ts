@@ -62,7 +62,7 @@ describe.each(browserEngines)('%s', (engine) => {
         language: 'java',
         format: 'bugFix',
         selectors: [{ selector: 'logicalOperator' }],
-        seed: '1797300000001',
+        seed: '1797300000162',
         programTemplate:
           'class Main { public static void main(String[] args) { Turtle t = new Turtle(); if (<1-3> == 1 && t.canMoveForward()) t.forward(); } }',
       };
@@ -71,6 +71,16 @@ describe.each(browserEngines)('%s', (engine) => {
       const recovered = await generate(automatic);
       expect(recovered?.displayProgram).toContain('2 == 1 ||');
       expect(await generate(automatic)).toEqual(recovered);
+      const blank: MainGenerationInput = {
+        ...automatic,
+        format: 'fillInBlank',
+        selectors: [{ selector: 'break' }],
+        seed: '1797300000971',
+        programTemplate:
+          'class Main { public static void main(String[] args) { Turtle t = new Turtle(); for (int i = 0; i < 2; i++) { t.forward(); if (i == <0-2>) break; } } }',
+      };
+      const recoveredBlank = await generate(blank);
+      expect(recoveredBlank?.displayProgram).toContain('if (i == 0) 【1】');
     } finally {
       await session.close();
     }
