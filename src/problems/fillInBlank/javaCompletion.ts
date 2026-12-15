@@ -23,7 +23,7 @@ const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
 
 const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
-const completionTarget = new RegExp(String.raw`^(\s*)(【[1-9]\d*】|${identifier.source})\s*(.?)`, 'u');
+const completionTarget = new RegExp(String.raw`^([ \t]*)(【[1-9]\d*】|${identifier.source})\s*(.?)`, 'u');
 const methods: Completion[] = [
   ['前に進む', 'void', '向いている方向に1マス進む'],
   ['後に戻る', 'void', '向きを変えずに後ろに1マス戻る'],
