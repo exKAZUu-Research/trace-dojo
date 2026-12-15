@@ -19,19 +19,25 @@ function drawCorner() {
 drawCorner();
 亀.前に進む();`,
   },
-  drawSides: {
-    title: '関数に値を渡そう',
+  moveSteps: {
+    title: '関数に値を渡そう（1）',
     program: `const 亀 = new Turtle();
-function drawSides(height, width) {
-  for (let i = 0; i < height; i++) {
-    亀.前に進む();
-  }
-  亀.右を向く();
-  for (let i = 0; i < width; i++) {
+function move(steps) {
+  for (let i = 0; i < steps; i++) {
     亀.前に進む();
   }
 }
-drawSides(1, 2);`,
+move(2);`,
+  },
+  moveBetween: {
+    title: '関数に値を渡そう（2）',
+    program: `const 亀 = new Turtle();
+function moveBetween(start, end) {
+  for (let i = start; i < end; i++) {
+    亀.前に進む();
+  }
+}
+moveBetween(1, 4);`,
   },
   returnNumber: {
     title: '関数の戻り値を使おう',
@@ -95,16 +101,15 @@ drawCorner();`,
     generation: { fillInBlank: calls },
     title: '引数と動きを追おう',
     program: `const 亀 = new Turtle(3, 1);
-function drawSides(height, width) {
-  for (let i = 0; i < height; i++) {
-    亀.前に進む();
-  }
-  亀.左を向く();
-  for (let i = 0; i < width; i++) {
+function moveAndTurn(steps, turnAt) {
+  for (let i = 1; i <= steps; i++) {
+    if (i === turnAt) {
+      亀.右を向く();
+    }
     亀.前に進む();
   }
 }
-drawSides(2, 1);`,
+moveAndTurn(3, 2);`,
   },
   useResult: {
     generation: { fillInBlank: returns },
@@ -235,16 +240,20 @@ const 亀 = new Turtle(3, y);`,
 const y = previous(4);
 const 亀 = new Turtle(2, y);`,
   },
-  twoCalls: {
-    generation: { fillInBlank: arithmetic, bugFix: returns },
-    title: '同じ関数を繰り返し使おう',
-    program: `function advance(start) {
-  const end = start + 2;
-  return end;
+  drawSides: {
+    generation: callChallenge,
+    title: '引数と繰り返しを追おう',
+    program: `const 亀 = new Turtle();
+function drawSides(height, width) {
+  for (let i = 0; i < height; i++) {
+    亀.前に進む();
+  }
+  亀.右を向く();
+  for (let i = 0; i < width; i++) {
+    亀.前に進む();
+  }
 }
-const x = advance(1);
-const y = advance(x);
-const 亀 = new Turtle(x, y);`,
+drawSides(1, 2);`,
   },
   chooseAmount: {
     generation: { fillInBlank: comparisons, bugFix: comparisons },

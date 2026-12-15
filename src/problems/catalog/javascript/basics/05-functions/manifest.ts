@@ -3,7 +3,7 @@ import { problems } from './problems';
 
 const { regular, fillInBlank, bugFix } = mainItemsFor(problems);
 const basic = ['drawSegment', 'repeatOffset', 'localStep'] as const;
-const applied = ['twoCalls', 'chooseAmount', 'skipCheck', 'outerValue'] as const;
+const applied = ['drawSides', 'chooseAmount', 'skipCheck', 'outerValue'] as const;
 const advanced = ['chainCalls', 'combineResults', 'adjustPosition'] as const;
 const challenges = [...basic, ...applied, ...advanced];
 
@@ -13,7 +13,8 @@ export const functions = defineLecture({
   problems,
   main: [
     regular('drawCorner'),
-    regular('drawSides'),
+    regular('moveSteps'),
+    regular('moveBetween'),
     regular('returnNumber'),
     regular('localValue'),
     regular('nestedCalls'),

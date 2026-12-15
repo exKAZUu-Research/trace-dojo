@@ -26,7 +26,7 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   expect(language).toBe('javascript');
   const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
   const editCount = lectureId === 'variables' ? 6 : 5;
-  const regularCount = lectureId === 'arrays' ? 7 : ['loops', 'functions'].includes(lectureId) ? 6 : editCount;
+  const regularCount = ['functions', 'arrays'].includes(lectureId) ? 7 : lectureId === 'loops' ? 6 : editCount;
   expect(main.map(({ format }) => format)).toEqual(
     formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : editCount }, () => format))
   );
@@ -50,6 +50,12 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
     const repairDeclaration = entry.sourceId === 'javascriptBasics-decrease';
     if (repairDeclaration) expect(exercise.displayProgram.replace('const ', 'let ')).toBe(model);
     await checkEdit(exercise, model, format, lectureId, 'main', repairDeclaration);
+    if (entry.sourceId === 'javascriptBasics-passLengths') {
+      const grade = (args: string): ReturnType<typeof gradeFillInBlankCode> =>
+        gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram.replace('【1】', args), language);
+      expect(await grade('3, 2')).toEqual({ status: 'correct' });
+      expect(await grade('2, 3')).toMatchObject({ status: 'incorrect' });
+    }
     if (lectureId === 'variables' && entry === main.findLast((item) => item.format === format))
       await checkUpdateDirection(exercise, format);
     if (lectureId === 'loops' && format === 'fillInBlank') {
@@ -77,8 +83,26 @@ test('the second branch exercise stores a comparison that controls movement', as
   expect(changed.finalTurtles).toMatchObject([{ x: 0, y: 0 }]);
 });
 
+test('one argument controls the step count before two arguments set the loop bounds', async () => {
+  const move = chapterProgram('functions', 2);
+  const between = chapterProgram('functions', 3);
+  const single = await trace(move);
+  const pair = await trace(between);
+  expect(single.traceItems.some((step) => step.vars.steps === 2)).toBe(true);
+  expect(pair.traceItems.some((step) => step.vars.start === 1 && step.vars.end === 4)).toBe(true);
+  expect(single.finalTurtles).not.toEqual(pair.finalTurtles);
+  const extraStep = await trace(move.replace('move(2)', 'move(3)'));
+  expect(extraStep.uncaughtException).toBeUndefined();
+  expect(extraStep.finalTurtles).toEqual(pair.finalTurtles);
+  for (const call of ['moveBetween(2, 4)', 'moveBetween(1, 3)']) {
+    const changed = await trace(between.replace('moveBetween(1, 4)', call));
+    expect(changed.uncaughtException).toBeUndefined();
+    expect(changed.finalTurtles).toEqual(single.finalTurtles);
+  }
+});
+
 test('nested calls return through both frames before the result places the turtle', async () => {
-  const program = chapterProgram('functions', 5);
+  const program = chapterProgram('functions', 6);
   const model = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
   const depths = model.traceItems.map(({ callLines }) => callLines.length);
   const inner = depths.indexOf(2);
@@ -90,7 +114,7 @@ test('nested calls return through both frames before the result places the turtl
 });
 
 test('the short-circuit exercise skips the first call and shows later calls', async () => {
-  const program = chapterProgram('functions', 6);
+  const program = chapterProgram('functions', 7);
   const original = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
   const changed = await instantiateTemplate(nodeRunner, program.replace('i > 0', 'i >= 0'), seed, 'javascript');
   expect(changed.uncaughtException).toBeUndefined();
@@ -210,6 +234,10 @@ test.each(chapters)('%s offers playable extra challenges in every format', async
     expect(programs).toEqual(bank);
   }
 });
+
+function trace(program: string): ReturnType<typeof instantiateTemplate> {
+  return instantiateTemplate(nodeRunner, program, seed, 'javascript');
+}
 
 function chapterProgram(lectureId: string, ordinal: number): string {
   const lecture = getLecture(courseId, lectureId);
