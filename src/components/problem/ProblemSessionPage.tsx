@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
 import { useImmer } from 'use-immer';
@@ -52,6 +53,7 @@ export interface GeneratedSessionProblem {
 // code-gauge-allow functionNcss -- Session updates and grading share the active session guard and elapsed-time tracker.
 export const ProblemSessionPage: React.FC<Props> = (props) => {
   const isAdmin = useAuthContextSelector((c) => c.isAdmin);
+  const router = useRouter();
 
   const instantiation = useInstantiatedProblem(
     props.programmingLanguageId,
@@ -166,6 +168,9 @@ export const ProblemSessionPage: React.FC<Props> = (props) => {
           draftContext={generated.draftContext}
           gradeCode={(code) => gradeCode(generated, code)}
           lastSubmittedCode={generated.lastSubmittedCode}
+          onCompletionClosed={() => {
+            router.push(props.header.lectureHref);
+          }}
           problem={{
             problemFormat: generated.format,
             displayProgram: generated.snapshot.displayProgram,

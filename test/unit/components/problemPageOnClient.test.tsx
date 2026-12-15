@@ -21,6 +21,7 @@ const infrastructure = vi.hoisted(() => ({
   lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
   admit: vi.fn(),
   problemId: 'test3',
+  push: vi.fn(),
   save: vi.fn(),
   start: vi.fn(),
 }));
@@ -38,7 +39,7 @@ vi.mock('next/navigation', () => ({
     lectureId: infrastructure.lectureId,
     problemId: infrastructure.problemId,
   }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: infrastructure.push }),
 }));
 vi.mock('react-idle-timer', () => ({ useIdleTimer: vi.fn() }));
 vi.mock('../../../src/contexts/AuthContext', () => ({
@@ -205,18 +206,22 @@ test('an unadmitted Java exercise reopens with its session seed after the author
 
 const incorrectRepair = 'class Main { public static void main(String[] args) {} }';
 
-test('a resumed repair restores submitted code and grades against the admitted target', async () => {
+test('a resumed repair restores submitted code, grades against the admitted target, and returns to its lecture', async () => {
   vi.mocked(generateMainInBrowser).mockClear();
+  infrastructure.push.mockClear();
   const { entry } = renderRepair(incorrectRepair);
   const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
   expectJavaSource(editor, incorrectRepair);
   await replaceJavaSource(editor, entry.program.trim());
-  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '提出' }));
   expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
   expect(infrastructure.save).toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: 52, problemId: entry.id, problemFormat: 'bugFix', isCorrect: true })
   );
   expect(generateMainInBrowser).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(infrastructure.push).toHaveBeenCalledWith(`/courses/${entry.courseId}/lectures/${entry.lectureId}`);
 });
 
 test('a repair completed in another tab prompts a reload', async () => {

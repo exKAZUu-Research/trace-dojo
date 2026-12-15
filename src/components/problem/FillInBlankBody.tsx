@@ -61,6 +61,8 @@ interface Props {
   };
   gradeCode: (code: string) => Promise<FillInBlankVerdict>;
   completionActions?: CompletionAction[];
+  /** Called when the learner closes the dialog of a solved problem that has no `completionActions`. */
+  onCompletionClosed?: () => void;
   completionMessage?: string;
   isCompleted?: boolean;
 }
@@ -349,7 +351,8 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           ? { actions: props.completionActions }
           : {
               onClose: () => {
-                setAlert(undefined);
+                if (isCompleted && props.onCompletionClosed) props.onCompletionClosed();
+                else setAlert(undefined);
               },
             })}
         isOpen={Boolean(alert) || Boolean(props.isCompleted)}
