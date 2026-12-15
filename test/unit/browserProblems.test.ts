@@ -57,6 +57,20 @@ describe.each(browserEngines)('%s', (engine) => {
         }
         await expect(grade(canonical.displayProgram)).resolves.toMatchObject({ status: 'correct' });
       }
+      const repair: MainGenerationInput = {
+        kind: 'main',
+        language: 'java',
+        format: 'bugFix',
+        selectors: [{ selector: 'logicalOperator' }],
+        seed: '1797300000001',
+        programTemplate:
+          'class Main { public static void main(String[] args) { Turtle t = new Turtle(); if (<1-3> == 1 && t.canMoveForward()) t.forward(); } }',
+      };
+      expect(await generate(repair)).toBeUndefined();
+      const automatic = { ...repair, resampleNumbers: true };
+      const recovered = await generate(automatic);
+      expect(recovered?.displayProgram).toContain('2 == 1 ||');
+      expect(await generate(automatic)).toEqual(recovered);
     } finally {
       await session.close();
     }

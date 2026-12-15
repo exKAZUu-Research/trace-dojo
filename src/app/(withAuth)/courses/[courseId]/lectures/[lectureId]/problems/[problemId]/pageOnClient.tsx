@@ -80,6 +80,7 @@ const GeneratedSession: React.FC<GeneratedProps> = ({ format, ...props }) => {
       try {
         const candidate = await generateMainInBrowser({
           kind: 'main',
+          resampleNumbers: entry.seed === undefined,
           programTemplate: entry.program,
           language: entry.language,
           seed,

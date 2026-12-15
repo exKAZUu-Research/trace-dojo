@@ -15,7 +15,14 @@ export function instantiateGeneratedChallenge(
 
 export function instantiateMainExercise(input: MainGenerationInput): GeneratedProblemSnapshot | undefined {
   if (input.language !== 'java') throw new Error(`Unsupported generation language: ${input.language}`);
-  const exercise = generateJavaTemplate(input.programTemplate, input.seed, input.format, input.selectors);
+  const exercise = generateJavaTemplate(
+    input.programTemplate,
+    input.seed,
+    input.format,
+    input.selectors,
+    input.seed,
+    input.resampleNumbers ? 8 : 1
+  );
   return exercise && snapshotOf(exercise);
 }
 
@@ -24,13 +31,21 @@ function generateJavaTemplate(
   seed: string,
   format: ChallengeFormat,
   selectors: readonly GenerationRule[],
-  numberSeed = seed
+  numberSeed: string,
+  draws = 1
 ): ReturnType<typeof generateJavaExercise> {
   const random = new Random(numberSeed);
-  const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) =>
-    random.getInteger(Number(min), Number(max)).toString()
-  );
-  return generateJavaExercise({ source, seed, format, selectors });
+  const tried = new Set<string>();
+  for (let draw = 0; draw < draws; draw++) {
+    const source = template.replaceAll(/<(\d+)-(\d+)>/g, (_, min: string, max: string) =>
+      random.getInteger(Number(min), Number(max)).toString()
+    );
+    if (tried.has(source)) continue;
+    tried.add(source);
+    const exercise = generateJavaExercise({ source, seed, format, selectors });
+    if (exercise || source === template) return exercise;
+  }
+  return undefined;
 }
 
 /** The seed of a source's `<min-max>` placeholders, kept apart from the seed that samples its ranges. */

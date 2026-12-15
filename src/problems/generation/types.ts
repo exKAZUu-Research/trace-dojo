@@ -71,6 +71,7 @@ export interface GenerationAdapter<T> {
 
 export interface MainGenerationInput {
   kind: 'main';
+  resampleNumbers?: boolean;
   language: 'java' | 'javascript';
   programTemplate: string;
   format: ChallengeFormat;
