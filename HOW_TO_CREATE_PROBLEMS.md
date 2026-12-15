@@ -1,6 +1,6 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/<language>/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. C# and JavaScript self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
@@ -11,7 +11,7 @@ The resolver prefixes each key with the course's `problemIdPrefix` to produce a 
 
 The Java courses use `publishedRegularFor(problems)` to publish each ordinary assignment under its key and show its original title. A new assignment attempt gets its own seed. Reopening an unfinished attempt keeps its seed and trace position. An explicit item seed is fixed across attempts.
 
-To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` from `mainItemsFor(problems)` in the lecture's `main` list. The browser worker uses the source, the session seed and the source’s rules for that format to prepare the exercise. The first accepted result saves the program and judging target in `ProblemSession.generatedProblem`. Reopening the assignment restores that snapshot even after the source changes. The editor restores a matching local draft or the last submitted code. Submissions count toward ordinary progress in `ProblemSubmission`.
+To publish a generated assignment, use `fillInBlank(key)` or `bugFix(key)` from `mainItemsFor(problems)` in the lecture's `main` list. The browser worker uses the source, the session seed and the source’s rules for that format to prepare the exercise. The first accepted result saves the program and judging target in `ProblemSession.generatedProblem`. Reopening the assignment restores that snapshot even after the source changes. The editor restores a matching local draft or the last submitted code. Submissions count toward ordinary progress in `ProblemSubmission`.
 
 ## Practice and challenges
 
@@ -84,6 +84,24 @@ The candidate contracts are documented beside `rules` in `src/problems/generatio
 Do not write blank markers, starter programs, or per-problem replacement edits in the catalog. The generator derives one blank or one source-range mutation from a correct program, validates it with the interpreter, and derives the expected final turtle state. Programs without a turtle at the end cannot serve as generated exercises, because grading compares only the final board and turtles. Neither can programs that fail compilation, exceed execution limits, or terminate with an uncaught exception. Of the latter, only programs that intentionally end with an uncaught exception can still serve as ordinary tracing problems; compilation failures and execution-limit failures cannot be traced.
 
 The browser worker generates a new practice or challenge exercise from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated practice and challenge sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading uses this snapshot even after a source or policy change. When learners return to an unfinished blank or bug repair challenge that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
+
+## C# basics
+
+Use top-level statements and Japanese Turtle commands, for example `Turtle 亀 = new Turtle(2, 2);` followed by `亀.前に進む();`. The editor offers Japanese method completions on explicitly declared Turtle variables. Keep the default color. Use simple local functions before introducing type declarations. Put type declarations after all top-level statements and local functions.
+
+Each chapter has regular exercises followed by five blanks and five repairs. Keep the ten separate challenges in teaching order with three basic, four applied and three advanced programs. Use the same ten for each format and omit practice. Count the actual recorded steps after the initial state, including calls and repetitions. Aim for at most 15 steps per challenge, including repair starters.
+
+In `src/problems/catalog/csharp/basics`, `generation('member', 'array')` selects member blanks and index repairs. A single argument applies to both formats. Pass an array such as `['break', 'continue']` to include multiple selectors. The C# adapter accepts rules without a context. It validates repairs by execution, so a repair must terminate normally with a different board or turtle state.
+
+- `call` selects Japanese movement methods, collection calls, zero-argument local functions, and paired arguments of local functions. On delegates, it selects paired arguments or the delegate variable being called. Use distinct results for all choices and keep unrelated eligible calls out of the program. Collection methods include `Add`, `Remove`, `RemoveAt`, `Contains` and `ContainsKey`. Only `Add` and `Remove` can swap.
+- `arithmeticOperator` groups addition with subtraction and multiplication with division and remainder. A real literal excludes remainder. Use exact binary fractions throughout the calculation, including replacements. `assignmentOperator` swaps `+=` and `-=`. `updateOperator` swaps standalone top-level postfix increments and decrements.
+- `comparisonOperator` swaps equality with inequality or changes whether an ordering comparison includes its boundary. `logicalOperator` swaps `&&` and `||`. Use both `break` and `continue` on counted loops with a header update. Keep every variant bounded, including the program with the blank deleted.
+- `literal` covers Boolean values, nonnegative integer loop bounds and string literals in arguments and binary expressions. Use different keys and check that reads stay valid. `array` changes a fixed index by one. Keep all accesses within the intended row.
+- `variableReference` covers copies, assignment values, addition operands and returned identifiers. Use previously declared names with compatible types in the same scope. `return` blanks the keyword. Ensure each eligible return executes.
+- `member` selects declared fields, properties and methods, plus `Length` and `Count` for blanks. `modifier` blanks `static`, `virtual`, `override`, `abstract` or `private`. `construction` swaps a pair of constructor arguments or changes the constructed class. Use compatible implementations whose results differ.
+- `assignment` selects the class or struct keyword on simple data types without methods, or a named local function bound to a delegate or passed as an argument. Make the effect of copying, sharing or selecting a function visible in the drawing.
+
+Run `test/unit/csharpBasics.test.ts` for main and challenge generation, tracing and grading, and `test/unit/csharpConcepts.test.ts` for changes to the learner programs that should alter their behavior.
 
 ## Trace annotations
 

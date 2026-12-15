@@ -57,8 +57,16 @@ const javaEditor: EditorSupport = {
   hasIncompletePlaceholders: hasIncompleteJavaPlaceholders,
 };
 
-export const CodeEditor: React.FC<Props> = (props) =>
-  props.language === 'java' ? <MountedEditor {...props} support={javaEditor} /> : <JavaScriptEditor {...props} />;
+export const CodeEditor: React.FC<Props> = (props) => {
+  if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
+  if (props.language === 'csharp') return <CSharpEditor {...props} />;
+  return <JavaScriptEditor {...props} />;
+};
+
+const CSharpEditor = lazy(async () => {
+  const { csharpEditor } = await import('@/problems/fillInBlank/csharpEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={csharpEditor} /> };
+});
 
 const JavaScriptEditor = lazy(async () => {
   const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');

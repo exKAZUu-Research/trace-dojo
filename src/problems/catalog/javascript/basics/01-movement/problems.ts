@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each language owns its opening Turtle exercises so their programs and seeded edit sites can evolve independently.
 const calls = [{ selector: 'call' }] as const;
 
 const challengeGeneration = { fillInBlank: calls, bugFix: calls };
