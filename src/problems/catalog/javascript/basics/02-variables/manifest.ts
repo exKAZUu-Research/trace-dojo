@@ -23,11 +23,13 @@ export const variables = defineLecture({
     fillInBlank('share'),
     fillInBlank('group'),
     fillInBlank('increase'),
+    fillInBlank('increment'),
     bugFix('keep'),
     bugFix('offset'),
     bugFix('split'),
     bugFix('subtract'),
     bugFix('decrease'),
+    bugFix('decrement'),
   ],
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

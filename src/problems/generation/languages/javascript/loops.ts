@@ -20,11 +20,18 @@ export function loopCandidates(root: Node, selectors: ReadonlySet<Selector>): Ca
 function loopCandidate(node: Node, swap: boolean): Candidate | undefined {
   const update = node.type === 'update_expression';
   if (update && node.parent?.type !== 'expression_statement') return;
-  if (node.childForFieldName('label') || !insideCountedLoop(node)) return;
   const token = update ? node.childForFieldName('operator') : node.firstChild;
   if (!token) return;
+  if (update && node.parent?.parent?.type === 'program') return topLevelUpdate(node, token);
+  if (node.childForFieldName('label') || !insideCountedLoop(node)) return;
   const replacements = !update && swap ? [token.text === 'break' ? 'continue' : 'break'] : [];
   return { start: token.startIndex, end: token.endIndex, replacements };
+}
+
+function topLevelUpdate(node: Node, token: Node): Candidate | undefined {
+  const target = node.childForFieldName('argument');
+  if (target?.type !== 'identifier' || target.endIndex > token.startIndex) return;
+  return { start: token.startIndex, end: token.endIndex, replacements: [token.text === '++' ? '--' : '++'] };
 }
 
 function insideCountedLoop(node: Node): boolean {

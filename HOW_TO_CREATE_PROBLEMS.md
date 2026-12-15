@@ -53,7 +53,7 @@ JavaScript rules cover the following sites. Only the selectors listed for the ex
 - `literal` targets the nonnegative decimal integer on the right of a simple loop bound such as `i < 3`. A repair adjusts it by one within the nonnegative safe integer range.
 - `variableReference` covers direct copies in declarations and assignments. It also covers the left identifier in a direct branch comparison such as `if (sum >= 3)`. For comparisons, use visible `let` or `const` bindings initialized with numbers, including enclosing loop counters. Keep those bindings numeric throughout the exercise.
 - `break` and `continue` select the corresponding unlabeled keyword in a counted `for` loop. Include both selectors to swap them in repairs.
-- `updateOperator` blanks the `++` or `--` of a standalone update such as `x--;` in a counted `for` body. It leaves loop counters and header updates intact and supplies no repairs.
+- `updateOperator` can blank or swap `++` and `--` in standalone, top-level postfix statements such as `x++;` and `y--;`. Use a plain variable and choose values that keep both directions on the board. In a counted `for` body, standalone updates on other variables support blanks only. Loop counters and header updates stay intact.
 
 Use small, bounded loops. For counted loops, compare the counter with a number and advance it toward that bound only in the `for` header. Never reset or otherwise change the counter in the body. Verify that every path through the loop still terminates when a blank is deleted or a keyword is swapped. Choose inputs that reach the boundary and leave room for one extra iteration on the board. Check each generated variant against the chapter's learning goals and vary the answers across exercises.
 

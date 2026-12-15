@@ -1,5 +1,6 @@
 const arithmetic = [{ selector: 'arithmeticOperator' }] as const;
 const updates = [...arithmetic, { selector: 'assignmentOperator' }] as const;
+const unitUpdates = [{ selector: 'updateOperator' }] as const;
 const copies = [{ selector: 'variableReference' }] as const;
 const declarations = [{ selector: 'declarationKeyword', context: 'reassignedVariable' }] as const;
 
@@ -89,6 +90,14 @@ x += 3;
 y = y - 1;
 const 亀 = new Turtle(x, y);`,
   },
+  increment: {
+    generation: { fillInBlank: unitUpdates },
+    title: '変数の変化を追おう',
+    program: `let x = 2;
+const y = 4;
+x++;
+const 亀 = new Turtle(x, y);`,
+  },
   keep: {
     generation: { bugFix: copies },
     title: '変数を使おう',
@@ -130,6 +139,14 @@ x = x - 2;
 y -= 2;
 const 亀 = new Turtle(x, y);`,
   },
+  decrement: {
+    generation: { bugFix: unitUpdates },
+    title: '変数の変化を追おう',
+    program: `const x = 2;
+let y = 4;
+y--;
+const 亀 = new Turtle(x, y);`,
+  },
   exchange: {
     generation: { fillInBlank: copies, bugFix: copies },
     title: '変数を使おう',
@@ -165,12 +182,12 @@ const y = 4 - 1 * 2;
 const 亀 = new Turtle(x, y);`,
   },
   double: {
-    generation: { fillInBlank: updates, bugFix: arithmetic },
+    generation: { fillInBlank: unitUpdates, bugFix: unitUpdates },
     title: '変数の値を更新しよう',
     program: `let x = 2;
 let y = 3;
-x = x * 2;
-y += y;
+x++;
+y += x;
 const 亀 = new Turtle(x, y);`,
   },
   savedValue: {
@@ -184,14 +201,13 @@ const y = n - savedX;
 const 亀 = new Turtle(x, y);`,
   },
   linkedUpdates: {
-    generation: { fillInBlank: updates, bugFix: arithmetic },
+    generation: { fillInBlank: unitUpdates, bugFix: unitUpdates },
     title: '変数の値を追おう（2）',
     program: `let x = 2;
-let y = 4;
-const n = x + 1;
-x += y;
-y = x - 1;
-x -= n;
+let y = 5;
+x++;
+y--;
+y -= x;
 const 亀 = new Turtle(x, y);`,
   },
   pairedPositions: {
@@ -224,7 +240,7 @@ y += step;
 const 亀 = new Turtle(x, y);`,
   },
   coordinateSwap: {
-    generation: { fillInBlank: copies, bugFix: copies },
+    generation: { fillInBlank: copies, bugFix: unitUpdates },
     title: '変数と亀の位置を追おう（2）',
     program: `let x = 1;
 let y = 4;
@@ -232,7 +248,7 @@ const 亀1 = new Turtle(x, y);
 const saved = x;
 x = y;
 y = saved;
-x += 1;
+x++;
 y += 2;
 const 亀2 = new Turtle(x, y);
 亀1.前に進む();

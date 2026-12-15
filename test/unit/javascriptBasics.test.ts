@@ -25,9 +25,10 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   const language = getCourseLanguage(courseId);
   expect(language).toBe('javascript');
   const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
-  const regularCount = lectureId === 'variables' || lectureId === 'loops' ? 6 : 5;
+  const editCount = lectureId === 'variables' ? 6 : 5;
+  const regularCount = lectureId === 'loops' ? 6 : editCount;
   expect(main.map(({ format }) => format)).toEqual(
-    formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : 5 }, () => format))
+    formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : editCount }, () => format))
   );
   const solvedWithEquality: string[] = [];
   for (const entry of main) {
@@ -49,6 +50,8 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
     const repairDeclaration = entry.sourceId === 'javascriptBasics-decrease';
     if (repairDeclaration) expect(exercise.displayProgram.replace('const ', 'let ')).toBe(model);
     await checkEdit(exercise, model, format, lectureId, 'main', repairDeclaration);
+    if (lectureId === 'variables' && entry === main.findLast((item) => item.format === format))
+      await checkUpdateDirection(exercise, format);
     if (lectureId === 'loops' && format === 'fillInBlank') {
       const answer = exercise.displayProgram.replace('【1】', '===');
       const verdict = await gradeFillInBlankCode(nodeRunner, exercise, answer, language);
@@ -158,6 +161,19 @@ test.each(chapters)('%s offers playable extra challenges in every format', async
     expect(programs).toEqual(bank);
   }
 });
+
+async function checkUpdateDirection(
+  exercise: ChallengeTarget & { displayProgram: string },
+  format: ChallengeFormat
+): Promise<void> {
+  const { displayProgram } = exercise;
+  const grade = (code: string): ReturnType<typeof gradeFillInBlankCode> =>
+    gradeFillInBlankCode(nodeRunner, exercise, code, 'javascript');
+  if (format === 'fillInBlank') {
+    expect(await grade(displayProgram.replace('【1】', '++'))).toEqual({ status: 'correct' });
+    expect(await grade(displayProgram.replace('【1】', '--'))).toMatchObject({ status: 'incorrect' });
+  } else expect(await grade(displayProgram.replace('++', '--'))).toEqual({ status: 'correct' });
+}
 
 async function checkTrace(
   program: string,

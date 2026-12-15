@@ -6,6 +6,45 @@ import type { GeneratedProblemSnapshot } from '../../src/problems/generation/sna
 import type { ChallengeFormat, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
+const postfix = ['++', '--'].map((operator) => ({
+  operator,
+  source: `let x = 3;
+x${operator};
+const 亀 = new Turtle(x, 1);`,
+}));
+
+test.each(postfix)('blanks a standalone top-level postfix $operator', async ({ source, operator }) => {
+  const blank = await generate(source, 'fillInBlank', 'updateOperator');
+  assert.isDefined(blank);
+  expect(blank.displayProgram).toBe(source.replace(operator, '【1】'));
+  await checkGrading(blank, source, source.replace(operator, ''));
+});
+
+test.each(postfix)('reverses a standalone top-level postfix $operator for repair', async ({ source, operator }) => {
+  const repair = await generate(source, 'bugFix', 'updateOperator');
+  assert.isDefined(repair);
+  expect(repair.displayProgram).toBe(source.replace(operator, operator === '++' ? '--' : '++'));
+  await checkGrading(repair, source, repair.displayProgram);
+});
+
+test('excludes prefix, embedded, property, function and conditional updates from both formats', async () => {
+  const source = `let x = 3;
+++x;
+const previous = x--;
+const point = { y: 2 };
+point.y++;
+function step() { x++; }
+step();
+if (previous > 0) x--;
+const 亀 = new Turtle(x, point.y);`;
+  expect(await nodeRunner.executeProgram('javascript', source)).toMatchObject({
+    kind: 'executed',
+    finalTurtles: [{ x: 3, y: 3 }],
+  });
+  expect(await generate(source, 'fillInBlank', 'updateOperator')).toBeUndefined();
+  expect(await generate(source, 'bugFix', 'updateOperator')).toBeUndefined();
+});
+
 test('a standalone decrement can be blanked without dropping the for loop update or reversing progress', async () => {
   const source = `let x = 3;
 for (let i = 0; i < 2; i++) { x--; }
