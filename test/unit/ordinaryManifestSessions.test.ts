@@ -244,6 +244,9 @@ test('code reports cannot complete regular entries, and legitimate trace mode ch
   await caller.updateProblemSession({ id: page.initialProblemSession.id, problemType: 'step', traceItemIndex: 1 });
   await expect(traceCompletion(page)).rejects.toMatchObject({ code: 'CONFLICT' });
   await traceCompletion(page, 'step');
+  await expect(
+    caller.updateProblemSession({ id: page.initialProblemSession.id, problemType: 'step', traceItemIndex: 2 })
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
   await expect(traceCompletion(page, 'step')).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(history(page)?.completedAt).toBeInstanceOf(Date);
 });
