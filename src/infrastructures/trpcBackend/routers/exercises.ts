@@ -122,7 +122,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(endSchema)
     .mutation(async ({ ctx, input }) => {
-      checkAccess(input);
+      checkedLecture(input.courseId, input.lectureId);
       const userId = ctx.session.superTokensUserId;
       const { learningMode, problemFormat } = input;
       ownedSession(input.sessionId, userId, input.courseId, input.lectureId, problemFormat, learningMode);
@@ -147,7 +147,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(nextSchema)
     .mutation(async ({ ctx, input }) => {
-      checkAccess(input);
+      checkedLecture(input.courseId, input.lectureId);
       const format = input.problemFormat ?? 'fillInBlank';
       const userId = ctx.session.superTokensUserId;
       const mode = input.learningMode;
@@ -183,7 +183,7 @@ export const exerciseProcedures = {
     .input(submissionSchema)
     .mutation(async ({ ctx, input }) => {
       const receivedAt = new Date();
-      checkAccess(input);
+      checkedLecture(input.courseId, input.lectureId);
       const userId = ctx.session.superTokensUserId;
       const format = input.problemFormat ?? 'fillInBlank';
       assertNotEnded(
@@ -328,8 +328,10 @@ const ownedSession = (
     session.lectureId !== lectureId ||
     session.learningMode !== mode ||
     session.problemFormat !== format
-  )
+  ) {
+    checkAccess({ courseId, lectureId, learningMode: mode, problemFormat: format });
     throw new TRPCError({ code: 'UNAUTHORIZED' });
+  }
   // CONFLICT makes an open page reload, and Start then replaces the session with a current problem.
   if (
     (mode === 'practice' || coursesById.get(courseId)?.challengeAccess === 'currentList') &&

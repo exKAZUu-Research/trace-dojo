@@ -281,6 +281,36 @@ test('an offer cannot move from practice to challenge even when both use the sam
   expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
 });
 
+test('withdrawn generated practice prompts an open page to reload even when regular practice remains', async () => {
+  db.$client.close();
+  vi.resetModules();
+  register({
+    ...manifestSessionCourse,
+    lectures: manifestSessionCourse.lectures.map((lecture) => ({
+      ...lecture,
+      practice: { regular: ['straight'], fillInBlank: ['corner'] },
+    })),
+  });
+  await connect();
+  const { finishGeneration } = await import('../helpers/finishGeneration');
+  const input = {
+    ...location,
+    learningMode: 'practice',
+    problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
+  } as const;
+  const { sessionId } = z.object({ sessionId: z.number() }).parse(await finishGeneration(caller.startExercise, input));
+  const { getLecture } = await import('../../src/problems/courses/mainEntries');
+  getLecture(location.courseId, location.lectureId)!.practice.fillInBlank.length = 0;
+  await expect(
+    caller.submitExercise({ ...input, sessionId, code: 'answer', status: 'incorrect' })
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(caller.nextExercise({ ...input, sessionId })).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(
+    caller.endExercise({ ...location, learningMode: 'practice', problemFormat: 'fillInBlank', sessionId })
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+});
+
 test('each configured optional format selects its own bank and records the reported verdict without ordinary completions', async () => {
   const practice = {
     learningMode: 'practice',
