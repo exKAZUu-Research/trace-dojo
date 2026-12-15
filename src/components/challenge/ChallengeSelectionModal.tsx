@@ -19,7 +19,6 @@ interface ChallengeSelectionModalProps {
   isPending: boolean;
   message?: string;
   messageRole?: 'alert' | 'status';
-  formats?: readonly ChallengeProblemFormat[];
   onClose: () => void;
   onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
 }
@@ -29,7 +28,6 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
   isPending,
   message,
   messageRole = 'alert',
-  formats,
   onClose,
   onSelect,
 }) => {
@@ -47,12 +45,7 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
               {message}
             </Text>
           )}
-          <ChallengeSelection
-            formats={formats}
-            isPending={isPending}
-            onSelect={onSelect}
-            regularButtonRef={initialFocusRef}
-          />
+          <ChallengeSelection isPending={isPending} onSelect={onSelect} regularButtonRef={initialFocusRef} />
         </ModalBody>
       </ModalContent>
     </Modal>

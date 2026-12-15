@@ -11,11 +11,10 @@ import { ChallengeSelectionModal } from './ChallengeSelectionModal';
 interface ChallengeModeButtonProps {
   /** The challenge page, which receives the chosen format as its `format` query parameter. */
   challengePath: string;
-  formats?: readonly ChallengeProblemFormat[];
   note?: string;
 }
 
-export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ challengePath, formats, note }) => {
+export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ challengePath, note }) => {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -42,7 +41,6 @@ export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ challe
       </VStack>
       <ChallengeSelectionModal
         isOpen={isOpen}
-        formats={formats}
         isPending={isPending}
         onClose={() => {
           pendingRef.current = false;
