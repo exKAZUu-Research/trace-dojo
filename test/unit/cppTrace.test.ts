@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
@@ -29,6 +31,78 @@ int main() { int sum = fixed + folded + Settings::value; }`;
   expect(trace.traceItems.map(({ vars }) => vars.fixed)).toEqual(expect.arrayContaining([0, 7]));
   expect(trace.traceItems.at(-1)?.vars).toMatchObject({ fixed: 7, fraction: 3.5, 'Settings::value': 7, sum: 17 });
   expect(trace.traceItems.some(({ vars }) => Object.hasOwn(vars, 'folded'))).toBe(false);
+});
+
+test('hides implementation fields of library classes written in C++', () => {
+  const program = `#include <bitset>
+#include <forward_list>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <variant>
+struct Node : std::enable_shared_from_this<Node> { int value = 7; };
+int main() {
+  std::optional<int> empty = std::nullopt;
+  std::optional<int> held = 5;
+  auto shared = std::make_shared<Node>();
+  std::weak_ptr<Node> weak = shared;
+  std::variant<int, double> either = 2.5;
+  std::tuple<int, char> pair{1, 'c'};
+  std::string_view view = std::string_view("hello world").substr(0, 5);
+  std::forward_list<int> items{1, 2};
+  std::bitset<70> bits(5);
+  int target = 3;
+  std::reference_wrapper<int> wrapper = std::ref(target);
+  std::initializer_list<int> list = {4, 5};
+  int end = 0;
+}`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ target: 3, end: 0 });
+  expect(last?.referenceVars).toEqual({
+    empty: { kind: 'object', entries: {} },
+    held: { kind: 'object', entries: {} },
+    shared: { kind: 'object', entries: {} },
+    weak: { kind: 'object', entries: {} },
+    either: { kind: 'object', entries: {} },
+    pair: { kind: 'object', entries: {} },
+    view: { kind: 'object', entries: {} },
+    items: { kind: 'object', entries: {} },
+    bits: { kind: 'object', entries: {} },
+    wrapper: { kind: 'object', entries: {} },
+    list: { kind: 'object', entries: {} },
+  });
+});
+
+test('shows direct declared fields of a derived class and treats lambda calls as atomic in traces', () => {
+  const derivedProgram = `struct First { int y = 3; };
+struct Base { int x = 1; };
+struct Derived : First, Base { int x; int z = 4; };
+int main() { Derived d; int n = d.Base::x; }`;
+  const derivedLast = traceProgram('cpp', derivedProgram, derivedProgram).traceItems.at(-1);
+  expect(derivedLast?.vars).toEqual({ n: 1 });
+  expect(derivedLast?.referenceVars.d).toEqual({
+    kind: 'object',
+    entries: { z: { kind: 'value', value: 4 } },
+  });
+
+  const lambdaProgram = `#include <cstdio>
+int x = 12;
+int count = 3;
+int main() {
+  int x = 5;
+  auto f = [x] {
+    int local = 9;
+    count += local;
+    std::printf("%d %d %d", x, ::x, count);
+  };
+  f();
+}`;
+  const trace = traceProgram('cpp', lambdaProgram, lambdaProgram);
+  expect(trace.traceItems.some((item) => item.line >= 7 && item.line <= 9)).toBe(false);
+  expect(trace.traceItems.at(-1)?.vars).toEqual({ x: 5, count: 12 });
 });
 
 test.each([
@@ -1684,6 +1758,19 @@ int main() {
   expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
 });
 
+test('tracing continues past a string_view of dead or unwritten characters', () => {
+  const program = `#include <iostream>
+#include <string>
+#include <string_view>
+int main() {
+  std::string_view dangling = std::string("hello world, long string beyond sso");
+  char buf[8];
+  std::string_view unwritten(buf, 8);
+  std::cout << "ok";
+}`;
+  expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
+});
+
 test('a character pointer can refer to one character without representing a C string', () => {
   const program = `int main() {
   char c = 'A';
@@ -2206,10 +2293,10 @@ test.each([
 });
 
 test('the interpreter rejects the syntax it leaves out with a message naming it', () => {
-  const execution = executeProgram('cpp', 'int main() {\n  auto f = [](int x) { return x; };\n}');
+  const execution = executeProgram('cpp', 'int main() {\n  asm("nop");\n}');
   expect(execution).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: 'ラムダ式は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 1, message: 'インラインアセンブリ（asm）は、この採点環境では使えません。' }],
   });
 });
 
@@ -2236,4 +2323,37 @@ void save(A a) { saved = a.cells; }
 int main() { ${body} }`;
   const execution = executeProgram('cpp', program);
   expect(execution).toMatchObject({ kind: 'executed', uncaughtException: expect.stringContaining(message) });
+});
+
+test.each(['coroutineTasks.cpp', 'coroutineNestedResumeTemporaries.cpp'])(
+  'traces %s, whose coroutines end while their awaiters are on the stack, as it runs',
+  (name) => {
+    const program = readFileSync(`test/fixtures/cppParity/${name}`, 'utf8');
+    const trace = traceProgram('cpp', program, program);
+    const execution = executeProgram('cpp', program);
+    expect(execution.kind).toBe('executed');
+    expect(trace).toMatchObject({
+      uncaughtException: undefined,
+      stdout: execution.kind === 'executed' ? execution.stdout : '',
+    });
+  }
+);
+
+test('shows the members of an element that a container constructs in place', () => {
+  const program = `#include <vector>
+struct Item {
+  int price;
+  Item(int p) : price(p) {
+    p++;
+  }
+};
+int main() {
+  std::vector<Item> items;
+  items.reserve(2);
+  items.emplace_back(100);
+}`;
+  expect(steps('cpp', program).filter(({ vars }) => 'p' in vars)).toMatchObject([
+    { vars: { p: 100, 'this.price': 100 } },
+    { vars: { p: 101, 'this.price': 100 } },
+  ]);
 });

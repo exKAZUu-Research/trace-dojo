@@ -1,4 +1,4 @@
-import { getLecture, sourcesById } from './mainEntries';
+import { getLecture } from './mainEntries';
 import type { ExerciseFormat, ExerciseMode } from './manifest';
 
 export function getExerciseCandidates(
@@ -7,9 +7,7 @@ export function getExerciseCandidates(
   mode: ExerciseMode,
   format: ExerciseFormat
 ): string[] {
-  const ids = getLecture(courseId, lectureId)?.[mode][format] ?? [];
-  for (const id of ids) {
-    if (!sourcesById.get(id)?.program) throw new Error(`Missing exercise program: ${id}`);
-  }
-  return ids;
+  const lecture = getLecture(courseId, lectureId);
+  if (!lecture) return [];
+  return mode === 'practice' ? lecture.practice : lecture.challenge[format];
 }

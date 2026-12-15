@@ -1,6 +1,6 @@
 import { extractBlanks } from '../fillInBlank/blanks';
 import type { ChallengeFormat, GenerationRule, GenerationRules } from '../generation/types';
-import type { CourseManifest, ExerciseFormat, ExerciseMode, LectureManifest, Problem } from './manifest';
+import type { CourseManifest, ExerciseFormat, LectureManifest, Problem } from './manifest';
 
 export const formatNames = { regular: '通常', fillInBlank: '穴埋め', bugFix: 'バグ修正' };
 
@@ -28,7 +28,7 @@ export interface ResolvedLecture {
   id?: string;
   title: string;
   main: string[];
-  practice: Candidates;
+  practice: string[];
   challenge: Candidates;
 }
 
@@ -38,34 +38,32 @@ interface Catalog {
   coursesById: Map<string, CourseManifest>;
   lecturesByCourse: Map<string, ResolvedLecture[]>;
   practiceIds: Set<string>;
-  challengeIds: Set<string>;
-  mainSourceIds: Set<string>;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Main and exercise selections must resolve keys against the same course and lecture slot.
-// code-gauge-allow functionNcss -- Resolving a lecture updates the shared main index and all three membership sets used to admit saved sessions.
+// code-gauge-allow functionCognitiveComplexity -- The same lecture-local lookup validates all publication lists against reserved practice keys.
+// code-gauge-allow functionNcss -- Indexing main entries and reserving practice sources share the lecture scope and collision checks.
 export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
   const { coursesById, sourcesById } = indexCourses(courses);
   const mainEntriesById = new Map<string, MainEntry>();
   const practiceIds = new Set<string>();
-  const challengeIds = new Set<string>();
-  const mainSourceIds = new Set<string>();
-
   const lecturesByCourse = new Map<string, ResolvedLecture[]>();
   for (const course of courses) {
     const lectures = course.lectures.map((lecture, index) => resolveLecture(course, lecture, index));
     lecturesByCourse.set(course.id, lectures);
   }
 
-  return { sourcesById, mainEntriesById, coursesById, lecturesByCourse, practiceIds, challengeIds, mainSourceIds };
+  return { sourcesById, mainEntriesById, coursesById, lecturesByCourse, practiceIds };
 
   function resolveLecture(course: CourseManifest, lecture: LectureManifest, index: number): ResolvedLecture {
     const lookup = (key: string): Source => {
       const source = sourcesById.get(course.problemIdPrefix + key);
       if (!source || source.courseId !== course.id || source.lectureIndex !== index)
         throw new Error(`Unknown problem: ${course.id}/${index}/${key}`);
+      if (practiceIds.has(source.sourceId)) throw new Error(`Reserved practice source: ${source.sourceId}`);
       return source;
     };
+    const practice = (lecture.practice ?? []).map((key) => lookup(key).sourceId);
+    for (const id of practice) practiceIds.add(id);
     const main = lecture.main.map((item) => {
       const source = lookup(item.key);
       const entry = resolveMain(course, lecture, source, item);
@@ -75,29 +73,27 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
       )
         throw new Error(`Duplicate exercise ID: ${entry.id}`);
       mainEntriesById.set(entry.id, entry);
-      mainSourceIds.add(source.sourceId);
+
       return entry.id;
     });
-    const select = (mode: ExerciseMode, ids: Set<string>): Candidates => {
-      const candidates = (format: ExerciseFormat): string[] =>
-        (lecture[mode]?.[format] ?? []).map((key) => {
-          const source = lookup(key);
-          if (format !== 'regular') generationRulesFor(source, format, lecture.id);
-          if (mode === 'practice' && format === 'regular' && extractBlanks(source.program).answers.length > 0)
-            throw new Error(`Practice definition contains blanks: ${source.sourceId}`);
-          ids.add(source.sourceId);
-          return source.sourceId;
-        });
-      return { regular: candidates('regular'), fillInBlank: candidates('fillInBlank'), bugFix: candidates('bugFix') };
-    };
+    const candidates = (format: ExerciseFormat): string[] =>
+      (lecture.challenge?.[format] ?? []).map((key) => {
+        const source = lookup(key);
+        if (format !== 'regular') generationRulesFor(source, format, lecture.id);
+        return source.sourceId;
+      });
     const ordinal = `第${index + 1}回`;
     return {
       index,
       id: lecture.id,
       title: lecture.title ? `${ordinal} ${lecture.title}` : ordinal,
       main,
-      practice: select('practice', practiceIds),
-      challenge: select('challenge', challengeIds),
+      practice,
+      challenge: {
+        regular: candidates('regular'),
+        fillInBlank: candidates('fillInBlank'),
+        bugFix: candidates('bugFix'),
+      },
     };
   }
 }
@@ -118,6 +114,8 @@ function indexCourses(courses: readonly CourseManifest[]): Pick<Catalog, 'course
       for (const [key, problem] of Object.entries(lecture.problems)) {
         const sourceId = course.problemIdPrefix + key;
         if (sourcesById.has(sourceId)) throw new Error(`Duplicate source ID: ${sourceId}`);
+        if (!problem.program.trim()) throw new Error(`Empty program: ${sourceId}`);
+        if (extractBlanks(problem.program).answers.length > 0) throw new Error(`Source contains blanks: ${sourceId}`);
         sourcesById.set(sourceId, { ...problem, sourceId, courseId: course.id, lectureIndex });
       }
     }
@@ -133,6 +131,7 @@ function resolveMain(
 ): MainEntry {
   const { sourceId, title, program } = source;
   const id = item.id ?? `${sourceId}-${item.format}`;
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error(`Invalid public exercise ID: ${id}`);
   return {
     id,
     sourceId,

@@ -23,16 +23,12 @@ import { RegularExerciseBody } from '../RegularExerciseBody';
 import { type ChallengeProblemFormat } from './ChallengeSelection';
 import { ChallengeSelectionModal } from './ChallengeSelectionModal';
 
-const modeFields = { practice: { learningMode: 'practice' }, challenge: {} } as const;
-
 type Display = ExerciseDisplay | RegularExerciseDisplay;
 interface Props {
-  mode?: 'practice' | 'challenge';
-  formats?: ChallengeProblemFormat[];
   initialFormat?: ChallengeProblemFormat;
 }
 
-export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat, formats, mode = 'challenge' }) => {
+export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat }) => {
   const { courseId, lectureId } = useParams<{ courseId: CourseId; lectureId: string }>();
   const userId = useAuthContextSelector((context) => context.currentUserId);
   if (!userId)
@@ -43,9 +39,7 @@ export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat, formats,
     );
   return (
     <ChallengeAttempt
-      key={JSON.stringify([userId, courseId, lectureId, mode])}
-      mode={mode}
-      formats={formats}
+      key={JSON.stringify([userId, courseId, lectureId])}
       initialFormat={initialFormat}
       userId={userId}
       courseId={courseId}
@@ -56,8 +50,6 @@ export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat, formats,
 
 const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; lectureId: string }> = ({
   initialFormat,
-  mode = 'challenge',
-  formats,
   userId,
   courseId,
   lectureId,
@@ -81,7 +73,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   const { mutateAsync: start } = backendTrpcReact.startExercise.useMutation();
   const next = backendTrpcReact.nextExercise.useMutation();
   const end = backendTrpcReact.endExercise.useMutation();
-  const submitCode = backendTrpcReact.submitExercise.useMutation();
+  const submitJava = backendTrpcReact.submitExercise.useMutation();
   const submitRegular = backendTrpcReact.submitRegularExercise.useMutation();
   const switchRegular = backendTrpcReact.switchRegularExerciseToStep.useMutation();
   const back = (): void => router.push(`/courses/${courseId}/lectures/${lectureId}`);
@@ -114,10 +106,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
         key,
         promise: requestExercise(
           (confirmation) =>
-            start({
-              ...exerciseRequest({ courseId, lectureId, ...modeFields[mode] }, format),
-              ...(confirmation && { confirmation }),
-            }),
+            start({ ...exerciseRequest({ courseId, lectureId }, format), ...(confirmation && { confirmation }) }),
           generateInBrowser,
           () => activeGenerationKey.current === key
         ),
@@ -159,7 +148,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
       activeRequestRef.current += 1;
       activeSessionRef.current = undefined;
     };
-  }, [courseId, format, lectureId, retryGeneration, mode, start]);
+  }, [courseId, format, lectureId, retryGeneration, start]);
 
   const select = (selected: ChallengeProblemFormat): void => {
     if (pendingRef.current) return;
@@ -172,7 +161,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
     setExercise(undefined);
     if (selected !== format) {
       setFormat(selected);
-      router.push(`/courses/${courseId}/lectures/${lectureId}/${mode}?format=${selected}`);
+      router.push(`/courses/${courseId}/lectures/${lectureId}/challenge?format=${selected}`);
     } else setRetryGeneration((generation) => generation + 1);
   };
   const closeSelection = (): void => {
@@ -205,13 +194,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   const endExercise = async (sessionId: number, problemFormat: ChallengeProblemFormat): Promise<void> => {
     try {
       await detectStaleSession(
-        end.mutateAsync({
-          courseId,
-          lectureId,
-          sessionId,
-          problemFormat,
-          ...modeFields[mode],
-        }),
+        end.mutateAsync({ courseId, lectureId, sessionId, problemFormat }),
         currentAttempt(sessionId, problemFormat)
       );
     } catch {
@@ -227,7 +210,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
         requestExercise(
           (confirmation) =>
             next.mutateAsync({
-              ...exerciseRequest({ courseId, lectureId, sessionId, ...modeFields[mode] }, problemFormat),
+              ...exerciseRequest({ courseId, lectureId, sessionId }, problemFormat),
               ...(confirmation && { confirmation }),
             }),
           generateInBrowser,
@@ -242,7 +225,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
     if ('status' in display) throw new Error('この授業回には現在出題できる問題がありません。');
     return display;
   };
-  const nextCodeExercise = async (): Promise<void> => {
+  const nextJava = async (): Promise<void> => {
     if (!exercise || exercise.problemFormat === 'regular') throw new Error('次の問題を取得できませんでした。');
     const display = await fetchNext(exercise.sessionId, exercise.problemFormat);
     activeSessionRef.current = { sessionId: display.sessionId, problemFormat: display.problemFormat };
@@ -257,15 +240,14 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
         await endExercise(exercise.sessionId, exercise.problemFormat);
       },
     },
-    { label: '次の問題へ', colorScheme: 'brand', onClick: nextCodeExercise },
+    { label: '次の問題へ', colorScheme: 'brand', onClick: nextJava },
   ];
-  const gradeCode = async (problem: JavaProblemPresentation, code: string): Promise<FillInBlankVerdict> => {
-    if (!exercise || exercise.problemFormat === 'regular') throw new Error('No active code exercise');
+  const gradeJava = async (problem: JavaProblemPresentation, code: string): Promise<FillInBlankVerdict> => {
+    if (!exercise || exercise.problemFormat === 'regular') throw new Error('No active Java exercise');
     const isCurrent = currentAttempt(exercise.sessionId, exercise.problemFormat);
     return await gradeInBrowser(problem, code, (status) =>
       detectStaleSession(
-        submitCode.mutateAsync({
-          ...modeFields[mode],
+        submitJava.mutateAsync({
           courseId,
           lectureId,
           sessionId: exercise.sessionId,
@@ -290,8 +272,6 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
   return (
     <VStack align="stretch" spacing={5}>
       <ChallengeSelectionModal
-        formats={formats}
-        mode={mode}
         isOpen={isModalOpen}
         isPending={isPending}
         message={message?.text}
@@ -306,26 +286,18 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
       )}
       {exercise?.problemFormat === 'regular' && format === 'regular' && (
         <RegularExerciseBody
+          mode="challenge"
           key={exercise.sessionId}
           courseId={courseId}
           lectureId={lectureId}
           display={exercise}
-          mode={mode}
           back={async (sessionId) => await endExercise(sessionId, 'regular')}
           transport={{
             submit: async (input) =>
-              await detectStaleSession(
-                submitRegular.mutateAsync({ ...input, ...modeFields[mode] }),
-                currentAttempt(input.sessionId, 'regular')
-              ),
+              await detectStaleSession(submitRegular.mutateAsync(input), currentAttempt(input.sessionId, 'regular')),
             switchToStep: async ({ sessionId }) =>
               await detectStaleSession(
-                switchRegular.mutateAsync({
-                  courseId,
-                  lectureId,
-                  sessionId,
-                  ...modeFields[mode],
-                }),
+                switchRegular.mutateAsync({ courseId, lectureId, sessionId }),
                 currentAttempt(sessionId, 'regular')
               ),
             next: async ({ sessionId, problemFormat }) => {
@@ -343,7 +315,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
           <FillInBlankBody
             draftContext={{
               userId,
-              mode,
+              mode: 'challenge',
               ...(exercise.problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}),
               courseId,
               lectureId,
@@ -351,7 +323,7 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
               sessionId: exercise.sessionId,
             }}
             problem={exercise}
-            gradeCode={async (code) => await gradeCode(exercise, code)}
+            gradeCode={async (code) => await gradeJava(exercise, code)}
             completionActions={actions}
             completionMessage="正解です！次の問題へ進めます。"
             isCompleted={exercise.completed}

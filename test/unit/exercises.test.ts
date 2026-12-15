@@ -124,7 +124,7 @@ let serverCaller: Record<string, (input: object) => Promise<unknown>>;
 let runtimeCaller: { mutation: (procedure: string, input: object) => Promise<unknown> };
 let instantiateProblem: typeof instantiateProblemType;
 let challenge: { regular: string[]; fillInBlank: string[]; bugFix: string[] };
-let regularMap: Record<string, string[][]>;
+let practiceBank: string[];
 
 function offerGenerated(...ids: string[]): void {
   challenge.fillInBlank = ids;
@@ -177,7 +177,7 @@ beforeAll(async () => {
   ) as BrowserSideCaller;
   const problemData = await import('../../src/problems/problemData');
   challenge = problemData.getLecture('test', 'test')!.challenge;
-  regularMap = problemData.courseIdToLectureIndexToProblemIds;
+  practiceBank = problemData.getLecture('test', 'test')!.practice;
 });
 
 beforeEach(() => {
@@ -282,6 +282,22 @@ test('stores identity and seed with a durable snapshot, returning a safe DTO', a
   expect(await start()).toEqual(first);
 });
 
+test('an empty challenge list allows only the owner to resume a saved attempt', async () => {
+  const exercise = await start();
+  offerGenerated();
+  challenge.regular = [];
+  const { default: page } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/page');
+  const open = page as unknown as (props: { params: Promise<Location> }) => Promise<ReactNode>;
+  await expect(open({ params: Promise.resolve(locationOnly()) })).resolves.toBeDefined();
+  expect(await start()).toEqual(exercise);
+  auth.userId = 'other';
+  await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
+  await expect(open({ params: Promise.resolve({ ...locationOnly(), lectureId: 'missing' }) })).rejects.toThrow(
+    'NEXT_NOT_FOUND'
+  );
+});
+
 test('uses explicit challenge membership and distinguishes empty and invalid configurations', async () => {
   const exercise = await start();
   expect(exercise.problemId).toBe('fillInBlank2');
@@ -293,10 +309,6 @@ test('uses explicit challenge membership and distinguishes empty and invalid con
   });
   await expect(caller.startExercise({ courseId: 'test', lectureId: 'missing' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
-  });
-  offerGenerated('notRegistered');
-  await expect(caller.startExercise(locationOnly())).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
   });
   offerGenerated('test1');
   await expect(caller.startExercise(locationOnly())).resolves.toMatchObject({ problemId: 'test1' });
@@ -431,7 +443,7 @@ test('stores distinct concurrent incorrect submissions', async () => {
   expect(await start()).toMatchObject({ sessionId: exercise.sessionId, completed: false });
 });
 
-test('keeps a completed session visible when Next configuration fails and creates one successor on retry', async () => {
+test('keeps a completed session visible when Next has no candidates and creates one successor on retry', async () => {
   const exercise = await start();
   expect(
     await caller.submitExercise(await submission(exercise.sessionId, await modelAnswers(exercise.sessionId)))
@@ -442,9 +454,9 @@ test('keeps a completed session visible when Next configuration fails and create
   expect(completed).toMatchObject({ sessionId: exercise.sessionId, completed: true });
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(1);
 
-  offerGenerated('fillInBlank2', 'notRegistered');
-  await expect(caller.nextExercise({ ...locationOnly(), sessionId: exercise.sessionId })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+  offerGenerated();
+  await expect(caller.nextExercise({ ...locationOnly(), sessionId: exercise.sessionId })).resolves.toEqual({
+    status: 'noProblems',
   });
   expect(await start()).toEqual(completed);
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(1);
@@ -907,7 +919,7 @@ test('practice resumes independently, repeats through step mode, and leaves over
   const gradedBefore = normalRows();
   const challenge = await startRegular();
   expect(challenge.sessionId).not.toBe(practice.sessionId);
-  expect(Object.values(regularMap).flat(Infinity)).not.toContain(practice.problemId);
+  expect(practiceBank).toContain(practice.problemId);
   expect(await startPractice()).toEqual(practice);
   expect(await startRegular()).toEqual(challenge);
 
@@ -1153,7 +1165,7 @@ test('practice Next skips a newer session whose problem left the bank and contin
     await runtimeCaller.mutation('nextExercise', { ...practiceSession(first.sessionId), problemFormat: 'regular' })
   );
   expect(next.sessionId).not.toBe(second.sessionId);
-  expect(next.problemId).toMatch(/^practiceEasyV1TestL1/);
+  expect(practiceBank).toContain(next.problemId);
   const after = exerciseRows();
   expect(after.sessions.slice(0, corrupted.sessions.length)).toEqual(corrupted.sessions);
   expect(after.sessions).toHaveLength(corrupted.sessions.length + 1);
@@ -1586,17 +1598,17 @@ test('explicit End validates ownership and unfinished state without changing his
   expect(exerciseRows()).toEqual(ended);
 });
 
-test('explicit End succeeds without candidate generation after failed Next and refresh recovery', async () => {
+test('explicit End succeeds without candidate generation after exhausting the bank and reloading', async () => {
   const first = await start();
   await completeFormat(first, 'fillInBlank');
-  offerGenerated('notRegistered');
-  await expect(nextFormat(first, 'fillInBlank')).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+  offerGenerated();
+  await expect(regularCaller().nextExercise(endInput(first.sessionId, 'fillInBlank'))).resolves.toEqual({
+    status: 'noProblems',
   });
   expect(await start()).toMatchObject({ sessionId: first.sessionId, completed: true });
   await endExercise(first.sessionId, 'fillInBlank');
   const ended = exerciseRows();
-  await expect(start()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
   expect(exerciseRows()).toEqual(ended);
   offerGenerated('fillInBlank2');
   const fresh = await start();

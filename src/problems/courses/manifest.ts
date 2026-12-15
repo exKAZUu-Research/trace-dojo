@@ -27,7 +27,7 @@ export interface LectureManifest<Key extends string = string> {
   title?: string;
   problems: Record<Key, Problem>;
   main: readonly MainItem<NoInfer<Key>>[];
-  practice?: Selection<NoInfer<Key>>;
+  practice?: readonly NoInfer<Key>[];
   challenge?: Selection<NoInfer<Key>>;
 }
 
@@ -38,7 +38,6 @@ export interface CourseManifest<Id extends string = string> {
   problemIdPrefix: string;
   mainDefaults: { title: 'original' | 'withFormat'; seed: 'session' | 'exerciseId' };
   linkAvailability: 'always' | 'afterFirstVisit';
-  challengeAccess: 'savedProgramOrSnapshot' | 'currentList';
   regularChallengeResume: 'availableProgram' | 'currentList';
   lectures: readonly LectureManifest[];
 }

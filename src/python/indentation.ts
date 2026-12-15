@@ -13,6 +13,7 @@ interface Indent {
 }
 
 export interface IndentationError {
+  kind: 'SyntaxError' | 'IndentationError';
   diagnostic: SourceDiagnostic;
   /** The index of the logical line where the error is found, or the number of lines for one at the end. */
   lineIndex: number;
@@ -20,27 +21,36 @@ export interface IndentationError {
 
 /**
  * Finds the first indentation error CPython's tokenizer and parser report: an unexpected indent, a missing indented
- * block, a dedent to no enclosing level, or tabs and spaces mixed ambiguously, or the first nesting of brackets or
- * f-strings deeper than its tokenizer allows.
+ * block, a dedent to no enclosing level, or tabs and spaces mixed ambiguously, or a lexical error that stops tokenization.
  */
 export function findIndentationError(
   source: string,
   lines: LogicalLine[],
-  limitError?: SourceDiagnostic
+  lexicalError?: SourceDiagnostic
 ): IndentationError | undefined {
   const stack: Indent[] = [{ column: 0, altColumn: 0 }];
   let previous: LogicalLine | undefined;
   for (const [lineIndex, line] of lines.entries()) {
     const diagnostic = indentError(stack, line, previous);
-    if (diagnostic) return { diagnostic, lineIndex };
+    if (diagnostic) return { kind: 'IndentationError', diagnostic, lineIndex };
     // A clause where none may stand is the parser's error, which comes before the indentation of the lines after it.
-    if (line.misplaced) return undefined;
+    if (line.misplacedClause) return undefined;
     previous = line;
   }
-  if (limitError) return { diagnostic: limitError, lineIndex: Math.max(0, lines.length - 1) };
+  if (lexicalError) return { kind: 'SyntaxError', diagnostic: lexicalError, lineIndex: Math.max(0, lines.length - 1) };
   // At the end of the input, CPython reports the last line.
+  if (previous?.isDecorator)
+    return {
+      kind: previous.indent.column === 0 ? 'SyntaxError' : 'IndentationError',
+      diagnostic: { row: lastRow(source), message: 'デコレータの後には関数かクラスの定義が必要です。' },
+      lineIndex: lines.length,
+    };
   if (!previous?.opensBlock) return undefined;
-  return { diagnostic: { row: lastRow(source), message: expectedBlock(previous) }, lineIndex: lines.length };
+  return {
+    kind: 'IndentationError',
+    diagnostic: { row: lastRow(source), message: expectedBlock(previous) },
+    lineIndex: lines.length,
+  };
 }
 
 /** The error a line's indentation makes after `previous`, keeping `stack` the indentation levels open. */
@@ -72,8 +82,12 @@ function indentError(
 const TAB_MESSAGE = '字下げ（インデント）に、タブとスペースが紛らわしく混ざっています。';
 
 /** The row CPython reports for the end of the source: the last line, which a final line break does not start. */
-function lastRow(source: string): number {
-  return Math.max(0, source.replace(/\r?\n$/, '').split('\n').length - 1);
+export function lastRow(source: string): number {
+  return Math.max(0, source.replace(/(?:\r\n|[\r\n])$/, '').split(/\r\n|[\r\n]/).length - 1);
+}
+
+export function clauseIndentationMessage(keyword: string): string {
+  return `${keyword} は、対応する文と同じ字下げで書いてください。`;
 }
 
 function expectedBlock(opener: LogicalLine): string {
@@ -94,20 +108,19 @@ export interface LogicalLine {
   opensBlock: boolean;
   /** Whether the line has a colon outside brackets and strings. */
   hasColon: boolean;
-  /** Whether the line is a clause such as `else` that follows no header it may continue. */
-  misplaced: boolean;
+  misplacedClause?: SourceDiagnostic;
+  tokenError?: SourceDiagnostic;
   /** Whether the line is a decorator, which the next line must follow at the same indentation. */
   isDecorator: boolean;
 }
 
 /**
  * Splits a source into its logical lines, skipping blank lines and lines holding only a comment, up to the line where
- * the tokenizer stops at a nesting too deep.
+ * the tokenizer stops.
  */
-export function logicalLines(source: string): { lines: LogicalLine[]; limitError?: SourceDiagnostic } {
+export function logicalLines(source: string): { lines: LogicalLine[]; lexicalError?: SourceDiagnostic } {
   const lines: LogicalLine[] = [];
   const scanner = new Scanner(source);
-  /** The first word of the last line at each indentation column that is still open. */
   const previous = new Map<number, string>();
   while (!scanner.done) {
     const offset = scanner.offset;
@@ -122,13 +135,16 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
     try {
       const keyword = scanner.peekWord();
       const { lastToken, ...tokens } = scanner.readLogicalLine();
-      for (const column of previous.keys()) if (column > indent.column) previous.delete(column);
-      const misplaced = !continuesHeader(keyword, previous.get(indent.column));
-      const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplaced;
-      lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplaced, ...tokens });
-      previous.set(indent.column, keyword);
+      const clauseHeader =
+        keyword === 'async' &&
+        /^async(?:[ \t\f]|\\(?:\r\n|[\r\n]))+for(?![\p{L}\p{N}_])/u.test(source.slice(start, tokens.end))
+          ? 'for'
+          : keyword;
+      const misplacedClause = recordClauseHeader(previous, indent.column, clauseHeader, row);
+      const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
+      lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
     } catch (error) {
-      if (!(error instanceof NestingLimitError)) throw error;
+      if (!(error instanceof TokenizationError)) throw error;
       lines.push({
         row,
         endRow: scanner.row,
@@ -139,25 +155,42 @@ export function logicalLines(source: string): { lines: LogicalLine[]; limitError
         opensBlock: false,
         hasColon: false,
         isDecorator: false,
-        misplaced: false,
       });
-      return { lines, limitError: { row: error.row, message: error.message } };
+      return { lines, lexicalError: { row: error.row, message: error.message } };
     }
   }
   return { lines };
 }
 
 /** The headers a clause such as `else` continues, which must come before it at its indentation. */
-const CLAUSE_HEADERS: Record<string, readonly string[]> = {
-  elif: ['if', 'elif'],
-  else: ['if', 'elif', 'for', 'while', 'try', 'except', 'async'],
-  except: ['try', 'except'],
-  finally: ['try', 'except', 'else'],
-};
+const CLAUSE_HEADERS = new Map<string, readonly string[]>([
+  ['elif', ['if', 'elif']],
+  ['else', ['if', 'elif', 'for', 'while', 'try', 'except']],
+  ['except', ['try', 'except']],
+  ['finally', ['try', 'except', 'try-else']],
+]);
 
-function continuesHeader(keyword: string, previous: string | undefined): boolean {
-  const headers = CLAUSE_HEADERS[keyword];
-  return headers === undefined || (previous !== undefined && headers.includes(previous));
+function recordClauseHeader(
+  previous: Map<number, string>,
+  column: number,
+  keyword: string,
+  row: number
+): SourceDiagnostic | undefined {
+  const header = previous.get(column);
+  const eligible = CLAUSE_HEADERS.get(keyword);
+  let misplaced: SourceDiagnostic | undefined;
+  if (eligible && !eligible.includes(header ?? '')) {
+    const hasHeader = [...previous.values()].some(
+      (candidate) => eligible.includes(candidate) && !(keyword === 'else' && candidate === 'try')
+    );
+    misplaced = {
+      row,
+      message: hasHeader ? clauseIndentationMessage(keyword) : `${keyword} に対応する文がありません。`,
+    };
+  }
+  for (const depth of previous.keys()) if (depth > column) previous.delete(depth);
+  previous.set(column, keyword === 'else' && header === 'except' ? 'try-else' : keyword);
+  return misplaced;
 }
 
 /** The keywords that begin the headers of compound statements and their clauses. */
@@ -178,8 +211,7 @@ const BLOCK_KEYWORDS = new Set([
   'case',
 ]);
 
-/** Stops the scan where the tokenizer refuses a nesting too deep. */
-class NestingLimitError extends Error {
+class TokenizationError extends Error {
   constructor(
     readonly row: number,
     message: string
@@ -188,7 +220,13 @@ class NestingLimitError extends Error {
   }
 }
 
+interface Delimiter {
+  token: string;
+  row: number;
+}
+
 interface LineTokens {
+  tokenError?: SourceDiagnostic;
   lastToken: string;
   end: number;
   endRow: number;
@@ -200,6 +238,7 @@ class Scanner {
   row = 0;
   /** The brackets and f-string replacement fields open at the scanned point of the logical line. */
   private bracketLevel = 0;
+  private tokenError?: SourceDiagnostic;
   private fstringLevel = 0;
 
   constructor(private readonly source: string) {}
@@ -258,41 +297,55 @@ class Scanner {
   // code-gauge-allow functionCognitiveComplexity -- Follows how CPython's tokenizer joins the physical lines of a logical line.
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
+    this.tokenError = undefined;
     const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
-    let depth = 0;
+    const delimiters: Delimiter[] = [];
     while (!this.done) {
       const ch = this.peek() as string;
       if (ch === '\n') {
         this.advance();
-        if (depth === 0) break;
+        if (delimiters.length === 0) break;
         continue;
       }
       if (this.skipTrivia(ch)) continue;
       if (this.skipStringLiteral()) {
         tokens.lastToken = 'string';
       } else {
-        if ('([{'.includes(ch)) {
-          depth++;
-          this.openBracket();
-        }
-        if (')]}'.includes(ch)) {
-          depth = Math.max(0, depth - 1);
-          this.bracketLevel = Math.max(0, this.bracketLevel - 1);
-        }
-        if (ch === ':' && depth === 0 && this.peek(1) !== '=') tokens.hasColon = true;
+        this.trackDelimiter(ch, delimiters);
+        if (ch === ':' && delimiters.length === 0 && this.peek(1) !== '=') tokens.hasColon = true;
         this.index++;
         tokens.lastToken = ch;
       }
       tokens.end = this.index;
       tokens.endRow = this.row;
     }
+    const unclosed = delimiters.at(-1);
+    tokens.tokenError = this.tokenError;
+    if (unclosed) tokens.tokenError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
     return tokens;
+  }
+
+  private trackDelimiter(ch: string, delimiters: Delimiter[]): void {
+    if ('([{'.includes(ch)) {
+      delimiters.push({ token: ch, row: this.row });
+      this.openBracket();
+    }
+    if (')]}'.includes(ch)) {
+      const opener = delimiters.pop();
+      if (!opener) {
+        this.tokenError ??= { row: this.row, message: `「${ch}」に対応する開き括弧がありません。` };
+        return;
+      }
+      this.bracketLevel--;
+      if ('([{'.indexOf(opener.token) !== ')]}'.indexOf(ch))
+        this.tokenError ??= { row: this.row, message: `「${ch}」は「${opener.token}」に対応していません。` };
+    }
   }
 
   private openBracket(): void {
     this.bracketLevel++;
     if (this.bracketLevel > MAX_BRACKET_LEVELS) {
-      throw new NestingLimitError(this.row, `括弧の入れ子が深すぎます（${MAX_BRACKET_LEVELS} 段まで）。`);
+      throw new TokenizationError(this.row, `括弧の入れ子が深すぎます（${MAX_BRACKET_LEVELS} 段まで）。`);
     }
   }
 
@@ -305,11 +358,13 @@ class Scanner {
     if (ch === '\\' && (this.peek(1) === '\n' || (this.peek(1) === '\r' && this.peek(2) === '\n'))) {
       this.index++;
       if (this.peek() === '\r') this.index++;
+      if (this.index + 1 === this.source.length)
+        throw new TokenizationError(this.row, '行を続けるバックスラッシュの後に、次の行が必要です。');
       this.advance();
       return true;
     }
     if (/\s/.test(ch)) {
-      this.index++;
+      this.advance();
       return true;
     }
     return false;
@@ -317,7 +372,9 @@ class Scanner {
 
   /** Skips a string literal with its prefix if one starts next, telling whether it did. */
   private skipStringLiteral(): boolean {
-    const prefix = /^[rRbBuUfFtT]{0,2}(?=['"])/.exec(this.source.slice(this.index, this.index + 3));
+    const stringStart = /(?:(?<![\p{ID_Continue}!])[rRbBuUfFtT]{1,2})?(?=['"])/uy;
+    stringStart.lastIndex = this.index;
+    const prefix = stringStart.exec(this.source);
     if (!prefix) return false;
     this.index += prefix[0].length;
     this.readString(/[ft]/i.test(prefix[0]), /r/i.test(prefix[0]));
@@ -327,18 +384,19 @@ class Scanner {
   /** Skips a string literal whose opening quote is next, including the expressions an f-string holds. */
   private readString(isFormatted: boolean, isRaw: boolean): void {
     if (isFormatted && ++this.fstringLevel >= MAX_FSTRING_LEVELS) {
-      throw new NestingLimitError(this.row, `f 文字列の入れ子が深すぎます（${MAX_FSTRING_LEVELS - 1} 段まで）。`);
+      throw new TokenizationError(this.row, `f 文字列の入れ子が深すぎます（${MAX_FSTRING_LEVELS - 1} 段まで）。`);
     }
     try {
-      this.readStringBody(isFormatted, isRaw);
+      const startRow = this.row;
+      if (!this.readStringBody(isFormatted, isRaw))
+        this.tokenError ??= { row: startRow, message: '文字列の終わりの引用符が足りません。' };
     } finally {
       if (isFormatted) this.fstringLevel--;
     }
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One case per escape and quote rule of string literals.
-  // code-gauge-allow functionNcss -- One case per escape and quote rule of string literals.
-  private readStringBody(isFormatted: boolean, isRaw: boolean): void {
+  private readStringBody(isFormatted: boolean, isRaw: boolean): boolean {
     const quote = this.peek() as string;
     const isTriple = this.peek(1) === quote && this.peek(2) === quote;
     const delimiter = isTriple ? quote.repeat(3) : quote;
@@ -346,18 +404,12 @@ class Scanner {
     while (!this.done) {
       if (this.source.startsWith(delimiter, this.index)) {
         this.index += delimiter.length;
-        return;
+        return true;
       }
       const ch = this.peek() as string;
-      if (ch === '\n' && !isTriple) return;
-      if (ch === '\\' && !isRaw) {
-        this.advance();
-        if (!this.done) this.advance();
-        continue;
-      }
-      if (ch === '\\' && isRaw) {
-        this.advance();
-        if (this.peek() === quote || this.peek() === '\\') this.advance();
+      if (ch === '\n' && !isTriple) return false;
+      if (ch === '\\') {
+        this.skipStringEscape(quote, isRaw);
         continue;
       }
       if (isFormatted && ch === '{') {
@@ -365,35 +417,67 @@ class Scanner {
           this.index += 2;
           continue;
         }
-        this.openBracket();
-        this.index++;
-        this.readInterpolation();
-        this.bracketLevel--;
+        this.readReplacementField(delimiter);
         continue;
       }
       this.advance();
     }
+    return false;
+  }
+
+  private skipStringEscape(quote: string, isRaw: boolean): void {
+    this.advance();
+    if (this.peek() === '\r' && this.peek(1) === '\n') this.advance();
+    const next = this.peek();
+    if (next !== undefined && (!isRaw || next === quote || next === '\\' || next === '\n')) this.advance();
+  }
+
+  private readReplacementField(delimiter: string): void {
+    this.openBracket();
+    this.index++;
+    this.readInterpolation(delimiter);
+    this.bracketLevel--;
   }
 
   /** Skips the expression of an f-string's replacement field, up to its closing brace. */
-  private readInterpolation(): void {
-    let depth = 0;
+  private readInterpolation(delimiter: string): void {
+    const delimiters: Delimiter[] = [];
     while (!this.done) {
-      if (this.skipStringLiteral()) continue;
       const ch = this.peek() as string;
-      if ('([{'.includes(ch)) {
-        depth++;
-        this.openBracket();
+      if (this.skipTrivia(ch) || this.skipInterpolationString(delimiter, delimiters.length)) continue;
+      if (delimiters.length === 0 && ch === ':') {
+        this.index++;
+        this.readFormatSpec(delimiter);
+        return;
       }
-      if (')]}'.includes(ch)) {
-        if (depth === 0 && ch === '}') {
-          this.index++;
-          return;
-        }
-        depth--;
-        this.bracketLevel--;
+      if (delimiters.length === 0 && ch === '}') {
+        this.index++;
+        return;
       }
+      this.trackDelimiter(ch, delimiters);
       this.advance();
     }
+  }
+  private skipInterpolationString(delimiter: string, depth: number): boolean {
+    const row = this.row;
+    const outerQuote = depth === 0 && !this.tokenError && this.source.startsWith(delimiter, this.index);
+    if (!this.skipStringLiteral()) return false;
+    if (outerQuote && this.tokenError) this.tokenError = this.missingFieldBrace(row);
+    return true;
+  }
+
+  private readFormatSpec(delimiter: string): void {
+    while (!this.done) {
+      if (this.source.startsWith(delimiter, this.index)) {
+        this.tokenError ??= this.missingFieldBrace(this.row);
+        return;
+      }
+      if (this.peek() === '\\') this.skipStringEscape(delimiter[0], true);
+      else if (this.peek() === '{') this.readReplacementField(delimiter);
+      else if (this.advance() === '}') return;
+    }
+  }
+  private missingFieldBrace(row: number): SourceDiagnostic {
+    return { row, message: 'f 文字列の式を閉じる「}」が足りません。' };
   }
 }

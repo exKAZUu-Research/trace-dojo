@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 
 import { TryRefreshComponent } from '@/components/molecules/TryRefreshComponent';
 import { Box, Heading, VStack } from '@/infrastructures/useClient/chakra';
-import { courseIds, courseIdToName, getCourseLanguage } from '@/problems/problemData';
+import { courseManifests } from '@/problems/courses/mainEntries';
 import { getNullableSessionOnServer } from '@/utils/session';
 
 import { CourseList } from './CourseList';
@@ -29,9 +29,7 @@ const HomePage = (async () => {
       <VStack align="stretch" spacing={6}>
         <Heading as="h2">コース</Heading>
 
-        <CourseList
-          courses={courseIds.map((id) => ({ id, title: courseIdToName[id], language: getCourseLanguage(id) }))}
-        />
+        <CourseList courses={courseManifests.map(({ id, title, language }) => ({ id, title, language }))} />
       </VStack>
     </VStack>
   );

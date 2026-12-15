@@ -21,7 +21,8 @@ export function ownedOrdinarySession(tx: Transaction, id: number, userId: string
 export function sessionEntry(session: ProblemSession): NonNullable<ReturnType<typeof getMainEntry>> {
   const { courseId, lectureId, problemId, problemType } = session;
   const entry = getMainEntry(courseId, lectureId, problemId);
-  if (!entry || !validMode(entry.format, problemType)) throw new TRPCError({ code: 'BAD_REQUEST' });
+  if (!entry) throw new TRPCError({ code: 'NOT_FOUND' });
+  if (!validMode(entry.format, problemType)) throw new TRPCError({ code: 'CONFLICT' });
   return entry;
 }
 

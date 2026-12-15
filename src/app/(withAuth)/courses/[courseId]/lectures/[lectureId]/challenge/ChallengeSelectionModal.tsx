@@ -15,8 +15,6 @@ import {
 import { type ChallengeProblemFormat, ChallengeSelection } from './ChallengeSelection';
 
 interface ChallengeSelectionModalProps {
-  formats?: ChallengeProblemFormat[];
-  mode?: 'practice' | 'challenge';
   isOpen: boolean;
   isPending: boolean;
   message?: string;
@@ -27,8 +25,6 @@ interface ChallengeSelectionModalProps {
 
 export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = ({
   isOpen,
-  formats,
-  mode = 'challenge',
   isPending,
   message,
   messageRole = 'alert',
@@ -41,7 +37,7 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
     <Modal initialFocusRef={initialFocusRef} isOpen={isOpen} onClose={onClose} size="3xl">
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>{mode === 'practice' ? '練習形式を選択' : 'チャレンジ形式を選択'}</ModalHeader>
+        <ModalHeader>チャレンジ形式を選択</ModalHeader>
         <ModalCloseButton aria-label="閉じる" />
         <ModalBody pb={6}>
           {message && (
@@ -49,12 +45,7 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
               {message}
             </Text>
           )}
-          <ChallengeSelection
-            formats={formats}
-            isPending={isPending}
-            onSelect={onSelect}
-            regularButtonRef={initialFocusRef}
-          />
+          <ChallengeSelection isPending={isPending} onSelect={onSelect} regularButtonRef={initialFocusRef} />
         </ModalBody>
       </ModalContent>
     </Modal>

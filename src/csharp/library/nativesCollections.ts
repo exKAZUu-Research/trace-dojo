@@ -1,10 +1,11 @@
 // code-gauge-allow-file fileNcss -- The nativesCollections module keeps one stage of the C# interpreter together.
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { PendingException } from '../numeric';
-import { defaultCompare, environmentOf, hashOf, runtimeTypeName, stringOf, valuesEqual } from '../objects';
-import { CsThrow } from '../runtime';
-import { type MethodSymbol, specialOf, substitute, substitutionOf, type Type } from '../types';
+import { defaultCompare, hashOf, runtimeTypeName, stringOf, valuesEqual } from '../objects';
+import { CsThrow, type Resolved } from '../runtime';
+import { type MethodSymbol, namedType, specialOf, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsDelegate, CsObject, CsStruct, type Value, type VariableReference } from '../values';
+import { expandedPrime, primeAtLeast } from './hashtable';
 import {
   collectionModified,
   collectionModifiedAfterStart,
@@ -15,6 +16,7 @@ import {
 import { InconsistentComparer, introSort } from './sort';
 import {
   bufferedElements,
+  callImplementation,
   chargeElements,
   chargeStructFields,
   copyToArray,
@@ -29,8 +31,10 @@ import {
   NARROW_INTEGRALS,
   newArray,
   nullReference,
+  parameterFace,
   readOnlyCollection,
   refOf,
+  setNative,
   stepMeter,
   storeInArray,
   textOf,
@@ -68,16 +72,9 @@ function unmeteredComparisonOf(call: NativeCall, comparer: Value): Comparison {
   if (comparer instanceof CsObject && typeof comparer.native === 'function') return comparer.native as Comparison;
   const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IComparer', 1);
   const method = face.methods.find((candidate) => candidate.name === 'Compare') as MethodSymbol;
-  const implementation = call.frame.runtime.dispatch(method, comparer);
-  return (a, b) =>
-    evaluator.invoke(
-      call.frame,
-      implementation,
-      comparer,
-      [a, b],
-      undefined,
-      environmentOf(evaluator, implementation, comparer)
-    ) as number;
+  const called = parameterFace(call, 'comparer', face);
+  const { implementation, environment } = call.frame.runtime.resolve(method, comparer, undefined, called);
+  return (a, b) => evaluator.invoke(call.frame, implementation, comparer, [a, b], undefined, environment) as number;
 }
 
 /** Runs a sort's comparisons, wrapping what they throw as .NET's sorting does. */
@@ -139,33 +136,21 @@ function unmeteredEqualityOf(call: NativeCall, comparer: Value, elementType: Typ
   if (comparer instanceof CsObject && comparer.native && typeof (comparer.native as Equality).equals === 'function')
     return comparer.native as Equality;
   const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IEqualityComparer', 1);
-  const equalsMethod = call.frame.runtime.dispatch(
-    face.methods.find((candidate) => candidate.name === 'Equals') as MethodSymbol,
-    comparer
-  );
-  const hashMethod = call.frame.runtime.dispatch(
-    face.methods.find((candidate) => candidate.name === 'GetHashCode') as MethodSymbol,
-    comparer
-  );
+  const called = elementType ? namedType(face, [elementType]) : parameterFace(call, 'comparer', face);
+  const resolveMember = (name: string): Resolved =>
+    call.frame.runtime.resolve(
+      face.methods.find((candidate) => candidate.name === name) as MethodSymbol,
+      comparer,
+      undefined,
+      called
+    );
+  const equals = resolveMember('Equals');
+  const hash = resolveMember('GetHashCode');
   return {
     equals: (a, b) =>
-      evaluator.invoke(
-        call.frame,
-        equalsMethod,
-        comparer,
-        [a, b],
-        undefined,
-        environmentOf(evaluator, equalsMethod, comparer)
-      ) as boolean,
+      evaluator.invoke(call.frame, equals.implementation, comparer, [a, b], undefined, equals.environment) as boolean,
     hash: (value) =>
-      evaluator.invoke(
-        call.frame,
-        hashMethod,
-        comparer,
-        [value],
-        undefined,
-        environmentOf(evaluator, hashMethod, comparer)
-      ) as number,
+      evaluator.invoke(call.frame, hash.implementation, comparer, [value], undefined, hash.environment) as number,
   };
 }
 
@@ -231,7 +216,7 @@ export function newList(call: NativeCall, elementType: Type, items: Value[], isC
   return list;
 }
 
-function enumeratorStruct(
+export function enumeratorStruct(
   call: NativeCall,
   typeName: string,
   typeArgs: Type[],
@@ -245,7 +230,7 @@ function enumeratorStruct(
 }
 
 // A default enumerator (`default(List<int>.Enumerator)`) has no collection, which MoveNext reads as .NET's does.
-const enumeratorNatives = (typeName: string): Record<string, NativeMethod> => ({
+export const enumeratorNatives = (typeName: string): Record<string, NativeMethod> => ({
   [`${typeName}.MoveNext`]: (_call, receiver) => {
     const enumerator = (receiver as CsStruct).native as LibraryEnumerator | undefined;
     return enumerator ? enumerator.next() : nullReference();
@@ -723,11 +708,6 @@ export function binarySearch(items: Value[], value: Value, compare: Comparison):
   return ~low;
 }
 
-function setNative(receiver: Value, state: unknown): Value {
-  (receiver as CsObject).native = state;
-  return undefined;
-}
-
 // ---- Dictionary and HashSet ----
 
 interface Entry {
@@ -744,9 +724,14 @@ interface Entry {
  */
 export class HashState implements EnumerableState {
   entries: Entry[] = [];
-  private readonly freeList: number[] = [];
+  private freeList: number[] = [];
   private readonly buckets = new Map<number, number[]>();
   version = 0;
+  /**
+   * The length of .NET's entry array, which orders the slots (a read of `Capacity` is unavailable): a prime from `HashHelpers`, 3 at the first addition,
+   * growing past twice its size when an addition finds no free slot.
+   */
+  capacity = 0;
 
   constructor(
     readonly equality: Equality,
@@ -810,13 +795,40 @@ export class HashState implements EnumerableState {
       this.entries[index] = entry;
     } else {
       index = this.entries.length;
+      if (index === this.capacity) this.capacity = index === 0 ? primeAtLeast(0) : expandedPrime(index);
       this.entries.push(entry);
     }
+    this.link(hash, index);
+    this.version++;
+    return true;
+  }
+
+  private link(hash: number, index: number): void {
     const bucket = this.buckets.get(hash) ?? [];
     bucket.push(index);
     this.buckets.set(hash, bucket);
+  }
+
+  /** Resizes the entries to a capacity, dropping the free slots as .NET's `TrimExcess` does, so the order is kept. */
+  compact(capacity: number): void {
+    this.entries = this.entries.filter((entry) => !entry.isFree);
+    this.freeList = [];
+    this.buckets.clear();
+    for (const [index, entry] of this.entries.entries()) this.link(entry.hash, index);
+    this.capacity = capacity;
     this.version++;
-    return true;
+  }
+
+  /** Copies another state's entries, free slots included, as .NET clones a set of the same comparer. */
+  cloneFrom(source: HashState): void {
+    this.entries = source.entries.map((entry) => ({ ...entry }));
+    this.retain(
+      source.count,
+      this.entries.map((entry) => entry.key)
+    );
+    this.freeList = [...source.freeList];
+    for (const [index, entry] of this.entries.entries()) if (!entry.isFree) this.link(entry.hash, index);
+    this.capacity = source.capacity;
   }
 
   remove(key: Value): Entry | undefined {
@@ -876,14 +888,16 @@ export class HashState implements EnumerableState {
   keyText?: (key: Value) => string;
 }
 
-function hashOfState(value: Value): HashState {
+export function hashOfState(value: Value): HashState {
   if (value === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
   return (value as CsObject).native as HashState;
 }
 
 /** The state of a dictionary or a hash set, charged, metered, and shown as every one is. */
-export function newHashState(call: NativeCall, comparer: Value, keyType: Type, valueType: Type | undefined): HashState {
+export function newHashState(call: NativeCall, given: Value, keyType: Type, valueType: Type | undefined): HashState {
+  // .NET keeps no comparer when given the default one, so a set given it explicitly copies as one given none.
+  const comparer = given !== undefined && given === defaultEqualityComparer(call, keyType) ? undefined : given;
   const state = new HashState(equalityOf(call, comparer, keyType), keyType, valueType, comparer);
   state.retain = (baseSlots, values) => call.frame.runtime.retainSlots(baseSlots, values);
   state.store = (previous, next) => call.frame.runtime.chargeStore(previous, next);
@@ -900,14 +914,18 @@ const DICTIONARY = 'System.Collections.Generic.Dictionary`2';
 
 const addToDictionary: NativeMethod = (call, receiver, [key, value]) => {
   checkKey(key as Value);
-  if (!hashOfState(receiver).insert(key as Value, value as Value, false)) {
-    fail(
-      'System.ArgumentException',
-      `An item with the same key has already been added. Key: ${textOf(call, key as Value, typeArgument(call, 0))}`
-    );
-  }
+  if (!hashOfState(receiver).insert(key as Value, value as Value, false))
+    failDuplicateKey(call, key as Value, typeArgument(call, 0));
   return;
 };
+
+/** The ArgumentException of `Dictionary<TKey, TValue>.Add` for a key the dictionary has. */
+function failDuplicateKey(call: NativeCall, key: Value, keyType: Type): never {
+  return fail(
+    'System.ArgumentException',
+    `An item with the same key has already been added. Key: ${textOf(call, key, keyType)}`
+  );
+}
 
 interface PairStore {
   containsPair(pair: CsStruct, call: NativeCall): boolean;
@@ -954,26 +972,15 @@ function checkKey(key: Value): void {
 const dictionaryNatives: Record<string, NativeMethod> = {
   [`${DICTIONARY}..ctor()`]: (call, receiver) =>
     setNative(receiver, newHashState(call, undefined, typeArgument(call, 0), typeArgument(call, 1))),
-  [`${DICTIONARY}..ctor(int)`]: (call, receiver, [capacity]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return setNative(receiver, newHashState(call, undefined, typeArgument(call, 0), typeArgument(call, 1)));
-  },
+  [`${DICTIONARY}..ctor(int)`]: (call, receiver, [capacity]) => sizedDictionary(call, receiver, capacity as number),
   [`${DICTIONARY}..ctor(IEqualityComparer<TKey>?)`]: (call, receiver, [comparer]) =>
     setNative(receiver, newHashState(call, comparer as Value, typeArgument(call, 0), typeArgument(call, 1))),
-  [`${DICTIONARY}..ctor(IDictionary<TKey, TValue>)`]: (call, receiver, [source]) =>
-    fillDictionary(call, receiver, source as Value),
-  [`${DICTIONARY}..ctor(int, IEqualityComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return setNative(receiver, newHashState(call, comparer as Value, typeArgument(call, 0), typeArgument(call, 1)));
-  },
-  [`${DICTIONARY}..ctor(IDictionary<TKey, TValue>, IEqualityComparer<TKey>?)`]: (call, receiver, [source, comparer]) =>
-    fillDictionary(call, receiver, source as Value, comparer as Value),
-  [`${DICTIONARY}..ctor(IEnumerable<KeyValuePair<TKey, TValue>>)`]: (call, receiver, [source]) =>
-    fillDictionary(call, receiver, source as Value),
+  [`${DICTIONARY}..ctor(int, IEqualityComparer<TKey>?)`]: (call, receiver, [capacity, comparer]) =>
+    sizedDictionary(call, receiver, capacity as number, comparer as Value),
   [`${DICTIONARY}.get_Count`]: (_call, receiver) => hashOfState(receiver).count,
   [`${DICTIONARY}.get_IsReadOnly`]: () => false,
   [`${DICTIONARY}.get_Comparer`]: (call, receiver) =>
-    hashOfState(receiver).comparer ?? equalityComparerObject(call, typeArgument(call, 0)),
+    hashOfState(receiver).comparer ?? defaultEqualityComparer(call, typeArgument(call, 0)),
   [`${DICTIONARY}.get_Item`]: (call, receiver, [key]) => {
     checkKey(key as Value);
     const state = hashOfState(receiver);
@@ -1046,28 +1053,28 @@ const dictionaryNatives: Record<string, NativeMethod> = {
     const index = state.find(key as Value);
     return index >= 0 ? state.entries[index].value : (fallback as Value);
   },
-  [`${DICTIONARY}.TrimExcess`]: () => {},
-  [`${DICTIONARY}.EnsureCapacity`]: (call, _receiver, [capacity]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return capacity as number;
-  },
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+Enumerator'),
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+KeyCollection+Enumerator'),
   ...enumeratorNatives('System.Collections.Generic.Dictionary`2+ValueCollection+Enumerator'),
 };
 defineNatives(dictionaryNatives);
 
-function fillDictionary(call: NativeCall, receiver: Value, source: Value, comparer: Value = undefined): Value {
+/** A dictionary made with a capacity, which .NET rounds up to a prime size. */
+function sizedDictionary(call: NativeCall, receiver: Value, capacity: number, comparer?: Value): Value {
+  if (capacity < 0)
+    fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'capacity');
+  const state = newHashState(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
+  if (capacity > 0) state.capacity = primeAtLeast(capacity);
+  return setNative(receiver, state);
+}
+
+export function fillDictionary(call: NativeCall, receiver: Value, source: Value, comparer?: Value): Value {
   if (source === undefined) failNull('dictionary');
   const state = newHashState(call, comparer, typeArgument(call, 0), typeArgument(call, 1));
   setNative(receiver, state);
   for (const pair of iterate(call, source, 'collection')) {
     const [key, value] = (pair as CsStruct).fields;
-    if (!state.insert(key, value, false))
-      fail(
-        'System.ArgumentException',
-        `An item with the same key has already been added. Key: ${textOf(call, key, typeArgument(call, 0))}`
-      );
+    if (!state.insert(key, value, false)) failDuplicateKey(call, key, typeArgument(call, 0));
   }
   return undefined;
 }
@@ -1175,9 +1182,51 @@ defineNatives({
     if (found.isFound) return found.value;
     return args.length > 2 ? defaultValue : evaluatorOf(call).defaultOf(call.typeArgs[1]);
   },
-  'System.Collections.Generic.CollectionExtensions.TryAdd': (_call, _receiver, [dictionary, key, value]) =>
-    hashOfState(dictionary as Value).insert(key as Value, value as Value, false),
+  // .NET adds the pair only when the dictionary lacks the key, through its own ContainsKey and Add.
+  'System.Collections.Generic.CollectionExtensions.TryAdd': (call, _receiver, [dictionary, key, value]) => {
+    if (dictionary === undefined) failNull('dictionary');
+    const native = (dictionary as CsObject).native;
+    if (native instanceof HashState) {
+      // A Dictionary's ContainsKey, which .NET calls first, throws for a null key.
+      checkKey(key as Value);
+      return native.insert(key as Value, value as Value, false);
+    }
+    const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.IDictionary', 2);
+    const member = (name: string): MethodSymbol =>
+      face.methods.find((candidate) => candidate.name === name && candidate.parameters.length > 0) as MethodSymbol;
+    if (callImplementation(call, member('ContainsKey'), dictionary as Value, [key as Value])) return false;
+    callImplementation(call, member('Add'), dictionary as Value, [key as Value, value as Value]);
+    return true;
+  },
+  'System.Collections.Generic.CollectionExtensions.Remove': (call, _receiver, [dictionary, key, value]) => {
+    if (dictionary === undefined) failNull('dictionary');
+    let found: Value;
+    const out: VariableReference = {
+      get: () => found,
+      set: (assigned) => {
+        found = assigned;
+      },
+    };
+    const isFound = callDictionary(call, 'TryGetValue', dictionary as Value, [key as Value, out]) as boolean;
+    if (isFound) callDictionary(call, 'Remove', dictionary as Value, [key as Value]);
+    refOf(value).set(isFound ? found : evaluatorOf(call).defaultOf(typeArgument(call, 1)));
+    return isFound;
+  },
 });
+
+/**
+ * Calls a member of `IDictionary<TKey, TValue>` as the dictionary implements it, mapped through the interface of the
+ * call's type arguments, which tells `Remove(TKey)` from the `Remove` of a pair.
+ */
+function callDictionary(call: NativeCall, name: string, dictionary: Value, args: (Value | VariableReference)[]): Value {
+  const evaluator = evaluatorOf(call);
+  const face = libraryType(call, 'System.Collections.Generic.IDictionary', call.typeArgs);
+  const method = face.symbol.methods.find(
+    (candidate) => candidate.name === name && candidate.parameters.length === args.length
+  ) as MethodSymbol;
+  const { implementation, environment } = evaluator.runtime.resolve(method, dictionary, undefined, face);
+  return evaluator.invoke(call.frame, implementation, dictionary, args, call.row, environment);
+}
 
 /** `IReadOnlyDictionary.TryGetValue` of any dictionary, as SortedDictionary's or one the program implements. */
 function tryGetValue(call: NativeCall, dictionary: Value, key: Value): { isFound: boolean; value: Value } {
@@ -1187,9 +1236,9 @@ function tryGetValue(call: NativeCall, dictionary: Value, key: Value): { isFound
     return index >= 0 ? { isFound: true, value: native.entries[index].value } : { isFound: false, value: undefined };
   }
   const evaluator = evaluatorOf(call);
-  const face = evaluator.runtime.library.typeNamed('System.Collections.Generic.IReadOnlyDictionary', 2);
-  const method = face.methods.find((candidate) => candidate.name === 'TryGetValue') as MethodSymbol;
-  const implementation = evaluator.runtime.dispatch(method, dictionary);
+  const face = libraryType(call, 'System.Collections.Generic.IReadOnlyDictionary', call.typeArgs);
+  const method = face.symbol.methods.find((candidate) => candidate.name === 'TryGetValue') as MethodSymbol;
+  const { implementation, environment } = evaluator.runtime.resolve(method, dictionary, undefined, face);
   let value: Value;
   const out: VariableReference = {
     get: () => value,
@@ -1203,7 +1252,7 @@ function tryGetValue(call: NativeCall, dictionary: Value, key: Value): { isFound
     dictionary,
     [key, out as unknown as Value],
     call.row,
-    environmentOf(evaluator, implementation, dictionary)
+    environment
   ) as boolean;
   return { isFound, value };
 }
@@ -1218,20 +1267,11 @@ function otherElements(call: NativeCall, other: Value): Value[] {
 defineNatives({
   [`${HASH_SET}..ctor()`]: (call, receiver) =>
     setNative(receiver, newHashState(call, undefined, typeArgument(call), undefined)),
-  [`${HASH_SET}..ctor(IEnumerable<T>)`]: (call, receiver, [source]) =>
-    fillSet(call, receiver, source as Value, undefined),
-  [`${HASH_SET}..ctor(int)`]: (call, receiver, [capacity]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return setNative(receiver, newHashState(call, undefined, typeArgument(call), undefined));
-  },
-  [`${HASH_SET}..ctor(int, IEqualityComparer<T>?)`]: (call, receiver, [capacity, comparer]) => {
-    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-    return setNative(receiver, newHashState(call, comparer as Value, typeArgument(call), undefined));
-  },
+  [`${HASH_SET}..ctor(int)`]: (call, receiver, [capacity]) => sizedSet(call, receiver, capacity as number, undefined),
+  [`${HASH_SET}..ctor(int, IEqualityComparer<T>?)`]: (call, receiver, [capacity, comparer]) =>
+    sizedSet(call, receiver, capacity as number, comparer as Value),
   [`${HASH_SET}..ctor(IEqualityComparer<T>?)`]: (call, receiver, [comparer]) =>
     setNative(receiver, newHashState(call, comparer as Value, typeArgument(call), undefined)),
-  [`${HASH_SET}..ctor(IEnumerable<T>, IEqualityComparer<T>?)`]: (call, receiver, [source, comparer]) =>
-    fillSet(call, receiver, source as Value, comparer as Value),
   [`${HASH_SET}.get_Count`]: (_call, receiver) => hashOfState(receiver).count,
   [`${HASH_SET}.get_IsReadOnly`]: () => false,
   [`${HASH_SET}.Add`]: (_call, receiver, [value]) => {
@@ -1248,7 +1288,9 @@ defineNatives({
   },
   [`${HASH_SET}.ExceptWith`]: (call, receiver, [other]) => {
     const state = hashOfState(receiver);
-    for (const item of otherElements(call, other as Value)) state.remove(item);
+    // .NET clears a set that removes itself, which empties its slots as Clear does.
+    if (other === receiver) state.clear();
+    else for (const item of otherElements(call, other as Value)) state.remove(item);
     return;
   },
   [`${HASH_SET}.GetEnumerator`]: (call, receiver) =>
@@ -1290,6 +1332,11 @@ defineNatives({
   },
   [`${HASH_SET}.SymmetricExceptWith`]: (call, receiver, [other]) => {
     const state = hashOfState(receiver);
+    // .NET clears a set that excepts itself, which empties its slots as Clear does.
+    if (other === receiver) {
+      state.clear();
+      return;
+    }
     const seen = newHashState(call, state.comparer, state.keyType, undefined);
     if (
       other instanceof CsObject &&
@@ -1301,13 +1348,14 @@ defineNatives({
       for (const item of otherElements(call, other)) if (!state.remove(item)) state.insert(item, undefined, false);
       return;
     }
-    // .NET adds another sequence's new elements first and removes the shared ones after, which decides the order.
-    const shared: Value[] = [];
+    // .NET adds another sequence's new elements first and removes the shared ones after in slot order, which decides
+    // the order of the slots they free.
+    const shared: number[] = [];
     for (const item of otherElements(call, other as Value)) {
       if (!seen.insert(item, undefined, false)) continue;
-      if (!state.insert(item, undefined, false)) shared.push(item);
+      if (!state.insert(item, undefined, false)) shared.push(state.find(item));
     }
-    for (const item of shared) state.remove(item);
+    for (const index of shared.toSorted((a, b) => a - b)) state.remove(state.entries[index].key);
     return;
   },
   [`${HASH_SET}.TryGetValue`]: (call, receiver, [value, actual]) => {
@@ -1324,12 +1372,12 @@ defineNatives({
   ...enumeratorNatives('System.Collections.Generic.HashSet`1+Enumerator'),
 });
 
-function fillSet(call: NativeCall, receiver: Value, source: Value, comparer: Value): Value {
-  if (source === undefined) failNull('collection');
+function sizedSet(call: NativeCall, receiver: Value, capacity: number, comparer: Value): Value {
+  if (capacity < 0)
+    fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'capacity');
   const state = newHashState(call, comparer, typeArgument(call), undefined);
-  setNative(receiver, state);
-  for (const item of iterate(call, source, 'collection')) state.insert(item, undefined, false);
-  return undefined;
+  if (capacity > 0) state.capacity = primeAtLeast(capacity);
+  return setNative(receiver, state);
 }
 
 function setRelation(
@@ -1373,29 +1421,49 @@ function setRelation(
  * A queue's or stack's elements from `head` on, oldest first for a queue and in push order for a stack. A dequeue
  * advances the head instead of shifting the array, which takes time in the queue's length.
  */
-class SequenceState implements EnumerableState {
+export class SequenceState implements EnumerableState {
   version = 0;
   head = 0;
+  /** The length of .NET's backing array, which an addition to a full array grows; a read of `Capacity` is unavailable. */
+  capacity = 0;
 
   constructor(
     public items: Value[],
     readonly isStack: boolean,
-    readonly elementType: Type
+    readonly elementType: Type,
+    /** The exception an enumeration throws when the collection changes under it, whose wording differs by type. */
+    private readonly modified = isStack ? collectionModifiedAfterStart : collectionModified
   ) {}
 
   *enumerate(): Generator<Value> {
     const version = this.version;
     const order = this.isStack ? this.items.toReversed() : this.items.slice(this.head);
-    const modified = this.isStack ? collectionModifiedAfterStart : collectionModified;
     for (const item of order) {
-      if (this.version !== version) throw modified();
+      if (this.version !== version) throw this.modified();
       yield item;
     }
-    if (this.version !== version) throw modified();
+    if (this.version !== version) throw this.modified();
   }
 
   get count(): number {
     return this.items.length - this.head;
+  }
+
+  /** Pushes or enqueues a value, growing a full capacity. */
+  add(value: Value): void {
+    if (this.count === this.capacity) this.grow(this.count + 1);
+    this.items.push(value);
+    this.version++;
+  }
+
+  /** Grows the capacity to at least a size as .NET's does: a queue by 4 or doubling, a stack to 4 or by doubling. */
+  grow(size: number): void {
+    const doubled = this.isStack
+      ? this.capacity === 0
+        ? 4
+        : this.capacity * 2
+      : Math.max(this.capacity * 2, this.capacity + 4);
+    this.capacity = Math.max(doubled, size);
   }
 
   /** Takes the oldest element of a queue, dropping the elements before the head once they are half of the array. */
@@ -1422,20 +1490,17 @@ class SequenceState implements EnumerableState {
   }
 }
 
-function sequenceOf(value: Value): SequenceState {
+export function sequenceOf(value: Value): SequenceState {
   if (value === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
   return (value as CsObject).native as SequenceState;
 }
 
-for (const [name, isStack] of [
-  ['Queue', false],
-  ['Stack', true],
-] as const) {
-  const prefix = `System.Collections.Generic.${name}\`1`;
-  const emptyMessage = `${name} empty.`;
+/** The members that a queue or a stack, generic or not, shares, by the name of its type (`Queue` or `Stack`). */
+function sequenceNatives(prefix: string, name: 'Queue' | 'Stack'): Record<string, NativeMethod> {
+  const isStack = name === 'Stack';
   const take = (state: SequenceState, remove: boolean): Value => {
-    if (state.count === 0) fail('System.InvalidOperationException', emptyMessage);
+    if (state.count === 0) fail('System.InvalidOperationException', `${name} empty.`);
     if (!remove) return (isStack ? state.items.at(-1) : state.items[state.head]) as Value;
     state.version++;
     return (isStack ? state.items.pop() : state.dequeue()) as Value;
@@ -1453,14 +1518,7 @@ for (const [name, isStack] of [
     refOf(result).set(take(state, remove));
     return true;
   };
-  defineNatives({
-    [`${prefix}..ctor()`]: (call, receiver) => setNative(receiver, new SequenceState([], isStack, typeArgument(call))),
-    [`${prefix}..ctor(int)`]: (call, receiver, [capacity]) => {
-      if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
-      return setNative(receiver, new SequenceState([], isStack, typeArgument(call)));
-    },
-    [`${prefix}..ctor(IEnumerable<T>)`]: (call, receiver, [source]) =>
-      setNative(receiver, new SequenceState(chargedElements(call, source as Value), isStack, typeArgument(call))),
+  return {
     [`${prefix}.get_Count`]: (_call, receiver) => sequenceOf(receiver).count,
     [`${prefix}.Clear`]: (_call, receiver) => {
       const state = sequenceOf(receiver);
@@ -1472,10 +1530,8 @@ for (const [name, isStack] of [
     [`${prefix}.Contains`]: (call, receiver, [value]) =>
       indexOfValue(call, sequenceOf(receiver).items, value as Value, sequenceOf(receiver).head) >= 0,
     [`${prefix}.${isStack ? 'Push' : 'Enqueue'}`]: (call, receiver, [value]) => {
-      const state = sequenceOf(receiver);
       call.frame.runtime.retainSlots(1, [value as Value]);
-      state.items.push(value as Value);
-      state.version++;
+      sequenceOf(receiver).add(value as Value);
       return;
     },
     [`${prefix}.${isStack ? 'Pop' : 'Dequeue'}`]: (_call, receiver) => take(sequenceOf(receiver), true),
@@ -1484,8 +1540,43 @@ for (const [name, isStack] of [
       tryTake(sequenceOf(receiver), result, true, call),
     [`${prefix}.TryPeek`]: (call, receiver, [result]) => tryTake(sequenceOf(receiver), result, false, call),
     [`${prefix}.ToArray`]: (call, receiver) =>
-      newArray(call, typeArgument(call), [...sequenceOf(receiver).enumerate()]),
-    [`${prefix}.TrimExcess`]: () => {},
+      newArray(call, sequenceOf(receiver).elementType, [...sequenceOf(receiver).enumerate()]),
+  };
+}
+
+for (const name of ['Queue', 'Stack'] as const) {
+  const prefix = `System.Collections.Generic.${name}\`1`;
+  const isStack = name === 'Stack';
+  defineNatives({
+    [`${prefix}..ctor()`]: (call, receiver) => setNative(receiver, new SequenceState([], isStack, typeArgument(call))),
+    [`${prefix}..ctor(int)`]: (call, receiver, [capacity]) => {
+      if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+      const state = new SequenceState([], isStack, typeArgument(call));
+      state.capacity = capacity as number;
+      return setNative(receiver, state);
+    },
+    ...sequenceNatives(prefix, name),
+    [`${prefix}.CopyTo`]: (call, receiver, [array, index]) => {
+      if (array === undefined) failNull('array');
+      const target = array as CsArray;
+      const items = [...sequenceOf(receiver).enumerate()];
+      if ((index as number) < 0 || (index as number) > target.values.length)
+        failOutOfRange(
+          call,
+          'arrayIndex',
+          'Index was out of range. Must be non-negative and less than or equal to the size of the collection.',
+          // .NET's Stack<T> shows the index on a second line, and its Queue<T> does not.
+          isStack ? String(index) : undefined
+        );
+      if (target.values.length - (index as number) < items.length)
+        fail(
+          'System.ArgumentException',
+          'Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.'
+        );
+      chargeElements(call, items.length);
+      storeInArray(call, target, index as number, items, sequenceOf(receiver).elementType);
+      return;
+    },
     [`${prefix}.GetEnumerator`]: (call, receiver) =>
       enumeratorStruct(call, `${prefix}+Enumerator`, [typeArgument(call)], () => sequenceOf(receiver).enumerate(), [
         receiver,
@@ -1502,6 +1593,45 @@ function comparerObject(call: NativeCall, type: Type, compare: Comparison): CsOb
   return object;
 }
 
+/** Each run's objects that .NET keeps one of per type, by kind and type. */
+const singletons = new WeakMap<object, Map<string, CsObject>>();
+
+/**
+ * The object of a kind that .NET keeps one of per type, such as `Comparer<T>.Default`, made on first use in a run, so
+ * that the program sees the same object each time, as a collection's `Comparer` equals the default.
+ */
+function singletonOf(call: NativeCall, kind: string, type: Type, create: () => CsObject): CsObject {
+  const runtime = call.frame.runtime;
+  let byType = singletons.get(runtime);
+  if (!byType) {
+    byType = new Map();
+    singletons.set(runtime, byType);
+  }
+  const key = `${kind} ${runtimeTypeName(type)}`;
+  let object = byType.get(key);
+  if (!object) {
+    object = create();
+    byType.set(key, object);
+  }
+  return object;
+}
+
+/** `Comparer<T>.Default`. */
+export function defaultComparer(call: NativeCall, type: Type): CsObject {
+  return singletonOf(call, 'Comparer', type, () => {
+    // The default comparer calls the type's CompareTo, which for the narrow integral types returns the difference.
+    const compare: Comparison = NARROW_INTEGRALS.has(specialOf(type) ?? '')
+      ? (a, b) => (a as number) - (b as number)
+      : comparisonOf(call, undefined);
+    return comparerObject(call, type, compare);
+  });
+}
+
+/** `EqualityComparer<T>.Default`. */
+export function defaultEqualityComparer(call: NativeCall, type: Type): CsObject {
+  return singletonOf(call, 'EqualityComparer', type, () => equalityComparerObject(call, type));
+}
+
 function equalityComparerObject(call: NativeCall, type: Type, equality?: Equality): CsObject {
   const object = new CsObject(libraryType(call, 'System.Collections.Generic.EqualityComparer', [type]), []);
   object.native = equality ?? equalityOf(call, undefined);
@@ -1509,14 +1639,7 @@ function equalityComparerObject(call: NativeCall, type: Type, equality?: Equalit
 }
 
 defineNatives({
-  'System.Collections.Generic.Comparer`1.get_Default': (call) => {
-    const type = typeArgument(call);
-    // The default comparer calls the type's CompareTo, which for the narrow integral types returns the difference.
-    const compare: Comparison = NARROW_INTEGRALS.has(specialOf(type) ?? '')
-      ? (a, b) => (a as number) - (b as number)
-      : comparisonOf(call, undefined);
-    return comparerObject(call, type, compare);
-  },
+  'System.Collections.Generic.Comparer`1.get_Default': (call) => defaultComparer(call, typeArgument(call)),
   'System.Collections.Generic.Comparer`1.Create': (call, _receiver, [comparison]) => {
     if (comparison === undefined) failNull('comparison');
     return comparerObject(call, typeArgument(call), comparisonOf(call, comparison as Value));
@@ -1524,7 +1647,7 @@ defineNatives({
   'System.Collections.Generic.Comparer`1.Compare': (_call, receiver, [a, b]) =>
     ((receiver as CsObject).native as Comparison)(a as Value, b as Value),
   'System.Collections.Generic.EqualityComparer`1.get_Default': (call) =>
-    equalityComparerObject(call, typeArgument(call)),
+    defaultEqualityComparer(call, typeArgument(call)),
   'System.Collections.Generic.EqualityComparer`1.Create': (call, _receiver, [equals, getHashCode]) => {
     const evaluator = evaluatorOf(call);
     return equalityComparerObject(call, typeArgument(call), {
@@ -1569,11 +1692,23 @@ const SLOTS_PER_CHARGE = 64;
 
 const READ_ONLY = 'System.Collections.ObjectModel.ReadOnlyCollection`1';
 
+/** A `ReadOnlyCollection<T>` over an array's elements, which shows later changes to them, as `Array.AsReadOnly` does. */
+export function readOnlyOver(call: NativeCall, items: Value[], elementType: Type): CsObject {
+  const readOnly = new CsObject(
+    libraryType(call, 'System.Collections.ObjectModel.ReadOnlyCollection', [elementType]),
+    []
+  );
+  readOnly.native = new ListState(items, elementType);
+  return readOnly;
+}
+
 function readOnlyIndexOf(call: NativeCall, receiver: Value, value: Value): number {
   const list = listOf(receiver);
   return list.indexOfKey ? list.indexOfKey(value) : indexOfValue(call, list.items, value);
 }
 defineNatives({
+  [`${READ_ONLY}.get_Empty`]: (call) =>
+    singletonOf(call, 'ReadOnlyCollection', typeArgument(call), () => readOnlyOver(call, [], typeArgument(call))),
   [`${READ_ONLY}..ctor`]: (call, receiver, [list]) => {
     if (list === undefined) failNull('list');
     // A List or an array stays the wrapper's backing store, so the wrapper shows later changes to it, as .NET's does.
@@ -1608,20 +1743,20 @@ defineNatives({
 });
 
 defineNatives({
+  // A collection expression's spread into a type with `Add` but no ICollection<T>, which takes each element in turn.
+  'System.Linq.Internal.CollectionBuilder.AddEach': (call, _receiver, [target, items, add]) => {
+    const evaluator = evaluatorOf(call);
+    for (const item of iterate(call, items as Value, 'items'))
+      evaluator.invokeDelegate(call.frame, add as Value, [target as Value, item], undefined);
+  },
   'System.Linq.Internal.CollectionBuilder.AddAll': (call, _receiver, [target, items]) => {
     const evaluator = evaluatorOf(call);
     const collection = evaluator.runtime.library.typeNamed('System.Collections.Generic.ICollection', 1);
     const add = collection.methods.find((method) => method.name === 'Add') as MethodSymbol;
-    const implementation = evaluator.runtime.dispatch(add, target as Value);
-    for (const item of iterate(call, items as Value)) {
-      evaluator.invoke(
-        call.frame,
-        implementation,
-        target as Value,
-        [item],
-        call.row,
-        environmentOf(evaluator, implementation, target as Value)
-      );
+    const called = parameterFace(call, 'target', collection);
+    const { implementation, environment } = evaluator.runtime.resolve(add, target as Value, undefined, called);
+    for (const item of iterate(call, items as Value, 'items')) {
+      evaluator.invoke(call.frame, implementation, target as Value, [item], call.row, environment);
     }
     return;
   },
