@@ -77,12 +77,15 @@ test.each(['practice', 'blank'] as const)(
     const caller = await restart(university, undefined, kind);
     const first = exercise.parse(await caller.startExercise({ ...university, ...regular }));
     const before = rows();
-    const resumed = await restart(university, first.problemId, kind);
-    await expect(
-      resumed.switchRegularExerciseToStep({ ...university, sessionId: first.sessionId })
-    ).rejects.toMatchObject({
-      code: 'INTERNAL_SERVER_ERROR',
-    });
+    const restarting = restart(university, first.problemId, kind);
+    if (kind === 'blank') {
+      await expect(restarting).rejects.toThrow(`Source contains blanks: ${first.problemId}`);
+    } else {
+      const resumed = await restarting;
+      await expect(
+        resumed.switchRegularExerciseToStep({ ...university, sessionId: first.sessionId })
+      ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+    }
     expect(rows()).toEqual(before);
   }
 );

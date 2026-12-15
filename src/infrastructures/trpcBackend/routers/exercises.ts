@@ -7,7 +7,6 @@ import { z } from 'zod';
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import { getExerciseCandidates } from '@/problems/courses/exerciseCandidates';
 import { coursesById, getLecture, getRegularProgram } from '@/problems/courses/mainEntries';
-import { extractBlanks } from '@/problems/fillInBlank/blanks';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
 import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
@@ -455,7 +454,7 @@ const createFromCandidates = (
 };
 const regularProgramTemplate = (problemId: string, mode: LearningMode): string => {
   const template = getRegularProgram(problemId, mode);
-  if (!template || extractBlanks(template).answers.length > 0)
+  if (!template)
     throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: `Invalid regular problem: ${problemId}` });
   return template;
 };
