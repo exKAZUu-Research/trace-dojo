@@ -2,7 +2,6 @@ import { courseManifests, lecturesByCourse, mainEntriesById, sourcesById } from 
 
 export type { CourseId } from './registeredCourses';
 export type ProblemId = string;
-export const courseIds = courseManifests.map(({ id }) => id);
 export const courseIdToName = Object.fromEntries(courseManifests.map(({ id, title }) => [id, title]));
 export const problemIdToName: Record<string, string> = Object.fromEntries([
   ...[...sourcesById].map(([id, source]) => [id, source.title]),

@@ -2,7 +2,7 @@ import { extractBlanks } from '../fillInBlank/blanks';
 import type { ChallengeFormat, GenerationRule, GenerationRules } from '../generation/types';
 import type { CourseManifest, ExerciseFormat, LectureManifest, Problem } from './manifest';
 
-const formatNames = { regular: '通常', fillInBlank: '穴埋め', bugFix: 'バグ修正' };
+export const formatNames = { regular: '通常', fillInBlank: '穴埋め', bugFix: 'バグ修正' };
 
 export interface Source extends Problem {
   sourceId: string;
@@ -82,10 +82,11 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
         if (format !== 'regular') generationRulesFor(source, format, lecture.id);
         return source.sourceId;
       });
+    const ordinal = `第${index + 1}回`;
     return {
       index,
       id: lecture.id,
-      title: lecture.title ?? `第${index + 1}回`,
+      title: lecture.title ? `${ordinal} ${lecture.title}` : ordinal,
       main,
       practice,
       challenge: {
