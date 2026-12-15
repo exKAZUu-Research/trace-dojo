@@ -25,6 +25,10 @@ async function generateTemplate(
   numberSeed: string
 ): Promise<TurtleExercise | undefined> {
   const input = { source: instantiateNumbers(programTemplate, numberSeed), seed, format, selectors };
+  if (language === 'cpp') {
+    const { generateCppExercise } = await import('./languages/cpp/generate');
+    return generateCppExercise(input);
+  }
   if (language === 'javascript') {
     const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
     return generateJavaScriptExercise(input);

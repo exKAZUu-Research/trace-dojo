@@ -301,3 +301,21 @@ test('confirmation checks the user again and Next checks whether the predecessor
   ).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([{ id: first.sessionId }]);
 });
+
+test('C++ challenges retain the regular trace position and each generated target', async () => {
+  const chapter = { courseId: 'cppBasics', lectureId: 'movement' };
+  const regular = { ...chapter, problemFormat: 'regular', tracesInBrowser: true } as const;
+  const first = await caller.startExercise(regular);
+  if (!('sessionId' in first)) throw new Error('Missing regular challenge');
+  await caller.switchRegularExerciseToStep({ ...chapter, sessionId: first.sessionId });
+  expect(await caller.startExercise(regular)).toMatchObject({
+    sessionId: first.sessionId,
+    traceItemIndex: 1,
+    problemType: 'step',
+  });
+  for (const problemFormat of ['fillInBlank', 'bugFix'] as const) {
+    const input = { ...chapter, problemFormat, ...generating };
+    const saved = displaySchema.parse(await start(input));
+    expect(await caller.startExercise(input)).toEqual(saved);
+  }
+});

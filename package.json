@@ -58,6 +58,7 @@
     "@chakra-ui/react": "2.10.9",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-cpp": "6.0.3",
     "@codemirror/lang-java": "6.0.2",
     "@codemirror/lang-javascript": "6.2.5",
     "@codemirror/language": "6.13.1",

@@ -1,7 +1,7 @@
 import type { ChallengeFormat, GenerationRules } from '../generation/types';
 
-export type CourseLanguage = 'java' | 'javascript';
-export const languageNames = { java: 'Java', javascript: 'JavaScript' } as const;
+export type CourseLanguage = keyof typeof languageNames;
+export const languageNames = { java: 'Java', javascript: 'JavaScript', cpp: 'C++' } as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
 export type ExerciseMode = 'practice' | 'challenge';
 export type ConfiguredLectureIds = Record<string, readonly (string | undefined)[]>;
