@@ -1,5 +1,5 @@
-const comparisons = [{ selector: 'comparisonOperator', context: 'branchCondition' }] as const;
-const logic = [{ selector: 'logicalOperator', context: 'branchCondition' }] as const;
+const comparisons = [{ selector: 'comparisonOperator' }] as const;
+const logic = [{ selector: 'logicalOperator' }] as const;
 
 const comparisonsChallenge = { fillInBlank: comparisons, bugFix: comparisons };
 const logicChallenge = { fillInBlank: logic, bugFix: logic };

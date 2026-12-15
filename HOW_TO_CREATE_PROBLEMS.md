@@ -41,15 +41,21 @@ export const problems = {
 } as const;
 ```
 
-Each rule selects eligible source ranges. The generator combines their matches, merges duplicate ranges and samples the distinct ranges without giving earlier rules priority. A language can narrow a selector with an optional `context`. Java accepts only rules without a context.
+Each rule selects eligible source ranges. The generator combines their matches, merges duplicate ranges and samples the distinct ranges without giving earlier rules priority. Start with the selector alone. Use a broad, reusable `context` only when the same construct appears in different roles and the lesson requires a specific role. Java accepts only rules without a context.
 
 For the university Java courses, use the cumulative sets in `src/problems/catalog/java/selectors.ts`, such as `generation: generation.variables`. The Java generator also uses the entire selected set to check the prerequisites of replacement edits. Narrowing this set can change both the eligible ranges and the replacements available at each one.
 
 For JavaScript, `{ selector: 'declarationKeyword', context: 'reassignedVariable' }` selects the `let` keyword of a single initialized variable with a later assignment, compound assignment or update directly in the same block. Omitting the context also allows blanks on other single initialized declarations. A repair changes `let` to `const` and can produce the constant assignment TypeError. Grading still compares the final board and turtles, so another valid declaration such as `var` can also pass.
 
-In JavaScript, use `context: 'branchCondition'` for `if` and `else if` conditions, including guards for `break` and `continue`. The `comparisonOperator` rule swaps `===` with `!==`, `<` with `<=`, or `>` with `>=`. The `logicalOperator` rule swaps `&&` with `||`. Parentheses and `!` stay in place.
+JavaScript rules cover the following sites. Only the selectors listed for the exercise contribute candidates.
 
-Use `{ selector: 'comparisonOperator', context: 'loopCondition' }` for a single ordering comparison in a bounded `while` or `for` loop. Repairs preserve the comparison direction and the counter update. Choose inputs that reach the boundary, keep the counter advancing on every path that repeats, and leave room for one extra iteration on the board. Without a context, each rule covers all its supported conditions.
+- `comparisonOperator` swaps `===` with `!==`, `<` with `<=`, or `>` with `>=` in `if` and `else if` conditions. It also edits single ordering comparisons in `while` and `for` conditions, preserving their direction. `logicalOperator` swaps `&&` with `||` in branch conditions. Parentheses and `!` stay in place.
+- `literal` targets the nonnegative decimal integer on the right of a simple loop bound such as `i < 3`. A repair adjusts it by one within the nonnegative safe integer range.
+- `variableReference` covers direct copies in declarations and assignments. It also covers the left identifier in a direct branch comparison such as `if (sum >= 3)`. For comparisons, use visible `let` or `const` bindings initialized with numbers, including enclosing loop counters. Keep those bindings numeric throughout the exercise.
+- `break` and `continue` select the corresponding unlabeled keyword in a counted `for` loop. Include both selectors to swap them in repairs.
+- `updateOperator` blanks the `++` or `--` of a standalone update such as `x--;` in a counted `for` body. It leaves loop counters and header updates intact and supplies no repairs.
+
+Use small, bounded loops. For counted loops, compare the counter with a number and advance it toward that bound only in the `for` header. Never reset or otherwise change the counter in the body. Verify that every path through the loop still terminates when a blank is deleted or a keyword is swapped. Choose inputs that reach the boundary and leave room for one extra iteration on the board. Check each generated variant against the chapter's learning goals and vary the answers across exercises.
 
 The same rules apply to main assignments, practice and challenges for the same source and format. Keep fixed seeds on main items or use the course defaults. New challenges use random seeds.
 

@@ -29,6 +29,7 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   expect(main.map(({ format }) => format)).toEqual(
     formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : 5 }, () => format))
   );
+  const solvedWithEquality: string[] = [];
   for (const entry of main) {
     const { program, selectors, format, id } = entry;
     const attempt = entry.seed ?? seed;
@@ -48,7 +49,13 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
     const repairDeclaration = entry.sourceId === 'javascriptBasics-decrease';
     if (repairDeclaration) expect(exercise.displayProgram.replace('const ', 'let ')).toBe(model);
     await checkEdit(exercise, model, format, lectureId, 'main', repairDeclaration);
+    if (lectureId === 'loops' && format === 'fillInBlank') {
+      const answer = exercise.displayProgram.replace('【1】', '===');
+      const verdict = await gradeFillInBlankCode(nodeRunner, exercise, answer, language);
+      if (verdict.status === 'correct') solvedWithEquality.push(id);
+    }
   }
+  if (lectureId === 'loops') expect(solvedWithEquality.length, solvedWithEquality.join(', ')).toBeLessThanOrEqual(1);
 });
 
 test('the second branch exercise stores a comparison that controls movement', async () => {
@@ -204,7 +211,8 @@ async function checkEdit(
   expect(changes, displayProgram).toHaveLength(1);
   if (lectureId === 'movement') expect(changes[0]).toMatch(/\.(?:前に進む|後に戻る|右を向く|左を向く|【1】)\(\);$/);
   else if (lectureId === 'variables') expect(changes[0]).not.toMatch(/new Turtle|\.\S+\(\)/);
-  else expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(/);
+  else if (lectureId === 'branches') expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(/);
+  else expect(changes[0]).toMatch(/\b(?:if|while|for)\s*\(|^\s*(?:break|continue|\w*【1】);$/);
   if (format === 'fillInBlank') {
     expect(displayProgram.split('【1】')).toHaveLength(2);
     expect(await grade(displayProgram.replace('【1】', ''))).toMatchObject({ status: 'incorrect' });

@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each chapter lists its own source keys in teaching order and chooses its challenge bank independently.
 import { defineLecture, mainItemsFor } from '../../../../courses/manifest';
 import { problems } from './problems';
 
@@ -21,12 +20,12 @@ export const loops = defineLecture({
     regular('nestedLoops'),
     fillInBlank('countDown'),
     fillInBlank('countTurns'),
-    fillInBlank('turnAt'),
+    fillInBlank('turnAt', { seed: 'branch' }),
     fillInBlank('exitAt'),
     fillInBlank('skipTurn'),
     bugFix('repeatCorner'),
     bugFix('countBack'),
-    bugFix('turnAfter'),
+    bugFix('turnAfter', { seed: 'branch' }),
     bugFix('earlyExit'),
     bugFix('skipMove'),
   ],

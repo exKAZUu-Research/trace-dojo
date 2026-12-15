@@ -28,9 +28,7 @@ export type Selector =
 export type ChallengeFormat = 'fillInBlank' | 'bugFix';
 export type GenerationRule =
   | { selector: 'declarationKeyword'; context?: 'reassignedVariable' }
-  | { selector: 'comparisonOperator'; context?: 'branchCondition' | 'loopCondition' }
-  | { selector: 'logicalOperator'; context?: 'branchCondition' }
-  | { selector: Exclude<Selector, 'declarationKeyword' | 'comparisonOperator' | 'logicalOperator'>; context?: never };
+  | { selector: Exclude<Selector, 'declarationKeyword'>; context?: never };
 export type GenerationRules = readonly [GenerationRule, ...GenerationRule[]];
 export interface ChallengeTarget {
   finalBoard: string;

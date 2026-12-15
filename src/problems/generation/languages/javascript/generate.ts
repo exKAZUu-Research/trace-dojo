@@ -8,6 +8,7 @@ import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtl
 import { supportsRule } from '../../rules';
 import type { Candidate, GenerationInput, GenerationRule } from '../../types';
 import { conditionCandidates } from './conditions';
+import { loopCandidates } from './loops';
 
 export function generateJavaScriptExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('javascript', rule))) return;
@@ -31,8 +32,7 @@ function collectCandidates(source: string, rules: readonly GenerationRule[]): Ca
     if (selectors.has('assignmentOperator'))
       candidates.push(...operators(root, 'augmented_assignment_expression', ['+=', '-=', '*=', '/=', '%=']));
     if (selectors.has('variableReference')) candidates.push(...copies(root));
-    if (selectors.has('comparisonOperator') || selectors.has('logicalOperator'))
-      candidates.push(...conditionCandidates(root, rules));
+    candidates.push(...conditionCandidates(root, selectors), ...loopCandidates(root, selectors));
     const declarations = rules.filter((rule) => rule.selector === 'declarationKeyword');
     if (declarations.length > 0) {
       const reassignedOnly = declarations.every((rule) => rule.context === 'reassignedVariable');

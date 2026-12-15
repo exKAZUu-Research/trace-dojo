@@ -1,8 +1,13 @@
-const bounds = [{ selector: 'comparisonOperator', context: 'loopCondition' }] as const;
-const guards = [{ selector: 'comparisonOperator', context: 'branchCondition' }] as const;
+const comparisons = [{ selector: 'comparisonOperator' }] as const;
+const bounds = [{ selector: 'literal' }] as const;
+const breaks = [{ selector: 'break' }] as const;
+const continues = [{ selector: 'continue' }] as const;
+const jumps = [...breaks, ...continues] as const;
+const references = [{ selector: 'variableReference' }] as const;
 
-const boundsChallenge = { fillInBlank: bounds, bugFix: bounds };
-const guardsChallenge = { fillInBlank: guards, bugFix: guards };
+const comparisonChallenge = { fillInBlank: comparisons, bugFix: comparisons };
+const boundChallenge = { fillInBlank: bounds, bugFix: bounds };
+const referenceChallenge = { fillInBlank: references, bugFix: references };
 
 export const problems = {
   countWhile: {
@@ -63,18 +68,16 @@ for (let i = 0; i < 2; i++) {
 }`,
   },
   countDown: {
-    generation: { fillInBlank: bounds },
-    title: '繰り返しの条件を調べよう',
-    program: `const 亀 = new Turtle(1, 1);
-let remaining = 3;
-while (remaining > 0) {
-  亀.前に進む();
-  remaining--;
+    generation: { fillInBlank: [{ selector: 'updateOperator' }] },
+    title: '繰り返しと値の変化',
+    program: `let x = 3;
+for (let i = 0; i < 2; i++) {
+  x--;
 }
-亀.右を向く();`,
+const 亀 = new Turtle(x, 1);`,
   },
   countTurns: {
-    generation: { fillInBlank: bounds },
+    generation: { fillInBlank: comparisons },
     title: '反復回数を考えよう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 1; i <= 3; i++) {
@@ -83,7 +86,7 @@ for (let i = 1; i <= 3; i++) {
 亀.前に進む();`,
   },
   turnAt: {
-    generation: { fillInBlank: guards },
+    generation: { fillInBlank: comparisons },
     title: '繰り返しの中で判断しよう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 1; i <= 3; i++) {
@@ -94,7 +97,7 @@ for (let i = 1; i <= 3; i++) {
 }`,
   },
   exitAt: {
-    generation: { fillInBlank: guards },
+    generation: { fillInBlank: breaks },
     title: '反復の流れをたどろう（1）',
     program: `const 亀 = new Turtle(2, 2);
 for (let i = 1; i <= 4; i++) {
@@ -106,7 +109,7 @@ for (let i = 1; i <= 4; i++) {
 }`,
   },
   skipTurn: {
-    generation: { fillInBlank: guards },
+    generation: { fillInBlank: continues },
     title: '反復の流れをたどろう（2）',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 0; i < 4; i++) {
@@ -129,7 +132,7 @@ while (i < 2) {
 }`,
   },
   countBack: {
-    generation: { bugFix: bounds },
+    generation: { bugFix: comparisons },
     title: '反復回数を考えよう',
     program: `const 亀 = new Turtle(2, 4);
 for (let i = 3; i >= 1; i--) {
@@ -137,7 +140,7 @@ for (let i = 3; i >= 1; i--) {
 }`,
   },
   turnAfter: {
-    generation: { bugFix: guards },
+    generation: { bugFix: comparisons },
     title: '繰り返しの中で判断しよう',
     program: `const 亀 = new Turtle(2, 2);
 for (let i = 0; i < 3; i++) {
@@ -148,11 +151,11 @@ for (let i = 0; i < 3; i++) {
 }`,
   },
   earlyExit: {
-    generation: { bugFix: guards },
+    generation: { bugFix: jumps },
     title: '反復の流れをたどろう（1）',
     program: `const 亀 = new Turtle();
 for (let i = 0; i < 5; i++) {
-  if (i > 2) {
+  if (i === 3) {
     break;
   }
   亀.前に進む();
@@ -160,7 +163,7 @@ for (let i = 0; i < 5; i++) {
 亀.右を向く();`,
   },
   skipMove: {
-    generation: { bugFix: guards },
+    generation: { bugFix: jumps },
     title: '反復の流れをたどろう（2）',
     program: `const 亀 = new Turtle(2, 2);
 for (let i = 1; i <= 3; i++) {
@@ -172,7 +175,7 @@ for (let i = 1; i <= 3; i++) {
 }`,
   },
   whileBack: {
-    generation: boundsChallenge,
+    generation: boundChallenge,
     title: '条件と回数を確かめよう',
     program: `const 亀 = new Turtle(2, 5);
 let i = 1;
@@ -182,7 +185,7 @@ while (i <= 3) {
 }`,
   },
   repeatTurn: {
-    generation: boundsChallenge,
+    generation: comparisonChallenge,
     title: '同じ動作を繰り返そう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 0; i < 2; i++) {
@@ -191,7 +194,7 @@ for (let i = 0; i < 2; i++) {
 亀.前に進む();`,
   },
   repeatStep: {
-    generation: boundsChallenge,
+    generation: boundChallenge,
     title: 'カウンタの変化を追おう',
     program: `const 亀 = new Turtle(1, 1);
 for (let i = 3; i > 1; i--) {
@@ -199,7 +202,7 @@ for (let i = 3; i > 1; i--) {
 }`,
   },
   turnOnEven: {
-    generation: guardsChallenge,
+    generation: { fillInBlank: [{ selector: 'arithmeticOperator' }], bugFix: comparisons },
     title: '反復中の値を調べよう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 1; i <= 4; i++) {
@@ -210,7 +213,7 @@ for (let i = 1; i <= 4; i++) {
 }`,
   },
   countedExit: {
-    generation: guardsChallenge,
+    generation: { fillInBlank: breaks, bugFix: jumps },
     title: '終了までの流れを追おう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 4; i > 0; i--) {
@@ -222,7 +225,7 @@ for (let i = 4; i > 0; i--) {
 }`,
   },
   alternateSkip: {
-    generation: guardsChallenge,
+    generation: { fillInBlank: continues, bugFix: jumps },
     title: '処理の順序を考えよう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 0; i < 4; i++) {
@@ -234,7 +237,7 @@ for (let i = 0; i < 4; i++) {
 }`,
   },
   whileTurn: {
-    generation: guardsChallenge,
+    generation: comparisonChallenge,
     title: 'カウンタと向きを追おう',
     program: `const 亀 = new Turtle(2, 2);
 let remaining = 3;
@@ -247,7 +250,7 @@ while (remaining > 0) {
 }`,
   },
   nestedTurns: {
-    generation: boundsChallenge,
+    generation: comparisonChallenge,
     title: '内側と外側の反復を追おう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 1; i <= 2; i++) {
@@ -258,7 +261,7 @@ for (let i = 1; i <= 2; i++) {
 亀.前に進む();`,
   },
   linkedCounter: {
-    generation: guardsChallenge,
+    generation: referenceChallenge,
     title: '二つの値の変化を追おう',
     program: `const 亀 = new Turtle(3, 3);
 let sum = 0;
@@ -271,16 +274,16 @@ for (let i = 1; i <= 3; i++) {
 }`,
   },
   nestedSteps: {
-    generation: guardsChallenge,
+    generation: referenceChallenge,
     title: '二重ループと条件を組み合わせよう',
     program: `const 亀 = new Turtle(2, 2);
 for (let i = 0; i < 2; i++) {
   for (let j = 0; j < 2; j++) {
-    if (i >= j) {
+    if (j === 0) {
       亀.前に進む();
     }
   }
   亀.右を向く();
 }`,
   },
-};
+} as const;

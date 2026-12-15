@@ -2,12 +2,10 @@ import { assert, expect, test } from 'vitest';
 
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateMainExercise } from '../../src/problems/generation/instantiate';
-import type { GenerationRule } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
-const branch = { selector: 'comparisonOperator', context: 'branchCondition' } as const;
-const logical = { selector: 'logicalOperator', context: 'branchCondition' } as const;
-const loop = { selector: 'comparisonOperator', context: 'loopCondition' } as const;
+const comparison = { selector: 'comparisonOperator' } as const;
+const logical = { selector: 'logicalOperator' } as const;
 const ascending = `const 亀 = new Turtle();
 for (let i = 0; i < 3; i++) {
   if (i === 1) continue;
@@ -19,29 +17,30 @@ if (false) 亀.左を向く();
 else if (!((x < 2) && true)) 亀.右を向く();`;
 
 test.each([
-  { name: 'for bound', source: ascending, rule: loop, operator: '<', replacement: '<=' },
-  { name: 'continue guard', source: ascending, rule: branch, operator: '===', replacement: '!==' },
-  { name: 'nested comparison in else if', source: alternative, rule: branch, operator: '<', replacement: '<=' },
+  { name: 'for bound', source: ascending, rule: comparison, operator: '<', replacement: '<=' },
+  { name: 'continue guard', seed: 'guard', source: ascending, rule: comparison, operator: '===', replacement: '!==' },
+  { name: 'nested comparison in else if', source: alternative, rule: comparison, operator: '<', replacement: '<=' },
   { name: 'logical expression under negation', source: alternative, rule: logical, operator: '&&', replacement: '||' },
   {
     name: 'descending while bound',
     source: 'const 亀 = new Turtle(); let i = 3; while (i >= 1) { 亀.前に進む(); i--; }',
-    rule: loop,
+    rule: comparison,
     operator: '>=',
     replacement: '>',
   },
   {
     name: 'break guard',
+    seed: 'guard',
     source: 'const 亀 = new Turtle(); let i = 0; while (i < 4) { i++; if (i > 2) break; 亀.前に進む(); }',
-    rule: branch,
+    rule: comparison,
     operator: '>',
     replacement: '>=',
   },
-])('only edits the $name and preserves a playable repair', async ({ source, rule, operator, replacement }) => {
+])('only edits the $name and preserves a playable repair', async ({ source, rule, operator, replacement, seed }) => {
   const input = {
     kind: 'main',
     language: 'javascript',
-    seed: 'conditions',
+    seed: seed ?? 'conditions',
     programTemplate: source,
     selectors: [rule],
   } as const;
@@ -72,13 +71,13 @@ for (let i = 2 < 3 ? 0 : 1; i !== 2; i += i < 2 ? 1 : 0) 亀.前に進む();`;
       language: 'javascript',
       format: 'fillInBlank',
       programTemplate,
-      selectors: [loop, branch, logical],
+      selectors: [comparison, logical],
       seed: 'excluded',
     })
   ).toBeUndefined();
 });
 
-test('Java rejects JavaScript condition contexts without losing its own comparison exercises', async () => {
+test('Java rejects JavaScript declaration rules without losing its own comparison exercises', async () => {
   const request = {
     kind: 'main',
     language: 'java',
@@ -87,8 +86,11 @@ test('Java rejects JavaScript condition contexts without losing its own comparis
     programTemplate:
       'class Main { public static void main(String[] args) { Turtle t = new Turtle(); if (1 < 2) t.forward(); } }',
   } as const;
-  const comparison: GenerationRule = { selector: 'comparisonOperator' };
   expect(await instantiateMainExercise({ ...request, selectors: [comparison] })).toBeDefined();
-  for (const rule of [branch, logical, loop])
-    expect(await instantiateMainExercise({ ...request, selectors: [comparison, rule] })).toBeUndefined();
+  expect(
+    await instantiateMainExercise({
+      ...request,
+      selectors: [comparison, { selector: 'declarationKeyword', context: 'reassignedVariable' }],
+    })
+  ).toBeUndefined();
 });
