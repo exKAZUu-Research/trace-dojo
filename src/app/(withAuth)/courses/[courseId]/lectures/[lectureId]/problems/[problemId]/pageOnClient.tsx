@@ -19,7 +19,7 @@ import type { ChallengeTarget } from '@/problems/generation/types';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import { useInstantiatedProblem } from '@/problems/useInstantiatedProblem';
 import { isTraceProblemType } from '@/types';
-import { isProblemSessionExpired } from '@/utils/problemSessionError';
+import { isProblemSessionStale } from '@/utils/problemSessionError';
 
 import type { ProblemSession } from '../../../../../../../../../db/schema';
 import { FillInBlankBody } from './FillInBlankBody';
@@ -121,8 +121,8 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
   const [problemSession, setProblemSession] = useImmer(props.initialProblemSession);
 
   const lastActionTimeRef = useRef(0);
-  const { isSessionExpired, onSessionError, isCurrentSession } = useSessionExpiry();
-  useMonitorUserActivity(props, lastActionTimeRef, onSessionError, isSessionExpired, problem !== undefined);
+  const { isSessionStale, onSessionError, isCurrentSession } = useSessionStaleness();
+  useMonitorUserActivity(props, lastActionTimeRef, onSessionError, isSessionStale, problem !== undefined);
 
   const updateProblemSessionMutation = backendTrpcReact.updateProblemSession.useMutation({ onError: onSessionError });
   const createProblemSubmissionMutation = backendTrpcReact.createProblemSubmission.useMutation({
@@ -191,17 +191,17 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
         });
         setProblemSession(newProblemSession);
       } catch (error) {
-        if (!isProblemSessionExpired(error)) throw error;
+        if (!isProblemSessionStale(error)) throw error;
       }
     },
     [problemSession.id, setProblemSession, updateProblemSessionMutation]
   );
 
-  if (isSessionExpired) {
+  if (isSessionStale) {
     return (
       <ReloadNotice
         message="ページを再読み込みして、現在の学習期間の問題を開いてください。"
-        title="学習セッションの有効期限が切れました"
+        title="この学習セッションは終了しました"
       />
     );
   }
@@ -286,8 +286,8 @@ const StepModeActions: React.FC<{
   );
 };
 
-function useSessionExpiry(): {
-  isSessionExpired: boolean;
+function useSessionStaleness(): {
+  isSessionStale: boolean;
   onSessionError: (error: unknown) => void;
   isCurrentSession: React.RefObject<boolean>;
 } {
@@ -298,18 +298,18 @@ function useSessionExpiry(): {
       isCurrentSession.current = false;
     };
   }, []);
-  const [isSessionExpired, setIsSessionExpired] = useState(false);
+  const [isSessionStale, setIsSessionStale] = useState(false);
   const onSessionError = (error: unknown): void => {
-    if (isCurrentSession.current && isProblemSessionExpired(error)) setIsSessionExpired(true);
+    if (isCurrentSession.current && isProblemSessionStale(error)) setIsSessionStale(true);
   };
-  return { isSessionExpired, onSessionError, isCurrentSession };
+  return { isSessionStale, onSessionError, isCurrentSession };
 }
 
 function useMonitorUserActivity(
   props: Props,
   lastActionTimeRef: React.RefObject<number>,
   onSessionError: (error: unknown) => void,
-  isSessionExpired: boolean,
+  isSessionStale: boolean,
   isProblemShown: boolean
 ): void {
   // The time a learner spends on a problem starts when it is shown, not while the browser prepares it.
@@ -318,7 +318,7 @@ function useMonitorUserActivity(
   }, [isProblemShown, lastActionTimeRef]);
   const updateProblemSessionMutation = backendTrpcReact.updateProblemSession.useMutation({ onError: onSessionError });
   useIdleTimer({
-    disabled: isSessionExpired || !isProblemShown,
+    disabled: isSessionStale || !isProblemShown,
     onAction() {
       updateProblemSessionMutation.mutate({
         id: props.initialProblemSession.id,

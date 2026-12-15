@@ -56,7 +56,18 @@ vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
     countIncorrectSubmissions: { useQuery: () => ({ refetch: vi.fn() }) },
     admitGeneratedProblem: { useMutation: () => ({ mutateAsync: infrastructure.admit }) },
     createProblemSubmission: { useMutation: () => ({ mutateAsync: vi.fn() }) },
-    createFillInBlankSubmission: { useMutation: () => ({ mutateAsync: infrastructure.save }) },
+    createFillInBlankSubmission: {
+      useMutation: ({ onError }: { onError: (error: unknown) => void }) => ({
+        mutateAsync: async (input: unknown) => {
+          try {
+            return await infrastructure.save(input);
+          } catch (error) {
+            onError(error);
+            throw error;
+          }
+        },
+      }),
+    },
     updateProblemSession: {
       useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn().mockResolvedValue({ elapsedMilliseconds: 10 }) }),
     },
@@ -206,6 +217,14 @@ test('a resumed repair restores submitted code and grades against the admitted t
     expect.objectContaining({ sessionId: 52, problemId: entry.id, problemFormat: 'bugFix', isCorrect: true })
   );
   expect(generateMainInBrowser).not.toHaveBeenCalled();
+});
+
+test('a repair completed in another tab prompts a reload', async () => {
+  renderRepair(incorrectRepair);
+  await screen.findByRole('textbox', { name: 'Javaコード' });
+  infrastructure.save.mockRejectedValueOnce({ data: { code: 'CONFLICT' } });
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('button', { name: 'ページを再読み込み' })).toBeVisible();
 });
 
 test('a submitted repair does not mask a newer submission from another device', async () => {
