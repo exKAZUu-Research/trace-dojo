@@ -38,7 +38,7 @@ export function referenceCandidates(root: Node, selectors: ReadonlySet<Selector>
   return candidates;
 }
 
-function topLevelConstants(root: Node): Map<string, Node> {
+export function topLevelConstants(root: Node): Map<string, Node> {
   const constants = new Map<string, Node>();
   for (const variable of root.descendantsOfType('variable_declarator')) {
     const declaration = variable.parent;

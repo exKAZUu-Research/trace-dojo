@@ -52,8 +52,8 @@ function initializedNames(declaration: Node): string[] {
   return names;
 }
 
-function argumentPair(call: Node, pairs: ReadonlySet<string>): Candidate[] {
-  const callee = call.childForFieldName('function');
+export function argumentPair(call: Node, pairs: ReadonlySet<string>): Candidate[] {
+  const callee = call.childForFieldName(call.type === 'new_expression' ? 'constructor' : 'function');
   const args = call.childForFieldName('arguments')?.namedChildren;
   if (callee?.type !== 'identifier' || !pairs.has(callee.text) || args?.length !== 2) return [];
   const [first, second] = args;

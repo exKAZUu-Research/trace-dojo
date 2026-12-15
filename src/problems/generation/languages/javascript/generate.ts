@@ -8,8 +8,10 @@ import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtl
 import { supportsRule } from '../../rules';
 import type { Candidate, GenerationInput, GenerationRule } from '../../types';
 import { arrayCandidates } from './arrays';
+import { classCandidates } from './classes';
 import { conditionCandidates } from './conditions';
 import { functionCandidates } from './functions';
+import { higherOrderCandidates } from './higherOrder';
 import { loopCandidates } from './loops';
 import { referenceCandidates } from './references';
 
@@ -29,7 +31,9 @@ function collectCandidates(source: string, rules: readonly GenerationRule[], bla
   const selectors = new Set(rules.map((rule) => rule.selector));
   return withJavaScriptSyntaxTree(source, (root) => {
     const candidates = [
+      ...classCandidates(root, selectors, blank),
       ...functionCandidates(root, selectors, blank),
+      ...higherOrderCandidates(root, selectors),
       ...arrayCandidates(root, selectors),
       ...referenceCandidates(root, selectors),
     ];

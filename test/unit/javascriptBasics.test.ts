@@ -25,6 +25,10 @@ const chapters = [
   'arrays',
   'collections',
   'objects',
+  'higherOrderFunctions',
+  'closures',
+  'classes',
+  'inheritance',
 ];
 const formats = ['regular', 'fillInBlank', 'bugFix'] as const;
 const seed = 'catalog-coverage';
@@ -38,7 +42,7 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   const editCount = lectureId === 'variables' ? 6 : 5;
   const regularCount = ['functions', 'arrays'].includes(lectureId)
     ? 7
-    : ['loops', 'collections'].includes(lectureId)
+    : ['loops', 'collections', 'higherOrderFunctions'].includes(lectureId)
       ? 6
       : editCount;
   expect(main.map(({ format }) => format)).toEqual(
@@ -243,6 +247,53 @@ test('the function updates the caller’s point unless it receives a copy', asyn
   expect(copied.finalTurtles).not.toEqual(shared.finalTurtles);
 });
 
+test('applying a callback twice passes the first result into the second call', async () => {
+  const program = chapterProgram('higherOrderFunctions', 2);
+  const original = await trace(program);
+  const changed = await trace(program.replace('value + 1', 'value + 2'));
+  expect(changed.uncaughtException).toBeUndefined();
+  const calls = original.traceItems.filter((step) => step.callLines.length === 2);
+  expect(calls).toHaveLength(2);
+  expect(calls[0]!.vars.result).toEqual(expect.any(Number));
+  expect(calls[1]!.vars.value).toBe(calls[0]!.vars.result);
+  expect(original.finalTurtles).not.toEqual(changed.finalTurtles);
+});
+
+test('map transforms values while filter keeps the matching inputs', async () => {
+  const mapped = await trace(chapterProgram('higherOrderFunctions', 4));
+  const filtered = await trace(chapterProgram('higherOrderFunctions', 5));
+  expect(mapped.finalVars.values).toEqual([1, 2]);
+  expect(mapped.finalVars.doubled).toEqual([2, 4]);
+  expect(mapped.finalTurtles).toMatchObject([{ x: 2, y: 4 }]);
+  expect(filtered.finalVars.values).toEqual([1, 3, 4]);
+  expect(filtered.finalVars.selected).toEqual([3, 4]);
+  expect(filtered.finalTurtles).toMatchObject([{ x: 3, y: 2 }]);
+});
+
+test('reduce starts with the supplied value and exposes each running total', async () => {
+  const program = chapterProgram('higherOrderFunctions', 6);
+  const original = await trace(program);
+  const changed = await trace(program.replace('}, 2);', '}, 1);'));
+  expect(changed.uncaughtException).toBeUndefined();
+  const totals = original.traceItems.filter((step) => step.callLines.length > 0).map((step) => step.vars.total);
+  expect(totals).toEqual([2, 3]);
+  expect(original.finalTurtles).not.toEqual(changed.finalTurtles);
+});
+
+test('a returned counter retains its state while separately created counters advance independently', async () => {
+  const repeated = await trace(chapterProgram('closures', 4));
+  const program = chapterProgram('closures', 5);
+  const independent = await trace(program);
+  const changed = await trace(program.replace('makeCounter(3)', 'makeCounter(4)'));
+  expect(changed.uncaughtException).toBeUndefined();
+  expect(repeated.traceItems.filter(({ vars }) => vars.count !== undefined).map(({ vars }) => vars.count)).toEqual([
+    1, 2, 3,
+  ]);
+  expect(repeated.finalTurtles).toMatchObject([{ x: 2, y: 3 }]);
+  expect(independent.finalTurtles).toMatchObject([{ x: 2, y: 4 }]);
+  expect(changed.finalTurtles).toMatchObject([{ x: 2, y: 5 }]);
+});
+
 test('a compound assignment can turn a let declaration into a repair', async () => {
   const programTemplate = 'let x = 4; x -= 1; const 亀 = new Turtle(x, 1);';
   const exercise = await instantiateMainExercise({
@@ -373,7 +424,7 @@ async function checkTrace(
   expect(steps.length, program).toBeGreaterThan(1);
   const lines = new Set(steps.map(({ line }) => line));
   if (lectureId === 'loops') expect(lines.size, program).toBeLessThan(steps.length);
-  else if (lectureId === 'functions')
+  else if (['functions', 'higherOrderFunctions', 'closures'].includes(lectureId))
     expect(
       steps.some((step) => step.callLines.length > 0),
       program
@@ -383,7 +434,7 @@ async function checkTrace(
       steps.some((step) => Object.values(step.referenceVars).some((node) => node.kind === 'array')),
       program
     ).toBe(true);
-  } else if (lectureId === 'collections' || lectureId === 'objects') {
+  } else if (['collections', 'objects', 'classes', 'inheritance'].includes(lectureId)) {
     expect(
       steps.some((step) => Object.keys(step.referenceVars).some((name) => !name.startsWith('亀'))),
       program
