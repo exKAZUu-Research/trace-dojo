@@ -130,6 +130,7 @@ function resolveMain(
 ): MainEntry {
   const { sourceId, title, program } = source;
   const id = item.id ?? `${sourceId}-${item.format}`;
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error(`Invalid public exercise ID: ${id}`);
   return {
     id,
     sourceId,

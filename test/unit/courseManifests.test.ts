@@ -74,6 +74,10 @@ test('only a regular item can publish its own source ID', async () => {
 });
 
 test('registration rejects ambiguous course, lecture, source and main identities', async () => {
+  await expect(
+    loadCourse({ ...course, lectures: [{ ...lines, main: [bugFix('first-step', { id: 'reviewRepair#1' })] }] })
+  ).rejects.toThrow('reviewRepair#1');
+  await expect(loadCourse({ ...course, problemIdPrefix: 'section/' })).rejects.toThrow('section/first-step-regular');
   const other = { ...lines, problems: { another: problems['first-step'] }, main: [], challenge: {} };
   await expect(loadCourse(course, { ...course, lectures: [] })).rejects.toThrow('fixture');
   await expect(loadCourse({ ...course, lectures: [lines, other] })).rejects.toThrow('lines');
