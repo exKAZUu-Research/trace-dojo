@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each language owns its opening Turtle exercises so their programs and seeded edit sites can evolve independently.
 const calls = [{ selector: 'call' }] as const;
 
 const challengeGeneration = { fillInBlank: calls, bugFix: calls };
@@ -22,7 +23,7 @@ export const problems = {
   },
   zigzag: {
     title: '向きを変えよう（2）',
-    program: `Turtle 亀 = new Turtle();
+    program: `Turtle 亀 = new Turtle(1, 1);
 亀.前に進む();
 亀.右を向く();
 亀.前に進む();

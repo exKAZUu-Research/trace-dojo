@@ -16,6 +16,17 @@ import { nodeRunner } from '../helpers/nodeProblems';
 const course = 'csharpBasics';
 const chapters = {
   movement: 5,
+  variables: 6,
+  dataTypes: 5,
+  branches: 5,
+  loops: 6,
+  functions: 6,
+  arrays: 8,
+  collections: 6,
+  objects: 6,
+  classes: 5,
+  inheritance: 5,
+  delegates: 5,
 };
 const edits = ['fillInBlank', 'bugFix'] as const;
 
@@ -90,6 +101,24 @@ test.each(Object.keys(chapters))(
   60_000
 );
 
+test('struct copies diverge while class aliases expose the same changed fields', async () => {
+  const lecture = getLecture(course, 'objects');
+  assert.isDefined(lecture);
+  for (const index of [2, 3]) {
+    const entry = getMainEntry(course, 'objects', lecture.main[index]!)!;
+    const model = await instantiateTemplate(nodeRunner, entry.program, entry.seed!, getCourseLanguage(course));
+    const { original, copy } = model.traceItems.at(-1)!.referenceVars;
+    assert.isDefined(original);
+    assert.isDefined(copy);
+    if (index === 2) expect(copy).not.toEqual(original);
+    else expect(copy).toEqual(original);
+    const swapped = entry.program.replace(index === 2 ? 'struct ' : 'class ', index === 2 ? 'class ' : 'struct ');
+    const changed = await instantiateTemplate(nodeRunner, swapped, entry.seed!, getCourseLanguage(course));
+    expect(changed.uncaughtException).toBeUndefined();
+    expect(changed.finalTurtles).not.toEqual(model.finalTurtles);
+  }
+});
+
 async function checkTrace(program: string, seed: string, challenge: boolean): Promise<string> {
   const model = await instantiateTemplate(nodeRunner, program, seed, getCourseLanguage(course));
   expect(model.uncaughtException, program).toBeUndefined();
@@ -130,3 +159,23 @@ async function checkEdit(
     });
   }
 }
+
+test.each([
+  ['classes', 4, 'new Gauge(2)', 'new Gauge(4)', 2, 4],
+  ['inheritance', 5, 'new DoubleStep()', 'new SingleStep()', 4, 2],
+  ['delegates', 2, 'move = Double;', 'move = Single;', 4, 2],
+] as const)(
+  'C# %s exercise %i changes the drawing when the learner replaces %s',
+  async (chapter, ordinal, from, to, x, next) => {
+    const lecture = getLecture(course, chapter);
+    assert.isDefined(lecture);
+    const entry = getMainEntry(course, chapter, lecture.main[ordinal - 1]!)!;
+    const trace = (program: string): ReturnType<typeof instantiateTemplate> =>
+      instantiateTemplate(nodeRunner, program, entry.seed!, getCourseLanguage(course));
+    const model = await trace(entry.program);
+    const changed = await trace(entry.program.replace(from, to));
+    expect(changed.uncaughtException).toBeUndefined();
+    expect(model.finalTurtles).toMatchObject([{ x }]);
+    expect(changed.finalTurtles).toMatchObject([{ x: next }]);
+  }
+);
