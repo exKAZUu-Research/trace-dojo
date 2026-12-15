@@ -23,6 +23,7 @@ import { procedure } from '../trpc';
 type ProblemFormat = JavaChallengeFormat | 'regular';
 type LearningMode = 'challenge' | 'practice';
 const learningModeSchema = z.enum(['challenge', 'practice']).default('challenge');
+const challengeModeSchema = z.literal('challenge').default('challenge');
 const locationSchema = z.object({ courseId: z.string(), lectureId: z.string() });
 /**
  * Set by a page that traces the returned template itself. Optional only to tell a page opened before the browser
@@ -45,7 +46,7 @@ const startSchema = z.union([
     .strict(),
   locationSchema.extend({
     problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-    learningMode: learningModeSchema,
+    learningMode: challengeModeSchema,
     generatesInBrowser: generatesInBrowserSchema,
     confirmation: confirmationSchema.optional(),
   }),
@@ -62,14 +63,14 @@ const nextSchema = z.union([
   locationSchema.extend({
     sessionId: z.number().int().positive(),
     problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-    learningMode: learningModeSchema,
+    learningMode: challengeModeSchema,
     generatesInBrowser: generatesInBrowserSchema,
     confirmation: confirmationSchema.optional(),
   }),
 ]);
 const submissionSchema = locationSchema.extend({
   problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-  learningMode: learningModeSchema,
+  learningMode: challengeModeSchema,
   sessionId: z.number().int().positive(),
   code: z.string().min(1).max(MAX_JAVA_PROGRAM_LENGTH),
   // Optional only to tell a page opened before the browser graded to reload: see `assertSentByCurrentPage`.
@@ -95,7 +96,22 @@ const regularSubmissionSchema = locationSchema
 const switchSchema = locationSchema
   .extend({ sessionId: z.number().int().positive(), learningMode: learningModeSchema })
   .strict();
-const endSchema = switchSchema.extend({ problemFormat: z.enum(['regular', 'fillInBlank', 'bugFix']) });
+const endSchema = z.union([
+  locationSchema
+    .extend({
+      sessionId: z.number().int().positive(),
+      problemFormat: z.literal('regular'),
+      learningMode: learningModeSchema,
+    })
+    .strict(),
+  locationSchema
+    .extend({
+      sessionId: z.number().int().positive(),
+      problemFormat: z.enum(['fillInBlank', 'bugFix']),
+      learningMode: challengeModeSchema,
+    })
+    .strict(),
+]);
 // Outstanding generation offers expire when this server restarts. Persisted sessions need no ticket.
 const ticketKey = randomBytes(32);
 const queues = new Map<string, Promise<unknown>>();
@@ -106,7 +122,7 @@ export const exerciseProcedures = {
     .use(authorize)
     .input(startSchema)
     .mutation(async ({ ctx, input }) => {
-      checkAccess(input);
+      checkedLecture(input.courseId, input.lectureId);
       const format = input.problemFormat ?? 'fillInBlank';
       assertSentByCurrentPage(input.problemFormat === 'regular' ? input.tracesInBrowser : input.generatesInBrowser);
       const userId = ctx.session.superTokensUserId;
@@ -186,7 +202,7 @@ export const exerciseProcedures = {
       const userId = ctx.session.superTokensUserId;
       const format = input.problemFormat ?? 'fillInBlank';
       assertNotEnded(
-        ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, input.learningMode, receivedAt),
+        ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, 'challenge', receivedAt),
         receivedAt
       );
       // A request repeated while its first copy is being saved must not store the submission twice.
@@ -276,23 +292,6 @@ const serialize = async <T>(key: string, action: () => T | Promise<T>): Promise<
     if (queues.get(key) === queued) queues.delete(key);
   }
 };
-const checkAccess = (input: {
-  courseId: string;
-  lectureId: string;
-  learningMode: LearningMode;
-  problemFormat?: ProblemFormat;
-}): void => {
-  const { courseId, lectureId, learningMode, problemFormat } = input;
-  const lecture = checkedLecture(courseId, lectureId);
-  if (
-    learningMode === 'practice' &&
-    problemFormat !== 'regular' &&
-    lecture.practice.regular.length > 0 &&
-    lecture.practice.fillInBlank.length === 0 &&
-    lecture.practice.bugFix.length === 0
-  )
-    throw new TRPCError({ code: 'BAD_REQUEST' });
-};
 const checkedLecture = (courseId: string, lectureId: string): NonNullable<ReturnType<typeof getLecture>> => {
   const lecture = getLecture(courseId, lectureId);
   if (!lecture) throw new TRPCError({ code: 'NOT_FOUND' });
@@ -327,16 +326,11 @@ const ownedSession = (
     session.lectureId !== lectureId ||
     session.learningMode !== mode ||
     session.problemFormat !== format
-  ) {
-    checkAccess({ courseId, lectureId, learningMode: mode, problemFormat: format });
-    throw new TRPCError({ code: 'UNAUTHORIZED' });
-  }
-  // CONFLICT makes an open page reload, and Start then replaces the session with a current problem.
-  if (
-    (mode === 'practice' || coursesById.get(courseId)?.challengeAccess === 'currentList') &&
-    !getExerciseCandidates(courseId, lectureId, mode, format).includes(session.problemId)
   )
-    throw new TRPCError({ code: 'CONFLICT', message: 'Session problem is outside its configured bank' });
+    throw new TRPCError({ code: 'UNAUTHORIZED' });
+  // CONFLICT makes an open page reload, and Start then replaces the session with a current problem.
+  if (mode === 'practice' && !getExerciseCandidates(courseId, lectureId, mode, format).includes(session.problemId))
+    throw new TRPCError({ code: 'CONFLICT', message: 'Session problem is outside its practice bank' });
   if (format === 'regular') {
     validateRegularState(session);
     // Fails closed when the stored problem does not belong to the session's mode, e.g. a practice ID in a challenge.
@@ -350,13 +344,12 @@ const resumableProblem = (
   format: ProblemFormat,
   mode: LearningMode
 ): ((row: ExerciseSession) => boolean) => {
-  const course = coursesById.get(courseId);
-  if (mode === 'challenge' && course?.challengeAccess === 'savedProgramOrSnapshot') {
-    if (format !== 'regular') return (row) => row.generatedProblem !== null;
-    if (course.regularChallengeResume === 'availableProgram') return () => true;
-  }
+  if (format !== 'regular') return (row) => row.generatedProblem !== null;
+  // Regular exercise banks resume only their current problems, except for the checking course.
+  if (coursesById.get(courseId)?.regularChallengeResume === 'availableProgram' && mode === 'challenge')
+    return () => true;
   const candidates = new Set(getExerciseCandidates(courseId, lectureId, mode, format));
-  return (row) => candidates.has(row.problemId) && (format === 'regular' || row.generatedProblem !== null);
+  return (row) => candidates.has(row.problemId);
 };
 interface SessionScope {
   userId: string;
@@ -367,17 +360,7 @@ interface SessionScope {
 }
 type ChallengeScope = SessionScope & { mode: LearningMode; format: ProblemFormat };
 type DisplayResult = ExerciseDisplay | RegularExerciseDisplay | GenerationOffer | { status: 'noProblems' };
-export function hasResumableChallenge(
-  userId: string,
-  courseId: string,
-  lectureId: string,
-  format: ProblemFormat
-): boolean {
-  const { selected } = exerciseHistory({ userId, courseId, lectureId, format, mode: 'challenge' });
-  return Boolean(selected);
-}
-
-function exerciseHistory(scope: ChallengeScope): { selected?: ExerciseSession; previous?: ExerciseSession } {
+const startOrResume = (scope: ChallengeScope, confirmation?: Confirmation): DisplayResult => {
   const { courseId, lectureId, format, mode } = scope;
   const start = periodStart();
   const rows = db
@@ -390,12 +373,7 @@ function exerciseHistory(scope: ChallengeScope): { selected?: ExerciseSession; p
   const resumable = endedIndex === -1 ? rows : rows.slice(0, endedIndex);
   const eligible = resumable.filter(resumableProblem(courseId, lectureId, format, mode));
   const selected = eligible.find((row) => row.completedAt === null) ?? eligible[0];
-  return { selected, previous: rows[0] };
-}
-
-const startOrResume = (scope: ChallengeScope, confirmation?: Confirmation): DisplayResult => {
-  const { selected, previous } = exerciseHistory(scope);
-  return selected ? toDisplay(selected, scope.format) : createFromCandidates(scope, previous, confirmation);
+  return selected ? toDisplay(selected, format) : createFromCandidates(scope, rows[0], confirmation);
 };
 const createFromCandidates = (
   scope: ChallengeScope,

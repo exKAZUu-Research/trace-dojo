@@ -39,10 +39,8 @@ import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/schema';
 import { ChallengeModeButton } from './ChallengeModeButton';
-import { availableFormats } from './exerciseFormats';
 
 interface Props {
-  challengeFormats?: ReturnType<typeof availableFormats>;
   learningPeriodStart?: string;
   lectureIndex: number;
   problemSessions: (Pick<ProblemSession, 'problemId' | 'completedAt'> & {
@@ -58,8 +56,6 @@ export const Lecture: React.FC<Props> = (props) => {
   );
 
   const lectureProblemIds = courseIdToLectureIndexToProblemIds[params.courseId][props.lectureIndex];
-  const practiceFormats = availableFormats(params.courseId, params.lectureId, 'practice');
-  const challengeFormats = props.challengeFormats ?? availableFormats(params.courseId, params.lectureId, 'challenge');
   const completedProblemCount = lectureProblemIds.filter((problemId) => completedProblemIdSet.has(problemId)).length;
   const isLessonCompleted = completedProblemCount >= lectureProblemIds.length;
 
@@ -103,16 +99,14 @@ export const Lecture: React.FC<Props> = (props) => {
               value={completedProblemCount}
             />
 
-            {practiceFormats.length > 0 && (
-              <Button
-                alignSelf="start"
-                as={NextLinkWithoutPrefetch}
-                colorScheme="brand"
-                href={`/courses/${params.courseId}/lectures/${params.lectureId}/practice`}
-              >
-                練習する（成績に影響しません）
-              </Button>
-            )}
+            <Button
+              alignSelf="start"
+              as={NextLinkWithoutPrefetch}
+              colorScheme="brand"
+              href={`/courses/${params.courseId}/lectures/${params.lectureId}/practice`}
+            >
+              練習する（成績に影響しません）
+            </Button>
             <Table
               mx={-5}
               sx={{
@@ -187,9 +181,7 @@ export const Lecture: React.FC<Props> = (props) => {
               </Tbody>
             </Table>
 
-            {challengeFormats.length > 0 && (
-              <ChallengeModeButton formats={challengeFormats} courseId={params.courseId} lectureId={params.lectureId} />
-            )}
+            <ChallengeModeButton courseId={params.courseId} lectureId={params.lectureId} />
           </CardBody>
         </Card>
       </SimpleGrid>

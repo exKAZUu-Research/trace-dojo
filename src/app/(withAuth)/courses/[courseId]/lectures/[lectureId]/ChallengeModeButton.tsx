@@ -9,12 +9,11 @@ import type { ChallengeProblemFormat } from './challenge/ChallengeSelection';
 import { ChallengeSelectionModal } from './challenge/ChallengeSelectionModal';
 
 interface ChallengeModeButtonProps {
-  formats?: ChallengeProblemFormat[];
   courseId: string;
   lectureId: string;
 }
 
-export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ courseId, lectureId, formats }) => {
+export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ courseId, lectureId }) => {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -38,7 +37,6 @@ export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ course
         </Text>
       </VStack>
       <ChallengeSelectionModal
-        formats={formats}
         isOpen={isOpen}
         isPending={isPending}
         onClose={() => {

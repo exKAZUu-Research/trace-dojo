@@ -24,39 +24,9 @@ const transport = vi.hoisted(() => ({
 }));
 const generate = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateInBrowser: generate }));
-const navigation = vi.hoisted(() => ({
-  push: vi.fn(),
-  courseId: 'test',
-  lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
-}));
-vi.mock('../../../src/problems/courses/registeredCourses', async (original) => {
-  const { manifestSessionCourse: course } = await import('../../helpers/manifestSessionCourse');
-  const { bindCourses } = await original<typeof Registry>();
-  return {
-    bindCourses: (config: Parameters<typeof bindCourses>[0]) => [
-      ...bindCourses(config),
-      {
-        ...course,
-        lectures: course.lectures.map((lecture) => ({
-          ...lecture,
-          practice: { fillInBlank: ['corner'] },
-          challenge: { bugFix: ['straight'] },
-        })),
-      },
-    ],
-  };
-});
-vi.mock('@/app/utils/withAuth', () => ({
-  withAuthorizationOnServer:
-    (page: React.FC<{ params: object; searchParams: object }>) =>
-    async ({ params, searchParams }: { params: Promise<object>; searchParams: Promise<object> }) =>
-      page({ params: await params, searchParams: await searchParams }),
-}));
+const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  redirect: (path: string) => {
-    throw new Error(`Redirect to ${path}`);
-  },
-  useParams: () => ({ courseId: navigation.courseId, lectureId: navigation.lectureId }),
+  useParams: () => ({ courseId: 'test', lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d' }),
   useRouter: () => navigation,
 }));
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
@@ -78,13 +48,9 @@ vi.mock(import('../../../src/problems/fillInBlank/grade'), async (importOriginal
   return { ...original, gradeFillInBlankCode: vi.fn(original.gradeFillInBlankCode) };
 });
 
-import ChallengePage from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/page';
 import { ChallengePageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/pageOnClient';
-import PracticePage from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/practice/page';
 import { AuthContextProvider } from '../../../src/contexts/AuthContext';
-import type * as Registry from '../../../src/problems/courses/registeredCourses';
 import { gradeFillInBlankCode } from '../../../src/problems/fillInBlank/grade';
-import { instantiateMainExercise } from '../../../src/problems/generation/instantiate';
 
 const grade = vi.mocked(gradeFillInBlankCode);
 
@@ -130,8 +96,6 @@ const renderPage = (initialFormat?: 'regular' | 'fillInBlank' | 'bugFix', strict
   render(page(initialFormat, strict));
 
 beforeEach(() => {
-  navigation.courseId = 'test';
-  navigation.lectureId = '8d692b48-8c19-4679-8d8f-3f27a051d44d';
   vi.restoreAllMocks();
   vi.clearAllMocks();
   for (const mutation of Object.values(transport)) mutation.mockReset();
@@ -139,71 +103,6 @@ beforeEach(() => {
   generate.mockReset();
   transport.end.mockResolvedValue({ status: 'ended' });
   localStorage.clear();
-});
-
-test('reloading a withdrawn practice format returns to the available practice choices', async () => {
-  const props = {
-    params: Promise.resolve({ courseId: 'drawingFixture', lectureId: 'movement', locale: 'ja' }),
-    searchParams: Promise.resolve({ format: 'bugFix' }),
-  };
-  const page = PracticePage as React.FC<typeof props>;
-  await expect(page(props)).rejects.toThrow('Redirect to /courses/drawingFixture/lectures/movement/practice');
-});
-
-test('configured formats open a Java practice blank and offer only the configured repair on the challenge page', async () => {
-  const courseId = 'drawingFixture';
-  const lectureId = 'movement';
-  navigation.courseId = courseId;
-  navigation.lectureId = lectureId;
-  const props = { params: Promise.resolve({ courseId, lectureId, locale: 'ja' }), searchParams: Promise.resolve({}) };
-  const user = userEvent.setup();
-  const renderAuthorized = async (Page: typeof PracticePage): Promise<ReturnType<typeof render>> => {
-    const page = Page as React.FC<typeof props>;
-    return render(
-      <ChakraProvider>
-        <AuthContextProvider currentUserId="learner">{await page(props)}</AuthContextProvider>
-      </ChakraProvider>
-    );
-  };
-  const sourceId = 'drawingFixture-corner';
-  const snapshot = instantiateMainExercise({
-    kind: 'main',
-    programTemplate: getProgramTemplate(sourceId),
-    seed: 'configured',
-    language: 'java',
-    format: 'fillInBlank',
-    selectors: [{ selector: 'call' }],
-  });
-  transport.start.mockResolvedValue({
-    ...snapshot,
-    problemFormat: 'fillInBlank',
-    sessionId: 23,
-    problemId: sourceId,
-    completed: false,
-  });
-  const practice = await renderAuthorized(PracticePage);
-  const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
-  expect(transport.start).toHaveBeenCalledWith({
-    courseId,
-    lectureId,
-    learningMode: 'practice',
-    problemFormat: 'fillInBlank',
-    generatesInBrowser: true,
-  });
-  const code = getProgramTemplate(sourceId).trim();
-  await replaceJavaSource(editor, code);
-  await user.click(screen.getByRole('button', { name: '提出' }));
-  await screen.findByRole('alertdialog');
-  expect(transport.submitBlank).toHaveBeenCalledWith(
-    expect.objectContaining({ courseId, lectureId, learningMode: 'practice', status: 'correct', code })
-  );
-  practice.unmount();
-
-  await renderAuthorized(ChallengePage);
-  const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).queryByRole('button', { name: /通常問題|穴埋め問題/ })).not.toBeInTheDocument();
-  await user.click(within(dialog).getByRole('button', { name: /バグ修正/ }));
-  expect(navigation.push).toHaveBeenCalledWith('/courses/drawingFixture/lectures/movement/challenge?format=bugFix');
 });
 
 test('leaving the challenge during generation discards the prepared edit before confirmation', async () => {

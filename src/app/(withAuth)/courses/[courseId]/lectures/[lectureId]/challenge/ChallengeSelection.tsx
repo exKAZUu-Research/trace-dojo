@@ -8,49 +8,35 @@ import { MdCode, MdEditNote } from '@/infrastructures/useClient/icons';
 
 export type ChallengeProblemFormat = 'regular' | 'fillInBlank' | 'bugFix';
 interface Props {
-  formats?: ChallengeProblemFormat[];
   isPending: boolean;
   onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
-  firstButtonRef?: Ref<HTMLButtonElement>;
+  regularButtonRef?: Ref<HTMLButtonElement>;
 }
 
-export const ChallengeSelection: React.FC<Props> = ({
-  formats = ['regular', 'fillInBlank', 'bugFix'],
-  isPending,
-  onSelect,
-  firstButtonRef,
-}) => (
+export const ChallengeSelection: React.FC<Props> = ({ isPending, onSelect, regularButtonRef }) => (
   <SimpleGrid columns={{ base: 1, md: 3 }} gap={5}>
-    {formats.includes('regular') && (
-      <Choice
-        disabled={isPending}
-        title="通常問題"
-        description="盤面や変数の実行結果を作る問題です。"
-        icon={MdCode}
-        onClick={() => onSelect('regular')}
-        buttonRef={firstButtonRef}
-      />
-    )}
-    {formats.includes('fillInBlank') && (
-      <Choice
-        buttonRef={!formats.includes('regular') ? firstButtonRef : undefined}
-        disabled={isPending}
-        title="穴埋め問題"
-        description="プログラムの空欄を埋める問題です。"
-        icon={MdEditNote}
-        onClick={() => onSelect('fillInBlank')}
-      />
-    )}
-    {formats.includes('bugFix') && (
-      <Choice
-        buttonRef={formats.length === 1 ? firstButtonRef : undefined}
-        disabled={isPending}
-        title="バグ修正"
-        description="プログラムの誤りを見つけて直す問題です。"
-        icon={MdCode}
-        onClick={() => onSelect('bugFix')}
-      />
-    )}
+    <Choice
+      disabled={isPending}
+      title="通常問題"
+      description="盤面や変数の実行結果を作る問題です。"
+      icon={MdCode}
+      onClick={() => onSelect('regular')}
+      buttonRef={regularButtonRef}
+    />
+    <Choice
+      disabled={isPending}
+      title="穴埋め問題"
+      description="プログラムの空欄を埋める問題です。"
+      icon={MdEditNote}
+      onClick={() => onSelect('fillInBlank')}
+    />
+    <Choice
+      disabled={isPending}
+      title="バグ修正"
+      description="プログラムの誤りを見つけて直す問題です。"
+      icon={MdCode}
+      onClick={() => onSelect('bugFix')}
+    />
   </SimpleGrid>
 );
 

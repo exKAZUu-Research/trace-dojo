@@ -7,7 +7,6 @@ import { getLearningPeriodFilter } from '@/learningPeriod';
 import type { CourseId } from '@/problems/problemData';
 import { getLecture } from '@/problems/problemData';
 
-import { challengeFormatsFor } from './challengeFormats';
 import { Lecture } from './pageOnClient';
 
 const LecturePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId; lectureId: string }> = async ({
@@ -36,7 +35,6 @@ const LecturePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId; lectureId:
     <Lecture
       key={periodFilter.createdAt?.gte.toISOString()}
       learningPeriodStart={periodFilter.createdAt?.gte.toISOString()}
-      challengeFormats={await challengeFormatsFor(params.courseId, params.lectureId, session)}
       lectureIndex={lectureIndex}
       problemSessions={currentUserProblemSessions}
     />
