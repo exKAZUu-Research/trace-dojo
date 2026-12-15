@@ -5,7 +5,7 @@ import { closeCompletion } from '@codemirror/autocomplete';
 import { indentWithTab, isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { java, javaLanguage } from '@codemirror/lang-java';
 import { python } from '@codemirror/lang-python';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting } from '@codemirror/lint';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
@@ -28,10 +28,13 @@ import type { JavaDiagnostic } from '@/problems/fillInBlank/javaDiagnostics';
 
 import styles from './CodeEditor.module.css';
 
-/** Only Java offers completion, whose candidates come from the Java library the problems use. */
+/**
+ * Only Java offers completion, whose candidates come from the Java library the problems use. Python indents by the four
+ * spaces of its problems, since a line indented otherwise does not run.
+ */
 const languageExtensions: Record<EditingProblemLanguage, () => Extension> = {
   java: () => [java(), javaEditorDiagnostics, javaLanguage.data.of({ autocomplete: javaCompletion })],
-  python: () => [python(), pythonEditorDiagnostics],
+  python: () => [python(), pythonEditorDiagnostics, indentUnit.of('    ')],
 };
 
 function languageSetup(programmingLanguageId: EditingProblemLanguage): Extension {

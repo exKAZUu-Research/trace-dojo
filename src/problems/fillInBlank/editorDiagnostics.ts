@@ -2,7 +2,7 @@ import { javaLanguage } from '@codemirror/lang-java';
 import { pythonLanguage } from '@codemirror/lang-python';
 import { ensureSyntaxTree, type LRLanguage, syntaxTree } from '@codemirror/language';
 import { type Diagnostic, linter, setDiagnosticsEffect } from '@codemirror/lint';
-import { EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
+import { EditorState, type Extension, StateEffect, StateField, Text } from '@codemirror/state';
 
 import { pythonPlaceholderRanges } from './editingSource';
 import type { JavaDiagnostic } from './javaDiagnostics';
@@ -27,7 +27,7 @@ interface SourceChecks {
   /** Where submitted feedback says it came from. */
   feedbackSource: string;
   placeholderRanges: (source: string) => { from: number; to: number }[];
-  /** A same-length copy of the source in which each placeholder parses as code. */
+  /** A copy of the source, line for line, in which each placeholder parses as code. */
   substitutePlaceholders: (source: string, placeholders: { from: number; to: number }[]) => string;
   contextualHint?: (node: ReturnType<typeof syntaxTree>['topNode'], source: string) => string | undefined;
 }
@@ -40,16 +40,11 @@ export const javaEditorDiagnostics: Extension = editorDiagnostics({
   contextualHint: javaContextualHint,
 });
 
-// Python reads a lone name as a whole statement, so every placeholder can become `x`.
 export const pythonEditorDiagnostics: Extension = editorDiagnostics({
   language: pythonLanguage,
   feedbackSource: '提出後の確認（構文）',
   placeholderRanges: pythonPlaceholderRanges,
-  substitutePlaceholders: (source, placeholders) =>
-    placeholders.reduce(
-      (substituted, { from, to }) => substituted.slice(0, from) + 'x'.padEnd(to - from, ' ') + substituted.slice(to),
-      source
-    ),
+  substitutePlaceholders: substitutePythonPlaceholders,
 });
 
 function editorDiagnostics(checks: SourceChecks): Extension {
@@ -110,6 +105,7 @@ function combinedDiagnostics(state: EditorState, checks: SourceChecks): Diagnost
   const completeTree =
     placeholders.length > 0 ? checks.language.parser.parse(source) : ensureSyntaxTree(state, state.doc.length, 20);
   const allowContext = Boolean(completeTree) && !/\\u/.test(source);
+  const toDocPosition = positionMapper(state, source);
   let isFirstError = true;
   (completeTree ?? syntaxTree(state)).iterate({
     enter(node) {
@@ -117,13 +113,14 @@ function combinedDiagnostics(state: EditorState, checks: SourceChecks): Diagnost
       const useContext = isFirstError && allowContext;
       isFirstError = false;
       if (diagnostics.length >= 20) return;
-      const line = state.doc.lineAt(node.from);
+      const nodeFrom = toDocPosition(node.from);
+      const line = state.doc.lineAt(nodeFrom);
       if (occupiedLines.has(line.number)) return;
       occupiedLines.add(line.number);
-      const from = node.from === line.to && line.length > 0 ? node.from - 1 : node.from;
+      const from = nodeFrom === line.to && line.length > 0 ? nodeFrom - 1 : nodeFrom;
       diagnostics.push({
         from,
-        to: Math.min(line.to, Math.max(from + 1, node.to)),
+        to: Math.min(line.to, Math.max(from + 1, toDocPosition(node.to))),
         severity: 'error',
         message:
           (useContext ? checks.contextualHint?.(node.node, source) : undefined) ??
@@ -132,6 +129,58 @@ function combinedDiagnostics(state: EditorState, checks: SourceChecks): Diagnost
     },
   });
   return diagnostics;
+}
+
+/** Maps a position in the parsed copy to the same line and column of the document, within that line. */
+function positionMapper(state: EditorState, source: string): (position: number) => number {
+  const parsed = Text.of(source.split('\n'));
+  return (position) => {
+    const parsedLine = parsed.lineAt(position);
+    const line = state.doc.line(parsedLine.number);
+    return line.from + Math.min(position - parsedLine.from, line.length);
+  };
+}
+
+/**
+ * A blank of a Python program may stand for a name, an operator such as `=` or `in`, or a keyword such as `for`,
+ * `else`, `case`, or `return`, and the source does not tell which. Each placeholder therefore becomes whichever of
+ * these stand-ins leaves the fewest syntax errors: a name, a binary operator, `in` (also the `for` header's), a header
+ * keyword that takes a condition, the header keywords that take none or a pattern, or a prefix keyword.
+ */
+const PYTHON_STAND_INS = ['x', '+', 'in', 'if', 'else', 'case', 'match', 'not'];
+
+function substitutePythonPlaceholders(source: string, placeholders: { from: number; to: number }[]): string {
+  let substituted = source;
+  for (const placeholder of placeholders) substituted = replace(substituted, placeholder, 'x');
+  // From the last placeholder back, so that a longer stand-in never moves a placeholder still to be chosen.
+  for (const placeholder of placeholders.toReversed()) {
+    const base = substituted;
+    let fewest = Number.POSITIVE_INFINITY;
+    for (const standIn of PYTHON_STAND_INS) {
+      const candidate = replace(base, placeholder, standIn);
+      const errors = countSyntaxErrors(pythonLanguage, candidate);
+      if (errors < fewest) {
+        fewest = errors;
+        substituted = candidate;
+      }
+      if (errors === 0) break;
+    }
+  }
+  return substituted;
+}
+
+function replace(text: string, { from, to }: { from: number; to: number }, standIn: string): string {
+  return text.slice(0, from) + standIn.padEnd(to - from, ' ') + text.slice(to);
+}
+
+function countSyntaxErrors(language: LRLanguage, source: string): number {
+  let count = 0;
+  language.parser.parse(source).iterate({
+    enter(node) {
+      if (node.type.isError) count += 1;
+    },
+  });
+  return count;
 }
 
 // Unfilled placeholders are not Java, so the hints parse a same-length copy in which each one is valid Java:

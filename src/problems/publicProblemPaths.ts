@@ -1,4 +1,5 @@
 const PUBLIC_PYTHON_PATH = '/public-problems/python';
+const PYTHON_SESSION_COURSE_PREFIX = 'python:';
 
 /** A lecture of a Python course, as its pages link and label it. */
 export interface PublicLectureLocation {
@@ -7,7 +8,6 @@ export interface PublicLectureLocation {
   lectureId: string;
   lectureIndex: number;
 }
-const PYTHON_SESSION_COURSE_PREFIX = 'python:';
 
 /** The problem sets listed under 「公開問題」 on the top page. */
 export const publicProblemSets: { href: string; name: string }[] = [
