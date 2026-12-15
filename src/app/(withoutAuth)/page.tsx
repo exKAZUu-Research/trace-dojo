@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 
 import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
 import { TryRefreshComponent } from '@/components/molecules/TryRefreshComponent';
-import { Box, Card, Heading, LinkBox, LinkOverlay, SimpleGrid, VStack } from '@/infrastructures/useClient/chakra';
+import { Box, Card, Heading, LinkBox, LinkOverlay, SimpleGrid, Text, VStack } from '@/infrastructures/useClient/chakra';
 import { courseIds, courseIdToName } from '@/problems/problemData';
 import { getNullableSessionOnServer } from '@/utils/session';
 
@@ -30,25 +30,41 @@ const HomePage: NextPage = async () => {
 
         <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
           {courseIds.map((id) => (
-            <LinkBox
-              key={id}
-              _hover={{ shadow: 'md' }}
-              as={Card}
-              p={6}
-              transitionDuration="normal"
-              transitionProperty="box-shadow"
-            >
-              <Heading as="h3" size="md">
-                <LinkOverlay passHref as={NextLinkWithoutPrefetch} href={`/courses/${id}`}>
-                  {courseIdToName[id]}
-                </LinkOverlay>
-              </Heading>
-            </LinkBox>
+            <LinkCard key={id} href={`/courses/${id}`} name={courseIdToName[id]} />
           ))}
+        </SimpleGrid>
+      </VStack>
+
+      <VStack align="stretch" spacing={6}>
+        <Heading as="h2">公開問題</Heading>
+
+        <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
+          <LinkCard
+            description="SQL を初めて学ぶ人向けの 16 コマの問題集です。"
+            href="/postgresql-problems"
+            name="PostgreSQL の問題集"
+          />
         </SimpleGrid>
       </VStack>
     </VStack>
   );
 };
+
+const LinkCard: React.FC<{ href: string; name: string; description?: string }> = ({ href, name, description }) => (
+  <LinkBox _hover={{ shadow: 'md' }} as={Card} p={6} transitionDuration="normal" transitionProperty="box-shadow">
+    <VStack align="stretch" spacing={2}>
+      <Heading as="h3" size="md">
+        <LinkOverlay passHref as={NextLinkWithoutPrefetch} href={href}>
+          {name}
+        </LinkOverlay>
+      </Heading>
+      {description && (
+        <Text color="gray.600" fontSize="sm">
+          {description}
+        </Text>
+      )}
+    </VStack>
+  </LinkBox>
+);
 
 export default HomePage;

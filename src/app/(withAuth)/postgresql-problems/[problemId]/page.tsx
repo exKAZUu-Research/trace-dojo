@@ -1,30 +1,14 @@
-import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { withAuthorizationOnServer } from '@/app/utils/withAuth';
+import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
 import { SqlProblemBadges } from '@/components/molecules/SqlProblemBadges';
 import { PostgresqlProblemBody } from '@/components/organisms/PostgresqlProblemBody';
 import { Button, Heading, HStack, Link, Text, VStack } from '@/infrastructures/useClient/chakra';
 import { postgresqlLessons, postgresqlProblems } from '@/problems/sql/postgresql/lessons';
 
-interface Props {
-  params: Promise<{ problemId: string }>;
-}
-
-export const dynamicParams = false;
-
-export function generateStaticParams(): { problemId: string }[] {
-  return postgresqlProblems.map(({ problem }) => ({ problemId: problem.id }));
-}
-
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { problemId } = await params;
-  const entry = postgresqlProblems.find(({ problem }) => problem.id === problemId);
-  return entry ? { title: entry.problem.title } : {};
-}
-
-const PostgresqlProblemPage = async ({ params }: Props): Promise<React.ReactNode> => {
-  const { problemId } = await params;
+const PostgresqlProblemPage: MyAuthorizedNextPageOrLayout<{ problemId: string }> = ({ params: { problemId } }) => {
   const index = postgresqlProblems.findIndex(({ problem }) => problem.id === problemId);
   if (index === -1) notFound();
   const { lessonNumber, problem } = postgresqlProblems[index];
@@ -66,4 +50,4 @@ const PostgresqlProblemPage = async ({ params }: Props): Promise<React.ReactNode
   );
 };
 
-export default PostgresqlProblemPage;
+export default withAuthorizationOnServer(PostgresqlProblemPage);
