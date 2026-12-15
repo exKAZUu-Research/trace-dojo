@@ -63,7 +63,7 @@ test('published links retain their source and seed after reordering and adding a
     seed: 'chosen',
   });
   expect(changed.getMainEntry('test', 'lines', ids[0])).toBeUndefined();
-  expect(changed.getProblemProgram(ids[0])).toBe(problems['first-step'].program);
+  expect(changed.getMainEntry('fixture', 'lines', ids[0])?.program).toBe(problems['first-step'].program);
   const { availableFormats } =
     await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/exerciseFormats');
   expect(availableFormats('fixture', 'lines', 'challenge')).toEqual(['bugFix']);

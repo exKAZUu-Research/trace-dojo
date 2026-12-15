@@ -1,11 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/catalog/java/definitions';
+import { mainEntriesById } from '../../src/problems/courses/mainEntries';
 import type { MainGenerationInput } from '../../src/problems/generation/types';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
-import { practiceDefinitions } from '../../src/problems/practice/definitions';
-import { problemIdToProgram } from '../../src/problems/problemData';
 import { browserEngines, openBrowserInterpreterPage } from '../helpers/browserInterpreterSession';
+import { challengeBases, practiceDefinitions } from '../helpers/courseSources';
 import { nodeRunner } from '../helpers/nodeProblems';
 import { type ProblemJob, runProblemJob } from '../helpers/problemJobs';
 
@@ -78,12 +77,12 @@ describe.each(browserEngines)('%s', (engine) => {
           lectureIndex: 0,
           ticket: 'browser-test',
           predecessor: 0,
-          candidates: [challengeBases[0].id],
+          candidates: [challengeBases[0].sourceId],
           seed: 'browser-seed',
         };
         const exercise = await session.page.evaluate((request) => globalThis.generateProblem(request), offer);
-        expect(exercise?.snapshot.displayProgram).not.toEqual(challengeBases[0].java);
-        const model = await nodeRunner.executeProgram('java', challengeBases[0].java);
+        expect(exercise?.snapshot.displayProgram).not.toEqual(challengeBases[0].program);
+        const model = await nodeRunner.executeProgram('java', challengeBases[0].program);
         expect(model).toMatchObject({
           kind: 'executed',
           finalBoard: exercise?.snapshot.finalBoard,
@@ -107,9 +106,9 @@ describe.each(browserEngines)('%s', (engine) => {
 /** What the pages ask of the interpreter for the problems the product serves, with two seeds for random numbers. */
 function productJobs(): ProblemJob[] {
   const templates = [
-    ...Object.values(problemIdToProgram),
+    ...[...mainEntriesById.values()].map(({ program }) => program),
     ...practiceDefinitions.map(({ program }) => program),
-    ...challengeBases.map(({ java }) => java),
+    ...challengeBases.map(({ program }) => program),
   ];
   const jobs: ProblemJob[] = templates.flatMap((template) =>
     (/<\d+-\d+>/.test(template) ? ['browser-seed-1', 'browser-seed-2'] : ['']).map((seed): ProblemJob => ({

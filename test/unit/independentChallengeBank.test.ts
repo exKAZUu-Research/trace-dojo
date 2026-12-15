@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { stripJavaTraceAnnotations } from '../../src/problems/fillInBlank/javaSource';
 import { courseIdToLectureIndexToProblemIds } from '../../src/problems/problemData';
+import { challengeBases } from '../helpers/courseSources';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
 test('all independent regular challenges render bounded traces', async () => {
@@ -15,14 +15,14 @@ test('all independent regular challenges render bounded traces', async () => {
       ).toHaveLength(10);
   const seen = new Set<string>();
   for (const base of challengeBases) {
-    expect(seen.has(base.id), base.id).toBe(false);
-    seen.add(base.id);
-    const problem = await instantiateProblem(base.id, 'regular');
-    if (!problem) throw new Error(`Missing regular projection: ${base.id}`);
-    expect(problem.uncaughtException, base.id).toBeUndefined();
-    expect(problem.traceItems.length - 1, base.id).toBeGreaterThan(0);
-    expect(problem.traceItems.length - 1, base.id).toBeLessThanOrEqual(30);
-    expect(courseIdToLectureIndexToProblemIds[base.courseId].flat(), base.id).not.toContain(base.id);
+    expect(seen.has(base.sourceId), base.sourceId).toBe(false);
+    seen.add(base.sourceId);
+    const problem = await instantiateProblem(base.sourceId, 'regular');
+    if (!problem) throw new Error(`Missing regular projection: ${base.sourceId}`);
+    expect(problem.uncaughtException, base.sourceId).toBeUndefined();
+    expect(problem.traceItems.length - 1, base.sourceId).toBeGreaterThan(0);
+    expect(problem.traceItems.length - 1, base.sourceId).toBeLessThanOrEqual(30);
+    expect(courseIdToLectureIndexToProblemIds[base.courseId].flat(), base.sourceId).not.toContain(base.sourceId);
   }
 });
 

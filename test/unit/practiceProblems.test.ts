@@ -1,15 +1,16 @@
 import { expect, test } from 'vitest';
 
 import { TURTLE_GRAPHICS_BOARD_COLUMNS, TURTLE_GRAPHICS_BOARD_ROWS } from '../../src/constants';
-import { getPracticeProblemIds, practiceDefinitions } from '../../src/problems/practice/definitions';
-import { courseIdToLectureIds, getProblemProgram } from '../../src/problems/problemData';
+import { getExerciseCandidates } from '../../src/problems/courses/exerciseCandidates';
+import { mainEntriesById, practiceIds } from '../../src/problems/courses/mainEntries';
+import { courseIdToLectureIds } from '../../src/problems/problemData';
 import { instantiateProblem as instantiatePracticeProblem } from '../helpers/nodeProblems';
 
 for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
   test.each(lectureIds.filter((id) => id !== undefined))(
     `${courseId} / %s offers nine distinct, deterministic, independently executable practice choices`,
     async (lectureId) => {
-      const ids = getPracticeProblemIds(courseId, lectureId);
+      const ids = getExerciseCandidates(courseId, lectureId, 'practice', 'regular');
       expect(new Set(ids).size).toBe(ids.length);
       for (const seed of ['practice-regression-alpha', 'practice-regression-omega']) {
         const sources = new Set<string>();
@@ -17,7 +18,7 @@ for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
           const problem = await instantiatePracticeProblem(id, seed);
           sources.add(problem.displayProgram);
           expect(await instantiatePracticeProblem(id, seed)).toEqual(problem);
-          expect(getProblemProgram(id)).toBeUndefined();
+          expect(mainEntriesById.get(id)).toBeUndefined();
           expect(problem.displayProgram).toContain('public static void main');
           expect(problem.displayProgram).not.toMatch(/<\d+-\d+>|【|\/\/\s*step/);
           expect(problem.blankAnswers).toEqual([]);
@@ -50,15 +51,17 @@ for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
 test('all authored templates remain reachable through configured lecture pools', () => {
   const reachable = new Set(
     Object.entries(courseIdToLectureIds).flatMap(([courseId, lectures]) =>
-      lectures.flatMap((lectureId) => (lectureId ? getPracticeProblemIds(courseId, lectureId) : []))
+      lectures.flatMap((lectureId) =>
+        lectureId ? getExerciseCandidates(courseId, lectureId, 'practice', 'regular') : []
+      )
     )
   );
-  for (const definition of practiceDefinitions) expect(reachable.has(definition.id), definition.id).toBe(true);
+  for (const id of practiceIds) expect(reachable.has(id), id).toBe(true);
 });
 
 test('practice lookup rejects prototype IDs', () => {
-  expect(getPracticeProblemIds('toString', 'test')).toEqual([]);
-  expect(getPracticeProblemIds('test', 'toString')).toEqual([]);
+  expect(getExerciseCandidates('toString', 'test', 'practice', 'regular')).toEqual([]);
+  expect(getExerciseCandidates('test', 'toString', 'practice', 'regular')).toEqual([]);
 });
 
 test('helper locals, parameters, and the turtle only they reach end with their call', async () => {
