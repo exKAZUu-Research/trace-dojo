@@ -15,7 +15,7 @@ import { getCourseLanguage, getLecture, getMainEntry } from '../../src/problems/
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const courseId = 'javascriptBasics';
-const chapters = ['movement', 'variables', 'branches', 'loops', 'functions', 'arrays'];
+const chapters = ['movement', 'variables', 'branches', 'loops', 'functions', 'arrays', 'collections', 'objects'];
 const formats = ['regular', 'fillInBlank', 'bugFix'] as const;
 const seed = 'catalog-coverage';
 
@@ -26,7 +26,11 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   expect(language).toBe('javascript');
   const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
   const editCount = lectureId === 'variables' ? 6 : 5;
-  const regularCount = ['functions', 'arrays'].includes(lectureId) ? 7 : lectureId === 'loops' ? 6 : editCount;
+  const regularCount = ['functions', 'arrays'].includes(lectureId)
+    ? 7
+    : ['loops', 'collections'].includes(lectureId)
+      ? 6
+      : editCount;
   expect(main.map(({ format }) => format)).toEqual(
     formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : editCount }, () => format))
   );
@@ -148,6 +152,64 @@ test('the jagged traversal visits extra elements of the longer row', async () =>
   expect(extended.uncaughtException).toBeUndefined();
   expect(extended.traceItems.length).toBeGreaterThan(original.traceItems.length);
   expect(extended.finalTurtles).not.toEqual(original.finalTurtles);
+});
+
+test('the map traversal visits a new key and includes its value in the result', async () => {
+  const program = chapterProgram('collections', 4);
+  const original = await trace(program);
+  const extended = await trace(program.replace('let total', "lengths.set('middle', 1);\nlet total"));
+  expect(extended.uncaughtException).toBeUndefined();
+  expect(extended.traceItems.some((item) => item.vars.key === 'middle')).toBe(true);
+  expect(extended.finalTurtles[0]!.x).toBe(original.finalTurtles[0]!.x + 1);
+});
+
+test('changing one occurrence transfers its count between the two map keys', async () => {
+  const program = chapterProgram('collections', 5);
+  const original = await trace(program);
+  const changed = await trace(program.replace("['x', 'y', 'x']", "['x', 'y', 'y']"));
+  expect(changed.uncaughtException).toBeUndefined();
+  expect(changed.traceItems.at(-1)?.referenceVars.counts).not.toEqual(original.traceItems.at(-1)?.referenceVars.counts);
+  expect(changed.finalTurtles[0]!.x).toBe(original.finalTurtles[0]!.x - 1);
+  expect(changed.finalTurtles[0]!.y).toBe(original.finalTurtles[0]!.y + 1);
+});
+
+test('a duplicate set entry leaves the size unchanged while a new entry moves the turtle', async () => {
+  const program = chapterProgram('collections', 6);
+  const original = await trace(program);
+  const once = await trace(program.replace('values.add(2);', ''));
+  const distinct = await trace(program.replace('values.add(2);', 'values.add(3);'));
+  expect(once.finalTurtles).toEqual(original.finalTurtles);
+  expect(distinct.finalTurtles[0]!.x).toBe(original.finalTurtles[0]!.x + 1);
+  const sizes = original.traceItems.flatMap(({ referenceVars }) => {
+    const set = referenceVars.values;
+    return set?.kind === 'array' ? [Object.keys(set.entries).length] : [];
+  });
+  expect(Math.max(...sizes)).toBe(2);
+  expect(sizes.at(-1)).toBe(1);
+});
+
+test('the same update changes the original point only when the two variables share it', async () => {
+  const copied = await trace(chapterProgram('objects', 3));
+  const shared = await trace(chapterProgram('objects', 4));
+  const independent = copied.traceItems.at(-1)!.referenceVars;
+  const linked = shared.traceItems.at(-1)!.referenceVars;
+  expect(independent.point).not.toEqual(independent.next);
+  expect(linked.point).toEqual(linked.next);
+  expect(linked.next).toEqual(independent.next);
+  expect(shared.finalTurtles).not.toEqual(copied.finalTurtles);
+});
+
+test('the function updates the caller’s point unless it receives a copy', async () => {
+  const program = chapterProgram('objects', 5);
+  const shared = await trace(program);
+  const copied = await trace(program.replace('move(start);', 'move({ ...start });'));
+  const inside = shared.traceItems.find((item) => item.callLines.length > 0);
+  assert.isDefined(inside);
+  assert.isDefined(inside.referenceVars.point);
+  expect(inside.referenceVars.point).toEqual(inside.referenceVars.start);
+  expect(shared.traceItems.at(-1)?.referenceVars.start).toEqual(inside.referenceVars.point);
+  expect(copied.uncaughtException).toBeUndefined();
+  expect(copied.finalTurtles).not.toEqual(shared.finalTurtles);
 });
 
 test('a compound assignment can turn a let declaration into a repair', async () => {
@@ -288,6 +350,11 @@ async function checkTrace(
   else if (lectureId === 'arrays') {
     expect(
       steps.some((step) => Object.values(step.referenceVars).some((node) => node.kind === 'array')),
+      program
+    ).toBe(true);
+  } else if (lectureId === 'collections' || lectureId === 'objects') {
+    expect(
+      steps.some((step) => Object.keys(step.referenceVars).some((name) => !name.startsWith('亀'))),
       program
     ).toBe(true);
   } else expect(lines.size, program).toBe(steps.length);

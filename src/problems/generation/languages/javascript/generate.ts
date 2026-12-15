@@ -11,6 +11,7 @@ import { arrayCandidates } from './arrays';
 import { conditionCandidates } from './conditions';
 import { functionCandidates } from './functions';
 import { loopCandidates } from './loops';
+import { referenceCandidates } from './references';
 
 export function generateJavaScriptExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('javascript', rule))) return;
@@ -27,7 +28,11 @@ export function generateJavaScriptExercise(input: GenerationInput): TurtleExerci
 function collectCandidates(source: string, rules: readonly GenerationRule[], blank: boolean): Candidate[] {
   const selectors = new Set(rules.map((rule) => rule.selector));
   return withJavaScriptSyntaxTree(source, (root) => {
-    const candidates = [...functionCandidates(root, selectors, blank), ...arrayCandidates(root, selectors)];
+    const candidates = [
+      ...functionCandidates(root, selectors, blank),
+      ...arrayCandidates(root, selectors),
+      ...referenceCandidates(root, selectors),
+    ];
     if (selectors.has('call')) candidates.push(...root.descendantsOfType('call_expression').flatMap(movementCalls));
     if (selectors.has('arithmeticOperator'))
       candidates.push(...operators(root, 'binary_expression', ['+', '-', '*', '/', '%']));
