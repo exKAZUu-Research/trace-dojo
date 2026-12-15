@@ -11,13 +11,13 @@ export const problems = {
 let i = 0;
 while (i < 3) {
   亀.前に進む();
-  i += 1;
+  i++;
 }`,
   },
   countFor: {
     title: '決まった回数繰り返そう',
     program: `const 亀 = new Turtle(2, 2);
-for (let i = 0; i < 3; i += 1) {
+for (let i = 0; i < 3; i++) {
   亀.前に進む();
   亀.右を向く();
 }`,
@@ -25,7 +25,7 @@ for (let i = 0; i < 3; i += 1) {
   turnInLoop: {
     title: '繰り返しと条件分岐',
     program: `const 亀 = new Turtle();
-for (let i = 0; i < 3; i += 1) {
+for (let i = 0; i < 3; i++) {
   if (i === 1) {
     亀.右を向く();
   }
@@ -35,7 +35,7 @@ for (let i = 0; i < 3; i += 1) {
   stopLoop: {
     title: '繰り返しを途中で終えよう',
     program: `const 亀 = new Turtle();
-for (let i = 0; i < 4; i += 1) {
+for (let i = 0; i < 4; i++) {
   if (i === 2) {
     break;
   }
@@ -45,7 +45,7 @@ for (let i = 0; i < 4; i += 1) {
   skipStep: {
     title: '処理をスキップしよう',
     program: `const 亀 = new Turtle(2, 2);
-for (let i = 0; i < 3; i += 1) {
+for (let i = 0; i < 3; i++) {
   亀.前に進む();
   if (i === 1) {
     continue;
@@ -56,8 +56,8 @@ for (let i = 0; i < 3; i += 1) {
   nestedLoops: {
     title: '二重ループを使おう',
     program: `const 亀 = new Turtle();
-for (let i = 0; i < 2; i += 1) {
-  for (let j = 0; j < 2; j += 1) {
+for (let i = 0; i < 2; i++) {
+  for (let j = 0; j < 2; j++) {
     亀.前に進む();
   }
 }`,
@@ -69,7 +69,7 @@ for (let i = 0; i < 2; i += 1) {
 let remaining = 3;
 while (remaining > 0) {
   亀.前に進む();
-  remaining -= 1;
+  remaining--;
 }
 亀.右を向く();`,
   },
@@ -77,7 +77,7 @@ while (remaining > 0) {
     generation: { fillInBlank: bounds },
     title: '反復回数を考えよう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 1; i <= 3; i += 1) {
+for (let i = 1; i <= 3; i++) {
   亀.左を向く();
 }
 亀.前に進む();`,
@@ -86,7 +86,7 @@ for (let i = 1; i <= 3; i += 1) {
     generation: { fillInBlank: guards },
     title: '繰り返しの中で判断しよう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 1; i <= 3; i += 1) {
+for (let i = 1; i <= 3; i++) {
   亀.前に進む();
   if (i === 2) {
     亀.左を向く();
@@ -97,7 +97,7 @@ for (let i = 1; i <= 3; i += 1) {
     generation: { fillInBlank: guards },
     title: '反復の流れをたどろう（1）',
     program: `const 亀 = new Turtle(2, 2);
-for (let i = 1; i <= 4; i += 1) {
+for (let i = 1; i <= 4; i++) {
   亀.前に進む();
   if (i >= 2) {
     break;
@@ -109,7 +109,7 @@ for (let i = 1; i <= 4; i += 1) {
     generation: { fillInBlank: guards },
     title: '反復の流れをたどろう（2）',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 0; i < 4; i += 1) {
+for (let i = 0; i < 4; i++) {
   亀.左を向く();
   if (i === 1) {
     continue;
@@ -125,14 +125,14 @@ let i = 0;
 while (i < 2) {
   亀.右を向く();
   亀.前に進む();
-  i += 1;
+  i++;
 }`,
   },
   countBack: {
     generation: { bugFix: bounds },
     title: '反復回数を考えよう',
     program: `const 亀 = new Turtle(2, 4);
-for (let i = 3; i >= 1; i -= 1) {
+for (let i = 3; i >= 1; i--) {
   亀.後に戻る();
 }`,
   },
@@ -140,7 +140,7 @@ for (let i = 3; i >= 1; i -= 1) {
     generation: { bugFix: guards },
     title: '繰り返しの中で判断しよう',
     program: `const 亀 = new Turtle(2, 2);
-for (let i = 0; i < 3; i += 1) {
+for (let i = 0; i < 3; i++) {
   if (i > 0) {
     亀.右を向く();
   }
@@ -151,7 +151,7 @@ for (let i = 0; i < 3; i += 1) {
     generation: { bugFix: guards },
     title: '反復の流れをたどろう（1）',
     program: `const 亀 = new Turtle();
-for (let i = 0; i < 5; i += 1) {
+for (let i = 0; i < 5; i++) {
   if (i > 2) {
     break;
   }
@@ -163,7 +163,7 @@ for (let i = 0; i < 5; i += 1) {
     generation: { bugFix: guards },
     title: '反復の流れをたどろう（2）',
     program: `const 亀 = new Turtle(2, 2);
-for (let i = 1; i <= 3; i += 1) {
+for (let i = 1; i <= 3; i++) {
   亀.右を向く();
   if (i !== 2) {
     continue;
@@ -178,14 +178,14 @@ for (let i = 1; i <= 3; i += 1) {
 let i = 1;
 while (i <= 3) {
   亀.後に戻る();
-  i += 1;
+  i++;
 }`,
   },
   repeatTurn: {
     generation: boundsChallenge,
     title: '同じ動作を繰り返そう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 0; i < 2; i += 1) {
+for (let i = 0; i < 2; i++) {
   亀.右を向く();
 }
 亀.前に進む();`,
@@ -194,7 +194,7 @@ for (let i = 0; i < 2; i += 1) {
     generation: boundsChallenge,
     title: 'カウンタの変化を追おう',
     program: `const 亀 = new Turtle(1, 1);
-for (let i = 3; i > 1; i -= 1) {
+for (let i = 3; i > 1; i--) {
   亀.前に進む();
 }`,
   },
@@ -202,7 +202,7 @@ for (let i = 3; i > 1; i -= 1) {
     generation: guardsChallenge,
     title: '反復中の値を調べよう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 1; i <= 4; i += 1) {
+for (let i = 1; i <= 4; i++) {
   if (i % 2 === 0) {
     亀.右を向く();
   }
@@ -213,7 +213,7 @@ for (let i = 1; i <= 4; i += 1) {
     generation: guardsChallenge,
     title: '終了までの流れを追おう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 4; i > 0; i -= 1) {
+for (let i = 4; i > 0; i--) {
   亀.左を向く();
   if (i <= 2) {
     break;
@@ -225,7 +225,7 @@ for (let i = 4; i > 0; i -= 1) {
     generation: guardsChallenge,
     title: '処理の順序を考えよう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 0; i < 4; i += 1) {
+for (let i = 0; i < 4; i++) {
   亀.前に進む();
   if (i % 2 === 0) {
     continue;
@@ -240,7 +240,7 @@ for (let i = 0; i < 4; i += 1) {
 let remaining = 3;
 while (remaining > 0) {
   亀.前に進む();
-  remaining -= 1;
+  remaining--;
   if (remaining === 1) {
     亀.右を向く();
   }
@@ -250,8 +250,8 @@ while (remaining > 0) {
     generation: boundsChallenge,
     title: '内側と外側の反復を追おう',
     program: `const 亀 = new Turtle(3, 3);
-for (let i = 1; i <= 2; i += 1) {
-  for (let j = 1; j <= i; j += 1) {
+for (let i = 1; i <= 2; i++) {
+  for (let j = 1; j <= i; j++) {
     亀.右を向く();
   }
 }
@@ -262,7 +262,7 @@ for (let i = 1; i <= 2; i += 1) {
     title: '二つの値の変化を追おう',
     program: `const 亀 = new Turtle(3, 3);
 let sum = 0;
-for (let i = 1; i <= 3; i += 1) {
+for (let i = 1; i <= 3; i++) {
   sum += i;
   if (sum >= 3) {
     亀.左を向く();
@@ -274,8 +274,8 @@ for (let i = 1; i <= 3; i += 1) {
     generation: guardsChallenge,
     title: '二重ループと条件を組み合わせよう',
     program: `const 亀 = new Turtle(2, 2);
-for (let i = 0; i < 2; i += 1) {
-  for (let j = 0; j < 2; j += 1) {
+for (let i = 0; i < 2; i++) {
+  for (let j = 0; j < 2; j++) {
     if (i >= j) {
       亀.前に進む();
     }

@@ -40,6 +40,14 @@ y += 2;
 x -= 1;
 const 亀 = new Turtle(x, y);`,
   },
+  incrementAndDecrement: {
+    title: '変数を1ずつ増減しよう',
+    program: `let x = 2;
+let y = 5;
+x++;
+y--;
+const 亀 = new Turtle(x, y);`,
+  },
   remember: {
     generation: { fillInBlank: declarations },
     title: '変数を使おう',

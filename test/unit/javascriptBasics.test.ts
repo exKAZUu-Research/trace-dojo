@@ -25,7 +25,7 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   const language = getCourseLanguage(courseId);
   expect(language).toBe('javascript');
   const main = lecture.main.map((id) => getMainEntry(courseId, lectureId, id)!);
-  const regularCount = lectureId === 'loops' ? 6 : 5;
+  const regularCount = lectureId === 'variables' || lectureId === 'loops' ? 6 : 5;
   expect(main.map(({ format }) => format)).toEqual(
     formats.flatMap((format) => Array.from({ length: format === 'regular' ? regularCount : 5 }, () => format))
   );

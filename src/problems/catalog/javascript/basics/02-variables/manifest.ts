@@ -18,6 +18,7 @@ export const variables = defineLecture({
     regular('remainder'),
     regular('priority'),
     regular('update'),
+    regular('incrementAndDecrement'),
     fillInBlank('remember'),
     fillInBlank('difference'),
     fillInBlank('share'),

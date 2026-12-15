@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each chapter lists its own source keys in teaching order and chooses its challenge bank independently.
 import { defineLecture, mainItemsFor } from '../../../../courses/manifest';
 import { problems } from './problems';
 
