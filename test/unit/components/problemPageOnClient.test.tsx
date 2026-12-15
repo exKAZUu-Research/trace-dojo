@@ -535,7 +535,6 @@ test('compiler feedback becomes historical on edit and undo never restores compi
 
 test.each([
   { input: '亀.前|', option: /前に進む/, expected: '亀.前に進む()' },
-  { input: '亀.|\n亀.後に戻る();', option: /前に進む/, expected: '亀.前に進む()\n亀.後に戻る();' },
   { input: '亀.前|();', option: /前に進む/, expected: '亀.前に進む();' },
   { input: '亀.|();', option: /前に進む/, expected: '亀.前に進む();' },
   { input: '亀.前|に進む();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
@@ -562,6 +561,20 @@ test.each([
     expect(grade).not.toHaveBeenCalled();
   }
 );
+
+test('Turtle completion leaves the next statement untouched at a line break', async () => {
+  await renderBlankChallenge();
+  const editor = await screen.findByRole('textbox', { name: /Java/ });
+  const source = 'class Main { void draw(Turtle 亀) { 亀.\n亀.後に戻る();';
+  await replaceJavaSource(editor, source);
+  const view = EditorView.findFromDOM(editor)!;
+  view.dispatch({ selection: { anchor: source.indexOf('\n') } });
+  fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
+  expect(completionStatus(view.state)).toBe('pending');
+  await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
+  expect(screen.queryByRole('option', { name: /前に進む/ })).not.toBeInTheDocument();
+  expect(readRenderedJavaSource(editor)).toBe(source);
+});
 
 test('Turtle member completion follows a return keyword', async () => {
   const user = userEvent.setup();

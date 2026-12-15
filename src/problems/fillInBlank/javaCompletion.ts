@@ -1,13 +1,15 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror completion sources and syntax-node parents use null. */
 import {
+  closeCompletion,
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  insertCompletionText,
   pickedCompletion,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { ensureSyntaxTree } from '@codemirror/language';
-import { EditorSelection } from '@codemirror/state';
+import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 import { isJavaComposing } from './javaEditorDiagnostics';
@@ -23,7 +25,6 @@ const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
 
 const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
-const completionTarget = new RegExp(String.raw`^(\s*)(【[1-9]\d*】|${identifier.source})\s*(.?)`, 'u');
 const methods: Completion[] = [
   ['前に進む', 'void', '向いている方向に1マス進む'],
   ['後に戻る', 'void', '向きを変えずに後ろに1マス戻る'],
@@ -98,11 +99,17 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   const options: Completion[] = [
     ...variables.map(({ name }) => ({ label: name, type: 'variable' })),
     ...snippets,
-    ...(afterNew ? [{ ...turtleClass, apply: insertTurtleCall }] : turtleDeclarations),
+    ...(afterNew ? [] : turtleDeclarations),
     ...keywords,
   ];
   if (word?.text) options.push(...documentOptions(context, from, options));
-  return { from, options };
+  return { from, options: afterNew ? constructorOptions(state, from, options) : options };
+}
+
+function constructorOptions(state: EditorState, from: number, options: Completion[]): Completion[] {
+  const result = options.filter((option) => option.label !== turtleClass.label);
+  if (turtleTarget(state, from, true)) result.unshift({ ...turtleClass, apply: insertTurtleCall });
+  return result;
 }
 
 function memberCompletion(
@@ -114,32 +121,38 @@ function memberCompletion(
   const receiver = /([\p{L}_$][\p{L}\p{N}\p{M}_$]*)\.$/u.exec(before);
   if (!node || !receiver || /\.\s*$/.test(before.slice(0, receiver.index))) return null;
   const variable = visibleVariables(context, node, from).find((entry) => entry.name === receiver[1]);
-  return variable?.turtle ? { from, options: methods } : null;
+  return variable?.turtle && turtleTarget(context.state, from, false) ? { from, options: methods } : null;
 }
 
-function insertTurtleCall(view: EditorView, completion: Completion, from: number, to: number): void {
+function insertTurtleCall(view: EditorView, completion: Completion, from: number): void {
   const { state } = view;
-  const prefix = state.sliceDoc(from, to);
-  const source = maskJavaNonCode(state.doc.toString());
-  const changes = state.changeByRange((range) => {
-    const fromPrefix = range.from - prefix.length;
-    if (fromPrefix < 0 || state.sliceDoc(fromPrefix, range.from) !== prefix) return { range };
-    const [, spacing, candidate, next] = completionTarget.exec(source.slice(fromPrefix))!;
-    const limit = Math.max(range.to, state.doc.lineAt(range.from).to);
-    const name = fromPrefix + spacing.length < limit ? candidate : '';
-    const start = name ? fromPrefix + spacing.length : fromPrefix;
-    const hasSuffix = name === candidate && (next === '(' || (completion.type === 'class' && next === '['));
-    const insert = completion.label + (hasSuffix ? '' : '()');
-    const cursor = EditorSelection.cursor(start + insert.length);
-    if (insert === name) return { range: cursor };
-    return { changes: { from: start, to: start + name.length, insert }, range: cursor };
-  });
+  const target = turtleTarget(state, from, completion.type === 'class');
+  if (!target) return;
+  const text = completion.label + target.suffix;
+  if (text === target.name) {
+    closeCompletion(view);
+    return;
+  }
   view.dispatch({
-    ...changes,
-    scrollIntoView: true,
-    userEvent: 'input.complete',
+    ...insertCompletionText(state, text, from, from + target.name.length),
     annotations: pickedCompletion.of(completion),
   });
+}
+
+function turtleTarget(
+  state: EditorState,
+  from: number,
+  constructorCall: boolean
+): { name: string; suffix: string } | undefined {
+  if (state.selection.ranges.length !== 1) return;
+  const selection = state.selection.main;
+  const line = state.doc.lineAt(from);
+  const rest = line.text.slice(from - line.from);
+  const name = /^【[1-9]\d*】/.exec(rest)?.[0] ?? identifier.exec(rest)![0];
+  if (!selection.empty && (selection.from !== from || selection.to !== from + name.length)) return;
+  const next = rest.slice(name.length).trimStart()[0];
+  if (next === '(' || (constructorCall && next === '[')) return { name, suffix: '' };
+  if (next === ';' || (!next && line.to === state.doc.length)) return { name, suffix: '()' };
 }
 
 function documentOptions(context: CompletionContext, from: number, existing: Completion[]): Completion[] {
