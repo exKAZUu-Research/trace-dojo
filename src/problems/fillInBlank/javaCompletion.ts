@@ -23,6 +23,7 @@ const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
 
 const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
+const completionTarget = new RegExp(String.raw`^(【[1-9]\d*】|${identifier.source})\s*(.?)`, 'u');
 const methods: Completion[] = [
   ['前に進む', 'void', '向いている方向に1マス進む'],
   ['後に戻る', 'void', '向きを変えずに後ろに1マス戻る'],
@@ -124,13 +125,12 @@ function insertTurtleCall(view: EditorView, completion: Completion, from: number
     const fromPrefix = range.from - prefix.length;
     if (fromPrefix < 0 || state.sliceDoc(fromPrefix, range.from) !== prefix) return { range };
     const start = range.to - source.slice(fromPrefix, range.to).trimStart().length;
-    const rest = source.slice(start);
-    const name = /^【[1-9]\d*】/.exec(rest)?.[0] ?? identifier.exec(rest)![0];
-    const end = start + name.length;
-    const next = source.slice(end).trimStart()[0];
+    const [, name, next] = completionTarget.exec(source.slice(start))!;
     const hasSuffix = next === '(' || (completion.type === 'class' && next === '[');
     const insert = completion.label + (hasSuffix ? '' : '()');
-    return { changes: { from: start, to: end, insert }, range: EditorSelection.cursor(start + insert.length) };
+    const cursor = EditorSelection.cursor(start + insert.length);
+    if (insert === name) return { range: cursor };
+    return { changes: { from: start, to: start + name.length, insert }, range: cursor };
   });
   view.dispatch({
     ...changes,
