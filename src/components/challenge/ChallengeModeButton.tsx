@@ -5,15 +5,17 @@ import { useRef, useState } from 'react';
 
 import { Button, Text, VStack } from '@/infrastructures/useClient/chakra';
 
-import type { ChallengeProblemFormat } from './challenge/ChallengeSelection';
-import { ChallengeSelectionModal } from './challenge/ChallengeSelectionModal';
+import type { ChallengeProblemFormat } from './ChallengeSelection';
+import { ChallengeSelectionModal } from './ChallengeSelectionModal';
 
 interface ChallengeModeButtonProps {
-  courseId: string;
-  lectureId: string;
+  /** The challenge page, which receives the chosen format as its `format` query parameter. */
+  challengePath: string;
+  formats?: readonly ChallengeProblemFormat[];
+  note?: string;
 }
 
-export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ courseId, lectureId }) => {
+export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ challengePath, formats, note }) => {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
@@ -23,7 +25,7 @@ export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ course
     if (pendingRef.current) return;
     pendingRef.current = true;
     setIsPending(true);
-    router.push(`/courses/${courseId}/lectures/${lectureId}/challenge?format=${format}`);
+    router.push(`${challengePath}?format=${format}`);
   };
 
   return (
@@ -32,12 +34,15 @@ export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ course
         <Button colorScheme="brand" onClick={() => setIsOpen(true)}>
           チャレンジモード（任意）
         </Button>
-        <Text color="gray.600" fontSize="sm">
-          チャレンジモードの取り組みは成績に反映されません。
-        </Text>
+        {note && (
+          <Text color="gray.600" fontSize="sm">
+            {note}
+          </Text>
+        )}
       </VStack>
       <ChallengeSelectionModal
         isOpen={isOpen}
+        formats={formats}
         isPending={isPending}
         onClose={() => {
           pendingRef.current = false;

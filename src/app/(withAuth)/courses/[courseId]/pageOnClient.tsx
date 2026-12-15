@@ -2,27 +2,12 @@
 
 import { useLocalStorage } from '@willbooster/shared-lib-react';
 import { useParams } from 'next/navigation';
-import { MdOutlineVerified, MdVerified } from 'react-icons/md';
 
+import { LectureCard } from '@/components/course/LectureCard';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import { useAuthContextSelector } from '../../../../contexts/AuthContext';
-import {
-  Box,
-  Button,
-  Card,
-  CardBody,
-  CardHeader,
-  Heading,
-  HStack,
-  Icon,
-  Link,
-  Progress,
-  SimpleGrid,
-  Spacer,
-  Text,
-  VStack,
-} from '../../../../infrastructures/useClient/chakra';
+import { Heading, SimpleGrid, VStack } from '../../../../infrastructures/useClient/chakra';
 import type { CourseId } from '../../../../problems/problemData';
 import {
   courseIdToLectureIds,
@@ -44,7 +29,7 @@ export const CoursePageOnClient: React.FC<Props> = (props) => {
 
       <SimpleGrid columnGap={4} columns={{ base: 1, lg: 2 }} rowGap={6}>
         {courseIdToLectureIndexToProblemIds[params.courseId].map((problemIds, lectureIndex) => (
-          <LectureCard
+          <CourseLectureCard
             key={`${lectureIndex}.${props.learningPeriodStart ?? ''}`}
             courseId={params.courseId}
             currentUserCompletedProblemIdSet={props.currentUserCompletedProblemIdSet}
@@ -68,7 +53,7 @@ interface LectureCardProps {
   currentUserStartedProblemIdSet: ReadonlySet<string>;
 }
 
-const LectureCard: React.FC<LectureCardProps> = ({
+const CourseLectureCard: React.FC<LectureCardProps> = ({
   courseId,
   currentUserCompletedProblemIdSet,
   currentUserStartedProblemIdSet,
@@ -79,7 +64,6 @@ const LectureCard: React.FC<LectureCardProps> = ({
   const completedProblemCount = problemIds.filter((problemId) =>
     currentUserCompletedProblemIdSet.has(problemId)
   ).length;
-  const isLectureCompleted = completedProblemCount >= problemIds.length;
 
   const currentUserId = useAuthContextSelector((c) => c.currentUserId);
   const [isOpened] = useLocalStorage(
@@ -87,45 +71,14 @@ const LectureCard: React.FC<LectureCardProps> = ({
     false
   );
   const isDisabled = !isOpened && problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId));
-  const url = isDisabled ? '#' : `${courseId}/lectures/${courseIdToLectureIds[courseId][lectureIndex]}`;
 
   return (
-    <Card p={2}>
-      <CardHeader as={HStack} gap={3}>
-        <Icon
-          as={isLectureCompleted ? MdVerified : MdOutlineVerified}
-          color={isLectureCompleted ? 'brand.500' : 'gray.200'}
-          fontSize="3xl"
-          mx="-0.125em"
-        />
-        <Heading size="md">第{lectureIndex + 1}回</Heading>
-        <Spacer />
-        <Link href={url}>
-          <Button colorScheme="brand" isDisabled={isDisabled} mt={4}>
-            課題を解く
-          </Button>
-        </Link>
-      </CardHeader>
-
-      <CardBody align="stretch" as={VStack}>
-        {isDisabled && (
-          <Text color="red.500" fontSize="sm">
-            第{lectureIndex + 1}回の配布資料のURLから問題を一度開くと、ボタンが有効になります。
-          </Text>
-        )}
-        <Progress
-          colorScheme="brand"
-          max={problemIds.length}
-          rounded="sm"
-          size="sm"
-          title={`${completedProblemCount}/${problemIds.length} 問題完了`}
-          value={completedProblemCount}
-        />
-        <Box textAlign="right">
-          解答状況: {completedProblemCount}/{problemIds.length} 問 (
-          {Math.round((completedProblemCount / problemIds.length) * 100)}%)
-        </Box>
-      </CardBody>
-    </Card>
+    <LectureCard
+      completedProblemCount={completedProblemCount}
+      href={`${courseId}/lectures/${courseIdToLectureIds[courseId][lectureIndex]}`}
+      isDisabled={isDisabled}
+      lectureIndex={lectureIndex}
+      problemCount={problemIds.length}
+    />
   );
 };

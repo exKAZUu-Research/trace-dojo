@@ -13,9 +13,9 @@ vi.mock('next/navigation', () => ({
 vi.mock('@willbooster/shared-lib-react', () => ({ useLocalStorage: () => [false, vi.fn()] }));
 vi.mock('../../../src/contexts/AuthContext', () => ({ useAuthContextSelector: () => 'user-1' }));
 
-import { ChallengeSelectionModal } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/ChallengeSelectionModal';
-import { ChallengeModeButton } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/ChallengeModeButton';
 import { Lecture } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/pageOnClient';
+import { ChallengeModeButton } from '../../../src/components/challenge/ChallengeModeButton';
+import { ChallengeSelectionModal } from '../../../src/components/challenge/ChallengeSelectionModal';
 
 const renderInChakra = (node: React.ReactNode): ReturnType<typeof render> =>
   render(<ChakraProvider>{node}</ChakraProvider>);
@@ -66,7 +66,7 @@ test.each([
 ])('%s cancels without navigation and returns focus to the lecture trigger', async (_label, close) => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" />);
+  renderInChakra(<ChallengeModeButton challengePath="/courses/test-course/lectures/lecture-1/challenge" />);
   const trigger = screen.getByRole('button', { name: 'チャレンジモード（任意）' });
   await user.click(trigger);
   await close(user);
@@ -78,7 +78,7 @@ test.each([
 test('fill-in-blank card navigates with its format', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" />);
+  renderInChakra(<ChallengeModeButton challengePath="/courses/test-course/lectures/lecture-1/challenge" />);
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
   expect(navigation.push).toHaveBeenCalledWith('/courses/test-course/lectures/lecture-1/challenge?format=fillInBlank');
@@ -87,7 +87,7 @@ test('fill-in-blank card navigates with its format', async () => {
 test('suppresses two format activations in the same event turn', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" />);
+  renderInChakra(<ChallengeModeButton challengePath="/courses/test-course/lectures/lecture-1/challenge" />);
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   const regular = await screen.findByRole('button', { name: /通常問題/ });
   const blank = screen.getByRole('button', { name: /穴埋め問題/ });

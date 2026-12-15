@@ -3,6 +3,8 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
+import { type ChallengeProblemFormat } from '@/components/challenge/ChallengeSelection';
+import { ChallengeSelectionModal } from '@/components/challenge/ChallengeSelectionModal';
 import { ReloadNotice } from '@/components/problem/ReloadNotice';
 import type { CompletionAction } from '@/components/problem/ResultAlertDialog';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
@@ -19,8 +21,6 @@ import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
 import { FillInBlankBody } from '../problems/[problemId]/FillInBlankBody';
 import { ProblemPageHeader } from '../problems/[problemId]/ProblemPageHeader';
-import { type ChallengeProblemFormat } from './ChallengeSelection';
-import { ChallengeSelectionModal } from './ChallengeSelectionModal';
 import { RegularChallengeBody } from './RegularChallengeBody';
 
 type Display = ExerciseDisplay | RegularExerciseDisplay;

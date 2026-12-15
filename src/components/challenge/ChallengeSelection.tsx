@@ -7,36 +7,37 @@ import { Button, Heading, Icon, SimpleGrid, Text, VStack } from '@/infrastructur
 import { MdCode, MdEditNote } from '@/infrastructures/useClient/icons';
 
 export type ChallengeProblemFormat = 'regular' | 'fillInBlank' | 'bugFix';
+const ALL_FORMATS: readonly ChallengeProblemFormat[] = ['regular', 'fillInBlank', 'bugFix'];
+const FORMAT_CHOICES: Record<ChallengeProblemFormat, { title: string; description: string; icon: IconType }> = {
+  regular: { title: '通常問題', description: '盤面や変数の実行結果を作る問題です。', icon: MdCode },
+  fillInBlank: { title: '穴埋め問題', description: 'プログラムの空欄を埋める問題です。', icon: MdEditNote },
+  bugFix: { title: 'バグ修正', description: 'プログラムの誤りを見つけて直す問題です。', icon: MdCode },
+};
+
 interface Props {
   isPending: boolean;
+  /** The formats to offer, in order; every format by default. */
+  formats?: readonly ChallengeProblemFormat[];
   onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
   regularButtonRef?: Ref<HTMLButtonElement>;
 }
 
-export const ChallengeSelection: React.FC<Props> = ({ isPending, onSelect, regularButtonRef }) => (
-  <SimpleGrid columns={{ base: 1, md: 3 }} gap={5}>
-    <Choice
-      disabled={isPending}
-      title="通常問題"
-      description="盤面や変数の実行結果を作る問題です。"
-      icon={MdCode}
-      onClick={() => onSelect('regular')}
-      buttonRef={regularButtonRef}
-    />
-    <Choice
-      disabled={isPending}
-      title="穴埋め問題"
-      description="プログラムの空欄を埋める問題です。"
-      icon={MdEditNote}
-      onClick={() => onSelect('fillInBlank')}
-    />
-    <Choice
-      disabled={isPending}
-      title="バグ修正"
-      description="プログラムの誤りを見つけて直す問題です。"
-      icon={MdCode}
-      onClick={() => onSelect('bugFix')}
-    />
+export const ChallengeSelection: React.FC<Props> = ({
+  isPending,
+  formats = ALL_FORMATS,
+  onSelect,
+  regularButtonRef,
+}) => (
+  <SimpleGrid columns={{ base: 1, md: formats.length }} gap={5}>
+    {formats.map((format) => (
+      <Choice
+        key={format}
+        disabled={isPending}
+        {...FORMAT_CHOICES[format]}
+        onClick={() => onSelect(format)}
+        buttonRef={format === 'regular' ? regularButtonRef : undefined}
+      />
+    ))}
   </SimpleGrid>
 );
 

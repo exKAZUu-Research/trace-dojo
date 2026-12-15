@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 
-import { ChallengeSelection } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/ChallengeSelection';
+import { ChallengeSelection } from '../../../src/components/challenge/ChallengeSelection';
 
 test('mounts without starting, uses native buttons, and suppresses activation while pending', async () => {
   const user = userEvent.setup();
