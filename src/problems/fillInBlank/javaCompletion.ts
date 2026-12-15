@@ -152,7 +152,8 @@ function turtleTarget(
   if (!selection.empty && (selection.from !== from || selection.to !== from + name.length)) return;
   const next = rest.slice(name.length).trimStart()[0];
   if (next === '(' || (constructorCall && next === '[')) return { name, suffix: '' };
-  if (next === ';' || (!next && line.to === state.doc.length)) return { name, suffix: '()' };
+  const following = state.sliceDoc(from + name.length).trimStart();
+  if (/^(?:$|[;,)}\]?:]|&&|\|\||==|!=)/u.test(following)) return { name, suffix: '()' };
 }
 
 function documentOptions(context: CompletionContext, from: number, existing: Completion[]): Completion[] {

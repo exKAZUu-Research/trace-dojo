@@ -535,6 +535,7 @@ test('compiler feedback becomes historical on edit and undo never restores compi
 
 test.each([
   { input: '亀.前|', option: /前に進む/, expected: '亀.前に進む()' },
+  { input: 'if (亀.前|) {}', option: /前に進めるか/, expected: 'if (亀.前に進めるか()) {}' },
   { input: '亀.前|();', option: /前に進む/, expected: '亀.前に進む();' },
   { input: '亀.|();', option: /前に進む/, expected: '亀.前に進む();' },
   { input: '亀.前|に進む();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
