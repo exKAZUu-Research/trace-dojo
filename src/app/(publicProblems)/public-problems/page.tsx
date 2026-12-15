@@ -1,20 +1,18 @@
-import type { Metadata, NextPage } from 'next';
+import type { Metadata } from 'next';
 
+import { withAuthorizationOnServer } from '@/app/utils/withAuth';
+import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
-import { Heading, Text, VStack } from '@/infrastructures/useClient/chakra';
-import { publicCoursePath } from '@/problems/publicProblemPaths';
-import { publicCourses } from '@/problems/publicProblems';
+import { Heading, VStack } from '@/infrastructures/useClient/chakra';
+import { publicProblemSets } from '@/problems/publicProblemPaths';
 
 export const metadata: Metadata = { title: '公開問題' };
 
-const PublicProblemsPage: NextPage = () => (
+const PublicProblemsPage: MyAuthorizedNextPageOrLayout = () => (
   <VStack align="stretch" spacing={6}>
-    <VStack align="stretch" spacing={3}>
-      <Heading as="h1">公開問題（Python）</Heading>
-      <Text>ログインせずに解けます。解答状況はこのブラウザだけに保存され、サーバーには送られません。</Text>
-    </VStack>
-    <CourseCardGrid courses={publicCourses.map(({ courseId, name }) => ({ href: publicCoursePath(courseId), name }))} />
+    <Heading as="h1">公開問題</Heading>
+    <CourseCardGrid courses={publicProblemSets} />
   </VStack>
 );
 
-export default PublicProblemsPage;
+export default withAuthorizationOnServer(PublicProblemsPage);

@@ -24,7 +24,7 @@ export interface PublicCourse {
   lectures: PublicLecture[];
 }
 
-/** The courses whose Python problems anyone can solve without signing in. */
+/** The courses whose Python problems are offered under 「公開問題」. */
 export const publicCourses: PublicCourse[] = (['tuBeginner1', 'tuBeginner2'] as const).map((courseId) => ({
   courseId,
   name: courseIdToName[courseId],

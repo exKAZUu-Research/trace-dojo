@@ -5,6 +5,7 @@ import { CourseCardGrid } from '@/components/course/CourseCardGrid';
 import { TryRefreshComponent } from '@/components/molecules/TryRefreshComponent';
 import { Box, Heading, VStack } from '@/infrastructures/useClient/chakra';
 import { courseIds, courseIdToName } from '@/problems/problemData';
+import { publicProblemSets } from '@/problems/publicProblemPaths';
 import { getNullableSessionOnServer } from '@/utils/session';
 
 const HomePage: NextPage = async () => {
@@ -29,6 +30,12 @@ const HomePage: NextPage = async () => {
         <Heading as="h2">コース</Heading>
 
         <CourseCardGrid courses={courseIds.map((id) => ({ href: `/courses/${id}`, name: courseIdToName[id] }))} />
+      </VStack>
+
+      <VStack align="stretch" spacing={6}>
+        <Heading as="h2">公開問題</Heading>
+
+        <CourseCardGrid courses={publicProblemSets} />
       </VStack>
     </VStack>
   );

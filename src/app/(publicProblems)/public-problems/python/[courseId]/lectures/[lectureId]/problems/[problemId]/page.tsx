@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
+import { withAuthorizationOnServer } from '@/app/utils/withAuth';
+import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import type { PublicProblem } from '@/problems/publicProblems';
 
 import {
@@ -27,15 +29,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: findProblem(await params).problem.title };
 }
 
-const PublicProblemPage = async ({ params }: Props): Promise<React.ReactNode> => {
-  const resolvedParams = await params;
-  const { course, lectureIndex, problem } = findProblem(resolvedParams);
+const PublicProblemPage: MyAuthorizedNextPageOrLayout<Params> = ({ params }) => {
+  const { course, lectureIndex, problem } = findProblem(params);
   return (
     <PublicProblemPageOnClient
       key={problem.id}
       courseId={course.courseId}
       courseName={course.name}
-      lectureId={resolvedParams.lectureId}
+      lectureId={params.lectureId}
       lectureIndex={lectureIndex}
       problemId={problem.id}
       programTemplate={problem.programTemplate}
@@ -54,4 +55,4 @@ function findProblem(params: Params): {
   return { course, lectureIndex: lecture.index, problem };
 }
 
-export default PublicProblemPage;
+export default withAuthorizationOnServer(PublicProblemPage);

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 
+import { withAuthorizationOnServer } from '@/app/utils/withAuth';
+import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import type { ChallengeProblemFormat } from '@/components/challenge/ChallengeSelection';
 
 import { findPublicLectureOrNotFound, type PublicLectureParams, publicLectureParams } from '../../../../lectureParams';
@@ -7,7 +9,6 @@ import { PublicChallengePageOnClient } from './pageOnClient';
 
 interface Props {
   params: Promise<PublicLectureParams>;
-  searchParams: Promise<{ format?: string | string[] }>;
 }
 
 const FORMATS: readonly ChallengeProblemFormat[] = ['regular', 'fillInBlank', 'bugFix'];
@@ -23,15 +24,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `${course.name} 第${lecture.index + 1}回 チャレンジモード` };
 }
 
-const PublicChallengePage = async ({ params, searchParams }: Props): Promise<React.ReactNode> => {
-  const { course, lecture } = findPublicLectureOrNotFound(await params);
-  const { format } = await searchParams;
+const PublicChallengePage: MyAuthorizedNextPageOrLayout<PublicLectureParams, { format?: string | string[] }> = ({
+  params,
+  searchParams,
+}) => {
+  const { course, lecture } = findPublicLectureOrNotFound(params);
   return (
     <PublicChallengePageOnClient
       key={`${course.courseId}:${lecture.id}`}
       courseId={course.courseId}
       courseName={course.name}
-      format={FORMATS.find((candidate) => candidate === format)}
+      format={FORMATS.find((candidate) => candidate === searchParams.format)}
       lectureId={lecture.id}
       lectureIndex={lecture.index}
       problems={lecture.challengeProblems}
@@ -39,4 +42,4 @@ const PublicChallengePage = async ({ params, searchParams }: Props): Promise<Rea
   );
 };
 
-export default PublicChallengePage;
+export default withAuthorizationOnServer(PublicChallengePage);

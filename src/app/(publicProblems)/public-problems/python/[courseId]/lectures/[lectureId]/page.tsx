@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 
+import { withAuthorizationOnServer } from '@/app/utils/withAuth';
+import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
+
 import { findPublicLectureOrNotFound, type PublicLectureParams, publicLectureParams } from '../../../lectureParams';
 import { PublicLecturePageOnClient } from './pageOnClient';
 
@@ -18,8 +21,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `${course.name} 第${lecture.index + 1}回` };
 }
 
-const PublicLecturePage = async ({ params }: Props): Promise<React.ReactNode> => {
-  const { course, lecture } = findPublicLectureOrNotFound(await params);
+const PublicLecturePage: MyAuthorizedNextPageOrLayout<PublicLectureParams> = ({ params }) => {
+  const { course, lecture } = findPublicLectureOrNotFound(params);
   return (
     <PublicLecturePageOnClient
       courseId={course.courseId}
@@ -31,4 +34,4 @@ const PublicLecturePage = async ({ params }: Props): Promise<React.ReactNode> =>
   );
 };
 
-export default PublicLecturePage;
+export default withAuthorizationOnServer(PublicLecturePage);
