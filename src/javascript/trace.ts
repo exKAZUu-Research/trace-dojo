@@ -12,6 +12,7 @@ import { runProgram } from './run';
 import { Runtime } from './runtime';
 import {
   type AccessorProperty,
+  arrayIndexOf,
   type Binding,
   type DataProperty,
   isAccessor,
@@ -345,17 +346,26 @@ function privateLabels(keys: string[]): string[] {
   });
 }
 
-/** The fields learners see in an object: its own enumerable properties and private data fields. */
+/** The fields learners see in an object: its own enumerable properties in JS property order, then private data fields. */
 function displayedProperties(object: JsObject, runtime: Runtime): [string, Property][] {
-  const entries: [string, Property][] = [];
+  const indexed: [number, string, Property][] = [];
+  const named: [string, Property][] = [];
   // Errors keep their message in a non-enumerable property.
   const message = object.isError ? object.properties.get('message') : undefined;
   if (message && !message.enumerable && !isAccessor(message) && traceField(runtime, message))
-    entries.push(['message', message]);
+    named.push(['message', message]);
   for (const [key, property] of object.properties) {
-    if (typeof key === 'string' && property.enumerable && (isAccessor(property) || traceField(runtime, property)))
-      entries.push([key, property]);
+    if (typeof key !== 'string' || !property.enumerable || (!isAccessor(property) && !traceField(runtime, property)))
+      continue;
+    const index = arrayIndexOf(key);
+    if (index === undefined) named.push([key, property]);
+    else indexed.push([index, key, property]);
   }
+  indexed.sort(([a], [b]) => a - b);
+  const entries: [string, Property][] = [
+    ...indexed.map(([, key, property]): [string, Property] => [key, property]),
+    ...named,
+  ];
   const fields = [...(object.privateMembers ?? [])].filter(
     ([, property]) => !isAccessor(property) && traceField(runtime, property)
   );

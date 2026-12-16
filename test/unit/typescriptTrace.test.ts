@@ -175,8 +175,8 @@ console.log(reads);
       entries: [
         ['0', valueNode(3)],
         ['1', valueNode(4)],
-        ['label', valueNode('done')],
         ['0 (2)', valueNode('field')],
+        ['label', valueNode('done')],
         ['computed', { kind: 'value', value: '[Getter]', verbatim: true }],
       ],
     },

@@ -856,3 +856,34 @@ const k = new Map([[new Date(0), 1]]);`;
     x: 3,
   });
 });
+
+test('plain objects follow JavaScript property order for integer keys while Maps keep insertion order', () => {
+  const program = `const stock = { z: 0, inner: { 2: "b", 1: "a" } };
+stock[30] = "c";
+stock[4] = "a";
+stock[12] = "b";
+stock.a = 1;
+console.log(Object.keys(stock).join());`;
+  const trace = traceProgram('javascript', program, program);
+  expect(trace.stdout).toBe('4,12,30,z,inner,a\n');
+  expect(trace.traceItems.at(-1)?.referenceVars.stock).toEqual({
+    kind: 'object',
+    entries: [
+      ['4', value('a')],
+      ['12', value('b')],
+      ['30', value('c')],
+      ['z', value(0)],
+      [
+        'inner',
+        {
+          kind: 'object',
+          entries: [
+            ['1', value('a')],
+            ['2', value('b')],
+          ],
+        },
+      ],
+      ['a', value(1)],
+    ],
+  });
+});
