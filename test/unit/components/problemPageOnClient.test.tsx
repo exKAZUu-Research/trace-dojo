@@ -860,6 +860,8 @@ test.each([
   { input: '亀.|\n  forward();', option: /前に進む/ },
   { input: '亀.|\n  remove();', option: /前に進む/ },
   { input: '亀.|\n  draw();', option: /前に進む/ },
+  { input: '亀.\n  |draw();', option: /前に進む/ },
+  { input: '亀. // note\n  |draw();', option: /前に進む/ },
   { input: '亀.|\n  toString();', option: /前に進む/ },
   { input: 'String value = new |\n  String("x");', option: /^Turtle亀を作る$/ },
   { input: 'int[] values = new |\n  int[3];', option: /^Turtle亀を作る$/ },

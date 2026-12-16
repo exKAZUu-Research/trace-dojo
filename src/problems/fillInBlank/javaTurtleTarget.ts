@@ -147,12 +147,20 @@ function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange
   const span = locateTargetSpan(state, range);
   if (span.from !== range.from && isNonCodePosition(nonCodeSpans, tree, span.from)) return undefined;
   if (!matchesTargetPrefix(targetContext, span.from, range.from)) return undefined;
+  if (isWrappedLeadingCaret(source, targetContext.maskedDoc, range, span)) return undefined;
   const boundary = analyzeCallBoundary(targetContext, span);
   if (!boundary) return undefined;
   if (range.to > boundary.callEnd && !trailingSelectionBoundary.test(source.slice(boundary.callEnd, range.to))) {
     return undefined;
   }
   return { ...span, suffix: boundary.suffix };
+}
+
+function isWrappedLeadingCaret(source: string, maskedDoc: string, range: SelectionRange, span: TargetSpan): boolean {
+  if (!range.empty || span.prefix.length > 0 || span.name.length === 0 || leadingPlaceholder.test(span.name)) {
+    return false;
+  }
+  return /[\r\n]/.test(source.slice(skipWhitespaceBackward(maskedDoc, span.from), span.from));
 }
 
 function matchesTargetPrefix(targetContext: TargetContext, from: number, pos: number): boolean {
