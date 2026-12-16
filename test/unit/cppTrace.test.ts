@@ -461,7 +461,7 @@ test.each([
     ],
   ],
   [
-    'member unique_ptr moved in user destructor',
+    'member unique_ptr turtle advanced in user destructor',
     '#include <memory>\nstruct Holder { std::unique_ptr<Turtle> t = std::make_unique<Turtle>(); ~Holder() { t->forward(); } };\nint main() { Holder h; }',
     [{ x: 0, y: 1 }],
   ],
@@ -476,6 +476,40 @@ test.each([
   const recording = traceProgram('cpp', program, program);
   expect(recording.finalTurtles).toEqual(expected);
   expect(recording.traceItems.at(-1)?.turtles).toEqual(expected);
+});
+
+test('keeps coroutine-owned turtles in finalTurtles when an RAII owner destroys the frame after main ends', () => {
+  const program = `#include <coroutine>
+#include <memory>
+struct Gen {
+  struct promise_type {
+    Gen get_return_object() { return Gen{std::coroutine_handle<promise_type>::from_promise(*this)}; }
+    std::suspend_always initial_suspend() { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    std::suspend_always yield_value(int) { return {}; }
+    void return_void() {}
+    void unhandled_exception() {}
+  };
+  std::coroutine_handle<promise_type> h;
+  ~Gen() { h.destroy(); }
+};
+Gen walk() {
+  Turtle a(0, 0);
+  a.forward();
+  auto b = std::make_unique<Turtle>(1, 0);
+  b->forward();
+  co_yield 1;
+}
+int main() {
+  Gen g = walk();
+  g.h.resume();
+}`;
+  const expected = [
+    { x: 0, y: 1, color: '#', dir: 'N' },
+    { x: 1, y: 1, color: '#', dir: 'N' },
+  ];
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: expected });
+  expect(traceProgram('cpp', program, program).finalTurtles).toEqual(expected);
 });
 
 test.each([

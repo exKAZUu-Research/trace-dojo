@@ -478,8 +478,8 @@ export class Runtime implements TracedRuntime<Frame> {
 
   /**
    * Whether a turtle destruction during post-`main` teardown was explicitly initiated by user code (a user-written
-   * `delete` expression, or a non-destructor call from a user frame such as `ptr.reset()`), rather than automatic
-   * scope, member, or parameter destruction of a library owner like `std::unique_ptr` or `std::shared_ptr`.
+   * `delete` expression, or a non-destructor library call from a user frame such as `ptr.reset()`), rather than
+   * automatic scope, member, parameter, or coroutine-frame destruction.
    */
   isExplicitTeardownRemoval(): boolean {
     if (!this.isTearingDown) return false;
@@ -489,7 +489,7 @@ export class Runtime implements TracedRuntime<Frame> {
     );
     if (lastUserIndex === -1) return false;
     const callee = this.frames.slice(lastUserIndex + 1).find((frame) => frame.fn !== undefined)?.fn;
-    return !callee?.isDestructor;
+    return callee !== undefined && !callee.isDestructor;
   }
 
   /** Removes the turtles that no variable, static storage, or reachable object reaches any more. */
