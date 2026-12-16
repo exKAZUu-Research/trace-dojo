@@ -6,7 +6,11 @@ import type { SqlStepPlan } from '@/problems/sql/steps/plan';
 import type { SqlProblem } from '@/problems/sql/types';
 import { useSqlSteps } from '@/problems/sql/useSqlProblem';
 
-import { StepModeGuide } from './StepModeGuide';
+/** What learners do in step mode, which its screen tells them first. */
+const DESCRIPTIONS: Record<SqlProblem['kind'], string> = {
+  chooseTable: 'SQL を 1 ステップずつ実行し、表がどう変化していくかを選択しましょう。',
+  writeSql: 'やりたいことを 1 ステップずつ、SQL として組み立てましょう。',
+};
 
 interface Props {
   problem: SqlProblem;
@@ -16,26 +20,18 @@ interface Props {
   children: React.ReactNode;
 }
 
-/** Lets learners switch between the usual way to answer and step mode, when the problem has steps. */
+/** Lets learners switch between the usual way to answer and step mode, or tells them that the problem has no steps. */
 export const SqlStepMode: React.FC<Props> = ({ problem, datasets, renderSteps, children }) => {
-  const plan = useSqlSteps(problem, datasets).data?.plan;
+  const { data } = useSqlSteps(problem, datasets);
   // Counts the starts of step mode, each of which begins at the first step; `undefined` in the usual mode.
   const [round, setRound] = useState<number>();
-  const [isGuideOpen, setIsGuideOpen] = useState(false);
 
-  if (!plan || round === undefined) {
+  if (!data?.plan || round === undefined) {
     return (
       <>
-        {plan && (
+        {data?.plan && (
           <HStack flexWrap="wrap" spacing={3}>
-            <Button
-              colorScheme="brand"
-              variant="outline"
-              onClick={() => {
-                setRound(0);
-                setIsGuideOpen(true);
-              }}
-            >
+            <Button colorScheme="brand" variant="outline" onClick={() => setRound(0)}>
               ステップ実行モード
             </Button>
             <Text color="gray.600" fontSize="sm">
@@ -43,31 +39,35 @@ export const SqlStepMode: React.FC<Props> = ({ problem, datasets, renderSteps, c
             </Text>
           </HStack>
         )}
+        {data && !data.plan && (
+          <Text color="gray.600" fontSize="sm">
+            この問題は、ステップ実行モードの対象外です。
+          </Text>
+        )}
         {children}
       </>
     );
   }
   return (
     <VStack align="stretch" spacing={5}>
-      <StepModeGuide isOpen={isGuideOpen} kind={problem.kind} plan={plan} onClose={() => setIsGuideOpen(false)} />
-      <HStack flexWrap="wrap" justify="space-between">
-        <Heading as="h2" size="md">
-          ステップ実行モード
-        </Heading>
-        <HStack flexWrap="wrap" spacing={3}>
-          <Button size="sm" variant="outline" onClick={() => setIsGuideOpen(true)}>
-            画面の説明
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setRound(round + 1)}>
-            最初からやり直す
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setRound(undefined)}>
-            通常の回答に戻る
-          </Button>
+      <VStack align="stretch" spacing={2}>
+        <HStack flexWrap="wrap" justify="space-between">
+          <Heading as="h2" size="md">
+            ステップ実行モード
+          </Heading>
+          <HStack spacing={3}>
+            <Button size="sm" variant="outline" onClick={() => setRound(round + 1)}>
+              最初からやり直す
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setRound(undefined)}>
+              通常の回答に戻る
+            </Button>
+          </HStack>
         </HStack>
-      </HStack>
+        <Text>{DESCRIPTIONS[problem.kind]}</Text>
+      </VStack>
       <VStack key={round} align="stretch">
-        {renderSteps(plan)}
+        {renderSteps(data.plan)}
       </VStack>
     </VStack>
   );
