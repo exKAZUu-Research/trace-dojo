@@ -919,6 +919,11 @@ class Main {
 
 test('navigable map and set views trace their live in-range entries in view order', () => {
   const program = `import java.util.*;
+class Box implements Comparable<Box> {
+  int n;
+  Box(int n) { this.n = n; }
+  public int compareTo(Box o) { return Integer.compare(n, o.n); }
+}
 class Main {
   public static void main(String[] args) {
     TreeMap<Integer, String> m = new TreeMap<>();
@@ -929,6 +934,17 @@ class Main {
     TreeSet<Integer> s = new TreeSet<>(List.of(10, 20, 30));
     NavigableSet<Integer> sDesc = s.headSet(30, false).descendingSet();
     m.put(2, "B");
+    TreeMap<Integer, String> rm = new TreeMap<>(Comparator.reverseOrder());
+    rm.put(1, "a"); rm.put(2, "b"); rm.put(3, "c"); rm.put(4, "d");
+    SortedMap<Integer, String> rHead = rm.headMap(2);
+    rm.put(5, "e");
+    TreeSet<String> byLen = new TreeSet<>(Comparator.comparing(String::length));
+    byLen.add("a"); byLen.add("bb"); byLen.add("ccc");
+    SortedSet<String> lenTail = byLen.tailSet("bb");
+    byLen.add("dddd");
+    TreeSet<Box> boxes = new TreeSet<>();
+    boxes.add(new Box(1)); boxes.add(new Box(2)); boxes.add(new Box(3));
+    SortedSet<Box> boxHead = boxes.headSet(new Box(3));
     System.out.println(desc + " " + sDesc);
   }
 }`;
@@ -962,6 +978,29 @@ class Main {
     entries: [
       ['0', { kind: 'value', value: 20 }],
       ['1', { kind: 'value', value: 10 }],
+    ],
+  });
+  expect(refs?.rHead).toEqual({
+    kind: 'object',
+    entries: [
+      ['5', { kind: 'value', value: 'e' }],
+      ['4', { kind: 'value', value: 'd' }],
+      ['3', { kind: 'value', value: 'c' }],
+    ],
+  });
+  expect(refs?.lenTail).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 'bb' }],
+      ['1', { kind: 'value', value: 'ccc' }],
+      ['2', { kind: 'value', value: 'dddd' }],
+    ],
+  });
+  expect(refs?.boxHead).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'object', entries: [['n', { kind: 'value', value: 1 }]] }],
+      ['1', { kind: 'object', entries: [['n', { kind: 'value', value: 2 }]] }],
     ],
   });
 });

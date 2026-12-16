@@ -50,6 +50,23 @@ export interface SubMapClasses {
 /** The live navigable views (`TreeMap$AscendingSubMap`, `TreeMap$DescendingSubMap`, `TreeMap$KeySet`, and `TreeSet` views). */
 export const navigableViews = new WeakMap<JavaObject, NavigableView>();
 
+/** Side-effect-free JS comparators for builtin Java comparators, used to bound traced views without running Java bytecode. */
+export const pureComparators = new WeakMap<JavaObject, (a: Value, b: Value) => number | undefined>();
+
+export function registerPureComparator(
+  comparator: JavaObject,
+  compare: (a: Value, b: Value) => number | undefined
+): JavaObject {
+  pureComparators.set(comparator, compare);
+  return comparator;
+}
+
+export function registerReversedPure(reversed: JavaObject, base: Value): JavaObject {
+  const pure = base === undefined ? pureCompare : base instanceof JavaObject ? pureComparators.get(base) : undefined;
+  if (pure) pureComparators.set(reversed, (a, b) => pure(b, a));
+  return reversed;
+}
+
 /** The `SortedSet` and `NavigableSet` interfaces of `java.util`. */
 export function defineSortedSetInterfaces(
   context: Context,
@@ -183,31 +200,45 @@ export function orderedEntriesOf(frame: Frame, receiver: Value): HashEntry[] {
 }
 
 /**
- * Pure frame-less entries snapshot for `trace.ts`, never executing user Java bytecode: uses exact pure comparisons for
- * natural-order built-in keys, or the cached slice from the last view operation for custom comparators.
+ * Entries snapshot for `trace.ts`: uses pure JS comparisons for natural-order built-in keys and pure builtin
+ * comparators, falls back to the cached slice when fresh, and otherwise evaluates `orderedEntriesOf` with step
+ * recording paused (never displaying unbounded backing entries for a bounded view).
  */
-export function traceEntriesOf(object: JavaObject): HashEntry[] | undefined {
+export function traceEntriesOf(object: JavaObject, frame?: Frame): HashEntry[] | undefined {
   const view = navigableViews.get(object);
   if (!view) return object.store?.ordered();
   const store = view.backing.store;
   if (!store) return undefined;
-  if (!view.hasLow && !view.hasHigh) {
-    return view.descending ? store.entries.toReversed() : [...store.entries];
-  }
+  if (!view.hasLow && !view.hasHigh) return sliceView(store.entries, 0, store.entries.length, view.descending);
   const pure = pureRangeIndices(view, store);
-  let slice: HashEntry[];
-  if (pure) {
-    slice = pure[0] < pure[1] ? store.entries.slice(pure[0], pure[1]) : [];
-  } else if (
-    view.cachedModCount === view.backing.modCount &&
-    view.cachedStart !== undefined &&
-    view.cachedEnd !== undefined
-  ) {
-    slice = view.cachedStart < view.cachedEnd ? store.entries.slice(view.cachedStart, view.cachedEnd) : [];
-  } else {
-    slice = [...store.entries];
+  if (pure) return sliceView(store.entries, pure[0], pure[1], view.descending);
+  const cached = cachedRangeOf(view);
+  if (cached) return sliceView(store.entries, cached[0], cached[1], view.descending);
+  return frame ? traceWithFrame(frame, object) : undefined;
+}
+
+function sliceView(entries: readonly HashEntry[], start: number, end: number, descending: boolean): HashEntry[] {
+  const slice = start < end ? entries.slice(start, end) : [];
+  return descending ? slice.toReversed() : slice;
+}
+
+function cachedRangeOf(view: NavigableView): [number, number] | undefined {
+  if (view.cachedModCount !== view.backing.modCount || view.cachedStart === undefined || view.cachedEnd === undefined) {
+    return undefined;
   }
-  return view.descending ? slice.toReversed() : slice;
+  return [view.cachedStart, view.cachedEnd];
+}
+
+function traceWithFrame(frame: Frame, object: JavaObject): HashEntry[] | undefined {
+  const savedRecorder = frame.runtime.steps.recorder;
+  frame.runtime.steps.recorder = undefined;
+  try {
+    return orderedEntriesOf(frame, object);
+  } catch {
+    return undefined;
+  } finally {
+    frame.runtime.steps.recorder = savedRecorder;
+  }
 }
 
 /** Checks whether `key` falls inside `view`'s range; throws `IllegalArgumentException("key out of range")` if not. */
@@ -281,9 +312,10 @@ export function comparatorOf(frame: Frame, receiver: Value): Value {
   if (!view?.descending) return base;
   if (view.comparator === undefined) {
     const comparatorClass = frame.runtime.builtins.functions.comparatorClass;
-    view.comparator = functionObject(frame, comparatorClass, (callFrame, [a, b]) =>
+    const reversed = functionObject(frame, comparatorClass, (callFrame, [a, b]) =>
       base === undefined ? compareNatural(callFrame, b, a) : callFunction(callFrame, comparatorClass, base, [b, a])
     );
+    view.comparator = registerReversedPure(reversed, base);
     object.retained = [...(object.retained ?? []), view.comparator];
   }
   return view.comparator;
@@ -602,18 +634,31 @@ function inClosedRange(frame: Frame, view: NavigableView, key: Value): boolean {
 }
 
 function pureRangeIndices(view: NavigableView, store: HashStore): [number, number] | undefined {
-  if (store.comparator !== undefined) return undefined;
-  const start = view.hasLow ? pureBoundIndex(store.entries, view.low, !view.lowInclusive) : 0;
+  const compare =
+    store.comparator === undefined
+      ? pureCompare
+      : store.comparator instanceof JavaObject
+        ? pureComparators.get(store.comparator)
+        : undefined;
+  if (!compare) return undefined;
+  const start = view.hasLow ? pureBoundIndex(store.entries, view.low, !view.lowInclusive, compare) : 0;
   if (start === undefined) return undefined;
-  const end = view.hasHigh ? pureBoundIndex(store.entries, view.high, view.highInclusive) : store.entries.length;
+  const end = view.hasHigh
+    ? pureBoundIndex(store.entries, view.high, view.highInclusive, compare)
+    : store.entries.length;
   return end === undefined ? undefined : [start, end];
 }
 
-function pureBoundIndex(entries: readonly HashEntry[], bound: Value, strictlyGreater: boolean): number | undefined {
+function pureBoundIndex(
+  entries: readonly HashEntry[],
+  bound: Value,
+  strictlyGreater: boolean,
+  compare: (a: Value, b: Value) => number | undefined
+): number | undefined {
   let [lo, hi] = [0, entries.length];
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    const cmp = pureCompare((entries[mid] as HashEntry).key, bound);
+    const cmp = compare((entries[mid] as HashEntry).key, bound);
     if (cmp === undefined) return undefined;
     if (strictlyGreater ? cmp > 0 : cmp >= 0) hi = mid;
     else lo = mid + 1;
@@ -621,13 +666,19 @@ function pureBoundIndex(entries: readonly HashEntry[], bound: Value, strictlyGre
   return lo;
 }
 
-function pureCompare(a: Value, b: Value): number | undefined {
+export function pureCompare(a: Value, b: Value): number | undefined {
   if (a instanceof JavaString && b instanceof JavaString) return compareOrdered(a.value, b.value);
   if (!(a instanceof JavaObject && b instanceof JavaObject && a.cls === b.cls)) return undefined;
   if (a.enumConstant && b.enumConstant) return a.enumConstant.ordinal - b.enumConstant.ordinal;
   if (a.boxed === undefined || b.boxed === undefined) return undefined;
-  if (typeof a.boxed === 'number' && (Number.isNaN(a.boxed) || Number.isNaN(b.boxed as number))) return undefined;
+  if (typeof a.boxed === 'number' && typeof b.boxed === 'number') return compareNumbers(a.boxed, b.boxed);
   return compareOrdered(a.boxed, b.boxed);
+}
+
+function compareNumbers(a: number, b: number): number | undefined {
+  if (Number.isNaN(a) || Number.isNaN(b)) return undefined;
+  if (a === 0 && b === 0 && Object.is(a, -0) !== Object.is(b, -0)) return Object.is(a, -0) ? -1 : 1;
+  return compareOrdered(a, b);
 }
 
 function compareOrdered(a: string | number | bigint | boolean, b: string | number | bigint | boolean): number {

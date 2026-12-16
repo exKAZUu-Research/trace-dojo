@@ -13,7 +13,14 @@ import {
 import { defineKeyComparators } from './builtinComparators';
 import { recordAccess } from './builtinLinkedHashMap';
 import { defineMapRemappings, putComputed, startComputing, unchanging } from './builtinMapComputing';
-import { backingStoreOf, hasEntries, orderedEntriesOf } from './builtinNavigable';
+import {
+  backingStoreOf,
+  hasEntries,
+  orderedEntriesOf,
+  pureCompare,
+  registerPureComparator,
+  registerReversedPure,
+} from './builtinNavigable';
 import {
   addAbstractMethod,
   addConstant,
@@ -42,7 +49,7 @@ import {
   VOID,
   type WildcardType,
 } from './types';
-import { JavaArray, JavaObject, type Value } from './values';
+import { JavaArray, JavaObject, JavaString, type Value } from './values';
 
 export interface Functions {
   comparatorClass: ClassInfo;
@@ -250,6 +257,9 @@ function defineEntryComparators(
 function defineCaseInsensitiveOrder(stringClass: ClassInfo, comparatorClass: ClassInfo, objectClass: ClassInfo): void {
   const order = new JavaObject(functionClassOf(comparatorClass, objectClass));
   order.function = { call: (frame, [a, b]) => compareIgnoringCase(requireString(frame, a), requireString(frame, b)) };
+  registerPureComparator(order, (a, b) =>
+    a instanceof JavaString && b instanceof JavaString ? compareIgnoringCase(a.value, b.value) : undefined
+  );
   addConstant(stringClass, 'CASE_INSENSITIVE_ORDER', classType(comparatorClass, stringClass.type), order);
 }
 
@@ -273,7 +283,10 @@ function defineComparator(
   const compare = (frame: Frame, comparator: Value, a: Value, b: Value): number =>
     callFunction(frame, cls, comparator, [a, b]) as number;
   addMethod(cls, 'reversed', [], comparatorOf(t), false, (frame, receiver) =>
-    functionObject(frame, cls, (callFrame, [a, b]) => compare(callFrame, receiver, b, a))
+    registerReversedPure(
+      functionObject(frame, cls, (callFrame, [a, b]) => compare(callFrame, receiver, b, a)),
+      receiver
+    )
   );
   addMethod(cls, 'thenComparing', [comparatorOf(superOf(t))], comparatorOf(t), false, (frame, receiver, [other]) =>
     functionObject(frame, cls, (callFrame, [a, b]) => {
@@ -296,7 +309,10 @@ function defineComparator(
     method.typeParameters = typeParameters;
   };
   const natural = (frame: Frame): JavaObject =>
-    functionObject(frame, cls, (callFrame, [a, b]) => compareNatural(callFrame, a, b));
+    registerPureComparator(
+      functionObject(frame, cls, (callFrame, [a, b]) => compareNatural(callFrame, a, b)),
+      pureCompare
+    );
   const comparableOf = (variable: TypeVariable): void => {
     variable.bounds = [classType(comparableClass, superOf({ kind: 'typeVar', variable }))];
   };
@@ -314,7 +330,11 @@ function defineComparator(
       comparableOf(variable);
       return { parameterTypes: [], returnType: comparatorOf({ kind: 'typeVar', variable }) };
     },
-    (frame) => functionObject(frame, cls, (callFrame, [a, b]) => compareNatural(callFrame, b, a))
+    (frame) =>
+      registerPureComparator(
+        functionObject(frame, cls, (callFrame, [a, b]) => compareNatural(callFrame, b, a)),
+        (a, b) => pureCompare(b, a)
+      )
   );
   generic(
     'comparing',
@@ -900,7 +920,10 @@ function defineComparatorExtremes(context: Context, collections: Collections, fu
   const orderVariable: TypeVariable = { name: 'T', bounds: [context.objectType] };
   const orderType: JavaType = { kind: 'typeVar', variable: orderVariable };
   addMethod(collectionsClass, 'reverseOrder', [], classType(functions.comparator, orderType), true, (frame) =>
-    functionObject(frame, functions.comparator, (callFrame, [a, b]) => compareNatural(callFrame, b, a))
+    registerPureComparator(
+      functionObject(frame, functions.comparator, (callFrame, [a, b]) => compareNatural(callFrame, b, a)),
+      (a, b) => pureCompare(b, a)
+    )
   ).typeParameters = [orderVariable];
   addMethod(
     collectionsClass,
@@ -909,8 +932,11 @@ function defineComparatorExtremes(context: Context, collections: Collections, fu
     classType(functions.comparator, orderType),
     true,
     (frame, _, [order]) =>
-      functionObject(frame, functions.comparator, (callFrame, [a, b]) =>
-        callFunction(callFrame, functions.comparator, order, [b, a])
+      registerReversedPure(
+        functionObject(frame, functions.comparator, (callFrame, [a, b]) =>
+          callFunction(callFrame, functions.comparator, order, [b, a])
+        ),
+        order
       )
   ).typeParameters = [orderVariable];
 }
