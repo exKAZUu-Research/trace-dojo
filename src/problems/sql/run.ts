@@ -1,7 +1,7 @@
 import seedrandom from 'seedrandom';
 
 import type { SqlDialectName } from '../../sql/dialects';
-import type { SqlClauseTable, SqlExecution, SqlRunOptions, SqlTableContents } from '../../sql/execute';
+import type { SqlExecution, SqlRunOptions, SqlTableContents } from '../../sql/execute';
 import { outcomeLike, outcomesMatch, type SqlOutcome, targetOf } from './outcome';
 import type { SqlChoiceProblem, SqlProblem, SqlWritingProblem } from './types';
 
@@ -21,12 +21,7 @@ export interface SqlDataset {
 
 /** How a learner's SQL ended on one dataset. */
 export type SqlAttempt =
-  | {
-      kind: 'executed';
-      outcome: SqlOutcome | undefined;
-      /** The tables that the clauses of the SELECT giving the result left, for the trace. */
-      clauses: SqlClauseTable[] | undefined;
-    }
+  | { kind: 'executed'; outcome: SqlOutcome | undefined }
   | Exclude<SqlExecution, { kind: 'executed' }>;
 
 export interface SqlGrade {
@@ -42,9 +37,6 @@ export interface SqlChoice {
   outcome: SqlOutcome;
   correct: boolean;
 }
-
-/** Runs SQL so that how each of its clauses changes the tables can be shown. */
-const TRACED: SqlRunOptions = { traceClauses: true };
 
 /** Rejects a problem whose own SQL fails, which only its author can fix. */
 export class SqlProblemDefinitionError extends Error {
@@ -73,7 +65,7 @@ export async function runAnswer(
   datasets: SqlDataset[],
   query: string
 ): Promise<SqlAttempt> {
-  const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), query, TRACED);
+  const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), query);
   return attemptOf(datasets[0], execution);
 }
 
@@ -84,7 +76,7 @@ export async function gradeAnswer(
   datasets: SqlDataset[],
   query: string
 ): Promise<SqlGrade> {
-  const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
+  const executions = await execute(problem.dialect, setupsOf(problem), query);
   const attempts = datasets.map((dataset, index) => attemptOf(dataset, executions[index]));
   const passed = attempts.map(
     (attempt, index) => attempt.kind === 'executed' && outcomesMatch(datasets[index].target, attempt.outcome)
@@ -117,26 +109,17 @@ export async function prepareChoices(
   return shuffled(choices, `${problem.id}/${datasetIndex}`);
 }
 
-/**
- * The tables that the clauses of the model answer leave on the dataset that learners see, which learners who chose a
- * wrong table see; none when no single SELECT gives the answer's result, as with `UNION` or `UPDATE`.
- */
-export async function prepareTrace(execute: ExecuteSql, problem: SqlChoiceProblem): Promise<SqlClauseTable[]> {
-  const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), problem.answer, TRACED);
-  return executedOf(problem, problem.answer, execution).clauses ?? [];
-}
-
-function setupsOf(problem: SqlProblem): string[] {
+export function setupsOf(problem: SqlProblem): string[] {
   return problem.datasets.map((dataset) => `${problem.schema}\n${dataset}`);
 }
 
 function attemptOf(dataset: SqlDataset, execution: SqlExecution): SqlAttempt {
   return execution.kind === 'executed'
-    ? { kind: 'executed', outcome: outcomeLike(dataset.target, execution), clauses: execution.clauses }
+    ? { kind: 'executed', outcome: outcomeLike(dataset.target, execution) }
     : execution;
 }
 
-function executedOf(
+export function executedOf(
   problem: SqlProblem,
   sql: string,
   execution: SqlExecution

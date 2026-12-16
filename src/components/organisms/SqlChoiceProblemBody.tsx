@@ -3,12 +3,11 @@
 import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
-import { SqlClauseTrace } from '@/components/molecules/SqlClauseTrace';
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
+import { SqlSource } from '@/components/molecules/SqlSource';
 import {
   Alert,
   AlertIcon,
-  Box,
   Button,
   Card,
   CardBody,
@@ -22,10 +21,11 @@ import {
 } from '@/infrastructures/useClient/chakra';
 import type { SqlChoice, SqlDataset } from '@/problems/sql/run';
 import type { SqlChoiceProblem } from '@/problems/sql/types';
-import { useSqlChoices, useSqlDatasets, useSqlTrace } from '@/problems/sql/useSqlProblem';
-import type { SqlClauseTable } from '@/sql/execute';
+import { useSqlChoices, useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
 import { SqlProblemPreparation } from './SqlProblemPreparation';
+import { SqlStepChoosing } from './sqlSteps/SqlStepChoosing';
+import { SqlStepMode } from './sqlSteps/SqlStepMode';
 
 interface Props {
   problem: SqlChoiceProblem;
@@ -36,34 +36,31 @@ interface Props {
 export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => {
   const datasets = useSqlDatasets(problem);
   const choices = useSqlChoices(problem, datasets.data);
-  const trace = useSqlTrace(problem);
 
-  if (!datasets.data || !choices.data || !trace.data) {
-    return <SqlProblemPreparation error={datasets.error ?? choices.error ?? trace.error} />;
-  }
+  if (!datasets.data || !choices.data) return <SqlProblemPreparation error={datasets.error ?? choices.error} />;
+  const [dataset] = datasets.data;
   return (
-    <Choosing
-      choices={choices.data}
-      clauses={trace.data}
-      dataset={datasets.data[0]}
+    <SqlStepMode
+      datasets={datasets.data}
       problem={problem}
-      onSolved={onSolved}
-    />
+      renderSteps={(plan) => (
+        <SqlStepChoosing initialTables={dataset.initialTables} plan={plan} problem={problem} onSolved={onSolved} />
+      )}
+    >
+      <Choosing choices={choices.data} dataset={dataset} problem={problem} onSolved={onSolved} />
+    </SqlStepMode>
   );
 };
 
 interface ChoosingProps extends Props {
   dataset: SqlDataset;
   choices: SqlChoice[];
-  /** The tables that the clauses of the answer leave, which learners see once they choose a wrong table. */
-  clauses: SqlClauseTable[];
 }
 
-const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, clauses, onSolved }) => {
+const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, onSolved }) => {
   const [selected, setSelected] = useState<number>();
   const [wrongChoices, setWrongChoices] = useImmer<number[]>([]);
   const [solved, setSolved] = useState(false);
-  const showsTrace = wrongChoices.length > 0 && clauses.length > 0;
 
   const answer = (): void => {
     if (selected === undefined) return;
@@ -125,16 +122,7 @@ const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, clauses,
         </Button>
       </VStack>
 
-      <ChoiceFeedback showsTrace={showsTrace} solved={solved} wrong={wrongChoices.length > 0} />
-
-      {showsTrace && (
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            句ごとの表
-          </Heading>
-          <SqlClauseTrace clauses={clauses} query={problem.answer} />
-        </VStack>
-      )}
+      <ChoiceFeedback solved={solved} wrong={wrongChoices.length > 0} />
     </VStack>
   );
 };
@@ -143,10 +131,9 @@ interface ChoiceFeedbackProps {
   solved: boolean;
   /** Whether learners chose a wrong table before. */
   wrong: boolean;
-  showsTrace: boolean;
 }
 
-const ChoiceFeedback: React.FC<ChoiceFeedbackProps> = ({ solved, wrong, showsTrace }) => {
+const ChoiceFeedback: React.FC<ChoiceFeedbackProps> = ({ solved, wrong }) => {
   if (solved) {
     return (
       <Alert status="success">
@@ -159,9 +146,7 @@ const ChoiceFeedback: React.FC<ChoiceFeedbackProps> = ({ solved, wrong, showsTra
   return (
     <Alert status="error">
       <AlertIcon />
-      {showsTrace
-        ? '不正解です。下の「句ごとの表」で、SQL が表をどう変えていくかを確かめてから、選び直しましょう。'
-        : '不正解です。もう一度考えて、選び直しましょう。'}
+      不正解です。もう一度考えて、選び直しましょう。
     </Alert>
   );
 };
@@ -201,24 +186,6 @@ const ChoiceCard: React.FC<ChoiceCardProps> = ({ choice, index, wrong, solved })
       )}
     </CardBody>
   </Card>
-);
-
-const SqlSource: React.FC<{ sql: string }> = ({ sql }) => (
-  <Box
-    as="pre"
-    bg="gray.50"
-    borderColor="gray.200"
-    borderRadius="md"
-    borderWidth={1}
-    fontFamily="mono"
-    fontSize="sm"
-    overflowX="auto"
-    px={4}
-    py={3}
-    whiteSpace="pre-wrap"
-  >
-    {sql}
-  </Box>
 );
 
 function borderColorOf(solved: boolean, correct: boolean, wrong: boolean): string {

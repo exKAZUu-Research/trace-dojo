@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
 import { SqlAttemptView } from '@/components/molecules/SqlAttemptView';
-import { SqlClauseTrace } from '@/components/molecules/SqlClauseTrace';
 import { SqlEditor } from '@/components/molecules/SqlEditor';
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
 import {
@@ -24,12 +23,10 @@ import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
 import { SqlProblemPreparation } from './SqlProblemPreparation';
+import { SqlStepMode } from './sqlSteps/SqlStepMode';
+import { SqlStepWriting } from './sqlSteps/SqlStepWriting';
 
 interface Feedback {
-  /** The SQL that was run, which the editor may have changed since. */
-  query: string;
-  /** Counts the runs, so that the trace of a new run starts from its first clause. */
-  run: number;
   attempt: SqlAttempt;
   /** Present when the SQL was submitted for grading rather than only run. */
   verdict?: SqlGrade['verdict'];
@@ -55,13 +52,12 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) =>
     if (running) return;
     setRunning(true);
     try {
-      const ran = { query, run: (feedback?.run ?? 0) + 1 };
       if (grade) {
         const { shown, verdict } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
-        setFeedback({ ...ran, attempt: shown, verdict });
+        setFeedback({ attempt: shown, verdict });
         if (verdict === 'correct') onSolved?.();
       } else {
-        setFeedback({ ...ran, attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
+        setFeedback({ attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
       }
     } finally {
       setRunning(false);
@@ -90,57 +86,49 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) =>
         </VStack>
       </SimpleGrid>
 
-      <VStack align="stretch" spacing={3}>
-        <Heading as="h2" size="md">
-          SQL
-        </Heading>
-        <SqlEditor
-          dialect={problem.dialect}
-          disabled={running}
-          error={error}
-          initialValue=""
-          onChange={setQuery}
-          onRun={() => void run(false)}
-        />
-        <HStack spacing={3}>
-          <Button isDisabled={!query.trim()} isLoading={running} onClick={() => void run(false)}>
-            実行
-          </Button>
-          <Button colorScheme="brand" isDisabled={!query.trim()} isLoading={running} onClick={() => void run(true)}>
-            提出
-          </Button>
-        </HStack>
-        <Text color="gray.600" fontSize="sm">
-          「実行」（Ctrl+Enter、Mac では ⌘+Enter）は上の表で SQL
-          を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になれば合格です。
-        </Text>
-      </VStack>
-
-      {feedback && (
+      <SqlStepMode
+        datasets={loaded}
+        problem={problem}
+        renderSteps={(plan) => (
+          <SqlStepWriting initialTables={shown.initialTables} plan={plan} problem={problem} onSolved={onSolved} />
+        )}
+      >
         <VStack align="stretch" spacing={3}>
           <Heading as="h2" size="md">
-            実行の結果
+            SQL
           </Heading>
-          <FeedbackAlert feedback={feedback} target={shown.target} />
-          <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+          <SqlEditor
+            dialect={problem.dialect}
+            disabled={running}
+            error={error}
+            initialValue={query}
+            onChange={setQuery}
+            onRun={() => void run(false)}
+          />
+          <HStack spacing={3}>
+            <Button isDisabled={!query.trim()} isLoading={running} onClick={() => void run(false)}>
+              実行
+            </Button>
+            <Button colorScheme="brand" isDisabled={!query.trim()} isLoading={running} onClick={() => void run(true)}>
+              提出
+            </Button>
+          </HStack>
+          <Text color="gray.600" fontSize="sm">
+            「実行」（Ctrl+Enter、Mac では ⌘+Enter）は上の表で SQL
+            を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になれば合格です。
+          </Text>
         </VStack>
-      )}
 
-      {feedback?.attempt.kind === 'executed' && (
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            句ごとの表
-          </Heading>
-          {feedback.attempt.clauses ? (
-            <SqlClauseTrace key={feedback.run} clauses={feedback.attempt.clauses} query={feedback.query} />
-          ) : (
-            <Text color="gray.600">
-              句ごとの表は、最後に実行した文が 1 つの SELECT 文のときに表示します。UNION などで SELECT
-              文をつないだときや、INSERT・UPDATE・DELETE などのときは表示しません。
-            </Text>
-          )}
-        </VStack>
-      )}
+        {feedback && (
+          <VStack align="stretch" spacing={3}>
+            <Heading as="h2" size="md">
+              実行の結果
+            </Heading>
+            <FeedbackAlert feedback={feedback} target={shown.target} />
+            <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+          </VStack>
+        )}
+      </SqlStepMode>
     </VStack>
   );
 };

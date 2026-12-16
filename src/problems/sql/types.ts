@@ -13,8 +13,7 @@ export interface SqlWritingProblem extends SqlProblemBase {
 
 /**
  * Shows the tables before the model answer and the answer itself, and asks learners to choose the tables after it, on
- * the first dataset only. After a wrong choice, it shows the table that each clause of the answer leaves, and learners
- * choose again.
+ * the first dataset only.
  */
 export interface SqlChoiceProblem extends SqlProblemBase {
   kind: 'chooseTable';
