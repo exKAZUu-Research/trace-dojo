@@ -1815,7 +1815,6 @@ function syntheticLambda(names: string[], statements: Statement[], row: number):
   return {
     kind: 'lambda',
     row,
-    endRow: row,
     label: undefined,
     params: names.map((name) => ({ row, name, type: undefined })),
     statements,
