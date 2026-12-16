@@ -108,7 +108,7 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   const word = context.matchBefore(identifier);
   const from = word?.from ?? pos;
   if (!context.explicit && !word?.text) return null;
-  const node = doc.tree?.resolveInner(from, -1);
+  const node = doc.tree?.resolveInner(pos, -1);
   const cache: ScopeCache = { scopes: new Map(), fields: new Map() };
   const variables = !node || node.name === 'Definition' ? [] : visibleVariables(state, cache, node, from, pos);
   const options: Completion[] = [
@@ -197,42 +197,9 @@ function resolveTargets(
   return resolveTurtleTargets({
     ...doc,
     constructorCall,
-    isTurtleVariable: (node, from, pos, name) => isTurtleVariableAt(doc.state, activeCache, node, from, pos, name),
+    isTurtleVariable: (node, from, pos, name) =>
+      Boolean(visibleVariables(doc.state, activeCache, node, from, pos).find((entry) => entry.name === name)?.turtle),
   });
-}
-
-function isTurtleVariableAt(
-  state: EditorState,
-  cache: ScopeCache,
-  node: SyntaxNode,
-  from: number,
-  pos: number,
-  name: string
-): boolean {
-  let method: SyntaxNode | undefined;
-  for (let scope: SyntaxNode | null = node; scope; scope = scope.parent) {
-    if (scope.name === 'ClassBody') {
-      if (!method) return false;
-      return Boolean(cachedClassFields(state, cache, scope, method).find((entry) => entry.name === name)?.turtle);
-    }
-    if (!scopeNames.test(scope.name)) continue;
-    if (/^(MethodDeclaration|ConstructorDeclaration)$/.test(scope.name)) method = scope;
-    const match = findVisibleScopeDeclaration(cachedScopeDeclarations(state, cache, scope), name, from, pos);
-    if (match) return match.turtle;
-  }
-  return false;
-}
-
-function findVisibleScopeDeclaration(
-  declarations: readonly ScopeDeclaration[],
-  name: string,
-  from: number,
-  pos: number
-): ScopeDeclaration | undefined {
-  return declarations.find(
-    (entry) =>
-      entry.name === name && entry.end < from && (entry.enhancedForEnd === undefined || pos > entry.enhancedForEnd)
-  );
 }
 
 function documentOptions(
