@@ -480,4 +480,17 @@ test('dotted and bracketed map keys render with bracket notation distinct from n
   expect(html).toContain('>this[&quot;a.b&quot;]<');
   expect(html).toContain('>this[&quot;a[0]&quot;]<');
   expect(html).not.toContain('>this.a.b<');
+
+  const receiverProgram =
+    'class Item {\n check() {\n  const value = this["a.b"];\n  console.log(value);\n }\n}\nconst item = new Item();\nitem["a.b"] = 7;\nitem["a[0]"] = 9;\nitem.check();';
+  const step = traceProgram('javascript', receiverProgram, receiverProgram).traceItems.find((item) => item.line === 3)!;
+  expect(step.vars['this.a.b']).toBe(7);
+  expect(step.vars['this.a[0]']).toBe(9);
+  const receiverHtml = renderToStaticMarkup(
+    createElement(Variables, { traceItemVars: step.vars, referenceVars: step.referenceVars })
+  );
+  expect(receiverHtml).toContain('>this[&quot;a.b&quot;]<');
+  expect(receiverHtml).toContain('>this[&quot;a[0]&quot;]<');
+  expect(receiverHtml).not.toContain('>this.a.b<');
+  expect(receiverHtml).not.toContain('>this.a[0]<');
 });

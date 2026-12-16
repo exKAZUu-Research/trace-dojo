@@ -167,8 +167,11 @@ const appendReferenceRows = (
 
 const collectPaths = (path: string, node: DisplayNode): string[] => {
   if (node.kind === 'value') return [path];
-  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child))];
+  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(rawChildPath(path, node.kind, key), child))];
 };
+
+const rawChildPath = (path: string, kind: 'object' | 'array', key: string): string =>
+  kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
 
 const childPath = (path: string, kind: 'object' | 'array', key: string): string => {
   if (kind === 'array') return `${path}[${key}]`;
