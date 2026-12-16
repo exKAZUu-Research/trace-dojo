@@ -135,12 +135,12 @@ export class NodePositions {
     return target;
   }
 
-  transferTo(destination: NodePositions, from: number, count: number, shiftRemainder = false): void {
+  transferTo(destination: NodePositions, from: number, count: number): void {
     if (!this.root || count === 0) return;
     const start = destination.owner.length;
     const [left, rest] = splitByKey(this.root, from);
     const [moved, right] = splitByKey(rest, from + count);
-    if (shiftRemainder) applyShift(right, -count);
+    applyShift(right, -count);
     this.setRoot(mergeTrees(left, right));
     if (!moved) return;
     applyShift(moved, start - from);

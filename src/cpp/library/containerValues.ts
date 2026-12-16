@@ -506,25 +506,15 @@ export class SequenceValue extends Store {
   }
 
   transferNodesTo(destination: SequenceValue, from: number, count: number): void {
-    if (!this.nodes || !destination.nodes) throw new Error('Node transfer requires two node stores');
-    if (this.list && destination.list) {
-      this.nodes.transferTo(destination.nodes, from, count, true);
-      this.list.transferTo(destination.list, from, count);
-      return;
-    }
+    if (!this.nodes || !destination.nodes || !this.list || !destination.list)
+      throw new Error('Node transfer requires two list stores');
     this.nodes.transferTo(destination.nodes, from, count);
-    for (const value of this.splice(from, count)) destination.items.push(value);
+    this.list.transferTo(destination.list, from, count);
   }
 
   moveNodesBefore(first: number, last: number, destination: number): void {
-    if (this.list) {
-      this.list.moveBefore(first, last, destination);
-      this.nodes?.moveBefore(first, last, destination);
-      return;
-    }
-    const moved = this.cells.slice(first, last);
-    this.cells.copyWithin(destination + moved.length, destination, first);
-    for (const [offset, value] of moved.entries()) this.cells[destination + offset] = value;
+    if (!this.list) throw new Error('Node move requires a list store');
+    this.list.moveBefore(first, last, destination);
     this.nodes?.moveBefore(first, last, destination);
   }
 
