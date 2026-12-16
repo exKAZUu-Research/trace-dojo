@@ -456,13 +456,13 @@ export class FileHandle {
     this.files.setPendingByteWrite(this.node, rejectPending);
   }
 
-  /** Writes raw bytes at the handle's byte offset, a given byte offset, or the end of the file. */
-  writeBytes(bytes: Uint8Array, position?: number): void {
+  /** Writes raw bytes at the handle's byte offset or the end of the file. */
+  writeBytes(bytes: Uint8Array): void {
     if (this.node.rejectPendingByteWrite !== this.rejectPendingByteWrite) this.requireCompleteByteWrite();
     if (bytes.length > 0) {
-      const start = position ?? this.bytePosition ?? this.node.byteLength;
+      const start = this.bytePosition ?? this.node.byteLength;
       this.files.writeBytesAt(this.node, start, bytes, this.rejectPendingByteWrite);
-      if (position === undefined && this.bytePosition !== undefined) this.bytePosition += bytes.length;
+      if (this.bytePosition !== undefined) this.bytePosition += bytes.length;
     }
   }
 
@@ -822,12 +822,20 @@ export class VirtualFileSystem {
 
   writeAt(node: FileNode, position: number, text: string): void {
     node.rejectPendingByteWrite?.();
-    const current = this.decodeNodeText(node);
+    if (node.rejectInvalidUtf8) this.decodeNodeText(node);
     if (text === '') return;
-    if (position === current.length) {
-      this.appendText(node, current, text);
+    if (position === node.storedLength && node.cachedText !== undefined) {
+      this.appendText(node, node.cachedText, text);
       return;
     }
+    if (node.byteLength === node.storedLength) {
+      const encoded = UTF8_ENCODER.encode(text);
+      if (encoded.length === text.length) {
+        this.writeBytesAt(node, position, encoded);
+        return;
+      }
+    }
+    const current = this.decodeNodeText(node);
     this.budget.spend(Math.ceil((text.length + Math.max(position - current.length, 0) + 1) / 64));
     // Writing past the end, as a handle may after another truncates the file, leaves a gap of NUL characters.
     const padded = current.padEnd(position, '\0');

@@ -307,36 +307,29 @@ function readStdinBlock(runtime: Runtime, count: number): Uint8Array {
   return bytes;
 }
 
-define('_File._write', (runtime, _self, [path, contents, append, failure, shownPath]) => {
-  const filePath = stringArg(runtime, path, 'path');
-  withFileErrors(
+define('_File._write', (runtime, _self, [path, contents, append, failure]) => {
+  writeFileSync(
     runtime,
-    failure as string,
-    () => {
-      const files = filesForWriting(runtime, filePath);
-      files
-        .open(filePath, { create: 'always', truncate: append !== true, append: append === true })
-        .writeBytes(UTF8_ENCODER.encode((contents as string).toWellFormed()));
-    },
-    shownPath as string | undefined
+    stringArg(runtime, path, 'path'),
+    UTF8_ENCODER.encode((contents as string).toWellFormed()),
+    append,
+    failure
   );
   return;
 });
 
-define('_File._writeBytes', (runtime, _self, [path, bytes, append, failure, shownPath]) => {
+define('_File._writeBytes', (runtime, _self, [path, bytes, append, failure]) => {
   const filePath = stringArg(runtime, path, 'path');
-  const data = readWriteBuffer(runtime, bytes);
-  withFileErrors(
-    runtime,
-    failure as string,
-    () => {
-      const files = filesForWriting(runtime, filePath);
-      files.open(filePath, { create: 'always', truncate: append !== true, append: append === true }).writeBytes(data);
-    },
-    shownPath as string | undefined
-  );
+  writeFileSync(runtime, filePath, readWriteBuffer(runtime, bytes), append, failure);
   return;
 });
+
+function writeFileSync(runtime: Runtime, filePath: string, data: Uint8Array, append: Value, failure: Value): void {
+  withFileErrors(runtime, failure as string, () => {
+    const files = filesForWriting(runtime, filePath);
+    files.open(filePath, { create: 'always', truncate: append !== true, append: append === true }).writeBytes(data);
+  });
+}
 
 define('_File._copy', (runtime, _self, [from, to, failure]) => {
   const sourcePath = stringArg(runtime, from, 'path');

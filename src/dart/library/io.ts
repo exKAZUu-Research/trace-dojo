@@ -705,8 +705,8 @@ class _File extends FileSystemEntity implements File {
   external static Object _read(String path, String failure);
   external static List<int> _readBytes(String path, String failure);
   external static int _length(String path, String failure);
-  external static void _write(String path, String contents, bool append, String failure, [String? shownPath]);
-  external static void _writeBytes(String path, List<int> bytes, bool append, String failure, [String? shownPath]);
+  external static void _write(String path, String contents, bool append, String failure);
+  external static void _writeBytes(String path, List<int> bytes, bool append, String failure);
   external static void _copy(String path, String newPath, String failure);
   external static void _create(String path, bool recursive, bool exclusive);
 }
