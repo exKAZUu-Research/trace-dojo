@@ -52,16 +52,16 @@ class Snapshotter {
       if (value === UNASSIGNED || (hidesArgs && slot === 0) || local.name === UNNAMED || local.name.startsWith('\0')) {
         continue;
       }
-      addVariable(variables, local.name, value, local.type, frame);
+      addVariable(variables, local.name, value, local.type);
     }
     if (!withContext) return variables;
-    this.addStatics(variables, frame);
-    if (frame.thisObject) addThis(variables, frame.thisObject, frame);
+    this.addStatics(variables);
+    if (frame.thisObject) addThis(variables, frame.thisObject);
     return variables;
   }
 
   /** Static fields exist from the start for learners, so a class not yet initialized shows its defaults. */
-  private addStatics(variables: Variables, frame: Frame): void {
+  private addStatics(variables: Variables): void {
     for (const cls of this.program.classes) {
       const statics = this.runtime.staticValues.get(cls);
       for (const field of cls.staticFields) {
@@ -70,7 +70,7 @@ class Snapshotter {
         const value = statics
           ? statics[field.slot]
           : (this.program.initialConstantOf(field) ?? defaultValue(field.type));
-        addVariable(variables, `${cls.name}.${field.name}`, value, field.type, frame);
+        addVariable(variables, `${cls.name}.${field.name}`, value, field.type);
       }
     }
   }
@@ -78,21 +78,21 @@ class Snapshotter {
 
 type Variables = TraceVariables;
 
-function addVariable(variables: Variables, name: string, value: Value, type: JavaType, frame: Frame): void {
+function addVariable(variables: Variables, name: string, value: Value, type: JavaType): void {
   const scalar = scalarOf(value, type);
   if (scalar !== NOT_SCALAR) variables.vars[name] = scalar;
   // Arrays also appear as references so that learners can expand their elements.
   if (scalar !== NOT_SCALAR && !(value instanceof JavaArray)) return;
-  const node = displayNodeOf(value, type, new Set(), frame);
+  const node = displayNodeOf(value, type, new Set());
   if (node) variables.referenceVars[name] = node;
 }
 
-function addThis(variables: Variables, self: JavaObject, frame: Frame): void {
+function addThis(variables: Variables, self: JavaObject): void {
   for (const field of self.cls.instanceFields) {
     const scalar = scalarOf(self.fields[field.slot], field.type);
     if (scalar !== NOT_SCALAR) variables.vars[`this.${field.name}`] = scalar;
   }
-  const node = displayNodeOf(self, self.cls.type, new Set(), frame);
+  const node = displayNodeOf(self, self.cls.type, new Set());
   if (node) variables.referenceVars.this = node;
 }
 
@@ -155,7 +155,7 @@ function hasScalarElements(type: JavaType): boolean {
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows Java null as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
-function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>, frame?: Frame): DisplayNode | undefined {
+function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>): DisplayNode | undefined {
   if (value === undefined) return NULL_NODE;
   if (typeof value === 'number' || typeof value === 'bigint') {
     return { kind: 'value', value: scalarOf(value, type) as TraceScalar };
@@ -173,42 +173,42 @@ function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>, frame?:
   seen.add(value);
   const node =
     value instanceof JavaArray
-      ? { kind: 'array' as const, entries: arrayEntriesOf(value, seen, frame) }
-      : objectDisplayNodeOf(value, seen, frame);
+      ? { kind: 'array' as const, entries: arrayEntriesOf(value, seen) }
+      : objectDisplayNodeOf(value, seen);
   seen.delete(value);
   return node;
 }
 
-function objectDisplayNodeOf(object: JavaObject, seen: Set<unknown>, frame?: Frame): DisplayNode | undefined {
-  const collection = collectionNodeOf(object, seen, frame);
+function objectDisplayNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode | undefined {
+  const collection = collectionNodeOf(object, seen);
   if (collection) return collection;
   if (navigableViews.has(object) || mapViewSources.has(object)) return undefined;
-  return { kind: 'object', entries: objectEntriesOf(object, seen, frame) };
+  return { kind: 'object', entries: objectEntriesOf(object, seen) };
 }
 
 /** Lists and sets show as arrays of their elements, and maps as objects keyed by their keys. */
 // code-gauge-allow duplicateLines -- Mirrors src/kotlin/trace.ts collection display formatting for Java.
-function collectionNodeOf(object: JavaObject, seen: Set<unknown>, frame?: Frame): DisplayNode | undefined {
+function collectionNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode | undefined {
   const view = mapViewSources.get(object);
   const items =
     object.elements ??
     (view
-      ? traceEntriesOf(view.map, frame)?.map(view.elementOf)
+      ? traceEntriesOf(view.map)?.map(view.elementOf)
       : !isMap(object)
-        ? traceEntriesOf(object, frame)?.map((entry) => entry.key)
+        ? traceEntriesOf(object)?.map((entry) => entry.key)
         : undefined);
   if (items && !object.cls.name.endsWith('Itr')) {
     const entries: DisplayEntry[] = items.map((item, index) => [
       String(index),
-      displayNodeOf(item, OBJECT, seen, frame) ?? NULL_NODE,
+      displayNodeOf(item, OBJECT, seen) ?? NULL_NODE,
     ]);
     return { kind: 'array', entries };
   }
-  const ordered = traceEntriesOf(object, frame);
+  const ordered = traceEntriesOf(object);
   if (!ordered) return;
   const entries = new Map<string, DisplayNode>();
   for (const entry of ordered) {
-    entries.set(keyText(entry.key, frame), displayNodeOf(entry.value, OBJECT, seen, frame) ?? NULL_NODE);
+    entries.set(keyText(entry.key), displayNodeOf(entry.value, OBJECT, seen) ?? NULL_NODE);
   }
   return { kind: 'object', entries: [...entries] };
 }
@@ -218,9 +218,9 @@ function isMap(object: JavaObject): boolean {
 }
 
 /** The text a map's key shows as, which is what learners write for it. */
-function keyText(key: Value, frame?: Frame): string {
+function keyText(key: Value): string {
   if (key === undefined) return 'null';
-  const node = displayNodeOf(key, OBJECT, new Set(), frame);
+  const node = displayNodeOf(key, OBJECT, new Set());
   return node?.kind === 'value' ? String(node.value) : `#${(key as JavaObject | JavaArray).identity}`;
 }
 
@@ -238,19 +238,16 @@ function turtleNodeOf(turtle: TurtleState): DisplayNode | undefined {
   };
 }
 
-function arrayEntriesOf(array: JavaArray, seen: Set<unknown>, frame?: Frame): DisplayEntry[] {
-  return array.values.map((item, index) => [
-    String(index),
-    displayNodeOf(item, array.elementType, seen, frame) ?? NULL_NODE,
-  ]);
+function arrayEntriesOf(array: JavaArray, seen: Set<unknown>): DisplayEntry[] {
+  return array.values.map((item, index) => [String(index), displayNodeOf(item, array.elementType, seen) ?? NULL_NODE]);
 }
 
-function objectEntriesOf(object: JavaObject, seen: Set<unknown>, frame?: Frame): DisplayEntry[] {
+function objectEntriesOf(object: JavaObject, seen: Set<unknown>): DisplayEntry[] {
   const entries = new Map<string, DisplayNode>();
   // Throwable keeps its message outside the declared fields.
   if (object.message) entries.set('message', { kind: 'value', value: object.message.value });
   for (const field of object.cls.instanceFields) {
-    const node = displayNodeOf(object.fields[field.slot], field.type, seen, frame);
+    const node = displayNodeOf(object.fields[field.slot], field.type, seen);
     if (node) entries.set(field.name, node);
   }
   return [...entries];

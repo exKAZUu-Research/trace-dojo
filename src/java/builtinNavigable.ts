@@ -194,11 +194,11 @@ export function orderedEntriesOf(frame: Frame, receiver: Value): HashEntry[] {
 }
 
 /**
- * Entries snapshot for `trace.ts`: uses pure JS comparisons for natural-order built-in keys and pure builtin
- * comparators, falls back to the cached slice when fresh, and otherwise evaluates `orderedEntriesOf` with step
- * recording paused (never displaying unbounded backing entries for a bounded view).
+ * Side-effect-free entries snapshot for `trace.ts`: uses pure JS comparisons for natural-order built-in keys and pure
+ * builtin comparators, or the cached slice when fresh, and returns `undefined` otherwise so tracing never executes
+ * user comparators or shows out-of-range entries.
  */
-export function traceEntriesOf(object: JavaObject, frame?: Frame): HashEntry[] | undefined {
+export function traceEntriesOf(object: JavaObject): HashEntry[] | undefined {
   const view = navigableViews.get(object);
   if (!view) return object.store?.ordered();
   const store = view.backing.store;
@@ -207,8 +207,7 @@ export function traceEntriesOf(object: JavaObject, frame?: Frame): HashEntry[] |
   const pure = pureRangeIndices(view, store);
   if (pure) return sliceView(store.entries, pure[0], pure[1], view.descending);
   const cached = cachedRangeOf(view);
-  if (cached) return sliceView(store.entries, cached[0], cached[1], view.descending);
-  return frame ? traceWithFrame(frame, object) : undefined;
+  return cached ? sliceView(store.entries, cached[0], cached[1], view.descending) : undefined;
 }
 
 function sliceView(entries: readonly HashEntry[], start: number, end: number, descending: boolean): HashEntry[] {
@@ -221,18 +220,6 @@ function cachedRangeOf(view: NavigableView): [number, number] | undefined {
     return undefined;
   }
   return [view.cachedStart, view.cachedEnd];
-}
-
-function traceWithFrame(frame: Frame, object: JavaObject): HashEntry[] | undefined {
-  const savedRecorder = frame.runtime.steps.recorder;
-  frame.runtime.steps.recorder = undefined;
-  try {
-    return orderedEntriesOf(frame, object);
-  } catch {
-    return undefined;
-  } finally {
-    frame.runtime.steps.recorder = savedRecorder;
-  }
 }
 
 /** Checks whether `key` falls inside `view`'s range; throws `IllegalArgumentException("key out of range")` if not. */

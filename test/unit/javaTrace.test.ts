@@ -917,14 +917,10 @@ class Main {
   });
 });
 
-test('navigable map and set views trace their live in-range entries in view order', () => {
+test('navigable map and set views trace their live in-range entries in view order without running user comparators', () => {
   const program = `import java.util.*;
-class Box implements Comparable<Box> {
-  int n;
-  Box(int n) { this.n = n; }
-  public int compareTo(Box o) { return Integer.compare(n, o.n); }
-}
 class Main {
+  static int cmpCount = 0;
   public static void main(String[] args) {
     TreeMap<Integer, String> m = new TreeMap<>();
     m.put(1, "a"); m.put(2, "b"); m.put(3, "c"); m.put(4, "d");
@@ -938,18 +934,17 @@ class Main {
     rm.put(1, "a"); rm.put(2, "b"); rm.put(3, "c"); rm.put(4, "d");
     SortedMap<Integer, String> rHead = rm.headMap(2);
     rm.put(5, "e");
-    TreeSet<String> byLen = new TreeSet<>(Comparator.comparing(String::length));
-    byLen.add("a"); byLen.add("bb"); byLen.add("ccc");
-    SortedSet<String> lenTail = byLen.tailSet("bb");
-    byLen.add("dddd");
-    TreeSet<Box> boxes = new TreeSet<>();
-    boxes.add(new Box(1)); boxes.add(new Box(2)); boxes.add(new Box(3));
-    SortedSet<Box> boxHead = boxes.headSet(new Box(3));
-    System.out.println(desc + " " + sDesc);
+    TreeSet<Integer> counted = new TreeSet<>((a, b) -> { cmpCount++; return a - b; });
+    counted.add(1); counted.add(2); counted.add(3);
+    SortedSet<Integer> countedHead = counted.headSet(3);
+    counted.add(4);
+    int x = 0;
+    x++;
+    System.out.println(desc + " " + sDesc + " " + cmpCount);
   }
 }`;
   const result = traceProgram('java', program, program);
-  expect(result.stdout).toBe('{3=c, 2=B} [20, 10]\n');
+  expect(result.stdout).toBe('{3=c, 2=B} [20, 10] 6\n');
   expect(result.uncaughtException).toBeUndefined();
   const refs = result.traceItems.at(-1)?.referenceVars;
   expect(refs?.sub).toEqual({
@@ -988,19 +983,5 @@ class Main {
       ['3', { kind: 'value', value: 'c' }],
     ],
   });
-  expect(refs?.lenTail).toEqual({
-    kind: 'array',
-    entries: [
-      ['0', { kind: 'value', value: 'bb' }],
-      ['1', { kind: 'value', value: 'ccc' }],
-      ['2', { kind: 'value', value: 'dddd' }],
-    ],
-  });
-  expect(refs?.boxHead).toEqual({
-    kind: 'array',
-    entries: [
-      ['0', { kind: 'object', entries: [['n', { kind: 'value', value: 1 }]] }],
-      ['1', { kind: 'object', entries: [['n', { kind: 'value', value: 2 }]] }],
-    ],
-  });
+  expect(refs?.countedHead).toBeUndefined();
 });

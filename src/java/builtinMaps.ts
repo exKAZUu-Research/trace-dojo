@@ -128,24 +128,7 @@ function defineSetClass(
       return;
     }
   );
-  addMethod(cls, 'size', [], INT, false, (frame, receiver) =>
-    navigableViews.has(receiver as JavaObject)
-      ? orderedEntriesOf(frame, receiver).length
-      : storeOf(receiver).entries.length
-  );
-  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (frame, receiver) =>
-    navigableViews.has(receiver as JavaObject)
-      ? firstEntryOf(frame, receiver, false) === undefined
-      : storeOf(receiver).entries.length === 0
-  );
-  addMethod(
-    cls,
-    'contains',
-    [context.objectType],
-    BOOLEAN,
-    false,
-    (frame, receiver, [value]) => findEntry(frame, receiver, value) !== undefined
-  );
+  defineSharedSetMethods(cls, element, context, setClass, itrClass);
   addMethod(
     cls,
     'add',
@@ -154,17 +137,6 @@ function defineSetClass(
     false,
     (frame, receiver, [value]) => putEntry(frame, receiver, value, true) === NO_ENTRY
   );
-  addMethod(
-    cls,
-    'remove',
-    [context.objectType],
-    BOOLEAN,
-    false,
-    (frame, receiver, [value]) => removeEntry(frame, receiver, value) !== NO_ENTRY
-  );
-  addMethod(cls, 'clear', [], VOID, false, (frame, receiver) => {
-    clearNavigableView(frame, receiver);
-  });
   addMethod(
     cls,
     'addAll',
@@ -178,29 +150,6 @@ function defineSetClass(
       return changed;
     }
   );
-  addMethod(cls, 'iterator', [], { kind: 'class', cls: itrClass, args: [element] }, false, (frame, receiver) => {
-    const items = keysOf(frame, receiver);
-    return createIterator(
-      frame,
-      itrClass,
-      receiver as JavaObject,
-      () => items,
-      (removeFrame, index) => {
-        checkModifiable(removeFrame, receiver, true);
-        removeEntry(removeFrame, receiver, items[index]);
-      },
-      true
-    );
-  });
-  addMethod(cls, 'toString', [], context.stringType, false, (frame, receiver) =>
-    newString(
-      frame,
-      `[${keysOf(frame, receiver)
-        .map((item) => describe(frame, item, receiver))
-        .join(', ')}]`
-    )
-  );
-  defineSetEquality(cls, context, setClass);
   if (isTreeSet) {
     defineNavigableSetViews(
       cls,
@@ -362,14 +311,44 @@ function defineTreeMapKeySet(
   cls.name = 'KeySet';
   const [element] = addTypeParameters(cls, ['E'], context.objectType);
   addInterface(cls, classType(views.navigableSetClass, element));
-  addMethod(cls, 'size', [], INT, false, (frame, receiver) => orderedEntriesOf(frame, receiver).length);
-  addMethod(
+  defineSharedSetMethods(cls, element, context, views.setClass, views.itrClass);
+  for (const [name, parameter] of [
+    ['add', element],
+    ['addAll', classType(views.collectionClass, { kind: 'wildcard', bound: element, isSuper: false })],
+  ] as const) {
+    addMethod(cls, name, [parameter], BOOLEAN, false, (frame) => throwBuiltin(frame, 'UnsupportedOperationException'));
+  }
+  defineNavigation(cls, element, false);
+  defineNavigableSetViews(
     cls,
-    'isEmpty',
-    [],
-    BOOLEAN,
-    false,
-    (frame, receiver) => firstEntryOf(frame, receiver, false) === undefined
+    element,
+    { sortedSetClass: views.sortedSetClass, navigableSetClass: views.navigableSetClass, itrClass: views.itrClass },
+    (frame, _, view) => createTreeMapKeySet(frame, cls, createSubMap(frame, view), view),
+    (frame, receiver, key) => {
+      checkModifiable(frame, receiver, true);
+      removeEntry(frame, receiver, key);
+    }
+  );
+  return cls;
+}
+
+/** Shared read, removal, iteration, string, and equality methods of store-backed sets and `TreeMap$KeySet`. */
+function defineSharedSetMethods(
+  cls: ClassInfo,
+  element: JavaType,
+  context: Context,
+  setClass: ClassInfo,
+  itrClass: ClassInfo
+): void {
+  addMethod(cls, 'size', [], INT, false, (frame, receiver) =>
+    navigableViews.has(receiver as JavaObject)
+      ? orderedEntriesOf(frame, receiver).length
+      : storeOf(receiver).entries.length
+  );
+  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (frame, receiver) =>
+    navigableViews.has(receiver as JavaObject)
+      ? firstEntryOf(frame, receiver, false) === undefined
+      : storeOf(receiver).entries.length === 0
   );
   addMethod(
     cls,
@@ -379,12 +358,6 @@ function defineTreeMapKeySet(
     false,
     (frame, receiver, [value]) => findEntry(frame, receiver, value) !== undefined
   );
-  for (const [name, parameter] of [
-    ['add', element],
-    ['addAll', classType(views.collectionClass, { kind: 'wildcard', bound: element, isSuper: false })],
-  ] as const) {
-    addMethod(cls, name, [parameter], BOOLEAN, false, (frame) => throwBuiltin(frame, 'UnsupportedOperationException'));
-  }
   addMethod(
     cls,
     'remove',
@@ -396,11 +369,11 @@ function defineTreeMapKeySet(
   addMethod(cls, 'clear', [], VOID, false, (frame, receiver) => {
     clearNavigableView(frame, receiver);
   });
-  addMethod(cls, 'iterator', [], { kind: 'class', cls: views.itrClass, args: [element] }, false, (frame, receiver) => {
+  addMethod(cls, 'iterator', [], { kind: 'class', cls: itrClass, args: [element] }, false, (frame, receiver) => {
     const items = keysOf(frame, receiver);
     return createIterator(
       frame,
-      views.itrClass,
+      itrClass,
       receiver as JavaObject,
       () => items,
       (removeFrame, index) => {
@@ -418,19 +391,7 @@ function defineTreeMapKeySet(
         .join(', ')}]`
     )
   );
-  defineSetEquality(cls, context, views.setClass);
-  defineNavigation(cls, element, false);
-  defineNavigableSetViews(
-    cls,
-    element,
-    { sortedSetClass: views.sortedSetClass, navigableSetClass: views.navigableSetClass, itrClass: views.itrClass },
-    (frame, _, view) => createTreeMapKeySet(frame, cls, createSubMap(frame, view), view),
-    (frame, receiver, key) => {
-      checkModifiable(frame, receiver, true);
-      removeEntry(frame, receiver, key);
-    }
-  );
-  return cls;
+  defineSetEquality(cls, context, setClass);
 }
 
 function createTreeMapKeySet(frame: Frame, cls: ClassInfo, map: JavaObject, view: NavigableView): JavaObject {
