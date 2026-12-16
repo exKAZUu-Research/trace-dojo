@@ -863,6 +863,8 @@ test.each([
   { input: '亀.|\n  remove();', option: /前に進む/ },
   { input: '亀.|\n  draw();', option: /前に進む/ },
   { input: '亀.\n  |draw();', option: /前に進む/ },
+  { input: '亀.«\n  »draw();', option: /前に進む/ },
+  { input: 'new«\n  »draw();', option: /^Turtle亀を作る$/ },
   { input: '亀. // note\n  |draw();', option: /前に進む/ },
   { input: '亀.\n  |亀.右を向く();', option: /前に進む/ },
   { input: '亀.\n  |draw(1).foo();', option: /前に進む/ },

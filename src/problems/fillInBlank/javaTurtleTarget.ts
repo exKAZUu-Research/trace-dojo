@@ -157,7 +157,7 @@ function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange
 }
 
 function isWrappedLeadingCaret(source: string, maskedDoc: string, range: SelectionRange, span: TargetSpan): boolean {
-  if (!range.empty || span.prefix || !span.name || leadingPlaceholder.test(span.name)) return false;
+  if (range.to > span.from || span.prefix || !span.name || leadingPlaceholder.test(span.name)) return false;
   return /[\r\n]/.test(source.slice(skipWhitespaceBackward(maskedDoc, span.from), span.from));
 }
 
