@@ -2673,6 +2673,16 @@ test.each([
   ['multiset<int>', 'std::multiset<int> c{1, 1}; auto it = c.begin(); c.erase(it); return *it;'],
   ['map<int, int>', 'std::map<int, int> c{{1, 2}}; auto it = c.begin(); c.erase(it); return it->second;'],
   ['list<int>', 'std::list<int> c{1, 2}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['list<int> remove', 'std::list<int> c{1, 2}; auto it = c.begin(); c.remove(1); return *it;'],
+  [
+    'list<int> remove_if',
+    'std::list<int> c{1, 2}; auto it = c.begin(); c.remove_if([](int x) { return x == 1; }); return *it;',
+  ],
+  ['list<int> unique', 'std::list<int> c{1, 1}; auto it = c.begin(); ++it; c.unique(); return *it;'],
+  [
+    'list<std::string> remove',
+    'std::list<std::string> c{"a", "b"}; auto it = c.begin(); c.remove("a"); return it->size();',
+  ],
   ['set<Item> with destructor', 'std::set<Item> c; c.emplace(1); auto it = c.begin(); c.erase(it); return it->value;'],
   [
     'map<int, Item> with destructor',
@@ -2686,6 +2696,7 @@ test.each([
   const program = `#include <list>
 #include <map>
 #include <set>
+#include <string>
 struct Item {
   int value;
   Item(int v) : value(v) {}
