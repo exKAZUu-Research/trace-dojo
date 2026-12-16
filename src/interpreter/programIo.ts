@@ -381,7 +381,14 @@ interface FileContent {
   byteLength: number;
   storedLength: number;
   cachedText: string | undefined;
+  version: number;
   rejectInvalidUtf8?: () => never;
+}
+interface ReadCursor {
+  content?: FileContent;
+  version: number;
+  index: number;
+  offset: number;
 }
 
 class FileNode {
@@ -727,18 +734,23 @@ export class VirtualFileSystem {
   openForReading(path: string): { text: () => string; charAt: (pos: number) => string | undefined } {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    return { text: () => this.textOf(node), charAt: (pos) => this.charAt(node, pos) };
+    const cursor: ReadCursor = { version: -1, index: 0, offset: 0 };
+    return { text: () => this.textOf(node), charAt: (pos) => this.charAt(node, pos, cursor) };
   }
 
-  private charAt(node: FileNode, pos: number): string | undefined {
+  private charAt(node: FileNode, pos: number, cursor: ReadCursor): string | undefined {
     node.rejectPendingByteWrite?.();
     const { content } = node;
     if (content.rejectInvalidUtf8) this.decodeNodeText(node);
     if (content.cachedText !== undefined) return content.cachedText[pos];
     if (pos < 0 || pos >= content.storedLength) return undefined;
-    for (let i = 0, off = 0; i < content.chunks.length; off += content.chunks[i++].text.length)
-      if (pos < off + content.chunks[i].text.length) return content.chunks[i].text[pos - off];
-    return undefined;
+    const { chunks } = content;
+    if (cursor.content !== content || cursor.version !== content.version)
+      Object.assign(cursor, { content, version: content.version, index: 0, offset: 0 });
+    while (cursor.index > 0 && pos < cursor.offset) cursor.offset -= chunks[--cursor.index].text.length;
+    while (cursor.index < chunks.length && pos >= cursor.offset + chunks[cursor.index].text.length)
+      cursor.offset += chunks[cursor.index++].text.length;
+    return chunks[cursor.index]?.text[pos - cursor.offset];
   }
 
   openForReadingBytes(path: string): (position: number, count: number, delimiter?: number) => Uint8Array {
@@ -914,6 +926,7 @@ export class VirtualFileSystem {
     else chunks.splice(span.first, span.last - span.first, ...nextChunks);
     content.byteLength = newByteLength;
     content.storedLength = nextStoredLength;
+    content.version++;
     content.cachedText =
       byteStart >= oldByteLength && content.cachedText !== undefined
         ? extendCachedText(content.cachedText, appendedFresh, edit, oldTailLen, nextChunks)
@@ -1174,7 +1187,7 @@ function segmentsOf(path: string): string[] {
 }
 
 function emptyFileContent(): FileContent {
-  return { chunks: [], byteLength: 0, storedLength: 0, cachedText: '' };
+  return { chunks: [], byteLength: 0, storedLength: 0, cachedText: '', version: 0 };
 }
 
 function locateTextSpan(
