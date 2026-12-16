@@ -181,24 +181,19 @@ const MAX_OBJECT_SUMMARY_LENGTH = 240;
 const formatSummary = (node: DisplayNode): string => {
   if (node.kind === 'value') return formatScalar(node);
   if (node.entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
-  if (node.kind === 'array') return formatPreview(node);
-  return formatObjectSummary(node.entries);
+  return node.kind === 'array' ? formatPreview(node) : formatObjectSummary(node.entries);
 };
 
 const formatObjectSummary = (entries: DisplayEntry[]): string => {
-  const parts: string[] = [];
-  let length = 0;
+  let summary = '';
   for (const [key, child] of entries.slice(0, MAX_OBJECT_SUMMARY_ENTRIES)) {
-    const entry = `${key}=${formatPreview(child)}`;
-    const nextLength = length + (parts.length > 0 ? 2 : 0) + entry.length;
-    if (nextLength > MAX_OBJECT_SUMMARY_LENGTH) {
-      if (parts.length === 0) return `${[...entry].slice(0, MAX_OBJECT_SUMMARY_LENGTH).join('')}…`;
-      return `${parts.join(', ')}, …`;
+    const next = `${summary ? `${summary}, ` : ''}${key}=${formatPreview(child)}`;
+    if (next.length > MAX_OBJECT_SUMMARY_LENGTH) {
+      return summary ? `${summary}, …` : `${next.slice(0, MAX_OBJECT_SUMMARY_LENGTH)}…`;
     }
-    parts.push(entry);
-    length = nextLength;
+    summary = next;
   }
-  return entries.length > MAX_OBJECT_SUMMARY_ENTRIES ? `${parts.join(', ')}, …` : parts.join(', ');
+  return entries.length > MAX_OBJECT_SUMMARY_ENTRIES ? `${summary}, …` : summary;
 };
 
 const formatPreview = (node: DisplayNode, depth = 0): string => {
