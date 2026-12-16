@@ -42,10 +42,11 @@ class Snapshotter {
   ) {}
 
   /**
-   * The variables a frame shows: its locals and what a lambda captured, then with `withContext` the properties of
-   * `this` as `this.x`, the program's top-level properties, and the properties of its objects as `Name.x`. A lambda's
-   * steps also show the variables and `this` of the function that created it, as the JVM inlines `repeat` and `forEach`
-   * bodies into that function; the lambda's own variables shadow them.
+   * The variables a frame shows: its locals and what it captured, then with `withContext` the properties of `this` as
+   * `this.x`, the program's top-level properties, and the properties of its objects as `Name.x`. A lambda's or
+   * secondary-constructor initializer's steps also show the live variables of its enclosing frames (e.g. a lambda's
+   * creator, as the JVM inlines `repeat` and `forEach`, or the secondary constructor running `init`); nearer frames'
+   * variables shadow farther ones.
    */
   variablesOf(frame: Frame, withContext: boolean, withReferences = true): TraceVariables {
     const result: TraceVariables = { vars: {}, referenceVars: {} };
@@ -131,8 +132,9 @@ class Snapshotter {
 }
 
 /**
- * A frame and the frames of the functions that created the lambdas it runs in. With `running`, only those that still
- * run: a lambda called after its creator returned shows none of its creator's locals, though still the `this` it captured.
+ * A frame and its enclosing frames (such as a lambda's creator or the secondary constructor running an initializer).
+ * With `running`, only those still on the stack: a lambda called after its creator returned shows none of its
+ * creator's locals, though still the `this` it captured.
  */
 function enclosingFrames(frame: Frame, running?: readonly Frame[]): Frame[] {
   const frames: Frame[] = [];

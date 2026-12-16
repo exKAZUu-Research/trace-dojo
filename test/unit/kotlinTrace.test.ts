@@ -406,6 +406,29 @@ class FastTurtle : MyTurtle() {
 }`,
   },
   {
+    name: 'secondary constructor running property initializers and init blocks',
+    java: `public class Main {
+  public static void main(String[] args) {
+    new K(3);
+  }
+}
+class K {
+  int a = 0;
+  { a = a + 2; }
+  { int t = 40; a = t + 2; }
+  K(int z) { a = z; }
+}`,
+    kotlin: `fun main() {
+    K(3)
+}
+class K {
+    var a = 0
+    init { a = a + 2 }
+    init { val t = 40; a = t + 2 }
+    constructor(z: Int) { a = z }
+}`,
+  },
+  {
     name: 'arrays of turtles and exceptions',
     java: `public class Main {
   public static void main(String[] args) {
@@ -849,4 +872,72 @@ test('shows a custom-ordered descending view in its iteration order', () => {
     kind: 'array',
     entries: [1, 2, 3, 4].map((value, index) => [String(index), { kind: 'value', value }]),
   });
+});
+
+test('shows secondary constructor parameters across init shadowing, delegation, lambdas, and local classes', () => {
+  const shadowed = `class K {
+    var a = 0
+    init {
+        val z = 40
+        a = z + 2
+    }
+    constructor(z: Int) {
+        a = z
+    }
+}
+fun main() {
+    K(3)
+}`;
+  const shadowedSteps = traceProgram('kotlin', shadowed, shadowed).traceItems;
+  expect(shadowedSteps.find(({ line }) => line === 2)?.vars).toEqual({ z: 3, 'this.a': 0 });
+  expect(shadowedSteps.find(({ line }) => line === 4)?.vars).toEqual({ z: 40, 'this.a': 0 });
+  expect(shadowedSteps.find(({ line }) => line === 5)?.vars).toEqual({ z: 40, 'this.a': 42 });
+  expect(shadowedSteps.find(({ line }) => line === 8)?.vars).toEqual({ z: 3, 'this.a': 3 });
+
+  const delegated = `class K {
+    var a = 0
+    init {
+        val t = 40
+        repeat(1) {
+            a = t + it
+        }
+    }
+    constructor(x: String) : this(x.length * 2) {
+        a += x.length
+    }
+    constructor(z: Int) {
+        a += z
+    }
+}
+fun main() {
+    K("abc")
+}`;
+  const delegatedSteps = traceProgram('kotlin', delegated, delegated).traceItems;
+  expect(delegatedSteps.find(({ line }) => line === 4)?.vars).toEqual({ z: 6, t: 40, 'this.a': 0 });
+  expect(delegatedSteps.find(({ line }) => line === 6)?.vars).toEqual({ z: 6, t: 40, it: 0, 'this.a': 40 });
+  expect(delegatedSteps.find(({ line }) => line === 13)?.vars).toEqual({ z: 6, 'this.a': 46 });
+  expect(delegatedSteps.find(({ line }) => line === 10)?.vars).toEqual({ x: 'abc', 'this.a': 49 });
+
+  const localClass = `fun make(outer: Int): Int {
+    val unused = 99
+    class K {
+        var a = outer
+        init {
+            val t = outer + 1
+            a = t + 2
+        }
+        constructor(z: Int) {
+            a += z
+        }
+    }
+    return K(3).a
+}
+fun main() {
+    println(make(10))
+}`;
+  const localTrace = traceProgram('kotlin', localClass, localClass);
+  expect(localTrace.stdout).toBe('16\n');
+  expect(localTrace.traceItems.find(({ line }) => line === 4)?.vars).toEqual({ z: 3, outer: 10, 'this.a': 10 });
+  expect(localTrace.traceItems.find(({ line }) => line === 7)?.vars).toEqual({ z: 3, t: 11, outer: 10, 'this.a': 13 });
+  expect(localTrace.traceItems.find(({ line }) => line === 10)?.vars).toEqual({ z: 3, 'this.a': 16 });
 });
