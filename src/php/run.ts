@@ -134,6 +134,8 @@ function displayUncaught(runtime: Runtime, text: string): void {
   try {
     runtime.displayError(text);
   } catch (error) {
+    // `outputControl` already disabled the interrupted handler and passed `text` downstream before rethrowing.
+    if (error instanceof PhpThrow || error instanceof ExitSignal) return;
     if (!(error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error))) {
       throw error;
     }
