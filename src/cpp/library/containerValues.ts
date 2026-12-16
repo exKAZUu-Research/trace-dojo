@@ -1,4 +1,5 @@
-import type { DisplayNode } from '../../problems/trace';
+// code-gauge-allow-file fileNcss -- Sequence, deque, and associative container stores share internal iterator and node-position helpers.
+import type { DisplayEntry, DisplayNode } from '../../problems/trace';
 import { CppRuntimeError } from '../errors';
 import type { Frame } from '../runtime';
 import { isArithmetic, sizeOf, type Type } from '../types';
@@ -763,9 +764,9 @@ export abstract class MapValue extends Store {
   abstract children(): Iterable<Value>;
 
   displayNode(nodeOf: (value: Value, type: Type) => DisplayNode): DisplayNode {
-    const entries: Record<string, DisplayNode> = {};
+    const entries: DisplayEntry[] = [];
     let index = 0;
-    for (const entry of this.children()) entries[index++] = nodeOf(entry, this.entryType);
+    for (const entry of this.children()) entries.push([String(index++), nodeOf(entry, this.entryType)]);
     return { kind: 'array', entries };
   }
 }

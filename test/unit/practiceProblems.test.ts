@@ -130,10 +130,28 @@ test('a two-dimensional update reaches the indexed constructor argument', async 
   });
   expect(problem.traceItems.at(-1)?.referenceVars.values).toMatchObject({
     kind: 'array',
-    entries: {
-      0: { kind: 'array', entries: { 0: { kind: 'value', value: 0 }, 1: { kind: 'value', value: 3 } } },
-      1: { kind: 'array', entries: { 0: { kind: 'value', value: 0 }, 1: { kind: 'value', value: 0 } } },
-    },
+    entries: [
+      [
+        '0',
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: 0 }],
+            ['1', { kind: 'value', value: 3 }],
+          ],
+        },
+      ],
+      [
+        '1',
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: 0 }],
+            ['1', { kind: 'value', value: 0 }],
+          ],
+        },
+      ],
+    ],
   });
   expect(problem.finalTurtles).toEqual([{ x: 3, y: 0, dir: 'N', color: '#' }]);
 });
