@@ -3,7 +3,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { TurtleState } from '../interpreter/turtleWorld';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { UNNAMED } from './ast';
 import { getBuiltins } from './builtins';
 import { type CompiledProgram, compileProgram } from './compiler';
@@ -107,7 +107,8 @@ function scalarOf(value: Value, type: JavaType): Scalar | typeof NOT_SCALAR {
       return value as number;
     }
     case 'long': {
-      return Number(value as bigint);
+      const number = Number(value as bigint);
+      return Number.isSafeInteger(number) ? number : (value as bigint);
     }
     case 'float': {
       return floatToShortestDouble(value as number);
@@ -155,14 +156,14 @@ const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>): DisplayNode | undefined {
   if (value === undefined) return NULL_NODE;
   if (typeof value === 'number' || typeof value === 'bigint') {
-    return { kind: 'value', value: scalarOf(value, type) as number | string };
+    return { kind: 'value', value: scalarOf(value, type) as TraceScalar };
   }
   if (typeof value === 'boolean') return { kind: 'value', value };
   if (value instanceof JavaString) return { kind: 'value', value: value.value };
   if (seen.has(value)) return undefined;
   if (value instanceof JavaObject && value.turtle) return turtleNodeOf(value.turtle);
   if (value instanceof JavaObject && value.boxed !== undefined) {
-    return { kind: 'value', value: scalarOf(value, value.cls.type) as number | string | boolean };
+    return { kind: 'value', value: scalarOf(value, value.cls.type) as TraceScalar };
   }
   // An enum constant shows as its name, which is what learners write for it.
   if (value instanceof JavaObject && value.enumConstant) return { kind: 'value', value: value.enumConstant.name.value };
