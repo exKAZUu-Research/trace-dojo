@@ -207,10 +207,12 @@ export class Runtime implements TracedRuntime<Frame> {
   isStdioSynchronized = true;
   readonly world = new TurtleWorld();
   /**
-   * The turtles a program explicitly removed (via `remove()` or user code running during post-`main` teardown), unlike
-   * those whose objects' lifetimes ended automatically at the end of `main` or the program.
+   * The turtles a program explicitly removed (via `remove()`, a user-written `delete` expression, or an explicit
+   * non-destructor call such as `reset()` during post-`main` teardown), unlike those whose objects' lifetimes ended
+   * automatically at scope or program teardown.
    */
   readonly removedTurtles = new Set<TurtleState>();
+  private userDeleteDepth = 0;
   private isTearingDown = false;
   private endedMainFrame: Frame | undefined;
   readonly frames: Frame[] = [];
@@ -464,12 +466,30 @@ export class Runtime implements TracedRuntime<Frame> {
     this.endedMainFrame = mainFrame;
   }
 
-  /** Whether user code (such as a destructor or custom deleter) is running after `main` ended. */
-  isUserTeardown(): boolean {
-    return (
-      this.isTearingDown &&
-      this.frames.some((frame) => frame !== this.endedMainFrame && frame.fn !== undefined && frame.fn.row >= 0)
+  withUserDelete<T>(isUserDelete: boolean, run: () => T): T {
+    if (!isUserDelete) return run();
+    this.userDeleteDepth++;
+    try {
+      return run();
+    } finally {
+      this.userDeleteDepth--;
+    }
+  }
+
+  /**
+   * Whether a turtle destruction during post-`main` teardown was explicitly initiated by user code (a user-written
+   * `delete` expression, or a non-destructor call from a user frame such as `ptr.reset()`), rather than automatic
+   * scope, member, or parameter destruction of a library owner like `std::unique_ptr` or `std::shared_ptr`.
+   */
+  isExplicitTeardownRemoval(): boolean {
+    if (!this.isTearingDown) return false;
+    if (this.userDeleteDepth > 0) return true;
+    const lastUserIndex = this.frames.findLastIndex(
+      (frame) => frame !== this.endedMainFrame && frame.fn !== undefined && frame.fn.row >= 0
     );
+    if (lastUserIndex === -1) return false;
+    const callee = this.frames.slice(lastUserIndex + 1).find((frame) => frame.fn !== undefined)?.fn;
+    return !callee?.isDestructor;
   }
 
   /** Removes the turtles that no variable, static storage, or reachable object reaches any more. */

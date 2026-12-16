@@ -47,7 +47,7 @@ export function turtleClass(runtimeError: () => ClassInfo, stringType: () => Typ
     destroy: (frame, object) => {
       const turtle = (object as CObject).turtle;
       if (!turtle?.isAlive) return;
-      if (frame.runtime.isUserTeardown()) frame.runtime.removedTurtles.add(turtle);
+      if (frame.runtime.isExplicitTeardownRemoval()) frame.runtime.removedTurtles.add(turtle);
       frame.runtime.world.remove(turtle);
     },
   };

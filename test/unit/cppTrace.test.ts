@@ -465,6 +465,11 @@ test.each([
     '#include <memory>\nstruct Holder { std::unique_ptr<Turtle> t = std::make_unique<Turtle>(); ~Holder() { t->forward(); } };\nint main() { Holder h; }',
     [{ x: 0, y: 1 }],
   ],
+  [
+    'local unique_ptr expiring at destructor scope exit',
+    '#include <memory>\nstruct Holder { std::unique_ptr<Turtle> t = std::make_unique<Turtle>(); ~Holder() { auto last = std::move(t); last->forward(); } };\nint main() { Holder h; }',
+    [{ x: 0, y: 1 }],
+  ],
 ])('keeps smart-pointer-owned turtles in finalTurtles after main ends for %s', (_, program, turtles) => {
   const expected = turtles.map((turtle) => ({ dir: 'N', color: '#', ...turtle }));
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: expected });

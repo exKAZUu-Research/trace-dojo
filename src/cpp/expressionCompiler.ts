@@ -3648,7 +3648,6 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   abstract defaultInitializer(type: Type, row: number): Initializer;
 
   // code-gauge-allow functionCognitiveComplexity -- Allocation checks and destructor selection depend on the same pointer state.
-  // code-gauge-allow functionNcss -- The execution closure captures the statically resolved destructor and allocation form.
   private deleteExpression(node: Syntax): Expr {
     const isArray = node.all.some((child) => child.type === '[' || child.type === '[]');
     const operand = this.rvalue(this.compileExpression(node.children[0]));
@@ -3668,19 +3667,13 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       const store = pointer.target();
       if (store.allocation !== (isArray ? 'newArray' : 'new') || pointer.index !== 0)
         throw new CppRuntimeError('invalidDelete');
-      holdValues(frame, [store], () => {
-        if (isArray) {
-          destroyAllocatedArray(frame, store as ArrayStore, pointee, destroyStatic);
-        } else {
-          const object = (store as Box).value;
-          if (cls && object instanceof CObject && object.cls !== cls && !hasVirtualDestructor)
-            throw new CppRuntimeError('invalidDelete');
-          const destroy =
-            hasVirtualDestructor && object instanceof CObject ? object.cls.operations?.destroy : destroyStatic;
-          destroy?.(frame, object);
-        }
-        endLifetime(store, Liveness.Deleted);
-      });
+      frame.runtime.withUserDelete(node.row >= 0, () =>
+        holdValues(frame, [store], () => {
+          if (isArray) destroyAllocatedArray(frame, store as ArrayStore, pointee, destroyStatic);
+          else destroyAllocatedObject(frame, store as Box, cls, hasVirtualDestructor, destroyStatic);
+          endLifetime(store, Liveness.Deleted);
+        })
+      );
       return;
     };
     return { type: { kind: 'void' }, isLvalue: false, row: node.row, run: exec, onlyCalls: true };
@@ -3781,6 +3774,20 @@ function commonPointerType(left: Expr, right: Expr): Type | undefined {
     if (y.cls.isDerivedFrom(x.cls)) return pointerTo(withConst(x, isConst));
     if (x.cls.isDerivedFrom(y.cls)) return pointerTo(withConst(y, isConst));
   }
+}
+
+function destroyAllocatedObject(
+  frame: Frame,
+  store: Box,
+  cls: ClassInfo | undefined,
+  hasVirtualDestructor: boolean,
+  destroyStatic: ((frame: Frame, value: Value) => void) | undefined
+): void {
+  const object = store.value;
+  if (cls && object instanceof CObject && object.cls !== cls && !hasVirtualDestructor)
+    throw new CppRuntimeError('invalidDelete');
+  const destroy = hasVirtualDestructor && object instanceof CObject ? object.cls.operations?.destroy : destroyStatic;
+  destroy?.(frame, object);
 }
 
 function destroyAllocatedArray(
