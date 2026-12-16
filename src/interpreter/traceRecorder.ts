@@ -59,8 +59,9 @@ export function recordTrace<F extends TracedFrame>(
 
 /**
  * Records like recordTrace, charging `limit` for each recorded step's item ({@link traceItemBaseCost},
- * {@link traceCost} for `vars`, and per-`DisplayNode` text plus {@link TRACE_NODE_COST} for `referenceVars`) and for
- * the final variables: a large array shown at each step adds up past what the run allocates.
+ * {@link traceCost} for `vars`, and {@link referenceVarsCost} for `referenceVars`, matching {@link traceCost} without
+ * counting each `[key, child]` entry tuple as a node) and for the final variables: a large array shown at each step
+ * adds up past what the run allocates.
  */
 export function recordSizedTrace<F extends TracedFrame>(
   runtime: TracedRuntime<F> & { readonly steps: StepTracker },
@@ -111,8 +112,9 @@ function referenceVarsCost(referenceVars: Record<string, DisplayNode>): number {
 }
 
 function displayNodeCost(node: DisplayNode): number {
-  if (node.kind === 'value') return TRACE_NODE_COST + String(node.value).length;
-  let cost = TRACE_NODE_COST;
+  if (node.kind === 'value') return traceCost(node);
+  // Charge the node and its entries container without counting each [key, child] tuple as an extra node.
+  let cost = TRACE_NODE_COST * 2 + 'kind'.length + node.kind.length + 'entries'.length;
   for (const [key, child] of node.entries) cost += key.length + displayNodeCost(child);
   return cost;
 }
