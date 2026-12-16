@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { bootstrap } from './bootstrap';
@@ -60,11 +61,17 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (frame: F
         if (error instanceof RubyError) runtime.globals.set('$!', error.exception);
         mainError = error;
       }
-      let hookErrors: (RubyError | ExitSignal | UnsupportedFeatureError)[] = [];
+      let hookErrors: unknown[] = [];
       try {
         hookErrors = runToEnd(runAtExit());
       } catch (error) {
-        if (error instanceof RubyError || error instanceof ExitSignal || error instanceof UnsupportedFeatureError)
+        if (
+          error instanceof RubyError ||
+          error instanceof ExitSignal ||
+          error instanceof UnsupportedFeatureError ||
+          error === STACK_OVERFLOW ||
+          isHostStackOverflow(error)
+        )
           hookErrors.push(error);
         else throw error;
       }
@@ -84,7 +91,7 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (frame: F
 
 function describeUncaught(runtime: Runtime, error: unknown, frame: Frame): string | undefined {
   if (error instanceof UnsupportedFeatureError) return error.message;
-  if (error === STACK_OVERFLOW) return 'stack level too deep (SystemStackError)';
+  if (error === STACK_OVERFLOW || isHostStackOverflow(error)) return 'stack level too deep (SystemStackError)';
   if (error instanceof ExitSignal) return undefined;
   if (error instanceof ReturnSignal && error.target === frame) return undefined;
   if (error instanceof RubyError) {
