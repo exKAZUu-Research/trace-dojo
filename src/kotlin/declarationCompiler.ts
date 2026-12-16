@@ -180,7 +180,6 @@ function enumEntryClassDecl(decl: ClassDecl, enumEntry: EnumEntryDecl): ClassDec
     kind: 'class',
     row,
     headerEndRow: row,
-    endRow: row,
     classKind: 'class',
     name: enumEntry.name,
     isFunInterface: false,
@@ -903,7 +902,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private registerTypeParameters(scope: Scope, decls: TypeParameterDecl[]): TypeParameterSymbol[] {
     this.rejectDuplicateNames(decls);
     return decls.map((decl) => {
-      const param = new TypeParameterSymbol(decl.name, decl.variance ?? 'inv', decl.isReified, decl.onlyInputTypes);
+      const onlyInputTypes = this.file.isLibrary && decl.annotations.some(({ name }) => name === 'OnlyInputTypes');
+      const param = new TypeParameterSymbol(decl.name, decl.variance ?? 'inv', decl.isReified, onlyInputTypes);
       scope.typeParameters.set(decl.name, param);
       return param;
     });
