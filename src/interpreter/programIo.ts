@@ -746,7 +746,12 @@ export class VirtualFileSystem {
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
-    const saved = { ...node };
+    const saved = {
+      bytes: node.bytes,
+      byteLength: node.byteLength,
+      cachedText: node.cachedText,
+      rejectInvalidUtf8: node.rejectInvalidUtf8,
+    };
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.byteLength;
@@ -766,7 +771,11 @@ export class VirtualFileSystem {
     return new FileHandle(this, node, mode.append, true, read);
   }
 
-  private restoreFileAfterOpen(node: FileNode, saved: FileNode, truncated: boolean): void {
+  private restoreFileAfterOpen(
+    node: FileNode,
+    saved: Pick<FileNode, 'bytes' | 'byteLength' | 'cachedText' | 'rejectInvalidUtf8'>,
+    truncated: boolean
+  ): void {
     Object.assign(node, saved);
     if (!truncated) return;
     this.storedLength += node.byteLength;
