@@ -1,12 +1,9 @@
 import { useImmer } from 'use-immer';
 
-import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
-
 export interface StepProgress {
-  /** The step that learners are on, `undefined` once they finished every step. */
-  current: SqlStep | undefined;
+  /** The step that learners are on, or the number of steps once they finished every step. */
   currentIndex: number;
-  /** The step whose table is shown: the current one, or a finished one that learners look back at. */
+  /** The step that is shown: the current one, or a finished one that learners look back at. */
   viewedIndex: number;
   /** Why the last submission of the current step was wrong. */
   mistake: string | undefined;
@@ -15,7 +12,7 @@ export interface StepProgress {
   submit: (mistake: string | undefined) => void;
 }
 
-export function useStepProgress({ steps }: SqlStepPlan, onSolved: (() => void) | undefined): StepProgress {
+export function useStepProgress(stepCount: number, onSolved: (() => void) | undefined): StepProgress {
   const [state, setState] = useImmer<{
     currentIndex: number;
     viewedIndex: number;
@@ -27,7 +24,6 @@ export function useStepProgress({ steps }: SqlStepPlan, onSolved: (() => void) |
   return {
     ...state,
     mistake: state.mistake,
-    current: steps[state.currentIndex],
     view: (index) =>
       setState((draft) => {
         draft.viewedIndex = index;
@@ -40,9 +36,9 @@ export function useStepProgress({ steps }: SqlStepPlan, onSolved: (() => void) |
         return;
       }
       const next = state.currentIndex + 1;
-      // The last step stays in view, as its table answers the problem.
-      setState({ currentIndex: next, viewedIndex: Math.min(next, steps.length - 1) });
-      if (next === steps.length) onSolved?.();
+      // The last step stays in view, as it holds the answer to the problem.
+      setState({ currentIndex: next, viewedIndex: Math.min(next, stepCount - 1) });
+      if (next === stepCount) onSolved?.();
     },
   };
 }

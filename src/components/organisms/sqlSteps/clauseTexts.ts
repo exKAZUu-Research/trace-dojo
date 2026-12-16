@@ -1,4 +1,5 @@
-import type { SqlStep } from '@/problems/sql/steps/plan';
+import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
+import type { SqlProblem } from '@/problems/sql/types';
 import type { SqlClause } from '@/sql/execute';
 
 interface ClauseTexts {
@@ -61,6 +62,18 @@ const CLAUSE_TEXTS: Record<SqlClause, ClauseTexts> = {
     writing: '取り出す行の数を入力しましょう。',
   },
 };
+
+/** The step after the clauses of a problem that shows the SQL, which asks what the problem itself asks. */
+export const CHOICE_TEXTS = {
+  label: '表を選ぶ',
+  description: 'ここまでのステップで作った最後の表と、見比べましょう。',
+  choosing: 'SQL が返す表を選びましょう。',
+};
+
+export function stepLabelsOf({ steps }: SqlStepPlan, kind: SqlProblem['kind']): string[] {
+  const labels = steps.map((step) => clauseTextsOf(step).label);
+  return kind === 'chooseTable' ? [...labels, CHOICE_TEXTS.label] : labels;
+}
 
 export function clauseTextsOf({ clause }: Pick<SqlStep, 'clause'>): ClauseTexts {
   return CLAUSE_TEXTS[clause];

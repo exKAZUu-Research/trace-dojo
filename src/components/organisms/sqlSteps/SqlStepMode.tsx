@@ -6,6 +6,8 @@ import type { SqlStepPlan } from '@/problems/sql/steps/plan';
 import type { SqlProblem } from '@/problems/sql/types';
 import { useSqlSteps } from '@/problems/sql/useSqlProblem';
 
+import { StepModeGuide } from './StepModeGuide';
+
 interface Props {
   problem: SqlProblem;
   datasets: SqlDataset[];
@@ -19,13 +21,21 @@ export const SqlStepMode: React.FC<Props> = ({ problem, datasets, renderSteps, c
   const plan = useSqlSteps(problem, datasets).data?.plan;
   // Counts the starts of step mode, each of which begins at the first step; `undefined` in the usual mode.
   const [round, setRound] = useState<number>();
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
 
   if (!plan || round === undefined) {
     return (
       <>
         {plan && (
           <HStack flexWrap="wrap" spacing={3}>
-            <Button colorScheme="brand" variant="outline" onClick={() => setRound(0)}>
+            <Button
+              colorScheme="brand"
+              variant="outline"
+              onClick={() => {
+                setRound(0);
+                setIsGuideOpen(true);
+              }}
+            >
               ステップ実行モード
             </Button>
             <Text color="gray.600" fontSize="sm">
@@ -39,11 +49,15 @@ export const SqlStepMode: React.FC<Props> = ({ problem, datasets, renderSteps, c
   }
   return (
     <VStack align="stretch" spacing={5}>
+      <StepModeGuide isOpen={isGuideOpen} kind={problem.kind} plan={plan} onClose={() => setIsGuideOpen(false)} />
       <HStack flexWrap="wrap" justify="space-between">
         <Heading as="h2" size="md">
           ステップ実行モード
         </Heading>
-        <HStack spacing={3}>
+        <HStack flexWrap="wrap" spacing={3}>
+          <Button size="sm" variant="outline" onClick={() => setIsGuideOpen(true)}>
+            画面の説明
+          </Button>
           <Button size="sm" variant="outline" onClick={() => setRound(round + 1)}>
             最初からやり直す
           </Button>

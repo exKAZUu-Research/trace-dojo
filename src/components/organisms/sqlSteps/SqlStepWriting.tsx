@@ -54,7 +54,7 @@ interface Props {
 
 /** Step mode of a problem that asks for SQL: learners put parts in each clause, which write the SQL. */
 export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, onSolved }) => {
-  const progress = useStepProgress(plan, onSolved);
+  const progress = useStepProgress(plan.steps.length, onSolved);
   const readsOneTable = plan.sources.length === 1;
   const [assembly, setAssembly] = useImmer(() =>
     // The table to start from is part of the answer when the SQL joins tables.
@@ -62,7 +62,8 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
   );
   const [grading, setGrading] = useState(false);
 
-  const { current, currentIndex, viewedIndex, submit } = progress;
+  const { currentIndex, viewedIndex, submit } = progress;
+  const current = plan.steps.at(currentIndex);
   const clauses = plan.steps.slice(0, currentIndex + 1).map(({ clause }) => clause);
   const lines = assembleSql(assembly, clauses, initialTables);
   const query = lines.some(({ sql }) => sql === undefined) ? undefined : `${lines.map(({ sql }) => sql).join('\n')};`;
@@ -80,10 +81,10 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
 
   return (
     <StepFrame
-      instruction="writing"
+      kind={problem.kind}
       plan={plan}
       progress={progress}
-      solvedMessage="正解です！すべてのステップが終わりました。上の SQL が、あなたの組み立てた答えです。"
+      solvedMessage="正解です！SQL が完成しました。上の SQL が、あなたの組み立てた答えです。"
       sql={<AssembledSql clauses={clauses} framed={plan.steps[viewedIndex].clause} lines={lines} />}
     >
       {current && (
