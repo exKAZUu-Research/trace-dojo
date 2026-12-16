@@ -18,6 +18,7 @@ import { isNullLiteral } from './ast';
 import type { ArgumentSyntax } from './callCompiler';
 import {
   checkedBoolean,
+  checkPlatformNotNull,
   type Compiled,
   convertRepr,
   type Eval,
@@ -52,7 +53,9 @@ import {
   type ClassType,
   hasOpenVariables,
   isNonNullClass,
+  isPlatform,
   type KType,
+  mayBeNull,
   nonNull,
   resolved,
   substitute,
@@ -650,7 +653,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const valueType = value.type;
     const declared = variable.type;
     this.flow.forget(key);
-    if (isSubtype(valueType, declared) && !isSubtype(declared, valueType) && resolved(valueType).kind !== 'nothing')
+    const strictlyNarrower =
+      !isSubtype(declared, valueType) || (isPlatform(resolved(declared)) && !mayBeNull(resolved(valueType)));
+    if (isSubtype(valueType, declared) && strictlyNarrower && resolved(valueType).kind !== 'nothing')
       this.flow.narrowed.set(key, valueType);
     this.narrowToCase(key, value);
   }
@@ -1319,7 +1324,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const type = declared ?? elementType;
       const write = this.bindLoopLocal(scope, context, variable.name, type, variable.row);
       const element = new Handoff<Value>();
-      const convert = convertRepr(() => element.get(), elementRepr, reprOf(this.core, type));
+      const targetRepr = reprOf(this.core, type);
+      const convert = checkPlatformNotNull(
+        convertRepr(() => element.get(), elementRepr, targetRepr),
+        elementType,
+        type,
+        targetRepr
+      );
       const isAnswered = this.isAnswered(type);
       return (frame, value) => {
         element.run(frame, value, () => write(frame, convert(frame)));
@@ -1563,7 +1574,12 @@ export abstract class StatementCompiler extends OperatorCompiler {
       exhaustiveWhen: isExhaustive || undefined,
       // A non-null Boolean subject is consumed as a condition is.
       eval: whenEval(
-        subject && isNonNullClass(subject.type, this.core.boolean)
+        subject &&
+          (isNonNullClass(subject.type, this.core.boolean) ||
+            (isPlatform(resolved(subject.type)) &&
+              this.isClass(subject.type, this.core.boolean) &&
+              !hasElse &&
+              !covered.cases.has('null')))
           ? checkedBoolean(subject, subject.eval)
           : subject?.eval,
         subjectSlot,
