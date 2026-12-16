@@ -48,10 +48,14 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solved
         </Heading>
         {isWorking ? (
           <>
-            <Text>
-              {texts.description}
-              {texts[instruction]}
-            </Text>
+            <VStack align="stretch" spacing={1}>
+              <Text fontSize="lg" fontWeight="bold">
+                {texts[instruction]}
+              </Text>
+              <Text color="gray.600" fontSize="sm">
+                {texts.description}
+              </Text>
+            </VStack>
             {children}
             {mistake && (
               <Alert status="error">

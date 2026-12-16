@@ -4,6 +4,7 @@ import { sourceOf } from '@/problems/sql/steps/columns';
 import type { SqlTableContents } from '@/sql/execute';
 
 import { ItemPicker } from './ItemPicker';
+import { PartButton } from './PartButton';
 
 interface Props {
   tables: readonly SqlTableContents[];
@@ -103,14 +104,12 @@ export const JoinsEditor: React.FC<Props> = ({ tables, assembly, onChange }) => 
         );
       })}
       {unused.length > 0 && (
-        <Button
+        <PartButton
           alignSelf="flex-start"
-          size="sm"
-          variant="outline"
           onClick={() => onChange({ base, joins: [...joins, { kind: 'JOIN', table: unused[0].name }] })}
         >
           ＋ 表をつなぐ
-        </Button>
+        </PartButton>
       )}
     </VStack>
   );

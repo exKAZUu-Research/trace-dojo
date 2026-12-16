@@ -1,10 +1,11 @@
 import { useState } from 'react';
 
-import { Box, Button, HStack, Tag, TagCloseButton, TagLabel, Text, VStack } from '@/infrastructures/useClient/chakra';
+import { Box, HStack, Tag, TagCloseButton, TagLabel, Text, VStack } from '@/infrastructures/useClient/chakra';
 import { columnIdsOf, columnSql, type SqlSource } from '@/problems/sql/steps/columns';
 import { itemLabel, type SelectItem } from '@/problems/sql/steps/selectItems';
 
 import { ItemPicker } from './ItemPicker';
+import { PartButton } from './PartButton';
 
 interface Props {
   sources: readonly SqlSource[];
@@ -24,28 +25,17 @@ export const SelectItemsPicker: React.FC<Props> = ({ sources, items, onChange })
       <HStack flexWrap="wrap" spacing={2}>
         <Text fontSize="sm">列の部品：</Text>
         {columnIdsOf(sources).map((column) => (
-          <Button
-            key={column}
-            fontFamily="mono"
-            size="sm"
-            variant="outline"
-            onClick={() => onChange([...items, { kind: 'column', column }])}
-          >
+          <PartButton key={column} fontFamily="mono" onClick={() => onChange([...items, { kind: 'column', column }])}>
             {columnSql(column, sources)}
-          </Button>
+          </PartButton>
         ))}
       </HStack>
       <HStack flexWrap="wrap" spacing={2}>
         <Text fontSize="sm">集計の部品：</Text>
         <ItemPicker aggregates item={aggregate} sources={sources} onChange={setAggregate} />
-        <Button
-          isDisabled={aggregate.kind !== 'aggregate'}
-          size="sm"
-          variant="outline"
-          onClick={() => onChange([...items, aggregate])}
-        >
+        <PartButton isDisabled={aggregate.kind !== 'aggregate'} onClick={() => onChange([...items, aggregate])}>
           追加
-        </Button>
+        </PartButton>
       </HStack>
       <Box bg="blue.50" borderColor="blue.200" borderRadius="md" borderStyle="dashed" borderWidth={2} px={3} py={2}>
         <Text color="gray.600" fontSize="sm" mb={1}>

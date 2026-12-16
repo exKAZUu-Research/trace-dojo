@@ -17,6 +17,7 @@ import { itemLabel, itemsEqual, type SelectItem } from '@/problems/sql/steps/sel
 import type { SqlCell, SqlTableContents } from '@/sql/execute';
 
 import { ColumnToggles } from './ColumnToggles';
+import { PartButton } from './PartButton';
 import { SelectItemsPicker } from './SelectItemsPicker';
 import { shortColumnNames, StepTableView } from './StepFrame';
 
@@ -93,15 +94,15 @@ const RowJoining: React.FC<OperationProps> = ({ step, plan: { sources }, initial
               rows={initialTables.find((candidate) => candidate.name === name)?.rows ?? []}
             />
             {source > 0 && (
-              <Button
+              <PartButton
                 alignSelf="flex-start"
                 aria-pressed={picked[source] === 'none'}
+                isSelected={picked[source] === 'none'}
                 size="xs"
-                variant={picked[source] === 'none' ? 'solid' : 'outline'}
                 onClick={() => pick(source, 'none')}
               >
                 つながる行がない（NULL にする）
-              </Button>
+              </PartButton>
             )}
           </VStack>
         ))}
