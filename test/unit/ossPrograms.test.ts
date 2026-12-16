@@ -64,18 +64,22 @@ test('manifest inventory reports unlisted files and ignores gitignored or delete
   try {
     const repoDir = path.join(tempDir, 'repo');
     const fixtureDir = path.join(repoDir, 'fixtures');
+    const emptyHome = path.join(tempDir, 'home');
     const emptyFile = path.join(tempDir, 'empty');
     mkdirSync(fixtureDir, { recursive: true });
+    mkdirSync(emptyHome);
     writeFileSync(emptyFile, '');
-    // Isolate the synthetic repository from developer/system Git config (e.g. core.autocrlf, init.templateDir).
+    // Isolate the synthetic repository from all caller Git config, templates, and global ignore files.
+    for (const key of Object.keys(process.env)) {
+      if (key.startsWith('GIT_') && key !== 'GIT_EXEC_PATH') vi.stubEnv(key, undefined);
+    }
+    vi.stubEnv('HOME', emptyHome);
+    vi.stubEnv('XDG_CONFIG_HOME', emptyHome);
     vi.stubEnv('GIT_CONFIG_GLOBAL', emptyFile);
     vi.stubEnv('GIT_CONFIG_SYSTEM', emptyFile);
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-    vi.stubEnv('GIT_CONFIG_COUNT', '0');
-    vi.stubEnv('GIT_CONFIG_PARAMETERS', '');
 
     runGit(repoDir, ['init', '-q', '--template=']);
-    runGit(repoDir, ['config', 'core.excludesFile', emptyFile]);
     writeFileSync(path.join(repoDir, '.gitignore'), '.DS_Store\n');
 
     writeFileSync(path.join(fixtureDir, 'manifest.json'), '[]\n');
