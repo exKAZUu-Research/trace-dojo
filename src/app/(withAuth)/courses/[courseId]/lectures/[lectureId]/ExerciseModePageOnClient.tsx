@@ -29,7 +29,7 @@ import { RegularExerciseBody, type RegularExerciseTransport } from './RegularExe
 type Display = ExerciseDisplay | RegularExerciseDisplay;
 interface LoadOutcome {
   display: Display | { status: 'noProblems' };
-  offered: boolean;
+  serverUnavailable: boolean;
 }
 interface ActiveSession {
   sessionId: number;
@@ -558,7 +558,7 @@ async function loadExercise(
   location: { courseId: string; lectureId: string; mode: ExerciseMode; format: ExerciseFormat },
   isCurrent: () => boolean
 ): Promise<LoadOutcome> {
-  let offered = false;
+  let serverUnavailable = false;
   const display = await requestExercise(
     async (confirmation?: Confirmation) => {
       const result = await start({
@@ -568,13 +568,13 @@ async function loadExercise(
         ),
         ...(confirmation && { confirmation }),
       });
-      if ('status' in result && result.status === 'generate') offered = true;
+      if ('status' in result && result.status === 'noProblems') serverUnavailable = true;
       return result;
     },
     generateInBrowser,
     isCurrent
   );
-  return { display, offered };
+  return { display, serverUnavailable };
 }
 
 function appendUniqueFormat(
@@ -602,7 +602,7 @@ function applyLoadOutcome(
     callbacks.accept(outcome.display);
     return;
   }
-  if (callbacks.mode === 'practice' && !outcome.offered) {
+  if (outcome.serverUnavailable) {
     const remaining = callbacks.currentFormats.filter((item) => item !== callbacks.format);
     if (remaining.length === 0) {
       callbacks.redirectToLecture();

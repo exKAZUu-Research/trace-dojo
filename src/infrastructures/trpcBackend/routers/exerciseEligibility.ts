@@ -20,6 +20,7 @@ export function getAvailableExerciseFormats(scope: Omit<ExerciseScope, 'format'>
   const start = periodStart(at);
   return exerciseFormats.filter((format) => {
     if (getExerciseCandidates(scope.courseId, scope.lectureId, scope.mode, format).length > 0) return true;
+    if (scope.mode === 'practice') return false;
     return findResumableSession({ ...scope, format }, start).selected !== undefined;
   });
 }

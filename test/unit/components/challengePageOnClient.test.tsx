@@ -24,7 +24,7 @@ const transport = vi.hoisted(() => ({
 }));
 const generate = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateInBrowser: generate }));
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ courseId: 'test', lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d' }),
   useRouter: () => navigation,
@@ -256,8 +256,9 @@ test('a missing format opens the selector without starting and close returns to 
   expect(navigation.push).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d');
 });
 
-test('no-problems feedback stays inside the modal and the same format can be retried', async () => {
-  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce(blankDisplay);
+test('browser generation exhaustion stays inside the modal and the same format can be retried', async () => {
+  transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce(blankDisplay);
+  generate.mockResolvedValueOnce(undefined);
   const user = userEvent.setup();
   renderPage('fillInBlank');
   const status = await screen.findByRole('status');
@@ -266,6 +267,27 @@ test('no-problems feedback stays inside the modal and the same format can be ret
   await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
   expect(await screen.findByRole('textbox', { name: /Java/ })).toBeVisible();
   expect(transport.start).toHaveBeenCalledTimes(2);
+});
+
+test('server unavailability removes the rejected challenge choice or returns to the lecture when none remain', async () => {
+  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
+  const first = renderPage('regular');
+  const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
+  expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
+  const blankButton = within(dialog).getByRole('button', { name: /穴埋め問題/ });
+  await waitFor(() => expect(blankButton).toHaveFocus());
+  first.unmount();
+
+  render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <ChallengePageOnClient availableFormats={['regular']} initialFormat="regular" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  await waitFor(() =>
+    expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
+  );
 });
 
 test('an empty regular format can recover by choosing fill-in-blank', async () => {

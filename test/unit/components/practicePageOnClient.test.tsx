@@ -14,6 +14,8 @@ const transport = vi.hoisted(() => ({
   submitBlank: vi.fn(),
   end: vi.fn(),
 }));
+const generate = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateInBrowser: generate }));
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
@@ -361,10 +363,7 @@ test('generated practice grades in the browser, sends practice mode payloads, an
     finalTurtles: [],
     completed: false,
   };
-  transport.start
-    .mockResolvedValueOnce(blankPractice)
-    .mockResolvedValueOnce({ status: 'noProblems' })
-    .mockResolvedValueOnce({ status: 'noProblems' });
+  transport.start.mockResolvedValueOnce(blankPractice);
   transport.submitBlank.mockResolvedValue(undefined);
   const user = userEvent.setup();
 
@@ -398,7 +397,23 @@ test('generated practice grades in the browser, sends practice mode payloads, an
   });
   rendered.unmount();
 
+  // When a practice format is withdrawn while browser generation is running, confirmation returns noProblems and removes it.
+  transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce({ status: 'noProblems' });
+  generate.mockResolvedValueOnce({ ticket: 't'.repeat(64), predecessor: 0, seed: 's', problemId: 'p', snapshot: {} });
+  const withdrawnDuringGeneration = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  const remainingDialog = await screen.findByRole('dialog', { name: '練習形式を選択' });
+  expect(within(remainingDialog).queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
+  await waitFor(() => expect(within(remainingDialog).getByRole('button', { name: /通常問題/ })).toHaveFocus());
+  withdrawnDuringGeneration.unmount();
+
   // When fillInBlank becomes unavailable while bugFix remains, the practice modal shows only bugFix and focuses it.
+  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
   const fallback = render(
     <ChakraProvider>
       <AuthContextProvider currentUserId="user-1">
