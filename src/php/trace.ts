@@ -19,7 +19,8 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
     variablesOf: (frame) => variablesOf(runtime, frame, true),
     stateVariables,
     ignoreStateVariable: (value, otherValue) =>
-      value === DISPLAY_ONLY_ARRAY || (otherValue === DISPLAY_ONLY_ARRAY && Array.isArray(value)),
+      value === DISPLAY_ONLY_ARRAY ||
+      (otherValue === DISPLAY_ONLY_ARRAY && (Array.isArray(value) || isComparableArrayNode(value))),
     run: (keepFinalVars) =>
       runProgram(runtime, parsed, (frame) => keepFinalVars(variablesOf(runtime, frame, false).vars)),
   });
@@ -27,6 +28,10 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
 
 const arraySnapshots = new WeakMap<DisplayNode, unknown>();
 const DISPLAY_ONLY_ARRAY = Symbol('display-only array');
+
+function isComparableArrayNode(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && arraySnapshots.get(value as DisplayNode) === value;
+}
 
 function stateVariables({ vars, referenceVars }: TraceVariables): Record<string, unknown> {
   const snapshots = Object.entries(referenceVars)
