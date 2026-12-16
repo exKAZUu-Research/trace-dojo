@@ -1,7 +1,6 @@
 'use client';
 
-import { useState } from 'react';
-import { useImmer } from 'use-immer';
+import { type Updater, useImmer } from 'use-immer';
 
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
 import { SqlSource } from '@/components/molecules/SqlSource';
@@ -27,6 +26,13 @@ import { SqlProblemPreparation } from './SqlProblemPreparation';
 import { SqlStepChoosing } from './sqlSteps/SqlStepChoosing';
 import { SqlStepMode } from './sqlSteps/SqlStepMode';
 
+interface ChoosingState {
+  selected?: number;
+  /** The wrong choices that learners answered with. */
+  wrongChoices: number[];
+  solved: boolean;
+}
+
 interface Props {
   problem: SqlChoiceProblem;
   /** Called when the correct table is chosen. */
@@ -36,6 +42,8 @@ interface Props {
 export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => {
   const datasets = useSqlDatasets(problem);
   const choices = useSqlChoices(problem, datasets.data);
+  // Kept here because step mode takes the place of `Choosing`, which learners come back to.
+  const [state, setState] = useImmer<ChoosingState>({ wrongChoices: [], solved: false });
 
   if (!datasets.data || !choices.data) return <SqlProblemPreparation error={datasets.error ?? choices.error} />;
   const [dataset] = datasets.data;
@@ -47,7 +55,14 @@ export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => 
         <SqlStepChoosing initialTables={dataset.initialTables} plan={plan} problem={problem} onSolved={onSolved} />
       )}
     >
-      <Choosing choices={choices.data} dataset={dataset} problem={problem} onSolved={onSolved} />
+      <Choosing
+        choices={choices.data}
+        dataset={dataset}
+        problem={problem}
+        setState={setState}
+        state={state}
+        onSolved={onSolved}
+      />
     </SqlStepMode>
   );
 };
@@ -55,22 +70,24 @@ export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => 
 interface ChoosingProps extends Props {
   dataset: SqlDataset;
   choices: SqlChoice[];
+  state: ChoosingState;
+  setState: Updater<ChoosingState>;
 }
 
-const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, onSolved }) => {
-  const [selected, setSelected] = useState<number>();
-  const [wrongChoices, setWrongChoices] = useImmer<number[]>([]);
-  const [solved, setSolved] = useState(false);
+const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, state, setState, onSolved }) => {
+  const { selected, wrongChoices, solved } = state;
 
   const answer = (): void => {
     if (selected === undefined) return;
     if (choices[selected].correct) {
-      setSolved(true);
+      setState((draft) => {
+        draft.solved = true;
+      });
       onSolved?.();
       return;
     }
-    setWrongChoices((draft) => {
-      if (!draft.includes(selected)) draft.push(selected);
+    setState((draft) => {
+      if (!draft.wrongChoices.includes(selected)) draft.wrongChoices.push(selected);
     });
   };
 
@@ -98,7 +115,11 @@ const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, onSolved
         <RadioGroup
           isDisabled={solved}
           value={selected === undefined ? '' : String(selected)}
-          onChange={(value) => setSelected(Number(value))}
+          onChange={(value) =>
+            setState((draft) => {
+              draft.selected = Number(value);
+            })
+          }
         >
           <SimpleGrid columns={{ base: 1, lg: 2 }} gap={4}>
             {choices.map((choice, index) => (

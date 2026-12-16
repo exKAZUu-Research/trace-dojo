@@ -1,7 +1,15 @@
 import type { SqlClause, SqlClauseTable, SqlTableContents } from '../../../sql/execute';
 import type { SqlProblem } from '../types';
-import { columnIdsOf, columnSql, parseColumn, type SqlSource, type StepTable, stepTableOf } from './columns';
-import { parseSelectItems, type SelectItem } from './selectItems';
+import {
+  type ColumnId,
+  columnIdsOf,
+  columnSql,
+  parseColumn,
+  type SqlSource,
+  type StepTable,
+  stepTableOf,
+} from './columns';
+import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
 /** A clause of the model answer whose table learners make. */
 export interface SqlStep {
@@ -23,6 +31,8 @@ export interface SqlStepPlan {
   steps: SqlStep[];
   /** The columns that the model answer's `SELECT` takes. */
   selected: SelectItem[];
+  /** The columns that `ORDER BY` orders rows by although `SELECT` does not take them. */
+  hiddenSortKeys: ColumnId[];
 }
 
 /** With one step, learners would answer the problem itself over again. */
@@ -49,6 +59,11 @@ export function planSteps(
   if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown))) return undefined;
   const grouping = shown.find(({ clause }) => clause === 'groupBy');
   if (grouping && !groupsByColumns(answer.slice(grouping.start, grouping.end), sources)) return undefined;
+  const ordering = shown.find(({ clause }) => clause === 'orderBy');
+  const hiddenSortKeys = ordering
+    ? parseHiddenSortKeys(answer.slice(ordering.start, ordering.end), sources, selected, select.columns)
+    : [];
+  if (!hiddenSortKeys) return undefined;
 
   const tables = traces.map((trace) => trace?.map((table) => stepTableOf(table, sources)) ?? []);
   const steps = shown.flatMap(({ clause, start, end }, index): SqlStep[] => {
@@ -65,7 +80,7 @@ export function planSteps(
       },
     ];
   });
-  return steps.length >= MIN_STEPS ? { sources, steps, selected } : undefined;
+  return steps.length >= MIN_STEPS ? { sources, steps, selected, hiddenSortKeys } : undefined;
 }
 
 /** Reads the tables of a `FROM` clause, unless it reads a view, a query or a table twice. */
@@ -95,6 +110,24 @@ function groupsByColumns(clause: string, sources: readonly SqlSource[]): boolean
     .replace(/^GROUP\s+BY\s+/i, '')
     .split(',')
     .every((column) => parseColumn(column.trim(), sources) !== undefined);
+}
+
+/** Reads the sort keys that the result lacks, or returns `undefined` when one of them is not a column of the tables. */
+function parseHiddenSortKeys(
+  clause: string,
+  sources: readonly SqlSource[],
+  selected: readonly SelectItem[],
+  resultColumns: readonly string[]
+): ColumnId[] | undefined {
+  const keys = clause
+    .replace(/^ORDER\s+BY\s+/i, '')
+    .split(',')
+    .map((key) => key.trim().replace(/\s+(?:ASC|DESC)$/i, ''))
+    .filter((key) => !resultColumns.includes(key))
+    .map((key) => parseItem(key, sources)?.[0])
+    .filter((item) => !item || !selected.some((other) => itemsEqual(item, other)));
+  const columns = keys.map((item) => (item?.kind === 'column' ? item.column : undefined));
+  return columns.every((column) => column !== undefined) ? columns : undefined;
 }
 
 /** Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases or `DISTINCT`. */

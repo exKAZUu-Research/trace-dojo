@@ -20,18 +20,19 @@ export const SqlStepMode: React.FC<Props> = ({ problem, datasets, renderSteps, c
   // Counts the starts of step mode, each of which begins at the first step; `undefined` in the usual mode.
   const [round, setRound] = useState<number>();
 
-  if (!plan) return children;
-  if (round === undefined) {
+  if (!plan || round === undefined) {
     return (
       <>
-        <HStack flexWrap="wrap" spacing={3}>
-          <Button colorScheme="brand" variant="outline" onClick={() => setRound(0)}>
-            ステップ実行モード
-          </Button>
-          <Text color="gray.600" fontSize="sm">
-            SQL の句を 1 つずつ、順番に解くこともできます。
-          </Text>
-        </HStack>
+        {plan && (
+          <HStack flexWrap="wrap" spacing={3}>
+            <Button colorScheme="brand" variant="outline" onClick={() => setRound(0)}>
+              ステップ実行モード
+            </Button>
+            <Text color="gray.600" fontSize="sm">
+              SQL の句を 1 つずつ、順番に解くこともできます。
+            </Text>
+          </HStack>
+        )}
         {children}
       </>
     );

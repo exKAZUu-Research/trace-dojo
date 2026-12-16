@@ -161,11 +161,17 @@ function conditionSql(
   }
 }
 
-/** Writes a value as SQL does, quoting text whether or not learners typed the quotes. */
+/**
+ * Writes a value as SQL does, quoting text whether or not learners typed the quotes, or returns `undefined` for one
+ * that learners have not finished typing. Numbers may be typed in full-width digits, which Japanese input gives.
+ */
 function literalSql(typed: string, numeric: boolean): string | undefined {
   const text = typed.trim().replace(/^'(.*)'$/, '$1');
-  if (numeric) return NUMBER.test(text) ? text : undefined;
-  return text && `'${text.replaceAll("'", "''")}'`;
+  if (numeric) {
+    const number = text.normalize('NFKC');
+    return NUMBER.test(number) ? number : undefined;
+  }
+  return text ? `'${text.replaceAll("'", "''")}'` : undefined;
 }
 
 function orderBySql(keys: readonly SortKey[], sources: readonly SqlSource[]): string | undefined {

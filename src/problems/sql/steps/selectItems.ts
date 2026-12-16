@@ -46,7 +46,8 @@ export function parseSelectItems(clause: string, sources: readonly SqlSource[]):
   return items.every((item) => item !== undefined) ? items.flat() : undefined;
 }
 
-function parseItem(sql: string, sources: readonly SqlSource[]): SelectItem[] | undefined {
+/** Reads an item of a `SELECT` clause, of which `*` stands for several. */
+export function parseItem(sql: string, sources: readonly SqlSource[]): SelectItem[] | undefined {
   const { aggregate, argument, column } = ITEM.exec(sql)?.groups ?? {};
   if (column === '*') return columnIdsOf(sources).map((id) => ({ kind: 'column', column: id }));
   if (column) {

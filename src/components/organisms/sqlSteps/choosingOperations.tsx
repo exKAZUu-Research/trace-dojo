@@ -2,7 +2,7 @@ import { useImmer } from 'use-immer';
 
 import { SqlTable } from '@/components/molecules/SqlTable';
 import { Button, Heading, HStack, Input, SimpleGrid, Text, VStack } from '@/infrastructures/useClient/chakra';
-import type { ColumnId, StepTable } from '@/problems/sql/steps/columns';
+import { type ColumnId, columnSql, type StepTable } from '@/problems/sql/steps/columns';
 import { keptRows, stepTablesMatch } from '@/problems/sql/steps/compare';
 import {
   groupRows,
@@ -186,7 +186,7 @@ const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, sele
       )
     );
     onSubmit(
-      matches ? undefined : '不正解です。集計した値に誤りがあります。それぞれのグループの行を数え直しましょう。'
+      matches ? undefined : '不正解です。集計した値に誤りがあります。集計する前の表の行を見て、計算し直しましょう。'
     );
   };
 
@@ -248,7 +248,7 @@ const AmbiguousCell: React.FC = () => (
   </Text>
 );
 
-const RowOrdering: React.FC<OperationProps> = ({ step, onSubmit }) => {
+const RowOrdering: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
   const [order, setOrder] = useImmer<number[]>([]);
   const rows = keptRows(step.before);
   const table: StepTable = {
@@ -256,10 +256,18 @@ const RowOrdering: React.FC<OperationProps> = ({ step, onSubmit }) => {
     columns: step.after.columns,
     rows: order.map((index) => rows[index]),
   };
+  const { sources, hiddenSortKeys } = plan;
+  const hiddenCells = hiddenSortKeyCells(plan);
   return (
     <>
+      {hiddenSortKeys.length > 0 && (
+        <Text color="gray.600" fontSize="sm">
+          右端の {hiddenSortKeys.map((column) => columnSql(column, sources)).join('、')}{' '}
+          は、並べ替えの基準にする列です。SELECT 句にないので、結果の表には出ません。
+        </Text>
+      )}
       <SqlTable
-        columns={step.before.columns}
+        columns={[...step.before.columns, ...hiddenSortKeys.map((column) => columnSql(column, sources))]}
         rowButton={(row) => {
           const position = order.indexOf(row);
           return {
@@ -268,7 +276,7 @@ const RowOrdering: React.FC<OperationProps> = ({ step, onSubmit }) => {
             onPress: () => setOrder(position === -1 ? [...order, row] : order.filter((other) => other !== row)),
           };
         }}
-        rows={rows.map(({ cells }) => cells)}
+        rows={rows.map(({ cells }, row) => [...cells, ...(hiddenCells[row] ?? [])])}
       />
       <Heading as="h4" size="xs">
         並べ替えた表
@@ -304,6 +312,16 @@ const SubmitButton: React.FC<SubmitButtonProps> = ({ step, table, isDisabled, on
 /** The number of the group that a row of the result sums up, which gives the row its group's color. */
 function groupNumberOf({ before }: SqlStep, row: number): number | undefined {
   return [...new Set(keptRows(before).map(({ group }) => group))][row];
+}
+
+/** For each row of the result, its values of the sort keys that it lacks. */
+function hiddenSortKeyCells({ steps, hiddenSortKeys }: SqlStepPlan): SqlCell[][] {
+  const select = steps.find(({ clause }) => clause === 'select');
+  if (!select || hiddenSortKeys.length === 0) return [];
+  return selectRows(
+    select,
+    hiddenSortKeys.map((column) => ({ kind: 'column', column }))
+  ).map((cells) => cells.map(valueOf));
 }
 
 function valueOf(cell: SelectedCell): SqlCell {
