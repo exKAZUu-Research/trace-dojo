@@ -244,12 +244,12 @@ function arrayEntries(value: JsArray, seen: Set<JsObject>, runtime: Runtime): Di
 }
 
 function displayFieldsOf(value: JsObject, seen: Set<JsObject>, runtime: Runtime): DisplayEntry[] {
-  const entries = new Map<string, DisplayNode>();
+  const entries: DisplayEntry[] = [];
   for (const [key, property] of displayedProperties(value, runtime)) {
     const node = isAccessor(property) ? accessorNode(property) : displayNodeOf(property.value, seen, runtime);
-    if (node) entries.set(key, node);
+    if (node) entries.push([key, node]);
   }
-  return [...entries];
+  return entries;
 }
 
 function accessorNode(property: AccessorProperty): DisplayNode {
