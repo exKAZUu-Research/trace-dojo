@@ -19,14 +19,22 @@ interface VariablesProps {
 }
 
 type DisplayRow =
-  | { kind: 'scalar'; path: string; depth: number; text: string }
+  | { kind: 'scalar'; id: string; path: string; depth: number; text: string }
   | {
       kind: 'reference';
+      id: string;
       path: string;
       depth: number;
       node: Extract<DisplayNode, { kind: 'object' | 'array' }>;
       expanded: boolean;
     };
+
+interface ReferenceTarget {
+  path: string;
+  segments: readonly string[];
+  node: DisplayNode;
+  depth: number;
+}
 
 export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVars = {} }) => {
   const [expandedPaths, updateExpandedPaths] = useImmer<Record<string, boolean>>({});
@@ -48,7 +56,7 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
         <Tbody>
           {rows.map((row) =>
             row.kind === 'reference' ? (
-              <Tr key={row.path}>
+              <Tr key={row.id}>
                 <Td colSpan={2} p={0}>
                   <Box
                     _focusVisible={{ outline: '2px solid', outlineColor: 'blue.500', outlineOffset: '2px' }}
@@ -73,7 +81,7 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
                     w="100%"
                     onClick={() => {
                       updateExpandedPaths((draft) => {
-                        draft[row.path] = !row.expanded;
+                        draft[row.id] = !row.expanded;
                       });
                     }}
                   >
@@ -90,7 +98,7 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
                 </Td>
               </Tr>
             ) : (
-              <Tr key={row.path}>
+              <Tr key={row.id}>
                 <Td fontFamily="mono" pl={`${32 + row.depth * 16}px`} py="8px">
                   {row.path}
                 </Td>
@@ -117,32 +125,43 @@ const buildDisplayRows = (
     .filter(([name]) => !referencePaths.has(name))
     .map(([path, value]) => ({
       kind: 'scalar',
+      id: JSON.stringify(['scalar', path]),
       path,
       text: Array.isArray(value) ? value.join(', ') : String(value),
       depth: 0,
     }));
 
-  for (const [path, node] of references) appendReferenceRows(rows, path, node, 0, expandedPaths);
+  for (const [path, node] of references) {
+    appendReferenceRows(rows, { path, segments: [path], node, depth: 0 }, expandedPaths);
+  }
   return rows;
 };
 
 const appendReferenceRows = (
   rows: DisplayRow[],
-  path: string,
-  node: DisplayNode,
-  depth: number,
+  { path, segments, node, depth }: ReferenceTarget,
   expandedPaths: Record<string, boolean>
 ): void => {
+  const id = JSON.stringify(segments);
   if (node.kind === 'value') {
-    rows.push({ kind: 'scalar', path, text: formatScalar(node), depth });
+    rows.push({ kind: 'scalar', id, path, text: formatScalar(node), depth });
     return;
   }
 
-  const expanded = expandedPaths[path] ?? path === 'this';
-  rows.push({ kind: 'reference', path, node, depth, expanded });
+  const expanded = expandedPaths[id] ?? (depth === 0 && path === 'this');
+  rows.push({ kind: 'reference', id, path, node, depth, expanded });
   if (!expanded) return;
   for (const [key, child] of node.entries) {
-    appendReferenceRows(rows, childPath(path, node.kind, key), child, depth + 1, expandedPaths);
+    appendReferenceRows(
+      rows,
+      {
+        path: childPath(path, node.kind, key),
+        segments: [...segments, `${node.kind}:${key}`],
+        node: child,
+        depth: depth + 1,
+      },
+      expandedPaths
+    );
   }
 };
 
@@ -151,8 +170,10 @@ const collectPaths = (path: string, node: DisplayNode): string[] => {
   return [path, ...node.entries.flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child))];
 };
 
-const childPath = (path: string, kind: 'object' | 'array', key: string): string =>
-  kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
+const childPath = (path: string, kind: 'object' | 'array', key: string): string => {
+  if (kind === 'array') return `${path}[${key}]`;
+  return key.length === 0 || /[.[\]]/.test(key) ? `${path}[${JSON.stringify(key)}]` : `${path}.${key}`;
+};
 
 const MAX_OBJECT_SUMMARY_ENTRIES = 12;
 

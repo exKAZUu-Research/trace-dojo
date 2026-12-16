@@ -451,3 +451,25 @@ test('large ordered maps keep a bounded collapsed summary', () => {
   expect(html).toContain(', …');
   expect(html).not.toContain('0=99');
 });
+
+test('dotted and bracketed map keys render with bracket notation distinct from nested paths', () => {
+  const html = renderToStaticMarkup(
+    createElement(Variables, {
+      traceItemVars: {},
+      referenceVars: {
+        this: {
+          kind: 'object',
+          entries: [
+            ['a', { kind: 'object', entries: [['b', { kind: 'object', entries: [['x', scalar(1)]] }]] }],
+            ['a.b', { kind: 'object', entries: [['y', scalar(2)]] }],
+            ['a[0]', scalar(3)],
+          ],
+        },
+      },
+    })
+  );
+  expect(html).toContain('>this.a<');
+  expect(html).toContain('>this[&quot;a.b&quot;]<');
+  expect(html).toContain('>this[&quot;a[0]&quot;]<');
+  expect(html).not.toContain('>this.a.b<');
+});
