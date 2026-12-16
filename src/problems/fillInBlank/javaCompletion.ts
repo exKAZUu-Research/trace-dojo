@@ -23,6 +23,7 @@ import {
   type SyntaxNode,
   type SyntaxTree,
   type TargetSpan,
+  type TurtleTarget,
 } from './javaTurtleTarget';
 
 interface VisibleVariable {
@@ -67,22 +68,9 @@ const methods: Completion[] = [
   apply: insertTurtleCall,
 }));
 const wrappedMemberNames = Object.values(TURTLE_METHOD_NAMES).flat();
-const keywords: Completion[] = [
-  'class',
-  'public',
-  'static',
-  'void',
-  'int',
-  'boolean',
-  'String',
-  'return',
-  'new',
-  'else',
-  'true',
-  'false',
-  'break',
-  'continue',
-].map((label) => ({ label, type: 'keyword', detail: 'Javaキーワード' }));
+const keywords: Completion[] = 'class public static void int boolean String return new else true false break continue'
+  .split(' ')
+  .map((label) => ({ label, type: 'keyword', detail: 'Javaキーワード' }));
 const snippets = [
   snippetCompletion('if (${condition}) {\n\t${}\n}', { label: 'if', detail: '条件分岐', type: 'keyword' }),
   snippetCompletion('for (int ${index} = 0; ${index} < ${bound}; ${index}++) {\n\t${}\n}', {
@@ -119,7 +107,7 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   const { from, filterTo, excludeTo, typed } = resolveNonMemberSpan(context, mainSpan, afterNew);
   if (!context.explicit && !typed) return null;
   const node = doc.tree?.resolveInner(from, -1);
-  const cache = createScopeCache();
+  const cache: ScopeCache = { scopes: new Map(), fields: new Map() };
   const variables = !node || node.name === 'Definition' ? [] : visibleVariables(state, cache, node, from, pos);
   const options: Completion[] = [
     ...variables.map(({ name }) => ({ label: name, type: 'variable' })),
@@ -152,41 +140,44 @@ function resolveNonMemberSpan(
 }
 
 function constructorOptions(doc: CompletionDocument, cache: ScopeCache, options: Completion[]): Completion[] {
-  const result = options.filter((option) => option.label !== turtleClass.label);
-  if (
-    resolveTurtleTargets({
-      ...doc,
-      constructorCall: true,
-      candidateLabels: [turtleClass.label],
-      isTurtleVariable: createTurtleVariableChecker(doc.state, cache),
-    })
-  ) {
-    result.unshift({ ...turtleClass, apply: insertTurtleCall });
-  }
+  const result = options.filter((option) => option.label !== turtleClass.label).map(wrapAfterNewOption);
+  if (resolveTargets(doc, true, cache)) result.unshift({ ...turtleClass, apply: insertTurtleCall });
   return result;
 }
 
+function wrapAfterNewOption(option: Completion): Completion {
+  const orig = option.apply;
+  return {
+    ...option,
+    apply: (view, completion) => {
+      const { state } = view;
+      const mainSpan = locateTargetSpan(state, state.selection.main);
+      if (typeof orig === 'function') {
+        orig(view, completion, mainSpan.from, mainSpan.to);
+        return;
+      }
+      const text = orig ?? completion.label;
+      const spec = state.changeByRange((range) => {
+        const span = locateTargetSpan(state, range);
+        if (range !== state.selection.main && span.prefix !== mainSpan.prefix) return { range };
+        return {
+          changes: { from: span.from, to: span.to, insert: text },
+          range: EditorSelection.cursor(span.from + text.length),
+        };
+      });
+      dispatchCompletion(view, completion, spec);
+    },
+  };
+}
+
 function memberCompletion(doc: CompletionDocument, mainSpan: TargetSpan): CompletionResult | null {
-  const targets = resolveTurtleTargets({
-    ...doc,
-    constructorCall: false,
-    candidateLabels: wrappedMemberNames,
-    isTurtleVariable: createTurtleVariableChecker(doc.state, createScopeCache()),
-  });
-  return targets ? { from: mainSpan.from, to: mainSpan.filterTo, options: methods } : null;
+  return resolveTargets(doc, false) ? { from: mainSpan.from, to: mainSpan.filterTo, options: methods } : null;
 }
 
 function insertTurtleCall(view: EditorView, completion: Completion): void {
   const { state } = view;
   if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return;
-  const doc = createCompletionDocument(state);
-  const constructorCall = completion.type === 'class';
-  const targets = resolveTurtleTargets({
-    ...doc,
-    constructorCall,
-    candidateLabels: constructorCall ? [turtleClass.label] : wrappedMemberNames,
-    isTurtleVariable: createTurtleVariableChecker(state, createScopeCache()),
-  });
+  const targets = resolveTargets(createCompletionDocument(state), completion.type === 'class');
   if (!targets) {
     closeCompletion(view);
     return;
@@ -207,23 +198,34 @@ function insertTurtleCall(view: EditorView, completion: Completion): void {
     closeCompletion(view);
     return;
   }
+  dispatchCompletion(view, completion, spec);
+}
+
+function resolveTargets(
+  doc: CompletionDocument,
+  constructorCall: boolean,
+  cache?: ScopeCache
+): TurtleTarget[] | undefined {
+  const activeCache: ScopeCache = cache ?? { scopes: new Map(), fields: new Map() };
+  return resolveTurtleTargets({
+    ...doc,
+    constructorCall,
+    candidateLabels: constructorCall ? [turtleClass.label] : wrappedMemberNames,
+    isTurtleVariable: (node, from, pos, name) => isTurtleVariableAt(doc.state, activeCache, node, from, pos, name),
+  });
+}
+
+function dispatchCompletion(
+  view: EditorView,
+  completion: Completion,
+  spec: ReturnType<EditorState['changeByRange']>
+): void {
   view.dispatch({
     ...spec,
     scrollIntoView: true,
     userEvent: 'input.complete',
     annotations: pickedCompletion.of(completion),
   });
-}
-
-function createScopeCache(): ScopeCache {
-  return { scopes: new Map(), fields: new Map() };
-}
-
-function createTurtleVariableChecker(
-  state: EditorState,
-  cache: ScopeCache
-): (node: SyntaxNode, from: number, pos: number, name: string) => boolean {
-  return (node, from, pos, name) => isTurtleVariableAt(state, cache, node, from, pos, name);
 }
 
 function isTurtleVariableAt(
