@@ -2441,6 +2441,16 @@ public class Main {
     System.out.println("stream/join: " + ts.subSet(1, true, 9, true).stream().map(String::valueOf).collect(Collectors.joining(",")));
     ts.subSet(1, true, 4, true).clear();
     System.out.println("ts after sub clear: " + ts);
+    TreeSet<Integer> rm1 = new TreeSet<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+    run("set removeAll headSet CME", () -> rm1.removeAll(rm1.headSet(4)));
+    TreeSet<Integer> rm2 = new TreeSet<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+    rm2.removeAll(rm2.headSet(2));
+    TreeMap<Integer, Integer> rmMap = new TreeMap<>();
+    for (int i = 1; i <= 5; i++) rmMap.put(i, i);
+    run("keySet removeAll headMap CME", () -> rmMap.keySet().removeAll(rmMap.headMap(3).keySet()));
+    TreeSet<Integer> rm3 = new TreeSet<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+    rm3.headSet(5).removeAll(rm3);
+    System.out.println("removeAll states: " + rm1 + " | " + rm2 + " | " + rmMap + " | " + rm3);
   }
 }`;
   expect(executeProgram('java', program)).toMatchObject({
@@ -2511,6 +2521,9 @@ pq from descSet: 9,3
 pq unmod: 1 2 2
 stream/join: 1,3,9
 ts after sub clear: [9]
+set removeAll headSet CME: ConcurrentModificationException:null
+keySet removeAll headMap CME: ConcurrentModificationException:null
+removeAll states: [2, 3, 4, 5, 6, 7, 8] | [2, 3, 4, 5, 6, 7, 8] | {2=2, 3=3, 4=4, 5=5} | [5, 6, 7, 8]
 `,
   });
 });

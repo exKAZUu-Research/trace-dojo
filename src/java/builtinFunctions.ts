@@ -682,12 +682,14 @@ function startBulkChange(frame: Frame, receiver: Value, fn: Value): void {
 
 /** `containsAll`, `removeAll`, and `retainAll`, which ask the other collection whether it contains each element. */
 function defineBulkOperations(collections: Collections): void {
-  const { collectionClass, setClass } = collections;
+  const { collectionClass, iterableClass, iteratorClass, setClass } = collections;
   const sizeOf = (frame: Frame, collection: Value): number =>
     frame.runtime.invokeVirtual(frame, collectionClass, 'size', collection, []) as number;
-  const removeEach = (frame: Frame, receiver: Value, removed: readonly Value[]): boolean => {
+  const removeEach = (frame: Frame, receiver: Value, other: Value): boolean => {
+    const iterator = frame.runtime.invokeVirtual(frame, iterableClass, 'iterator', other, []);
     let isChanged = false;
-    for (const item of removed) {
+    while (frame.runtime.invokeVirtual(frame, iteratorClass, 'hasNext', iterator, []) === true) {
+      const item = frame.runtime.invokeVirtual(frame, iteratorClass, 'next', iterator, []);
       isChanged = frame.runtime.invokeVirtual(frame, collectionClass, 'remove', receiver, [item]) === true || isChanged;
     }
     return isChanged;
@@ -710,7 +712,7 @@ function defineBulkOperations(collections: Collections): void {
       const items = itemsOf(frame, receiver);
       // AbstractSet.removeAll removes the other's elements one by one when this set is the larger.
       if (!keepsContained && frame.runtime.isInstance(receiver, setClass) && items.length > sizeOf(frame, other)) {
-        return removeEach(frame, receiver, itemsOf(frame, other));
+        return removeEach(frame, receiver, other);
       }
       const removed = [...items].filter((item) => contains(frame, other, item) !== keepsContained);
       return removeAllOf(frame, receiver, removed);
