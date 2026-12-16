@@ -186,7 +186,7 @@ export class TextReader {
    * a reader that reads ahead from another one in parts.
    */
   constructor(
-    private readonly source: () => string,
+    private readonly source: (() => string) | { text: () => string; charAt: (pos: number) => string | undefined },
     private readonly budget: ExecutionBudget,
     private readonly refill?: () => boolean,
     /** Whether the text comes through a pipe, which a poll finds ready only while text remains. */
@@ -219,7 +219,7 @@ export class TextReader {
     // Time passes between polls, in which the writer writes, and a writer that has already run to its end closes the
     // pipe: a pipe with nothing left polls as not ready once, then ready.
     this.writtenLate = false;
-    const ready = !notYetWritten && this.position < this.text.length;
+    const ready = !notYetWritten && this.charAt(this.position) !== undefined;
     if (!ready) {
       this.onEmptyPoll?.();
       if (this.refill === undefined && !notYetWritten) this.endSeen = true;
@@ -228,12 +228,16 @@ export class TextReader {
   }
 
   get text(): string {
-    return this.source();
+    return typeof this.source === 'function' ? this.source() : this.source.text();
+  }
+
+  private charAt(position: number): string | undefined {
+    return typeof this.source === 'function' ? this.source()[position] : this.source.charAt(position);
   }
 
   /** Whether no text remains, after refilling the source when it can. */
   get isAtEnd(): boolean {
-    while (this.position >= this.text.length) {
+    while (this.charAt(this.position) === undefined) {
       if (!this.refill?.()) {
         this.endSeen = true;
         return true;
@@ -246,7 +250,7 @@ export class TextReader {
     this.budget.spend();
     this.skipPendingLineFeed();
     if (this.isAtEnd) return undefined;
-    return this.text[this.position++];
+    return this.charAt(this.position++);
   }
 
   readLine(lineEnding: 'any' | 'buffered' = 'any'): string | undefined {
@@ -291,14 +295,14 @@ export class TextReader {
 
   readyAfterLine(sourceReady: () => boolean): boolean {
     this.skipPendingLineFeed(sourceReady);
-    return this.position < this.text.length || sourceReady();
+    return this.charAt(this.position) !== undefined || sourceReady();
   }
 
   private skipPendingLineFeed(mayRefill?: () => boolean): void {
     if (!this.pendingLineFeed) return;
-    if (this.position >= this.text.length && (mayRefill?.() === false || this.isAtEnd)) return;
+    if (this.charAt(this.position) === undefined && (mayRefill?.() === false || this.isAtEnd)) return;
     this.pendingLineFeed = false;
-    if (this.text[this.position] === '\n') this.position++;
+    if (this.charAt(this.position) === '\n') this.position++;
   }
 }
 
@@ -719,11 +723,22 @@ export class VirtualFileSystem {
     return this.decodeNodeText(node);
   }
 
-  /** The text of a file as it is whenever it is called, which follows the file after a rename or a deletion. */
-  openForReading(path: string): () => string {
+  /** The text of a file as it is whenever read, which follows the file after a rename or a deletion. */
+  openForReading(path: string): { text: () => string; charAt: (pos: number) => string | undefined } {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    return () => this.textOf(node);
+    return { text: () => this.textOf(node), charAt: (pos) => this.charAt(node, pos) };
+  }
+
+  private charAt(node: FileNode, pos: number): string | undefined {
+    node.rejectPendingByteWrite?.();
+    const { content } = node;
+    if (content.rejectInvalidUtf8) this.decodeNodeText(node);
+    if (content.cachedText !== undefined) return content.cachedText[pos];
+    if (pos < 0 || pos >= content.storedLength) return undefined;
+    for (let i = 0, off = 0; i < content.chunks.length; off += content.chunks[i++].text.length)
+      if (pos < off + content.chunks[i].text.length) return content.chunks[i].text[pos - off];
+    return undefined;
   }
 
   openForReadingBytes(path: string): (position: number, count: number, delimiter?: number) => Uint8Array {
@@ -931,7 +946,6 @@ export class VirtualFileSystem {
     const { content } = node;
     if (content.rejectInvalidUtf8) return this.decodeStrictText(node);
     if (content.cachedText !== undefined) return content.cachedText;
-    this.budget.spend(Math.ceil((content.chunks.length + 1) / 64));
     return (content.cachedText = content.chunks.map((chunk) => chunk.text).join(''));
   }
 
@@ -1229,21 +1243,17 @@ function locateByteSpan(chunks: ByteChunk[], oldByteLength: number, edit: ByteEd
   return { first, last, chunkStart, chunkEnd };
 }
 
-function locateAppendSpan(chunks: ByteChunk[], oldByteLength: number, edit: ByteEdit): ByteSpan {
+function locateAppendSpan(chunks: ByteChunk[], end: number, edit: ByteEdit): ByteSpan {
   const tail = chunks.at(-1);
-  const mergeTail =
+  const len = chunks.length;
+  const merge =
     edit.gap === 0 &&
     tail !== undefined &&
     (tail.bytes.length + edit.bytes.length <= CHUNK_SIZE ||
       (edit.bytes.length > 0 && isContinuationByte(edit.bytes[0])));
-  return mergeTail
-    ? {
-        first: chunks.length - 1,
-        last: chunks.length,
-        chunkStart: oldByteLength - tail.bytes.length,
-        chunkEnd: oldByteLength,
-      }
-    : { first: chunks.length, last: chunks.length, chunkStart: oldByteLength, chunkEnd: oldByteLength };
+  return merge
+    ? { first: len - 1, last: len, chunkStart: end - tail.bytes.length, chunkEnd: end }
+    : { first: len, last: len, chunkStart: end, chunkEnd: end };
 }
 
 function buildSplicedBytes(chunks: ByteChunk[], span: ByteSpan, edit: ByteEdit): Uint8Array {
