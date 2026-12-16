@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -29,19 +31,21 @@ const LANGUAGES: Record<string, ProgrammingLanguage> = {
 };
 
 /** Real-world programs, pinned to a commit and fetched when the test runs instead of being kept in this repository. */
-const ossPrograms = z
-  .array(
-    z.strictObject({
-      name: z.string().regex(/^\w+$/),
-      repository: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/),
-      // A commit ID, unlike a tag or a branch, always names the same content.
-      commit: z.string().regex(/^[\da-f]{40}$/),
-      // A `..` segment would let the URL leave the commit.
-      path: z.string().refine((value) => value.split('/').every((segment) => !['', '.', '..'].includes(segment))),
-      license: z.string(),
-    })
-  )
-  .parse(JSON.parse(readFileSync(path.join(OSS_DIR, 'manifest.json'), 'utf8')));
+const ossProgramSchema = z.array(
+  z.strictObject({
+    name: z.string().regex(/^\w+$/),
+    repository: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/),
+    // A commit ID, unlike a tag or a branch, always names the same content.
+    commit: z.string().regex(/^[\da-f]{40}$/),
+    // A `..` segment would let the URL leave the commit.
+    path: z.string().refine((value) => value.split('/').every((segment) => !['', '.', '..'].includes(segment))),
+    license: z.string(),
+  })
+);
+
+type OssProgram = z.infer<typeof ossProgramSchema>[number];
+
+const ossPrograms = readOssManifest(OSS_DIR);
 
 // The interpreters' clock stands still here, so that the program, not the load of the host, decides each one.
 beforeEach(() => {
@@ -49,6 +53,69 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+test('every file under test/fixtures/oss is accounted for by manifest.json', () => {
+  expect(findUnlistedOssFiles(OSS_DIR)).toEqual([]);
+});
+
+test('manifest inventory reports unlisted files and ignores gitignored or deleted ones', () => {
+  const repoDir = mkdtempSync(path.join(os.tmpdir(), 'oss-fixtures-'));
+  try {
+    const fixtureDir = path.join(repoDir, 'fixtures');
+    mkdirSync(fixtureDir);
+    runGit(repoDir, ['init', '-q']);
+    const emptyExcludes = path.join(repoDir, '.git', 'empty-excludes');
+    writeFileSync(emptyExcludes, '');
+    runGit(repoDir, ['config', 'core.excludesFile', emptyExcludes]);
+    writeFileSync(path.join(repoDir, '.gitignore'), '.DS_Store\n');
+
+    writeFileSync(path.join(fixtureDir, 'manifest.json'), '[]\n');
+    expect(findUnlistedOssFiles(fixtureDir)).toEqual([]);
+
+    writeFileSync(
+      path.join(fixtureDir, 'manifest.json'),
+      JSON.stringify([
+        {
+          name: 'sample',
+          repository: 'https://github.com/example/repo',
+          commit: '0123456789abcdef0123456789abcdef01234567',
+          path: 'main.cpp',
+          license: 'MIT',
+        },
+      ])
+    );
+    writeFileSync(path.join(fixtureDir, 'sample.out'), 'ok\n');
+    writeFileSync(path.join(fixtureDir, '.DS_Store'), '');
+    writeFileSync(path.join(fixtureDir, 'deleted.out'), '');
+    runGit(repoDir, ['add', 'fixtures/manifest.json', 'fixtures/sample.out', 'fixtures/deleted.out']);
+    rmSync(path.join(fixtureDir, 'deleted.out'));
+    expect(findUnlistedOssFiles(fixtureDir)).toEqual([]);
+
+    writeFileSync(path.join(fixtureDir, 'extra.cpp'), 'int main() {}\n');
+    writeFileSync(path.join(fixtureDir, 'orphan.out'), '');
+    writeFileSync(path.join(fixtureDir, '.hidden'), '');
+    writeFileSync(path.join(fixtureDir, 'テスト.cpp'), 'int main() {}\n');
+    symlinkSync(path.join(repoDir, 'missing-target'), path.join(fixtureDir, 'dangling.cpp'));
+    symlinkSync(path.join(repoDir, 'missing-target'), path.join(fixtureDir, 'tracked_dangling.cpp'));
+    runGit(repoDir, ['add', 'fixtures/tracked_dangling.cpp']);
+    mkdirSync(path.join(fixtureDir, 'LICENSES'));
+    writeFileSync(path.join(fixtureDir, 'LICENSES', 'MIT.txt'), '');
+
+    expect(findUnlistedOssFiles(fixtureDir)).toEqual(
+      [
+        '.hidden',
+        'LICENSES/MIT.txt',
+        'dangling.cpp',
+        'extra.cpp',
+        'orphan.out',
+        'tracked_dangling.cpp',
+        'テスト.cpp',
+      ].toSorted()
+    );
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true });
+  }
 });
 
 // Each `.out` file holds what the language's reference implementation printed for the program, followed by a line
@@ -66,7 +133,35 @@ test.each(ossPrograms.map((program) => [`${program.repository}/${program.path}`,
   }
 );
 
-async function fetchProgram({ repository, commit, path: filePath }: (typeof ossPrograms)[number]): Promise<string> {
+function findUnlistedOssFiles(ossDir: string): string[] {
+  const allowed = new Set(['manifest.json', ...readOssManifest(ossDir).map((program) => `${program.name}.out`)]);
+  return listGitFiles(ossDir).filter((file) => !allowed.has(file));
+}
+
+function readOssManifest(ossDir: string): OssProgram[] {
+  return ossProgramSchema.parse(JSON.parse(readFileSync(path.join(ossDir, 'manifest.json'), 'utf8')));
+}
+
+function listGitFiles(dir: string): string[] {
+  const present = runGitLsFiles(dir, ['--cached', '--others', '--exclude-standard']);
+  // Exclude unstaged working-tree deletions via Git rather than `stat()` so dangling symlinks stay listed.
+  const deleted = new Set(runGitLsFiles(dir, ['--deleted']));
+  return [...new Set(present)].filter((file) => !deleted.has(file)).toSorted();
+}
+
+function runGitLsFiles(dir: string, args: string[]): string[] {
+  return runGit(dir, ['ls-files', '-z', ...args, '--', '.'])
+    .split('\0')
+    .filter(Boolean);
+}
+
+function runGit(cwd: string, args: string[]): string {
+  // Drop hook-inherited repo pointers so `cwd` always selects the repository.
+  const { GIT_COMMON_DIR: _, GIT_DIR: __, GIT_INDEX_FILE: ___, GIT_WORK_TREE: ____, ...env } = process.env;
+  return execFileSync('git', args, { cwd, encoding: 'utf8', env });
+}
+
+async function fetchProgram({ repository, commit, path: filePath }: OssProgram): Promise<string> {
   const url = `${repository}/raw/${commit}/${filePath
     .split('/')
     .map((segment) => encodeURIComponent(segment))
