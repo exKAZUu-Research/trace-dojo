@@ -83,6 +83,40 @@ test('keeps the normal three-wrong automatic fallback through the real editor', 
 }, 15_000);
 
 test.each([
+  { wrongAttempts: 0, praise: '一発正解です！' },
+  { wrongAttempts: 1, praise: '正解です。' },
+])('praises a whole-program answer after $wrongAttempts mistakes', async ({ wrongAttempts, praise }) => {
+  count.value = 0;
+  const problem = await instantiateProblem('test3', 'normal-component');
+  const user = userEvent.setup();
+  render(
+    <ChakraProvider>
+      <ProblemBody
+        problem={problem}
+        problemSession={{ id: 3, problemType: 'executionResult', traceItemIndex: 0 } as never}
+        createSubmissionUpdatingProblemSession={vi.fn(async () => {})}
+        updateProblemSession={vi.fn(async () => {})}
+      />
+    </ChakraProvider>
+  );
+  const [a, c] = screen.getAllByRole('textbox');
+  await user.type(c, '4');
+  for (let attempt = 0; attempt < wrongAttempts; attempt += 1) {
+    await user.type(a, '999');
+    await user.click(screen.getByRole('button', { name: /提出/ }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+    await user.click(screen.getByRole('button', { name: /閉じる/ }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await user.clear(a);
+  }
+  await user.type(a, '2');
+  await user.click(screen.getByRole('button', { name: /提出/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent(`${praise}この問題は完了です。`);
+  if (wrongAttempts > 0) expect(dialog).not.toHaveTextContent('一発正解');
+});
+
+test.each([
   { traceItemIndex: 1, typedValue: '1', isCompleted: false, nextIndex: 2 },
   { traceItemIndex: 5, typedValue: '4', isCompleted: true, nextIndex: undefined },
 ])(

@@ -74,9 +74,9 @@ export const ProblemBody: React.FC<Props> = (props) => {
 
     switch (problemType) {
       case 'executionResult': {
+        const { data: previousIncorrectCount = 0 } = await fetchIncorrectSubmissionsCount();
         if (!isCorrect) {
-          const response = await fetchIncorrectSubmissionsCount();
-          const incorrectCount = (response.data ?? 0) + 1;
+          const incorrectCount = previousIncorrectCount + 1;
           await props.createSubmissionUpdatingProblemSession(false, false);
           if (incorrectCount < MAX_CHALLENGE_COUNT) {
             openAlertDialog(
@@ -94,7 +94,7 @@ export const ProblemBody: React.FC<Props> = (props) => {
           await props.createSubmissionUpdatingProblemSession(true, true);
           openAlertDialog(
             '正解',
-            '一発正解です！この問題は完了です。問題一覧ページに戻りますので、次の問題に挑戦してください。',
+            `${previousIncorrectCount === 0 ? '一発正解です！' : '正解です。'}この問題は完了です。問題一覧ページに戻りますので、次の問題に挑戦してください。`,
             () => {
               router.push(`/courses/${params.courseId}/lectures/${params.lectureId}`);
             }
