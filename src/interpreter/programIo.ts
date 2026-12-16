@@ -394,7 +394,9 @@ class DirectoryNode {
 export class FileHandle {
   /** Whether the program closed the handle, after which it neither reads nor writes. */
   isClosed = false;
-  /** Where the next read or write goes in bytes, or `undefined` for the end of the file. */
+  /** Where the next text write goes in UTF-16 code units, or `undefined` for the end of the file. */
+  private textPosition: number | undefined;
+  /** Where the next byte read or write goes in bytes, or `undefined` for the end of the file. */
   private bytePosition: number | undefined;
   private rejectPendingByteWrite?: () => never;
   private decoder: TextDecoder | undefined;
@@ -408,6 +410,7 @@ export class FileHandle {
     readonly canWrite = true,
     readonly canRead = false
   ) {
+    this.textPosition = append ? undefined : 0;
     this.bytePosition = append ? undefined : 0;
   }
 
@@ -430,14 +433,8 @@ export class FileHandle {
   }
 
   write(text: string): void {
-    const encoded = UTF8_ENCODER.encode(text);
-    const start = this.bytePosition ?? this.node.byteLength;
-    const previousText = start === this.node.byteLength ? this.node.cachedText : undefined;
-    this.files.writeBytesAt(this.node, start, encoded);
-    if (previousText !== undefined && encoded.length > 0) {
-      this.node.cachedText = `${previousText}${text.isWellFormed() ? text : text.toWellFormed()}`;
-    }
-    if (this.bytePosition !== undefined) this.bytePosition += encoded.length;
+    this.writeAt(this.textPosition ?? this.content.length, text);
+    if (this.textPosition !== undefined) this.textPosition += text.length;
   }
 
   /** The file's text as it is now, for a language that keeps its own position in the file. */
@@ -822,8 +819,8 @@ export class VirtualFileSystem {
   writeAt(node: FileNode, position: number, text: string): void {
     node.rejectPendingByteWrite?.();
     const current = this.decodeNodeText(node);
+    if (text === '') return;
     if (position === current.length) {
-      if (text === '') return;
       const encoded = UTF8_ENCODER.encode(text);
       this.writeBytesAt(node, node.byteLength, encoded);
       node.cachedText = `${current}${text.isWellFormed() ? text : text.toWellFormed()}`;

@@ -316,7 +316,7 @@ define('_File._write', (runtime, _self, [path, contents, append, failure, shownP
       const files = filesForWriting(runtime, filePath);
       files
         .open(filePath, { create: 'always', truncate: append !== true, append: append === true })
-        .write((contents as string).toWellFormed());
+        .writeBytes(UTF8_ENCODER.encode((contents as string).toWellFormed()));
     },
     shownPath as string | undefined
   );
