@@ -2254,7 +2254,7 @@ function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperati
 function hasTrivialCopyAssignment(type: Type): boolean {
   return everyHeldType(type, {
     nonClass: (leaf) => leaf.kind !== 'reference' && !isConstType(leaf),
-    skipEmptyArray: true,
+    emptyArray: 'all',
     class: ({ cls }) => (!cls.library && !cls.isAssignmentDeleted && cls.virtuals.size === 0 ? undefined : false),
   });
 }

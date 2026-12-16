@@ -518,7 +518,7 @@ export function isLibraryClass(type: Type, name?: string): type is ClassType {
 export function hasVacuousInitialization(type: Type): boolean {
   return everyHeldType(type, {
     nonClass: () => true,
-    skipEmptyArray: true,
+    emptyArray: 'stdArray',
     class: ({ cls }) => {
       if (cls.library) return cls.library.kind === 'functor';
       return cls.constructors.length === 0 &&
@@ -965,17 +965,19 @@ export function everyHeldType(
     readonly nonClass: (type: Type) => boolean;
     readonly class: (type: ClassType) => boolean | undefined;
     readonly field?: (field: FieldInfo) => boolean;
-    readonly skipEmptyArray?: boolean;
+    readonly emptyArray?: 'all' | 'stdArray';
   }
 ): boolean {
   const answered = new Set<ClassInfo>();
   const visit = (current: Type): boolean => {
-    if (current.kind === 'array') return (check.skipEmptyArray === true && current.length === 0) || visit(current.of);
+    if (current.kind === 'array') return (check.emptyArray === 'all' && current.length === 0) || visit(current.of);
     if (current.kind !== 'class') return check.nonClass(current);
     const { cls } = current;
     if (answered.has(cls)) return true;
     const array = cls.library?.aggregateArray;
-    const direct = array ? visit(array.type) : check.class(current);
+    const direct = array
+      ? (check.emptyArray !== undefined && array.type.length === 0) || visit(array.type.of)
+      : check.class(current);
     const holds =
       direct ??
       ((!cls.base || visit(classType(cls.base))) &&
