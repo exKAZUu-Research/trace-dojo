@@ -2482,3 +2482,181 @@ int main() {
     { vars: { p: 101, 'this.price': 100 } },
   ]);
 });
+
+test.each([
+  [
+    '50k list with tail iterator and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *tail << ' ' << values.size();
+}`,
+    '49999 50000',
+  ],
+  [
+    '50k list with short prefix traversal, tail iterator, and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  auto prefix = values.begin();
+  for (int i = 0; i < 64; ++i) ++prefix;
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *prefix << ' ' << *tail;
+}`,
+    '64 49999',
+  ],
+  [
+    '50k list with geometric checkpoints, tail iterator, and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+#include <vector>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  std::vector<std::list<int>::iterator> marks;
+  auto it = values.begin();
+  int next = 1;
+  for (int i = 0; i < 50000; ++i, ++it) {
+    if (i == next) { marks.push_back(it); next *= 2; }
+  }
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *marks.back() << ' ' << *tail;
+}`,
+    '32768 49999',
+  ],
+  [
+    '50k list with 10k tracked prefix iterators, tail iterator, and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  auto it = values.begin();
+  for (int i = 0; i < 10000; ++i) ++it;
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *it << ' ' << *tail;
+}`,
+    '10000 49999',
+  ],
+  [
+    '30k list traversed once then popped from the front until empty',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 30000; ++i) values.push_back(i);
+  long long sum = 0;
+  for (int v : values) sum += v;
+  while (!values.empty()) values.pop_front();
+  std::cout << sum << ' ' << values.size();
+}`,
+    '449985000 0',
+  ],
+  [
+    '11k interleaved list sorted with a custom comparator function',
+    `#include <iostream>
+#include <list>
+bool cmp(int a, int b) { return a < b; }
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 11000; ++i) values.push_back((i * 7919) % 11000);
+  values.sort(cmp);
+  std::cout << values.front() << ' ' << values.back() << ' ' << values.size();
+}`,
+    '0 10999 11000',
+  ],
+  [
+    '20k scattered insertions into std::set',
+    `#include <iostream>
+#include <set>
+int main() {
+  std::set<int> s;
+  for (int i = 0; i < 20000; ++i) s.insert((i * 7919) % 30001);
+  std::cout << s.size();
+}`,
+    '20000',
+  ],
+  [
+    '10k scattered insertions into std::multiset',
+    `#include <iostream>
+#include <set>
+int main() {
+  std::multiset<int> s;
+  for (int i = 0; i < 10000; ++i) s.insert((i * 7919) % 5003);
+  std::cout << s.size();
+}`,
+    '10000',
+  ],
+  [
+    '20k push_front operations on std::deque with retained reference',
+    `#include <deque>
+#include <iostream>
+int main() {
+  std::deque<int> d;
+  d.push_back(-1);
+  int& tail = d.back();
+  for (int i = 0; i < 20000; ++i) d.push_front(i);
+  std::cout << d.front() << ' ' << tail << ' ' << d.size();
+}`,
+    '19999 -1 20001',
+  ],
+])('scales container edits under the default limits for %s', (_label, program, stdout) => {
+  vi.restoreAllMocks();
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout, uncaughtException: undefined });
+});
+
+test.each([
+  ['set<int>', 'std::set<int> c{1, 2}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['multiset<int>', 'std::multiset<int> c{1, 1}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['map<int, int>', 'std::map<int, int> c{{1, 2}}; auto it = c.begin(); c.erase(it); return it->second;'],
+  ['list<int>', 'std::list<int> c{1, 2}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['set<Item> with destructor', 'std::set<Item> c; c.emplace(1); auto it = c.begin(); c.erase(it); return it->value;'],
+  [
+    'map<int, Item> with destructor',
+    'std::map<int, Item> c; c.emplace(1, 2); auto it = c.begin(); c.erase(it); return it->second.value;',
+  ],
+  [
+    'list<Item> with destructor',
+    'std::list<Item> c; c.emplace_back(1); auto it = c.begin(); c.erase(it); return it->value;',
+  ],
+])('rejects dereferencing an erased iterator in %s', (_label, body) => {
+  const program = `#include <list>
+#include <map>
+#include <set>
+struct Item {
+  int value;
+  Item(int v) : value(v) {}
+  ~Item() {}
+  bool operator<(const Item& other) const { return value < other.value; }
+};
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('使えなくなったイテレータ'),
+  });
+});

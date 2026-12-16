@@ -26,7 +26,7 @@ import {
   withConst,
 } from '../types';
 import { CObject, holdValues, Ptr, type Value } from '../values';
-import { MapValue, NodePositions } from './containerValues';
+import { MapValue, NodeCell, NodePositions } from './containerValues';
 import {
   assignElement,
   copyFunctionObject,
@@ -402,12 +402,24 @@ export class OrderedValue extends MapValue {
   private readonly nodes = new NodePositions(this);
   private clearedPrefix = 0;
 
-  get entries(): readonly Value[] {
-    return this.tree.values;
-  }
-
   get size(): bigint {
     return this.tree.size;
+  }
+
+  entryAt(index: number): Value {
+    return this.tree.at(index);
+  }
+
+  toArray(): Value[] {
+    return this.tree.toArray();
+  }
+
+  findEqual(compare: (entry: Value) => -1 | 0 | 1): [number, boolean] {
+    return this.tree.findEqual(compare);
+  }
+
+  bound(goRight: (entry: Value) => boolean): number {
+    return this.tree.bound(goRight);
   }
 
   begin(): Ptr {
@@ -416,8 +428,9 @@ export class OrderedValue extends MapValue {
 
   override location(index: number): Ptr {
     if (index === this.length) throw new CppRuntimeError('invalidIterator');
-    const location = this.iteratorLocation(index).cellLocation(this.entryType);
-    const value = this.entries[index];
+    const node = this.iteratorLocation(index);
+    const location = node.cellLocation(() => new NodeCell(node, this.entryType).location(0));
+    const value = this.tree.at(index);
     if (value instanceof CObject) value.bindContainerCell(location);
     return location;
   }
@@ -434,36 +447,37 @@ export class OrderedValue extends MapValue {
 
   erase(frame: Frame, from: number, count: number, destroy: ElementOperations['destroy']): number {
     if (count === 0) return 0;
+    if (!destroy) return this.splice(from, count).length;
     const nodes = Array.from({ length: count }, (_, offset) =>
-      this.nodes.detach(from + offset, this.entries[from + offset])
+      this.nodes.detach(from + offset, this.tree.at(from + offset))
     );
     const removed = this.splice(from, count);
     try {
-      if (destroy) {
-        holdValues(frame, removed, () => {
-          for (const [index, value] of removed.entries()) {
-            destroy(frame, value);
-            const node = nodes[index];
-            if (node) node.position = -1;
-          }
-        });
-      }
+      holdValues(frame, removed, () => {
+        for (const [index, value] of removed.entries()) {
+          destroy(frame, value);
+          const node = nodes[index];
+          if (node) node.invalidate();
+        }
+      });
     } finally {
-      for (const node of nodes) if (node) node.position = -1;
+      for (const node of nodes) if (node) node.invalidate();
     }
     return removed.length;
   }
 
   clear(frame: Frame, destroy: ElementOperations['destroy']): void {
     try {
-      if (destroy)
-        holdValues(frame, this.entries, () => {
-          for (const [index, value] of this.entries.entries()) {
+      if (destroy) {
+        const entries = this.tree.toArray();
+        holdValues(frame, entries, () => {
+          for (const [index, value] of entries.entries()) {
             destroy(frame, value);
             this.nodes.invalidate(index);
             this.clearedPrefix = index + 1;
           }
         });
+      }
     } finally {
       this.nodes.splice(0, this.length, 0);
       this.tree.clear();
@@ -515,23 +529,23 @@ export class OrderedValue extends MapValue {
   }
 
   get length(): number {
-    return this.entries.length;
+    return this.tree.length;
   }
 
   get(index: number): Value {
     this.checkAlive();
-    if (index < this.clearedPrefix || index >= this.entries.length) throw new CppRuntimeError('invalidIterator');
-    return this.entries[index];
+    if (index < this.clearedPrefix || index >= this.length) throw new CppRuntimeError('invalidIterator');
+    return this.tree.at(index);
   }
 
   set(index: number, value: Value): void {
     this.checkAlive();
-    if (index < this.clearedPrefix || index >= this.entries.length) throw new CppRuntimeError('invalidIterator');
+    if (index < this.clearedPrefix || index >= this.length) throw new CppRuntimeError('invalidIterator');
     this.tree.set(index, value);
   }
 
   children(): Iterable<Value> {
-    return this.clearedPrefix === 0 ? this.entries : this.entries.slice(this.clearedPrefix);
+    return this.clearedPrefix === 0 ? this.tree.values() : this.tree.toArray().slice(this.clearedPrefix);
   }
 }
 
@@ -680,16 +694,11 @@ export function orderedClass(
       const [at, found] = findEqual(frame, self, key);
       return upper && found ? at + 1 : at;
     }
-    let low = 0;
-    let high = self.entries.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
+    return self.bound((entry) => {
       frame.runtime.spend();
-      const entry = keyOf(self.entries[middle]);
-      if (upper ? !less(key, entry, frame, self) : less(entry, key, frame, self)) low = middle + 1;
-      else high = middle;
-    }
-    return low;
+      const candidate = keyOf(entry);
+      return upper ? !less(key, candidate, frame, self) : less(candidate, key, frame, self);
+    });
   };
   const find = (frame: Frame, self: OrderedValue, key: Value): number => {
     if (!isMulti) {
@@ -697,22 +706,17 @@ export function orderedClass(
       return found ? at : -1;
     }
     const at = bound(frame, self, key, false);
-    return at < self.entries.length && !less(key, keyOf(self.entries[at]), frame, self) ? at : -1;
+    return at < self.length && !less(key, keyOf(self.entryAt(at)), frame, self) ? at : -1;
   };
   /** The position of an entry with the key, or where it goes, as `__find_equal` looks for it. */
-  const findEqual = (frame: Frame, self: OrderedValue, key: Value): [number, boolean] => {
-    let low = 0;
-    let high = self.entries.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
+  const findEqual = (frame: Frame, self: OrderedValue, key: Value): [number, boolean] =>
+    self.findEqual((entry) => {
       frame.runtime.spend();
-      const entry = keyOf(self.entries[middle]);
-      if (less(key, entry, frame, self)) high = middle;
-      else if (less(entry, key, frame, self)) low = middle + 1;
-      else return [middle, true];
-    }
-    return [low, false];
-  };
+      const candidate = keyOf(entry);
+      if (less(key, candidate, frame, self)) return -1;
+      if (less(candidate, key, frame, self)) return 1;
+      return 0;
+    });
   const insert = (frame: Frame, self: OrderedValue, entry: Value, hint?: Ptr, slot?: number): [number, boolean] => {
     const key = keyOf(entry);
     let at: number;
@@ -727,9 +731,8 @@ export function orderedClass(
     return [at, true];
   };
   const hintedPosition = (frame: Frame, self: OrderedValue, key: Value, hint: number): number => {
-    if (hint < self.entries.length && less(keyOf(self.entries[hint]), key, frame, self))
-      return bound(frame, self, key, false);
-    if (hint > 0 && less(key, keyOf(self.entries[hint - 1]), frame, self)) return bound(frame, self, key, true);
+    if (hint < self.length && less(keyOf(self.entryAt(hint)), key, frame, self)) return bound(frame, self, key, false);
+    if (hint > 0 && less(key, keyOf(self.entryAt(hint - 1)), frame, self)) return bound(frame, self, key, true);
     return hint;
   };
   const table: EntryTable<OrderedValue> = {
@@ -793,7 +796,7 @@ export function orderedClass(
                 at
               );
             }
-            return new Ptr(self.entries[at] as CObject, 1);
+            return new Ptr(self.entryAt(at) as CObject, 1);
           }),
         };
       }
@@ -806,8 +809,8 @@ export function orderedClass(
           isLvalue: false,
           row,
           run: compiler_.compareObjects(left, right, (first, second, frame) => {
-            const x = (first as OrderedValue).entries;
-            const y = (second as OrderedValue).entries;
+            const x = (first as OrderedValue).toArray();
+            const y = (second as OrderedValue).toArray();
             if (operator === '==' || operator === '!=') {
               const same =
                 x.length === y.length &&
@@ -857,7 +860,7 @@ export function orderedClass(
           hint,
           resultType: returnsIterator ? types.iterator : classType(insertResult),
           isTemporaryObject: !returnsIterator,
-          mappedLocation: valueType && !isMulti ? (self, at) => new Ptr(self.entries[at] as CObject, 1) : undefined,
+          mappedLocation: valueType && !isMulti ? (self, at) => new Ptr(self.entryAt(at) as CObject, 1) : undefined,
           result: isHinted ? (_frame, self, at) => self.iteratorLocation(at) : insertionResult,
         }
       );
@@ -932,7 +935,7 @@ export function orderedClass(
     const it = isConst ? types.constIterator : types.iterator;
     const rit = isConst ? types.constReverseIterator : types.reverseIterator;
     method('begin', [], it, (self) => self.begin(), { isConst });
-    method('end', [], it, (self) => self.iteratorLocation(self.entries.length), { isConst });
+    method('end', [], it, (self) => self.iteratorLocation(self.length), { isConst });
     const rangeResult = pairClass(library, it, it);
     method(
       'equal_range',
@@ -944,7 +947,7 @@ export function orderedClass(
       },
       { isConst }
     );
-    method('rbegin', [], rit, (self) => self.iteratorLocation(self.entries.length), { isConst });
+    method('rbegin', [], rit, (self) => self.iteratorLocation(self.length), { isConst });
     method('rend', [], rit, (self) => self.begin(), { isConst });
     method(
       'find',
@@ -952,7 +955,7 @@ export function orderedClass(
       it,
       (self, [k], frame) => {
         const at = find(frame, self, keyArg(k));
-        return self.iteratorLocation(at < 0 ? self.entries.length : at);
+        return self.iteratorLocation(at < 0 ? self.length : at);
       },
       { isConst }
     );
@@ -982,14 +985,14 @@ export function orderedClass(
         (self, [k], frame) => {
           const at = find(frame, self, keyArg(k));
           if (at < 0) return throwLibrary(frame, library.exception('out_of_range'), 'map::at:  key not found');
-          return new Ptr(self.entries[at] as CObject, 1);
+          return new Ptr(self.entryAt(at) as CObject, 1);
         },
         { isConst }
       );
     }
   }
   method('cbegin', [], types.constIterator, (self) => self.begin(), { isConst: true });
-  method('cend', [], types.constIterator, (self) => self.iteratorLocation(self.entries.length), { isConst: true });
+  method('cend', [], types.constIterator, (self) => self.iteratorLocation(self.length), { isConst: true });
   method(
     'count',
     [constRef(keyType)],
