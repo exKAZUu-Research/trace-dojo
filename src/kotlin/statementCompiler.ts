@@ -53,6 +53,7 @@ import {
   type ClassType,
   hasOpenVariables,
   isNonNullClass,
+  isNullable,
   isPlatform,
   type KType,
   mayBeNull,
@@ -654,7 +655,9 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const declared = variable.type;
     this.flow.forget(key);
     const strictlyNarrower =
-      !isSubtype(declared, valueType) || (isPlatform(resolved(declared)) && !mayBeNull(resolved(valueType)));
+      !isSubtype(declared, valueType) ||
+      (isPlatform(declared) && !mayBeNull(valueType)) ||
+      (isNullable(declared) && !isNullable(valueType));
     if (isSubtype(valueType, declared) && strictlyNarrower && resolved(valueType).kind !== 'nothing')
       this.flow.narrowed.set(key, valueType);
     this.narrowToCase(key, value);

@@ -15369,12 +15369,17 @@ fun main() {
     var anyList: Any? = null
     anyList = File("missing").list()
     println(anyList == null)
+    var dir: File? = null
+    dir = File("d2/e.txt").parentFile
+    println(dir.mkdirs())
+    dir = File("a.txt").parentFile
+    println(dir?.mkdirs())
     reader.close()
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
     stdout:
-      '5\ntrue\n[a.txt, d]\n[e.txt]\n[d/e.txt, d]\nnull\neof\n|true\ntrue\nnull!\nnull\nnull\nnull\nnull\neof\ntrue\n',
+      '5\ntrue\n[a.txt, d]\n[e.txt]\n[d/e.txt, d]\nnull\neof\n|true\ntrue\nnull!\nnull\nnull\nnull\nnull\neof\ntrue\ntrue\nnull\n',
   });
 });
 
@@ -15405,12 +15410,13 @@ fun main() {
     checkNpe("spread") { listOf(*File("missing").listFiles()) }
     checkNpe("classRef") { reader.readLine()::class }
     checkNpe("arrayAssign") { val files: Array<File> = File("missing").listFiles(); files }
+    checkNpe("nullableVar") { var maybe: String? = null; maybe = reader.readLine(); maybe.length }
     reader.close()
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
     stdout:
-      'member:npe\nprop:npe\nextProp:npe\ntoString:npe\ntrim:npe\nforEach:npe\nval:npe\narg:npe\nbound:npe\nlambda:npe\nspread:npe\nclassRef:npe\narrayAssign:npe\n',
+      'member:npe\nprop:npe\nextProp:npe\ntoString:npe\ntrim:npe\nforEach:npe\nval:npe\narg:npe\nbound:npe\nlambda:npe\nspread:npe\nclassRef:npe\narrayAssign:npe\nnullableVar:npe\n',
   });
 });
 
@@ -15486,15 +15492,6 @@ fun main() {
     val maybe: String? = null
     val reader = File("a.txt").bufferedReader()
     if (maybe == reader.readLine()) println(maybe.length)
-}`,
-  ],
-  [
-    'assigning a platform value to a nullable variable without smart-casting it',
-    `import java.io.File
-fun main() {
-    var maybe: String? = null
-    maybe = File("a.txt").bufferedReader().readLine()
-    println(maybe.length)
 }`,
   ],
 ])('keeps strict nullability checks for %s', (_label, source) => {
