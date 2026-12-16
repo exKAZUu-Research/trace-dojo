@@ -98,13 +98,16 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return null;
   const doc = createCompletionDocument(state);
   if (isNonCodePosition(doc.nonCodeSpans, doc.tree, pos)) return null;
-  const mainSpan = locateTargetSpan(state, state.selection.main);
-  if (isMemberAccessPrefix(doc.maskedDoc, mainSpan.from)) return memberCompletion(doc, mainSpan);
+  const main = state.selection.main;
+  const mainSpan = locateTargetSpan(state, main);
+  if (isMemberAccessPrefix(doc.maskedDoc, mainSpan.from)) return turtleOnlyCompletion(doc, mainSpan, false);
   const afterNew =
     !isNonCodePosition(doc.nonCodeSpans, doc.tree, mainSpan.from) &&
     isAfterNewKeyword(doc.maskedDoc, doc.tree, mainSpan.from);
-  const { from, to, filter, excludeTo, typed } = resolveNonMemberSpan(context, mainSpan, afterNew);
-  if (!context.explicit && !typed) return null;
+  if (afterNew && isExtendedTarget(main, mainSpan)) return turtleOnlyCompletion(doc, mainSpan, true);
+  const word = context.matchBefore(identifier);
+  const from = word?.from ?? pos;
+  if (!context.explicit && !word?.text) return null;
   const node = doc.tree?.resolveInner(from, -1);
   const cache: ScopeCache = { scopes: new Map(), fields: new Map() };
   const variables = !node || node.name === 'Definition' ? [] : visibleVariables(state, cache, node, from, pos);
@@ -114,9 +117,8 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
     ...(afterNew ? [] : turtleDeclarations),
     ...keywords,
   ];
-  if (typed) options.push(...documentOptions(state, doc.maskedDoc, doc.tree, from, excludeTo, options));
-  if (!afterNew) return { from, options };
-  return { from, to, filter, options: constructorOptions(doc, cache, options) };
+  if (word?.text) options.push(...documentOptions(state, doc.maskedDoc, doc.tree, from, pos, options));
+  return { from, options: afterNew ? constructorOptions(doc, cache, options) : options };
 }
 
 function createCompletionDocument(state: EditorState): CompletionDocument {
@@ -126,34 +128,24 @@ function createCompletionDocument(state: EditorState): CompletionDocument {
   return { state, source, maskedDoc, nonCodeSpans, tree };
 }
 
-function resolveNonMemberSpan(
-  context: CompletionContext,
-  mainSpan: TargetSpan,
-  afterNew: boolean
-): { from: number; to?: number; filter?: boolean; excludeTo: number; typed: string } {
-  if (afterNew) {
-    const main = context.state.selection.main;
-    const to = mainSpan.name.startsWith('【') ? mainSpan.to : Math.min(Math.max(main.to, mainSpan.from), mainSpan.to);
-    return {
-      from: mainSpan.from,
-      to,
-      filter: to === mainSpan.filterTo,
-      excludeTo: mainSpan.to,
-      typed: mainSpan.prefix,
-    };
-  }
-  const word = context.matchBefore(identifier);
-  return { from: word?.from ?? context.pos, excludeTo: context.pos, typed: word?.text ?? '' };
-}
-
 function constructorOptions(doc: CompletionDocument, cache: ScopeCache, options: Completion[]): Completion[] {
   const result = options.filter((option) => option.label !== turtleClass.label);
   if (resolveTargets(doc, true, cache)) result.unshift({ ...turtleClass, apply: insertTurtleCall });
   return result;
 }
 
-function memberCompletion(doc: CompletionDocument, mainSpan: TargetSpan): CompletionResult | null {
-  return resolveTargets(doc, false) ? { from: mainSpan.from, to: mainSpan.filterTo, options: methods } : null;
+function isExtendedTarget(main: { from: number; to: number }, span: TargetSpan): boolean {
+  return span.from > main.from || main.to > span.to || span.name.startsWith('【');
+}
+
+function turtleOnlyCompletion(
+  doc: CompletionDocument,
+  mainSpan: TargetSpan,
+  constructorCall: boolean
+): CompletionResult | null {
+  if (!resolveTargets(doc, constructorCall)) return null;
+  const options = constructorCall ? [{ ...turtleClass, apply: insertTurtleCall }] : methods;
+  return { from: mainSpan.from, to: mainSpan.filterTo, options };
 }
 
 function insertTurtleCall(view: EditorView, completion: Completion): void {

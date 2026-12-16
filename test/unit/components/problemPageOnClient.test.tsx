@@ -746,17 +746,17 @@ test.each([
   { input: '亀.«右を向く»();', option: /左を向く/, expected: '亀.左を向く();' },
   { input: '亀.«右を向く();»', option: /左を向く/, expected: '亀.左を向く();' },
   { input: 'new «Foo»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
-  { input: 'int[] a = new« Foo»[3];', option: /^intJavaキーワード$/, expected: 'int[] a = new int[3];' },
-  { input: 'int[] a = new\n«  Foo»[3];', option: /^intJavaキーワード$/, expected: 'int[] a = new\n  int[3];' },
+  { input: 'int[] a = new« Foo»[3];', option: /^Turtle亀を作る$/, expected: 'int[] a = new Turtle[3];' },
+  { input: 'int[] a = new\n«  Foo»[3];', option: /^Turtle亀を作る$/, expected: 'int[] a = new\n  Turtle[3];' },
   {
     input: 'int[] a = new «Foo»[3];\nint «Foo»Count = 0;',
     option: /^intJavaキーワード$/,
     expected: 'int[] a = new int[3];\nint intCount = 0;',
   },
   {
-    input: 'int[] a = new «Foo»[3];\nString s = "«Foo»Count";',
+    input: 'int[] a = new «Foo»[3];\nString s = "«F»ooCount";',
     option: /^intJavaキーワード$/,
-    expected: 'int[] a = new int[3];\nString s = "intCount";',
+    expected: 'int[] a = new int[3];\nString s = "intooCount";',
   },
   { input: 'new «Tu(2, 3)»;', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
   { input: 'Turtle[] ts = new «Tu[3]»;', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
@@ -866,7 +866,8 @@ test.each([
   { input: '亀.前|();\n亀.右|;', option: /前に進む/ },
   { input: '亀.«前»();\n亀.«右»();', option: /前に進む/ },
   { input: '亀.前|();\n{ int 亀 = 1; 亀.前|; }', option: /前に進む/ },
-  { input: '亀.前|に進|む();', option: /前に進む/ },
+  { input: 'int[] a = new«      »[3];\n// x|', option: /^intJavaキーワード$/ },
+  { input: '亀.【|1|2】();', option: /前に進む/ },
 ])('Turtle completion withholds suggestions when boundaries are unclear for $input', async ({ input, option }) => {
   await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
