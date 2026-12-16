@@ -134,7 +134,11 @@ function displayUncaught(runtime: Runtime, text: string): void {
   try {
     runtime.displayError(text);
   } catch (error) {
-    if (!(error instanceof FatalError)) throw error;
+    if (!(error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error))) {
+      throw error;
+    }
+    if (isHostStackOverflow(error)) runtime.exhausted = true;
+    restoreStack(runtime);
     runtime.echo(text, false);
   }
 }
