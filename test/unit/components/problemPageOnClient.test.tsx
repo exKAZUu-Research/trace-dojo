@@ -743,6 +743,9 @@ test.each([
   { input: 'new\n«  Tu»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new\n  Turtle(2, 3);' },
   { input: 'new«\n  Tu»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new\n  Turtle(2, 3);' },
   { input: '亀.«前()»;', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.«右を向く»();', option: /左を向く/, expected: '亀.左を向く();' },
+  { input: '亀.«右を向く();»', option: /左を向く/, expected: '亀.左を向く();' },
+  { input: 'new «Foo»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
   { input: 'new «Tu(2, 3)»;', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
   { input: 'Turtle[] ts = new «Tu[3]»;', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
   { input: '亀.前«に進む»();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
@@ -815,6 +818,7 @@ test.each([
   { input: '亀.前|\n(亀', option: /前に進む/ },
   { input: 'new Tu|\n(亀).右を向く();', option: /^Turtle亀を作る$/ },
   { input: '亀.前|();\n亀.右|;', option: /前に進む/ },
+  { input: '亀.«前»();\n亀.«右»();', option: /前に進む/ },
   { input: '亀.前|();\n{ int 亀 = 1; 亀.前|; }', option: /前に進む/ },
   { input: '亀.前|に進|む();', option: /前に進む/ },
 ])('Turtle completion withholds suggestions when boundaries are unclear for $input', async ({ input, option }) => {

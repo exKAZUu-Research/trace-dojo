@@ -12,7 +12,7 @@ import { EditorSelection, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 import { isJavaComposing } from './javaEditorDiagnostics';
-import { maskJavaNonCode } from './javaSource';
+import { analyzeJavaNonCode, type JavaNonCodeSpan } from './javaSource';
 import {
   isAfterNewKeyword,
   isMemberAccessPrefix,
@@ -28,6 +28,24 @@ interface VisibleVariable {
   name: string;
   turtle: boolean;
   position: number;
+}
+
+interface ScopeDeclaration extends VisibleVariable {
+  end: number;
+  enhancedForEnd?: number;
+}
+
+interface CompletionDocument {
+  state: EditorState;
+  source: string;
+  maskedDoc: string;
+  nonCodeSpans: readonly JavaNonCodeSpan[];
+  tree: SyntaxTree | null;
+}
+
+interface ScopeCache {
+  scopes: Map<string, ScopeDeclaration[]>;
+  fields: Map<string, VisibleVariable[]>;
 }
 const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
@@ -90,47 +108,56 @@ const turtleDeclarations = [
 export function javaCompletion(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;
   if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return null;
-  const maskedDoc = maskJavaNonCode(state.doc.toString());
-  const tree = ensureSyntaxTree(state, state.doc.length, 20);
-  if (isNonCodePosition(state, tree, pos)) return null;
+  const doc = createCompletionDocument(state);
+  if (isNonCodePosition(doc.nonCodeSpans, doc.tree, pos)) return null;
   const mainSpan = locateTargetSpan(state, state.selection.main);
-  if (isMemberAccessPrefix(maskedDoc.slice(0, mainSpan.from))) {
-    return memberCompletion(state, maskedDoc, tree, mainSpan);
-  }
-  const afterNew = !isNonCodePosition(state, tree, mainSpan.from) && isAfterNewKeyword(maskedDoc, tree, mainSpan.from);
-  const word = context.matchBefore(identifier);
-  const from = afterNew ? mainSpan.from : (word?.from ?? pos);
-  const filterTo = afterNew ? mainSpan.filterTo : pos;
-  const typed = afterNew ? mainSpan.prefix : (word?.text ?? '');
+  if (isMemberAccessPrefix(doc.maskedDoc, mainSpan.from)) return memberCompletion(doc, mainSpan);
+  const afterNew =
+    !isNonCodePosition(doc.nonCodeSpans, doc.tree, mainSpan.from) &&
+    isAfterNewKeyword(doc.maskedDoc, doc.tree, mainSpan.from);
+  const { from, filterTo, excludeTo, typed } = resolveNonMemberSpan(context, mainSpan, afterNew);
   if (!context.explicit && !typed) return null;
-  const node = tree?.resolveInner(from, -1);
-  const variables = !node || node.name === 'Definition' ? [] : visibleVariables(state, node, from, pos);
+  const node = doc.tree?.resolveInner(from, -1);
+  const cache = createScopeCache();
+  const variables = !node || node.name === 'Definition' ? [] : visibleVariables(state, cache, node, from, pos);
   const options: Completion[] = [
     ...variables.map(({ name }) => ({ label: name, type: 'variable' })),
     ...snippets,
     ...(afterNew ? [] : turtleDeclarations),
     ...keywords,
   ];
-  if (typed) options.push(...documentOptions(state, maskedDoc, tree, from, filterTo, options));
+  if (typed) options.push(...documentOptions(state, doc.maskedDoc, doc.tree, from, excludeTo, options));
   if (!afterNew) return { from, options };
-  return { from, to: filterTo, options: constructorOptions(state, maskedDoc, tree, options) };
+  return { from, to: filterTo, options: constructorOptions(doc, cache, options) };
 }
 
-function constructorOptions(
-  state: EditorState,
-  maskedDoc: string,
-  tree: SyntaxTree | null,
-  options: Completion[]
-): Completion[] {
+function createCompletionDocument(state: EditorState): CompletionDocument {
+  const source = state.doc.toString();
+  const { masked: maskedDoc, spans: nonCodeSpans } = analyzeJavaNonCode(source);
+  const tree = ensureSyntaxTree(state, state.doc.length, 20);
+  return { state, source, maskedDoc, nonCodeSpans, tree };
+}
+
+function resolveNonMemberSpan(
+  context: CompletionContext,
+  mainSpan: TargetSpan,
+  afterNew: boolean
+): { from: number; filterTo: number; excludeTo: number; typed: string } {
+  if (afterNew) {
+    return { from: mainSpan.from, filterTo: mainSpan.filterTo, excludeTo: mainSpan.to, typed: mainSpan.prefix };
+  }
+  const word = context.matchBefore(identifier);
+  return { from: word?.from ?? context.pos, filterTo: context.pos, excludeTo: context.pos, typed: word?.text ?? '' };
+}
+
+function constructorOptions(doc: CompletionDocument, cache: ScopeCache, options: Completion[]): Completion[] {
   const result = options.filter((option) => option.label !== turtleClass.label);
   if (
     resolveTurtleTargets({
-      state,
-      maskedDoc,
-      tree,
+      ...doc,
       constructorCall: true,
       candidateLabels: [turtleClass.label],
-      isTurtleVariable: hasTurtleVariable(state),
+      isTurtleVariable: createTurtleVariableChecker(doc.state, cache),
     })
   ) {
     result.unshift({ ...turtleClass, apply: insertTurtleCall });
@@ -138,19 +165,12 @@ function constructorOptions(
   return result;
 }
 
-function memberCompletion(
-  state: EditorState,
-  maskedDoc: string,
-  tree: SyntaxTree | null,
-  mainSpan: TargetSpan
-): CompletionResult | null {
+function memberCompletion(doc: CompletionDocument, mainSpan: TargetSpan): CompletionResult | null {
   const targets = resolveTurtleTargets({
-    state,
-    maskedDoc,
-    tree,
+    ...doc,
     constructorCall: false,
     candidateLabels: methodLabels,
-    isTurtleVariable: hasTurtleVariable(state),
+    isTurtleVariable: createTurtleVariableChecker(doc.state, createScopeCache()),
   });
   return targets ? { from: mainSpan.from, to: mainSpan.filterTo, options: methods } : null;
 }
@@ -158,16 +178,13 @@ function memberCompletion(
 function insertTurtleCall(view: EditorView, completion: Completion): void {
   const { state } = view;
   if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return;
-  const maskedDoc = maskJavaNonCode(state.doc.toString());
-  const tree = ensureSyntaxTree(state, state.doc.length, 20);
+  const doc = createCompletionDocument(state);
   const constructorCall = completion.type === 'class';
   const targets = resolveTurtleTargets({
-    state,
-    maskedDoc,
-    tree,
+    ...doc,
     constructorCall,
     candidateLabels: constructorCall ? [turtleClass.label] : methodLabels,
-    isTurtleVariable: hasTurtleVariable(state),
+    isTurtleVariable: createTurtleVariableChecker(state, createScopeCache()),
   });
   if (!targets) {
     closeCompletion(view);
@@ -197,9 +214,49 @@ function insertTurtleCall(view: EditorView, completion: Completion): void {
   });
 }
 
-function hasTurtleVariable(state: EditorState): (node: SyntaxNode, from: number, pos: number, name: string) => boolean {
-  return (node, from, pos, name) =>
-    Boolean(visibleVariables(state, node, from, pos).find((entry) => entry.name === name)?.turtle);
+function createScopeCache(): ScopeCache {
+  return { scopes: new Map(), fields: new Map() };
+}
+
+function createTurtleVariableChecker(
+  state: EditorState,
+  cache: ScopeCache
+): (node: SyntaxNode, from: number, pos: number, name: string) => boolean {
+  return (node, from, pos, name) => isTurtleVariableAt(state, cache, node, from, pos, name);
+}
+
+function isTurtleVariableAt(
+  state: EditorState,
+  cache: ScopeCache,
+  node: SyntaxNode,
+  from: number,
+  pos: number,
+  name: string
+): boolean {
+  let method: SyntaxNode | undefined;
+  for (let scope: SyntaxNode | null = node; scope; scope = scope.parent) {
+    if (scope.name === 'ClassBody') {
+      if (!method) return false;
+      return Boolean(cachedClassFields(state, cache, scope, method).find((entry) => entry.name === name)?.turtle);
+    }
+    if (!scopeNames.test(scope.name)) continue;
+    if (/^(MethodDeclaration|ConstructorDeclaration)$/.test(scope.name)) method = scope;
+    const match = findVisibleScopeDeclaration(cachedScopeDeclarations(state, cache, scope), name, from, pos);
+    if (match) return match.turtle;
+  }
+  return false;
+}
+
+function findVisibleScopeDeclaration(
+  declarations: readonly ScopeDeclaration[],
+  name: string,
+  from: number,
+  pos: number
+): ScopeDeclaration | undefined {
+  return declarations.find(
+    (entry) =>
+      entry.name === name && entry.end < from && (entry.enhancedForEnd === undefined || pos > entry.enhancedForEnd)
+  );
 }
 
 function documentOptions(
@@ -262,65 +319,88 @@ function hasHeaderError(declaration: SyntaxNode): boolean {
   return headerError;
 }
 
-function visibleVariables(state: EditorState, node: SyntaxNode, from: number, pos: number): VisibleVariable[] {
+function visibleVariables(
+  state: EditorState,
+  cache: ScopeCache,
+  node: SyntaxNode,
+  from: number,
+  pos: number
+): VisibleVariable[] {
   const visible = new Map<string, VisibleVariable>();
   let method: SyntaxNode | undefined;
   for (let scope: SyntaxNode | null = node; scope; scope = scope.parent) {
     if (scope.name === 'ClassBody') {
-      if (method) mergeVisibleVariables(visible, collectClassFields(state, scope, method));
+      if (method) mergeVisibleVariables(visible, cachedClassFields(state, cache, scope, method));
       break;
     }
     if (!scopeNames.test(scope.name)) continue;
     if (/^(MethodDeclaration|ConstructorDeclaration)$/.test(scope.name)) method = scope;
-    mergeVisibleVariables(visible, collectScopeVariables(state, scope, from, pos));
+    const declarations = cachedScopeDeclarations(state, cache, scope).filter(
+      (entry) => entry.end < from && (entry.enhancedForEnd === undefined || pos > entry.enhancedForEnd)
+    );
+    mergeVisibleVariables(visible, declarations);
   }
   return [...visible.values()];
 }
 
-function mergeVisibleVariables(visible: Map<string, VisibleVariable>, variables: VisibleVariable[]): void {
-  for (const variable of variables.toSorted((a, b) => b.position - a.position)) {
+function mergeVisibleVariables(visible: Map<string, VisibleVariable>, variables: readonly VisibleVariable[]): void {
+  for (const variable of variables) {
     if (!visible.has(variable.name)) visible.set(variable.name, variable);
   }
 }
 
-function collectClassFields(state: EditorState, classBody: SyntaxNode, method: SyntaxNode): VisibleVariable[] {
+function cachedClassFields(
+  state: EditorState,
+  cache: ScopeCache,
+  classBody: SyntaxNode,
+  method: SyntaxNode
+): VisibleVariable[] {
   const staticOnly = Boolean(method.getChild('Modifiers')?.getChild('static'));
+  const key = `${classBody.from}:${classBody.to}:${staticOnly}`;
+  const cached = cache.fields.get(key);
+  if (cached) return cached;
   const fields: VisibleVariable[] = [];
   for (const field of classBody.getChildren('FieldDeclaration')) {
     if (staticOnly && !field.getChild('Modifiers')?.getChild('static')) continue;
-    fields.push(...declarationVariables(state, field, Number.POSITIVE_INFINITY));
+    fields.push(...declarationVariables(state, field));
   }
-  return fields;
+  const sorted = fields.toSorted((a, b) => b.position - a.position);
+  cache.fields.set(key, sorted);
+  return sorted;
 }
 
 const scopeDeclarationNames =
   /^(LocalVariableDeclaration|FormalParameter|SpreadParameter|CatchFormalParameter|ForSpec)$/;
 
-function collectScopeVariables(state: EditorState, root: SyntaxNode, from: number, pos: number): VisibleVariable[] {
-  const variables: VisibleVariable[] = [];
-  root.cursor().iterate((candidate) => visitScopeCandidate(state, root, candidate, from, pos, variables));
-  return variables;
+function cachedScopeDeclarations(state: EditorState, cache: ScopeCache, root: SyntaxNode): ScopeDeclaration[] {
+  const key = `${root.name}:${root.from}:${root.to}`;
+  const cached = cache.scopes.get(key);
+  if (cached) return cached;
+  const declarations: ScopeDeclaration[] = [];
+  root.cursor().iterate((candidate) => visitScopeCandidate(state, root, candidate, declarations));
+  const sorted = declarations.toSorted((a, b) => b.position - a.position);
+  cache.scopes.set(key, sorted);
+  return sorted;
 }
 
 function visitScopeCandidate(
   state: EditorState,
   root: SyntaxNode,
   candidate: { from: number; to: number; name: string; node: SyntaxNode },
-  from: number,
-  pos: number,
-  variables: VisibleVariable[]
+  declarations: ScopeDeclaration[]
 ): false | undefined {
-  if (candidate.from >= from || isNestedScope(root, candidate)) return false;
+  if (isNestedScope(root, candidate)) return false;
   if (candidate.name === 'InferredParameters' || candidate.name === 'LambdaExpression') {
-    variables.push(...declarationVariables(state, candidate.node, from));
+    declarations.push(...declarationVariables(state, candidate.node));
     if (candidate.name === 'InferredParameters') return false;
   }
   if (!scopeDeclarationNames.test(candidate.name)) return undefined;
   if (candidate.name === 'ForSpec') {
     if (candidate.node.parent?.name !== 'EnhancedForStatement') return undefined;
-    if (pos <= candidate.to) return false;
+    declarations.push(...declarationVariables(state, candidate.node, candidate.to));
+    return false;
   }
-  variables.push(...declarationVariables(state, candidate.node, from));
+  declarations.push(...declarationVariables(state, candidate.node));
   return false;
 }
 
@@ -329,7 +409,11 @@ function isNestedScope(root: SyntaxNode, candidate: { from: number; to: number; 
   return !isRoot && (scopeNames.test(candidate.name) || /^(ClassBody|ClassDeclaration)$/.test(candidate.name));
 }
 
-function declarationVariables(state: EditorState, declaration: SyntaxNode, before: number): VisibleVariable[] {
+function declarationVariables(
+  state: EditorState,
+  declaration: SyntaxNode,
+  enhancedForEnd?: number
+): ScopeDeclaration[] {
   const type = declaration.getChild('TypeName');
   const scalarTurtle = Boolean(
     type &&
@@ -347,12 +431,14 @@ function declarationVariables(state: EditorState, declaration: SyntaxNode, befor
         }))
       : declaration.getChildren('Definition').map((definition) => ({ definition, turtle: scalarTurtle }));
   return definitions.flatMap(({ definition, turtle }) =>
-    definition && definition.to < before
+    definition
       ? [
           {
             name: state.sliceDoc(definition.from, definition.to),
             turtle,
             position: definition.from,
+            end: definition.to,
+            enhancedForEnd,
           },
         ]
       : []

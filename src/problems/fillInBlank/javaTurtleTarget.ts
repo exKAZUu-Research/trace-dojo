@@ -2,7 +2,7 @@
 import type { ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState, SelectionRange } from '@codemirror/state';
 
-import { maskJavaNonCode } from './javaSource';
+import { isOffsetInJavaNonCode, type JavaNonCodeSpan } from './javaSource';
 
 export type SyntaxTree = NonNullable<ReturnType<typeof ensureSyntaxTree>>;
 export type SyntaxNode = SyntaxTree['topNode'];
@@ -23,32 +23,34 @@ export type TurtleVariablePredicate = (node: SyntaxNode, from: number, pos: numb
 
 export interface ResolveTurtleTargetsOptions {
   state: EditorState;
+  source: string;
   maskedDoc: string;
+  nonCodeSpans: readonly JavaNonCodeSpan[];
   tree: SyntaxTree | null;
   constructorCall: boolean;
   candidateLabels: readonly string[];
   isTurtleVariable: TurtleVariablePredicate;
 }
 
-interface TargetContext extends ResolveTurtleTargetsOptions {
-  source: string;
-}
+type TargetContext = ResolveTurtleTargetsOptions;
 
 const identifierChar = /[\p{L}\p{N}\p{M}_$]/u;
+const identifierStartChar = /^[\p{L}_$]/u;
 const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
 const placeholder = /【[1-9]\d*】/g;
 const leadingPlaceholder = /^【[1-9]\d*】/;
-const memberReceiver = /([\p{L}_$][\p{L}\p{N}\p{M}_$]*)\s*\.\s*$/u;
-const trailingDot = /\.\s*$/;
-const newKeyword = /\bnew\s+$/;
 const parenthesizedStatementOp = /^(?:\+\+|--|=(?!=)|[+\-*/%&|^]=|<<=|>>=|>>>=|\[)/;
 const invalidPostCallOp = /^(?:\+\+|--|=(?!=)|[+\-*/%&|^]=|<<=|>>=|>>>=|\/)/;
 const trailingSelectionBoundary = /^\s*;?\s*$/;
 const triviaChunk = /[ \t\f]+|\r\n|\r|\n|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//y;
 const matchingCloser: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
 
-export function isNonCodePosition(state: EditorState, tree: SyntaxTree | null, pos: number): boolean {
-  if (!maskJavaNonCode(state.sliceDoc(0, pos) + 'x').endsWith('x')) return true;
+export function isNonCodePosition(
+  nonCodeSpans: readonly JavaNonCodeSpan[],
+  tree: SyntaxTree | null,
+  pos: number
+): boolean {
+  if (isOffsetInJavaNonCode(nonCodeSpans, pos)) return true;
   const node = tree?.resolveInner(pos, -1);
   for (let current: SyntaxNode | null | undefined = node; current; current = current.parent) {
     if (current.name === 'BlockComment' && current.to === pos) continue;
@@ -58,12 +60,17 @@ export function isNonCodePosition(state: EditorState, tree: SyntaxTree | null, p
 }
 
 export function isAfterNewKeyword(maskedDoc: string, tree: SyntaxTree | null, pos: number): boolean {
-  const keyword = newKeyword.exec(maskedDoc.slice(0, pos));
-  return Boolean(keyword && tree?.resolveInner(keyword.index + 1).name === 'new');
+  const end = skipWhitespaceBackward(maskedDoc, pos);
+  if (end === pos || end < 3) return false;
+  const start = end - 3;
+  if (maskedDoc.slice(start, end) !== 'new') return false;
+  if (start > 0 && /\w/.test(maskedDoc[start - 1])) return false;
+  return tree?.resolveInner(start + 1).name === 'new';
 }
 
-export function isMemberAccessPrefix(maskedBefore: string): boolean {
-  return trailingDot.test(maskedBefore);
+export function isMemberAccessPrefix(maskedDoc: string, pos: number): boolean {
+  const end = skipWhitespaceBackward(maskedDoc, pos);
+  return end > 0 && maskedDoc[end - 1] === '.';
 }
 
 export function locateTargetSpan(state: EditorState, range: SelectionRange): TargetSpan {
@@ -107,22 +114,19 @@ export function locateTargetSpan(state: EditorState, range: SelectionRange): Tar
   }
   const name = identifier.exec(rest)![0];
   const to = from + name.length;
-  const filterTo = range.empty ? from : Math.min(Math.max(range.to, from), to);
-  return { from, to, filterTo, name, prefix: state.sliceDoc(from, filterTo) };
+  const selectedEnd = range.empty ? from : Math.min(Math.max(range.to, from), to);
+  const filterTo = !range.empty && range.to >= to ? from : selectedEnd;
+  return { from, to, filterTo, name, prefix: state.sliceDoc(from, selectedEnd) };
 }
 
 export function resolveTurtleTargets(options: ResolveTurtleTargetsOptions): TurtleTarget[] | undefined {
-  const targetContext: TargetContext = {
-    ...options,
-    source: options.state.doc.toString(),
-  };
   const { state } = options;
-  const mainTarget = resolveSingleTarget(targetContext, state.selection.main);
+  const mainTarget = resolveSingleTarget(options, state.selection.main);
   if (!mainTarget) return undefined;
 
   const targets: TurtleTarget[] = [];
   for (const range of state.selection.ranges) {
-    const target = range === state.selection.main ? mainTarget : resolveSingleTarget(targetContext, range);
+    const target = range === state.selection.main ? mainTarget : resolveSingleTarget(options, range);
     if (!target || target.prefix !== mainTarget.prefix) return undefined;
     targets.push(target);
   }
@@ -141,10 +145,10 @@ function hasOverlappingTargets(targets: TurtleTarget[]): boolean {
 }
 
 function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange): TurtleTarget | undefined {
-  const { state, source, tree } = targetContext;
-  if (isNonCodePosition(state, tree, range.from)) return undefined;
+  const { state, source, nonCodeSpans, tree } = targetContext;
+  if (isNonCodePosition(nonCodeSpans, tree, range.from)) return undefined;
   const span = locateTargetSpan(state, range);
-  if (span.from !== range.from && isNonCodePosition(state, tree, span.from)) return undefined;
+  if (span.from !== range.from && isNonCodePosition(nonCodeSpans, tree, span.from)) return undefined;
   if (!matchesTargetPrefix(targetContext, span.from, range.from)) return undefined;
 
   const suffixResult = analyzeCallBoundary(targetContext, span);
@@ -161,11 +165,30 @@ function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange
 function matchesTargetPrefix(targetContext: TargetContext, from: number, pos: number): boolean {
   const { maskedDoc, tree, constructorCall, isTurtleVariable } = targetContext;
   if (constructorCall) return isAfterNewKeyword(maskedDoc, tree, from);
-  const maskedBefore = maskedDoc.slice(0, from);
-  const receiver = memberReceiver.exec(maskedBefore);
-  if (!receiver || trailingDot.test(maskedBefore.slice(0, receiver.index))) return false;
+  const receiver = memberReceiverAt(maskedDoc, from);
+  if (!receiver) return false;
   const node = tree?.resolveInner(from, -1);
-  return Boolean(node && isTurtleVariable(node, from, pos, receiver[1]));
+  return Boolean(node && isTurtleVariable(node, from, pos, receiver));
+}
+
+function memberReceiverAt(maskedDoc: string, pos: number): string | undefined {
+  const dotEnd = skipWhitespaceBackward(maskedDoc, pos);
+  if (dotEnd === 0 || maskedDoc[dotEnd - 1] !== '.') return undefined;
+  const nameEnd = skipWhitespaceBackward(maskedDoc, dotEnd - 1);
+  let nameStart = nameEnd;
+  while (nameStart > 0 && identifierChar.test(maskedDoc[nameStart - 1])) nameStart -= 1;
+  if (nameStart === nameEnd) return undefined;
+  const name = maskedDoc.slice(nameStart, nameEnd);
+  if (!identifierStartChar.test(name)) return undefined;
+  const beforeName = skipWhitespaceBackward(maskedDoc, nameStart);
+  if (beforeName > 0 && maskedDoc[beforeName - 1] === '.') return undefined;
+  return name;
+}
+
+function skipWhitespaceBackward(text: string, pos: number): number {
+  let index = pos;
+  while (index > 0 && /\s/.test(text[index - 1])) index -= 1;
+  return index;
 }
 
 function analyzeCallBoundary(
@@ -192,7 +215,7 @@ function analyzeCallBoundary(
     }
     return { suffix: '()', callEnd: span.to };
   }
-  if (nextChar && invalidPostCallOp.test(source.slice(nextPos))) return undefined;
+  if (nextChar && invalidPostCallOp.test(source.slice(nextPos, nextPos + 4))) return undefined;
   return { suffix: '()', callEnd: span.to };
 }
 
@@ -218,7 +241,7 @@ function analyzeParenthesizedFollower(
 
   const afterParen = skipTrivia(source, balanced.closeIndex + 1);
   if (!afterParen) return undefined;
-  const tail = source.slice(afterParen.index);
+  const tail = source.slice(afterParen.index, afterParen.index + 4);
   if (parenthesizedStatementOp.test(tail)) {
     return { suffix: '()', callEnd: nameEnd };
   }
@@ -248,7 +271,7 @@ function looksLikeWrappedCallName(
   constructorCall: boolean,
   candidateLabels: readonly string[]
 ): boolean {
-  const rest = source.slice(nameStart);
+  const rest = source.slice(nameStart, nameStart + 250);
   const name = leadingPlaceholder.exec(rest)?.[0] ?? identifier.exec(rest)![0];
   if (!name) return false;
   if (!leadingPlaceholder.test(name) && !candidateLabels.some((label) => label.startsWith(name))) return false;
