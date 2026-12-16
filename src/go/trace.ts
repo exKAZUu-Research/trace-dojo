@@ -227,12 +227,13 @@ function structNodeOf(value: GoStruct, under: Extract<Type, { kind: 'struct' }>,
   // A strings.Builder shows the text it holds, as Java shows a StringBuilder.
   const builder = value.native?.builder;
   if (typeof builder === 'string') return { kind: 'value', value: utf8Decode(builder) };
-  const entries: DisplayEntry[] = [];
+  const fields: DisplayEntry[] = [];
   for (const [index, field] of under.fields.entries()) {
     const node = displayNodeOf(value.fields[index], field.type, seen);
-    if (node) entries.push([field.name, node]);
+    if (node) fields.push([field.name, node]);
   }
-  return { kind: 'object', entries };
+  const labels = disambiguateLabels(fields.map(([name]) => name));
+  return { kind: 'object', entries: fields.map(([, node], index) => [labels[index], node]) };
 }
 
 function mapNodeOf(value: GoMap, under: Extract<Type, { kind: 'map' }>, seen: Set<unknown>): DisplayNode {
@@ -256,15 +257,18 @@ function mapNodeOf(value: GoMap, under: Extract<Type, { kind: 'map' }>, seen: Se
 function keyLabels(keys: Value[], type: Type): string[] {
   const texts = keys.map((key) => keyText(key, type, false));
   if (new Set(texts).size === texts.length) return texts;
-  const literals = keys.map((key) => keyText(key, type, true));
+  return disambiguateLabels(keys.map((key) => keyText(key, type, true)));
+}
+
+function disambiguateLabels(labels: string[]): string[] {
   const counts = new Map<string, number>();
-  for (const literal of literals) counts.set(literal, (counts.get(literal) ?? 0) + 1);
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
   const positions = new Map<string, number>();
-  return literals.map((literal) => {
-    if (counts.get(literal) === 1) return literal;
-    const position = (positions.get(literal) ?? 0) + 1;
-    positions.set(literal, position);
-    return `${literal} (${position})`;
+  return labels.map((label) => {
+    if (counts.get(label) === 1) return label;
+    const position = (positions.get(label) ?? 0) + 1;
+    positions.set(label, position);
+    return `${label} (${position})`;
   });
 }
 
