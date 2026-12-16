@@ -365,19 +365,21 @@ export interface OpenMode {
 }
 
 const EMPTY_BYTES = new Uint8Array(0);
+const TEXT_CHUNK_SIZE = 1024;
+interface ByteChunk {
+  bytes: Uint8Array;
+  byteLength: number;
+  charLength: number;
+  text?: string;
+}
 
 class FileNode {
   readonly kind = 'file';
-  /** Backing byte buffer; bytes `0..byteLength` are the file's contents. */
-  bytes: Uint8Array = EMPTY_BYTES;
+  /** Byte chunks holding the file's contents; text edits split them on UTF-8 boundaries. */
+  chunks: ByteChunk[] = [];
   byteLength = 0;
-  /** Length of `UTF8_DECODER.decode(bytes[0..byteLength])` in UTF-16 code units, counted toward `LIMITS.maxStoredLength`. */
   storedLength = 0;
-  /** Lazily decoded UTF-8 text of `bytes[0..byteLength]`, cleared when bytes change. */
   cachedText: string | undefined = '';
-  dirtySpan: [number, number, number, number] | undefined;
-  /** Last verified UTF-16-to-UTF-8 offset pair in `bytes`, cleared on any write outside it. */
-  textCursor: { charOffset: number; byteOffset: number } | undefined;
   rejectPendingByteWrite?: () => never;
   rejectInvalidUtf8?: () => never;
   /** Whether a path names the file, whose decoded length then counts as stored; a deleted file counts only what is written. */
@@ -731,13 +733,9 @@ export class VirtualFileSystem {
   readBytesAt(node: FileNode, position: number, count: number, delimiter?: number): Uint8Array {
     node.rejectPendingByteWrite?.();
     const start = Math.min(position, node.byteLength);
-    let end = Math.min(start + count, node.byteLength);
-    if (delimiter !== undefined) {
-      const index = node.bytes.subarray(start, end).indexOf(delimiter);
-      if (index !== -1) end = start + index + 1;
-    }
-    this.budget.spend(Math.ceil((end - start + 1) / 64));
-    return node.bytes.slice(start, end);
+    const result = sliceChunks(node.chunks, start, Math.min(start + count, node.byteLength), delimiter);
+    this.budget.spend(Math.ceil((result.length + 1) / 64));
+    return result;
   }
 
   /** @param beforeOpen Runs once the file exists and is truncated; when it throws, the file is restored as it was. */
@@ -748,30 +746,20 @@ export class VirtualFileSystem {
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
-    const { bytes, byteLength, storedLength, cachedText, dirtySpan, rejectInvalidUtf8 } = node;
-    const saved = mode.truncate
-      ? { bytes, byteLength, storedLength, cachedText, dirtySpan, rejectInvalidUtf8 }
-      : undefined;
+    const { chunks, byteLength, storedLength, cachedText, rejectInvalidUtf8 } = node;
+    const saved = mode.truncate ? { chunks, byteLength, storedLength, cachedText, rejectInvalidUtf8 } : undefined;
     parent.children.set(name, node);
     if (mode.truncate) {
       this.storedLength -= node.storedLength;
       this.dirtyUtf8Files.delete(node);
-      Object.assign(node, {
-        bytes: EMPTY_BYTES,
-        byteLength: 0,
-        storedLength: 0,
-        cachedText: '',
-        dirtySpan: undefined,
-        textCursor: undefined,
-        rejectInvalidUtf8: undefined,
-      });
+      Object.assign(node, { chunks: [], byteLength: 0, storedLength: 0, cachedText: '', rejectInvalidUtf8: undefined });
     }
     try {
       beforeOpen?.();
     } catch (error) {
       if (!existing) parent.children.delete(name);
       else if (saved) {
-        Object.assign(node, saved, { textCursor: undefined });
+        Object.assign(node, saved);
         this.storedLength += node.storedLength;
         if (node.rejectInvalidUtf8) this.dirtyUtf8Files.add(node);
       }
@@ -821,41 +809,27 @@ export class VirtualFileSystem {
     node.rejectPendingByteWrite?.();
     if (node.rejectInvalidUtf8) this.decodeNodeText(node);
     if (text === '') return;
-    if (position === node.storedLength) {
-      const wellFormed = text.isWellFormed() ? text : text.toWellFormed();
-      const { cachedText, dirtySpan } = node;
-      this.writeBytesAt(node, node.byteLength, UTF8_ENCODER.encode(wellFormed));
-      if (cachedText !== undefined) Object.assign(node, { cachedText: `${cachedText}${wellFormed}`, dirtySpan });
-      return;
-    }
-    if (position + text.length <= node.storedLength && this.overwriteSameWidthText(node, position, text)) return;
-    const current = this.decodeNodeText(node);
-    this.budget.spend(Math.ceil((text.length + Math.max(position - current.length, 0) + 1) / 64));
+    const wellFormed = text.isWellFormed() ? text : text.toWellFormed();
+    const gap = Math.max(position - node.storedLength, 0);
+    const nextStoredLength = Math.max(node.storedLength, position + wellFormed.length);
+    this.budget.spend(Math.ceil((wellFormed.length + gap + 1) / 64));
+    this.commitStoredLength(node, nextStoredLength, wellFormed.length + gap);
     // Writing past the end, as a handle may after another truncates the file, leaves a gap of NUL characters.
-    const padded = current.padEnd(position, '\0');
-    const updated = `${padded.slice(0, position)}${text}${padded.slice(position + text.length)}`;
-    this.setNodeText(node, updated, text.length + Math.max(position - current.length, 0));
-  }
-
-  private overwriteSameWidthText(node: FileNode, position: number, text: string): boolean {
-    if (!text.isWellFormed()) return false;
-    const base =
-      node.textCursor && node.textCursor.charOffset <= position ? node.textCursor : { charOffset: 0, byteOffset: 0 };
-    const startByte = advanceUtf16Bytes(node.bytes, node.byteLength, base.byteOffset, position - base.charOffset);
-    if (startByte === undefined) return false;
-    const endByte = advanceUtf16Bytes(node.bytes, node.byteLength, startByte, text.length);
-    const encoded = UTF8_ENCODER.encode(text);
-    if (endByte === undefined || encoded.length !== endByte - startByte) return false;
-    this.budget.spend(Math.ceil((startByte - base.byteOffset + encoded.length + 1) / 64));
-    this.commitStoredLength(node, node.storedLength, text.length);
-    node.bytes.set(encoded, startByte);
-    if (node.cachedText !== undefined) {
-      const span = (node.dirtySpan ??= [position, position + text.length, startByte, endByte]);
-      if (position < span[0]) [span[0], span[2]] = [position, startByte];
-      if (position + text.length > span[1]) [span[1], span[3]] = [position + text.length, endByte];
-    }
-    node.textCursor = { charOffset: position, byteOffset: startByte };
-    return true;
+    const added = gap > 0 ? `${'\0'.repeat(gap)}${wellFormed}` : wellFormed;
+    const atEnd = position >= node.storedLength;
+    const [first, last, offset, oldBytes] = locateChunkSpan(node, position, added.length);
+    const slice = node.chunks
+      .slice(first, last)
+      .map((c) => this.decodeChunk(c))
+      .join('');
+    const local = atEnd ? slice.length : position - offset;
+    const raw = `${slice.slice(0, local)}${added}${slice.slice(local + added.length)}`;
+    const [nextChunks, newBytes] = chunkText(raw.isWellFormed() ? raw : raw.toWellFormed());
+    if (last - first === 1 && nextChunks.length === 1) node.chunks[first] = nextChunks[0];
+    else node.chunks.splice(first, last - first, ...nextChunks);
+    node.byteLength += newBytes - oldBytes;
+    node.storedLength = nextStoredLength;
+    node.cachedText = atEnd && node.cachedText !== undefined ? `${node.cachedText}${added}` : undefined;
   }
 
   replace(node: FileNode, text: string): void {
@@ -863,19 +837,10 @@ export class VirtualFileSystem {
     this.budget.spend(Math.ceil((text.length + 1) / 64));
     this.dirtyUtf8Files.delete(node);
     node.rejectInvalidUtf8 = undefined;
-    this.setNodeText(node, text, text.length);
-  }
-
-  private setNodeText(node: FileNode, text: string, unlinkedWritten: number): void {
     const wellFormed = text.isWellFormed() ? text : text.toWellFormed();
-    this.commitStoredLength(node, wellFormed.length, unlinkedWritten);
-    const encoded = UTF8_ENCODER.encode(wellFormed);
-    node.bytes = encoded;
-    node.byteLength = encoded.length;
-    node.storedLength = wellFormed.length;
-    node.cachedText = wellFormed;
-    node.dirtySpan = undefined;
-    node.textCursor = undefined;
+    this.commitStoredLength(node, wellFormed.length, wellFormed.length);
+    const [chunks, byteLength] = chunkText(wellFormed);
+    Object.assign(node, { chunks, byteLength, storedLength: wellFormed.length, cachedText: wellFormed });
   }
 
   setPendingByteWrite(node: FileNode, rejectPending: (() => never) | undefined): void {
@@ -898,32 +863,30 @@ export class VirtualFileSystem {
   ): void {
     if (node.rejectPendingByteWrite && node.rejectPendingByteWrite !== allowedPending) node.rejectPendingByteWrite();
     if (bytes.length === 0) return;
-    const initial = node.bytes;
     const oldLength = node.byteLength;
     const newLength = Math.max(oldLength, position + bytes.length);
     const written = bytes.length + Math.max(position - oldLength, 0);
     // Each UTF-16 code unit accounts for at most three UTF-8 bytes, even in replacement mode.
     if (node.isLinked && newLength > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    if (node.chunks.length > 1) this.budget.spend(Math.ceil((oldLength + 1) / 64));
+    const chunk = flattenNode(node);
+    const initial = chunk.bytes;
     const overwrites = position < oldLength;
     this.budget.spend(Math.ceil(((strictOverwrite && overwrites ? newLength : written) + 1) / 64));
-    const [winStart, winEnd, oldTextLength] = measureUtf8Window(node, newLength, position, bytes.length);
+    const [winStart, winEnd, oldTextLength] = measureUtf8Window(chunk, newLength, position, bytes.length);
     const overwritten =
       overwrites && newLength <= initial.length
         ? initial.slice(position, Math.min(oldLength, position + bytes.length))
         : undefined;
-    const buffer = writeFileBytes(node, newLength, position, bytes);
+    const buffer = writeFileBytes(chunk, newLength, position, bytes);
     try {
       const decoded =
         strictOverwrite && overwrites ? STRICT_UTF8_DECODER.decode(buffer.subarray(0, newLength)) : undefined;
-      const nextNodeStoredLength =
+      const nextStored =
         node.storedLength - oldTextLength + UTF8_DECODER.decode(buffer.subarray(winStart, winEnd)).length;
-      this.commitStoredLength(node, nextNodeStoredLength, written);
-      node.bytes = buffer;
-      node.byteLength = newLength;
-      node.storedLength = nextNodeStoredLength;
-      node.cachedText = decoded;
-      node.dirtySpan = undefined;
-      if (overwrites) node.textCursor = undefined;
+      this.commitStoredLength(node, nextStored, written);
+      Object.assign(chunk, { bytes: buffer, byteLength: newLength, charLength: nextStored, text: decoded });
+      Object.assign(node, { chunks: [chunk], byteLength: newLength, storedLength: nextStored, cachedText: decoded });
     } catch (error) {
       if (overwritten) initial.set(overwritten, position);
       throw error;
@@ -944,28 +907,32 @@ export class VirtualFileSystem {
   }
 
   private decodeNodeText(node: FileNode): string {
-    if (node.rejectInvalidUtf8) {
-      this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
-      try {
-        node.cachedText = STRICT_UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
-      } catch (error) {
-        if (error instanceof TypeError) node.rejectInvalidUtf8();
-        throw error;
-      }
-      this.dirtyUtf8Files.delete(node);
-      node.rejectInvalidUtf8 = undefined;
-      return node.cachedText;
+    if (node.rejectInvalidUtf8) return this.decodeStrictText(node);
+    if (node.cachedText !== undefined) return node.cachedText;
+    this.budget.spend(Math.ceil((node.chunks.length + 1) / 64));
+    return (node.cachedText = node.chunks.map((c) => this.decodeChunk(c)).join(''));
+  }
+
+  private decodeChunk(chunk: ByteChunk): string {
+    if (chunk.text === undefined) {
+      this.budget.spend(Math.ceil((chunk.byteLength + 1) / 64));
+      chunk.text = UTF8_DECODER.decode(chunk.bytes.subarray(0, chunk.byteLength));
     }
-    if (node.cachedText === undefined) {
-      this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
-      node.cachedText = UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
-    } else if (node.dirtySpan) {
-      const [cs, ce, bs, be] = node.dirtySpan;
-      this.budget.spend(Math.ceil((be - bs + 1) / 64));
-      const patch = UTF8_DECODER.decode(node.bytes.subarray(bs, be));
-      node.cachedText = `${node.cachedText.slice(0, cs)}${patch}${node.cachedText.slice(ce)}`;
-      node.dirtySpan = undefined;
+    return chunk.text;
+  }
+
+  private decodeStrictText(node: FileNode): string {
+    this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
+    const chunk = node.chunks[0];
+    try {
+      node.cachedText = chunk ? STRICT_UTF8_DECODER.decode(chunk.bytes.subarray(0, chunk.byteLength)) : '';
+      if (chunk) chunk.text = node.cachedText;
+    } catch (error) {
+      if (error instanceof TypeError) node.rejectInvalidUtf8!();
+      throw error;
     }
+    this.dirtyUtf8Files.delete(node);
+    node.rejectInvalidUtf8 = undefined;
     return node.cachedText;
   }
 
@@ -1179,28 +1146,71 @@ function segmentsOf(path: string): string[] {
   return segments;
 }
 
-const UTF8_LEAD_WIDTH = [1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 3, 4];
-
-function advanceUtf16Bytes(bytes: Uint8Array, length: number, byteOffset: number, units: number): number | undefined {
-  let index = byteOffset;
-  for (let remaining = units; remaining > 0;) {
-    if (index >= length) return undefined;
-    const width = UTF8_LEAD_WIDTH[bytes[index] >> 4];
-    const step = width === 4 ? 2 : 1;
-    if (width === 0 || remaining < step || index + width > length) return undefined;
-    index += width;
-    remaining -= step;
+function chunkText(text: string): [ByteChunk[], number] {
+  const chunks: ByteChunk[] = [];
+  let byteLength = 0;
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(start + TEXT_CHUNK_SIZE, text.length);
+    if (end < text.length && (text.codePointAt(end - 1) ?? 0) > 0xff_ff) end++;
+    const part = text.slice(start, end);
+    const bytes = UTF8_ENCODER.encode(part);
+    chunks.push({ bytes, byteLength: bytes.length, charLength: part.length, text: part });
+    byteLength += bytes.length;
+    start = end;
   }
-  if (index - byteOffset === units) return index;
-  try {
-    return STRICT_UTF8_DECODER.decode(bytes.subarray(byteOffset, index)).length === units ? index : undefined;
-  } catch {
-    return undefined;
-  }
+  return [chunks, byteLength];
 }
 
-function measureUtf8Window(node: FileNode, newLen: number, pos: number, len: number): [number, number, number] {
-  const { bytes, byteLength: oldLength } = node;
+function locateChunkSpan(node: FileNode, start: number, length: number): [number, number, number, number] {
+  const { chunks } = node;
+  if (start >= node.storedLength) {
+    const tail = chunks.at(-1);
+    if (tail && tail.text !== undefined && tail.charLength + length <= TEXT_CHUNK_SIZE)
+      return [chunks.length - 1, chunks.length, node.storedLength - tail.charLength, tail.byteLength];
+    return [chunks.length, chunks.length, node.storedLength, 0];
+  }
+  const end = Math.min(start + length, node.storedLength);
+  let [offset, first, oldBytes] = [0, 0, 0];
+  while (first < chunks.length && offset + chunks[first].charLength <= start) offset += chunks[first++].charLength;
+  let [last, covered] = [first, offset];
+  while (last < chunks.length && covered < end) {
+    covered += chunks[last].charLength;
+    oldBytes += chunks[last++].byteLength;
+  }
+  return [first, last, offset, oldBytes];
+}
+
+function sliceChunks(chunks: ByteChunk[], start: number, limit: number, delim?: number): Uint8Array {
+  if (start >= limit) return EMPTY_BYTES;
+  const parts: Uint8Array[] = [];
+  let [offset, total] = [0, 0];
+  for (const chunk of chunks) {
+    const end = offset + chunk.byteLength;
+    offset = end;
+    if (end <= start) continue;
+    const from = Math.max(start - (end - chunk.byteLength), 0);
+    let to = Math.min(limit - (end - chunk.byteLength), chunk.byteLength);
+    const found = delim !== undefined ? chunk.bytes.subarray(from, to).indexOf(delim) : -1;
+    if (found !== -1) to = from + found + 1;
+    parts.push(chunk.bytes.subarray(from, to));
+    total += to - from;
+    if (found !== -1 || end >= limit) break;
+  }
+  if (parts.length === 1) return new Uint8Array(parts[0]);
+  const result = new Uint8Array(total);
+  for (let i = 0, written = 0; i < parts.length; written += parts[i++].length) result.set(parts[i], written);
+  return result;
+}
+
+function flattenNode(node: FileNode): ByteChunk {
+  if (node.chunks.length === 1) return node.chunks[0];
+  if (node.chunks.length === 0) return { bytes: EMPTY_BYTES, byteLength: 0, charLength: 0 };
+  const bytes = sliceChunks(node.chunks, 0, node.byteLength);
+  return (node.chunks = [{ bytes, byteLength: node.byteLength, charLength: node.storedLength }])[0];
+}
+
+function measureUtf8Window(chunk: ByteChunk, newLen: number, pos: number, len: number): [number, number, number] {
+  const { bytes, byteLength: oldLength } = chunk;
   const editStart = Math.min(pos, oldLength);
   let start = editStart;
   while (start > 0 && editStart - start < 3 && (bytes[start - 1] & 0xc0) === 0x80) start--;
@@ -1211,8 +1221,8 @@ function measureUtf8Window(node: FileNode, newLen: number, pos: number, len: num
   return [start, end, UTF8_DECODER.decode(bytes.subarray(start, Math.min(oldLength, end))).length];
 }
 
-function writeFileBytes(node: FileNode, newLength: number, position: number, bytes: Uint8Array): Uint8Array {
-  const { bytes: initial, byteLength: oldLength } = node;
+function writeFileBytes(chunk: ByteChunk, newLength: number, position: number, bytes: Uint8Array): Uint8Array {
+  const { bytes: initial, byteLength: oldLength } = chunk;
   let buffer = initial;
   if (newLength > buffer.length) {
     let capacity = Math.max(64, buffer.length * 2);
