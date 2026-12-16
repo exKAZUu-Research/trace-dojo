@@ -759,7 +759,7 @@ interface UserCallState {
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Dispatches ordinary user function bodies directly to execList to avoid an extra host frame.
-// code-gauge-allow functionNcss -- Handles direct body execution and RangeError host-stack translation in one frame.
+// code-gauge-allow functionNcss -- Handles direct body execution and host-stack-overflow translation in one frame.
 export function invokeUser(
   target: CallTarget,
   fn: UserFunction,
