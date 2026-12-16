@@ -25,7 +25,8 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
   });
 }
 
-const arraySnapshots = new WeakMap<DisplayNode, readonly DisplayEntry[] | typeof DISPLAY_ONLY_ARRAY>();
+type ArraySnapshot = readonly [Key, unknown][] | typeof DISPLAY_ONLY_ARRAY;
+const arraySnapshots = new WeakMap<DisplayNode, ArraySnapshot>();
 const DISPLAY_ONLY_ARRAY = Symbol('display-only array');
 
 function stateVariables({ vars, referenceVars }: TraceVariables): Record<string, unknown> {
@@ -154,9 +155,12 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   const isList = packed !== undefined || array.isList();
   const collectScalar = isList && array.size < MAX_SCALAR_EXPANSION;
   const scalarItems: Scalar[] | undefined = collectScalar ? [] : undefined;
-  const entries = packed ? fillPackedPrimitives(packed, scalarItems) : fillMapPrimitives(array, isList, scalarItems);
+  const ordered: [Key, unknown][] = [];
+  const entries = packed
+    ? fillPackedPrimitives(packed, scalarItems, ordered)
+    : fillMapPrimitives(array, isList, scalarItems, ordered);
   const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-  if (!collectScalar) arraySnapshots.set(node, entries);
+  arraySnapshots.set(node, ordered);
   const snapshot: PrimitiveArraySnapshot = {
     version: array.mutationVersion,
     scalar: scalarItems ? (scalarItems as Scalar) : NOT_SCALAR,
@@ -166,25 +170,40 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   return snapshot;
 }
 
-function fillPackedPrimitives(packed: readonly (Value | Ref)[], scalarItems: Scalar[] | undefined): DisplayEntry[] {
+function fillPackedPrimitives(
+  packed: readonly (Value | Ref)[],
+  scalarItems: Scalar[] | undefined,
+  ordered: [Key, unknown][]
+): DisplayEntry[] {
   const entries: DisplayEntry[] = [];
   const limit = scalarItems ? packed.length : Math.min(packed.length, MAX_DISPLAY_EXPANSION - 1);
   for (let index = 0; index < limit; index++) {
     const scalar = primitiveScalar(packed[index] as Value);
     scalarItems?.push(scalar);
-    if (index < MAX_DISPLAY_EXPANSION - 1) entries.push([String(index), primitiveNode(scalar)]);
+    if (index < MAX_DISPLAY_EXPANSION - 1) {
+      const child = primitiveNode(scalar);
+      entries.push([String(index), child]);
+      ordered.push([BigInt(index), child]);
+    }
   }
   return entries;
 }
 
-function fillMapPrimitives(array: PhpArray, isList: boolean, scalarItems: Scalar[] | undefined): DisplayEntry[] {
+function fillMapPrimitives(
+  array: PhpArray,
+  isList: boolean,
+  scalarItems: Scalar[] | undefined,
+  ordered: [Key, unknown][]
+): DisplayEntry[] {
   const entries = new Map<string, DisplayNode>();
   let count = 0;
   for (const [key, slot] of array.map.entries()) {
     const scalar = primitiveScalar(slot as Value);
     scalarItems?.push(scalar);
     if (count < MAX_DISPLAY_EXPANSION - 1) {
-      entries.set(keyLabel(key, isList), primitiveNode(scalar));
+      const child = primitiveNode(scalar);
+      entries.set(keyLabel(key, isList), child);
+      ordered.push([key, child]);
       count++;
     } else if (!scalarItems) break;
   }
@@ -276,13 +295,15 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
     if (value instanceof PhpArray) {
       const isList = value.isList();
       const map = new Map<string, DisplayNode>();
+      const ordered: [Key, unknown][] = [];
       for (const [key, slot] of value.map.entries()) {
-        map.set(keyLabel(key, isList), displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE);
+        const child = displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE;
+        map.set(keyLabel(key, isList), child);
+        ordered.push([key, arraySnapshots.get(child) ?? child]);
         if (budget.remaining <= 0) break;
       }
-      const entries = [...map];
-      const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-      arraySnapshots.set(node, entries);
+      const node: DisplayNode = { kind: isList ? 'array' : 'object', entries: [...map] };
+      arraySnapshots.set(node, ordered);
       return node;
     }
     return { kind: 'object', entries: objectEntries(value, seen, budget) };
