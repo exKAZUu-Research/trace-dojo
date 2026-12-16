@@ -109,8 +109,10 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   const from = word?.from ?? pos;
   if (!context.explicit && !word?.text) return null;
   const node = doc.tree?.resolveInner(pos, -1);
-  const cache: ScopeCache = { scopes: new Map(), fields: new Map() };
-  const variables = !node || node.name === 'Definition' ? [] : visibleVariables(state, cache, node, from, pos);
+  const variables =
+    !node || node.name === 'Definition'
+      ? []
+      : visibleVariables(state, { scopes: new Map(), fields: new Map() }, node, from, pos);
   const options: Completion[] = [
     ...variables.map(({ name }) => ({ label: name, type: 'variable' })),
     ...snippets,
@@ -118,7 +120,7 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
     ...keywords,
   ];
   if (word?.text) options.push(...documentOptions(state, doc.maskedDoc, doc.tree, from, pos, options));
-  return { from, options: afterNew ? constructorOptions(doc, cache, options) : options };
+  return { from, options: afterNew ? constructorOptions(doc, options) : options };
 }
 
 function createCompletionDocument(state: EditorState): CompletionDocument {
@@ -128,9 +130,9 @@ function createCompletionDocument(state: EditorState): CompletionDocument {
   return { state, source, maskedDoc, nonCodeSpans, tree };
 }
 
-function constructorOptions(doc: CompletionDocument, cache: ScopeCache, options: Completion[]): Completion[] {
+function constructorOptions(doc: CompletionDocument, options: Completion[]): Completion[] {
   const result = options.filter((option) => option.label !== turtleClass.label);
-  const target = resolveTargets(doc, true, cache)?.[doc.state.selection.mainIndex];
+  const target = resolveTargets(doc, true)?.[doc.state.selection.mainIndex];
   if (
     target &&
     (doc.state.selection.main.empty ||
@@ -188,17 +190,13 @@ function insertTurtleCall(view: EditorView, completion: Completion): void {
   });
 }
 
-function resolveTargets(
-  doc: CompletionDocument,
-  constructorCall: boolean,
-  cache?: ScopeCache
-): TurtleTarget[] | undefined {
-  const activeCache: ScopeCache = cache ?? { scopes: new Map(), fields: new Map() };
+function resolveTargets(doc: CompletionDocument, constructorCall: boolean): TurtleTarget[] | undefined {
+  const cache: ScopeCache = { scopes: new Map(), fields: new Map() };
   return resolveTurtleTargets({
     ...doc,
     constructorCall,
     isTurtleVariable: (node, from, pos, name) =>
-      Boolean(visibleVariables(doc.state, activeCache, node, from, pos).find((entry) => entry.name === name)?.turtle),
+      Boolean(visibleVariables(doc.state, cache, node, from, pos).find((entry) => entry.name === name)?.turtle),
   });
 }
 
