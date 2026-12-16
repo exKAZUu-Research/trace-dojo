@@ -104,7 +104,7 @@ const ExerciseAttempt: React.FC<AttemptProps> = (props) => {
         title="利用可能な形式を確認できませんでした"
         message="選択できる形式の最新状態を取得できませんでした。再試行するか、授業回に戻ってください。"
         actions={[
-          { label: '再試行', isDisabled: state.isPending, onClick: () => state.format && state.select(state.format) },
+          { label: '再試行', isDisabled: state.isPending, onClick: state.retryRefresh },
           { label: '授業回に戻る', onClick: () => router.push(lecturePath) },
         ]}
       />
@@ -147,6 +147,7 @@ const ExerciseAttempt: React.FC<AttemptProps> = (props) => {
 
 interface AttemptRefs {
   pendingRef: React.RefObject<boolean>;
+  refreshOnlyRef: React.RefObject<boolean>;
   requestRef: React.RefObject<{ key: string; promise: Promise<LoadOutcome> } | undefined>;
   activeGenerationKey: React.RefObject<string | undefined>;
   activeRequestRef: React.RefObject<number>;
@@ -164,19 +165,19 @@ interface AttemptSetters {
   setBlockingNotice: (notice: BlockingNotice | undefined) => void;
 }
 
-interface AttemptState {
+interface AttemptState
+  extends
+    Pick<AttemptSetters, 'setExercise' | 'setBlockingNotice'>,
+    Pick<AttemptRefs, 'activeRequestRef' | 'activeSessionRef'> {
   visibleFormats: readonly ExerciseFormat[];
   exercise: Display | undefined;
-  setExercise: (display: Display | undefined) => void;
   format: ExerciseFormat | undefined;
   message: StatusMessage | undefined;
   isModalOpen: boolean;
   isPending: boolean;
   blockingNotice: BlockingNotice | undefined;
-  setBlockingNotice: (notice: BlockingNotice | undefined) => void;
-  activeRequestRef: React.RefObject<number>;
-  activeSessionRef: React.RefObject<ActiveSession | undefined>;
   select: (selected: ExerciseFormat) => void;
+  retryRefresh: () => void;
   closeSelection: () => void;
 }
 
@@ -195,6 +196,7 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
   const visibleFormats = refreshedFormats ?? availableFormats;
   const refs: AttemptRefs = {
     pendingRef: useRef(false),
+    refreshOnlyRef: useRef(false),
     requestRef: useRef<{ key: string; promise: Promise<LoadOutcome> } | undefined>(undefined),
     activeGenerationKey: useRef<string | undefined>(undefined),
     activeRequestRef: useRef(0),
@@ -226,6 +228,7 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
     if (refs.pendingRef.current) return;
     refs.activeRequestRef.current += 1;
     refs.activeSessionRef.current = undefined;
+    refs.refreshOnlyRef.current = false;
     refs.pendingRef.current = true;
     setIsPending(true);
     setMessage(undefined);
@@ -235,6 +238,14 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
       setFormat(selected);
       router.push(`${lecturePath}/${mode}?format=${selected}`);
     } else setRetryGeneration((generation) => generation + 1);
+  };
+  const retryRefresh = (): void => {
+    if (refs.pendingRef.current || !format) return;
+    refs.activeRequestRef.current += 1;
+    refs.refreshOnlyRef.current = true;
+    refs.pendingRef.current = true;
+    setIsPending(true);
+    setRetryGeneration((generation) => generation + 1);
   };
   const closeSelection = (): void => {
     refs.activeRequestRef.current += 1;
@@ -259,6 +270,7 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
     activeRequestRef: refs.activeRequestRef,
     activeSessionRef: refs.activeSessionRef,
     select,
+    retryRefresh,
     closeSelection,
   };
 }
@@ -270,7 +282,7 @@ function useSyncInitialFormat(
   setters: AttemptSetters
 ): void {
   const previousRef = useRef(initialFormat);
-  const { activeRequestRef, activeSessionRef, pendingRef, requestRef, visibleFormatsRef } = refs;
+  const { activeRequestRef, activeSessionRef, pendingRef, refreshOnlyRef, requestRef, visibleFormatsRef } = refs;
   const { setBlockingNotice, setExercise, setFormat, setIsModalOpen, setIsPending, setMessage } = setters;
   useEffect(() => {
     if (initialFormat === previousRef.current) return;
@@ -279,6 +291,7 @@ function useSyncInitialFormat(
     activeRequestRef.current += 1;
     activeSessionRef.current = undefined;
     requestRef.current = undefined;
+    refreshOnlyRef.current = false;
     pendingRef.current = false;
     // oxlint-disable-next-line react/set-state-in-effect -- synchronize client state with server search params
     setIsPending(false);
@@ -293,6 +306,7 @@ function useSyncInitialFormat(
     format,
     initialFormat,
     pendingRef,
+    refreshOnlyRef,
     requestRef,
     setBlockingNotice,
     setExercise,
@@ -319,14 +333,23 @@ function useStartExerciseEffect(
     { courseId, lectureId, learningMode: mode },
     { enabled: false }
   );
-  const { activeGenerationKey, activeRequestRef, activeSessionRef, pendingRef, requestRef, visibleFormatsRef } = refs;
+  const {
+    activeGenerationKey,
+    activeRequestRef,
+    activeSessionRef,
+    pendingRef,
+    refreshOnlyRef,
+    requestRef,
+    visibleFormatsRef,
+  } = refs;
   const { setBlockingNotice, setExercise, setIsModalOpen, setIsPending, setMessage, setRefreshedFormats } = setters;
 
   useEffect(() => {
     if (!format) return;
     let cancelled = false;
     const requestId = ++activeRequestRef.current;
-    const key = `${mode}:${courseId}:${lectureId}:${format}:${retryGeneration}`;
+    const refreshOnly = refreshOnlyRef.current;
+    const key = `${mode}:${courseId}:${lectureId}:${format}:${retryGeneration}:${String(refreshOnly)}`;
     activeGenerationKey.current = key;
     if (requestRef.current?.key !== key) {
       requestRef.current = {
@@ -334,7 +357,7 @@ function useStartExerciseEffect(
         promise: loadExercise(
           start,
           fetchAvailableFormats,
-          { courseId, lectureId, mode, format },
+          { courseId, lectureId, mode, format, refreshOnly },
           () => activeGenerationKey.current === key
         ),
       };
@@ -358,6 +381,7 @@ function useStartExerciseEffect(
           redirectToLecture: () => router.replace(lecturePath),
           setFormats: setRefreshedFormats,
           showSelection: (text) => {
+            setBlockingNotice(undefined);
             setMessage({ text, role: 'status' });
             setIsModalOpen(true);
           },
@@ -395,6 +419,7 @@ function useStartExerciseEffect(
     lecturePath,
     mode,
     pendingRef,
+    refreshOnlyRef,
     requestRef,
     retryGeneration,
     router,
@@ -486,12 +511,8 @@ function useExerciseActions(props: AttemptProps, state: AttemptState, back: () =
           submitJava.mutateAsync(
             buildJavaSubmissionInput(
               mode,
-              courseId,
-              lectureId,
-              exercise.sessionId,
-              exercise.problemFormat,
-              code,
-              status
+              { courseId, lectureId, sessionId: exercise.sessionId, code, status },
+              exercise.problemFormat
             )
           ),
           isCurrentAttempt(exercise.sessionId, exercise.problemFormat)
@@ -554,25 +575,27 @@ const ExerciseBody: React.FC<{
 async function loadExercise(
   start: ReturnType<typeof backendTrpcReact.startExercise.useMutation>['mutateAsync'],
   fetchAvailableFormats: RefreshFormats,
-  location: { courseId: string; lectureId: string; mode: ExerciseMode; format: ExerciseFormat },
+  location: { courseId: string; lectureId: string; mode: ExerciseMode; format: ExerciseFormat; refreshOnly: boolean },
   isCurrent: () => boolean
 ): Promise<LoadOutcome> {
-  let serverUnavailable = false;
-  const display = await requestExercise(
-    async (confirmation?: Confirmation) => {
-      const result = await start({
-        ...exerciseRequest(
-          { courseId: location.courseId, lectureId: location.lectureId, ...modePayload(location.mode) },
-          location.format
-        ),
-        ...(confirmation && { confirmation }),
-      });
-      if ('status' in result && result.status === 'noProblems') serverUnavailable = true;
-      return result;
-    },
-    generateInBrowser,
-    isCurrent
-  );
+  let serverUnavailable = location.refreshOnly;
+  const display: Display | { status: 'noProblems' } = location.refreshOnly
+    ? { status: 'noProblems' }
+    : await requestExercise(
+        async (confirmation?: Confirmation) => {
+          const result = await start({
+            ...exerciseRequest(
+              { courseId: location.courseId, lectureId: location.lectureId, ...modePayload(location.mode) },
+              location.format
+            ),
+            ...(confirmation && { confirmation }),
+          });
+          if ('status' in result && result.status === 'noProblems') serverUnavailable = true;
+          return result;
+        },
+        generateInBrowser,
+        isCurrent
+      );
   if (!serverUnavailable || !isCurrent()) return { display, serverUnavailable };
   try {
     const result = await fetchAvailableFormats({ throwOnError: true });
@@ -699,28 +722,14 @@ async function detectStaleSession<T>(request: Promise<T>, isCurrent: () => boole
   }
 }
 
-// code-gauge-allow functionParameterCount -- Encapsulates the discriminated tRPC payload fields so practice and challenge branches stay type-checked.
-function buildJavaSubmissionInput(
+const buildJavaSubmissionInput = (
   mode: ExerciseMode,
-  courseId: string,
-  lectureId: string,
-  sessionId: number,
-  problemFormat: 'fillInBlank' | 'bugFix',
-  code: string,
-  status: 'correct' | 'incorrect'
-): Parameters<ReturnType<typeof backendTrpcReact.submitExercise.useMutation>['mutateAsync']>[0] {
-  if (mode === 'practice') {
-    return { courseId, lectureId, learningMode: 'practice', sessionId, problemFormat, code, status };
-  }
-  return {
-    courseId,
-    lectureId,
-    sessionId,
-    code,
-    status,
-    ...(problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}),
-  };
-}
+  base: { courseId: string; lectureId: string; sessionId: number; code: string; status: 'correct' | 'incorrect' },
+  problemFormat: 'fillInBlank' | 'bugFix'
+): Parameters<ReturnType<typeof backendTrpcReact.submitExercise.useMutation>['mutateAsync']>[0] =>
+  mode === 'practice'
+    ? { ...base, learningMode: 'practice', problemFormat }
+    : { ...base, ...(problemFormat === 'bugFix' ? { problemFormat: 'bugFix' as const } : {}) };
 
 const modePayload = (mode: ExerciseMode): { learningMode: 'practice' } | Record<string, never> =>
   mode === 'practice' ? { learningMode: 'practice' } : {};

@@ -277,8 +277,7 @@ test('server unavailability reconciles the remaining challenge choices or return
     .mockResolvedValueOnce({ status: 'noProblems' })
     .mockResolvedValueOnce({ status: 'noProblems' })
     .mockResolvedValueOnce({ status: 'noProblems' })
-    .mockResolvedValueOnce({ status: 'noProblems' })
-    .mockResolvedValueOnce({ status: 'noProblems' });
+    .mockRejectedValue(new Error('start reset'));
   transport.availableFormats
     .mockResolvedValueOnce({ data: ['fillInBlank', 'bugFix'] })
     .mockResolvedValueOnce({ data: [] })
@@ -307,7 +306,7 @@ test('server unavailability reconciles the remaining challenge choices or return
   expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
   empty.unmount();
 
-  // Failed availability refreshes (rejected or error-with-stale-data) hide cached choices and offer retry or lecture exit.
+  // Failed availability refreshes hide cached choices, and Retry only queries availability without calling start again.
   navigation.replace.mockReset();
   render(
     <ChakraProvider>
@@ -319,9 +318,11 @@ test('server unavailability reconciles the remaining challenge choices or return
   expect(await screen.findByRole('alert')).toHaveTextContent('利用可能な形式を確認できませんでした');
   expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
+  expect(transport.start).toHaveBeenCalledTimes(3);
   await user.click(screen.getByRole('button', { name: '再試行' }));
-  // Error response carrying stale previous data is rejected rather than restoring cached choices.
+  // Error response carrying stale previous data is rejected without calling start or restoring cached choices.
   await waitFor(() => expect(transport.availableFormats).toHaveBeenCalledTimes(4));
+  expect(transport.start).toHaveBeenCalledTimes(3);
   expect(screen.getByRole('alert')).toHaveTextContent('利用可能な形式を確認できませんでした');
   expect(screen.queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: '授業回に戻る' }));
@@ -330,6 +331,7 @@ test('server unavailability reconciles the remaining challenge choices or return
   await waitFor(() =>
     expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
   );
+  expect(transport.start).toHaveBeenCalledTimes(3);
 });
 
 test('an empty regular format can recover by choosing fill-in-blank', async () => {
