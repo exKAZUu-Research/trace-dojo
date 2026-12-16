@@ -60,14 +60,22 @@ test('every file under test/fixtures/oss is accounted for by manifest.json', () 
 });
 
 test('manifest inventory reports unlisted files and ignores gitignored or deleted ones', () => {
-  const repoDir = mkdtempSync(path.join(os.tmpdir(), 'oss-fixtures-'));
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), 'oss-fixtures-'));
   try {
+    const repoDir = path.join(tempDir, 'repo');
     const fixtureDir = path.join(repoDir, 'fixtures');
-    mkdirSync(fixtureDir);
-    runGit(repoDir, ['init', '-q']);
-    const emptyExcludes = path.join(repoDir, '.git', 'empty-excludes');
-    writeFileSync(emptyExcludes, '');
-    runGit(repoDir, ['config', 'core.excludesFile', emptyExcludes]);
+    const emptyFile = path.join(tempDir, 'empty');
+    mkdirSync(fixtureDir, { recursive: true });
+    writeFileSync(emptyFile, '');
+    // Isolate the synthetic repository from developer/system Git config (e.g. core.autocrlf, init.templateDir).
+    vi.stubEnv('GIT_CONFIG_GLOBAL', emptyFile);
+    vi.stubEnv('GIT_CONFIG_SYSTEM', emptyFile);
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    vi.stubEnv('GIT_CONFIG_COUNT', '0');
+    vi.stubEnv('GIT_CONFIG_PARAMETERS', '');
+
+    runGit(repoDir, ['init', '-q', '--template=']);
+    runGit(repoDir, ['config', 'core.excludesFile', emptyFile]);
     writeFileSync(path.join(repoDir, '.gitignore'), '.DS_Store\n');
 
     writeFileSync(path.join(fixtureDir, 'manifest.json'), '[]\n');
@@ -114,7 +122,8 @@ test('manifest inventory reports unlisted files and ignores gitignored or delete
       ].toSorted()
     );
   } finally {
-    rmSync(repoDir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
