@@ -9,7 +9,7 @@ vi.mock('@/app/utils/withAuth', () => ({
     async ({ params, searchParams }: { params: Promise<unknown>; searchParams: Promise<unknown> }) =>
       Page({ params: await params, searchParams: await searchParams }),
 }));
-vi.mock('@/problems/problemData', () => ({ courseIdToLectureIds: { test: ['lecture-1'] } }));
+import { courseIdToLectureIds } from '../../../src/problems/problemData';
 vi.mock('../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/pageOnClient', () => ({
   ChallengePageOnClient: ({ initialFormat }: { initialFormat?: string }) => (
     <output data-testid="initial-format">{initialFormat ?? 'undefined'}</output>
@@ -32,7 +32,7 @@ test.each([
   [['regular', 'fillInBlank'], 'undefined'],
 ])('passes a validated resolved format from the authorized page boundary: %j', async (format, expected) => {
   const page = await renderChallengePage({
-    params: Promise.resolve({ courseId: 'test', lectureId: 'lecture-1' }),
+    params: Promise.resolve({ courseId: 'test', lectureId: courseIdToLectureIds.test[0]! }),
     searchParams: Promise.resolve(format === undefined ? {} : { format }),
   });
   render(page);

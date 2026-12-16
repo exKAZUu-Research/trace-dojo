@@ -8,16 +8,21 @@ import { collectJavaCandidates } from './collectCandidates';
 export function generateJavaExercise(
   input: GenerationInput
 ): (GeneratedExercise<ChallengeTarget> & ChallengeTarget) | undefined {
+  if (input.selectors.some((rule) => rule.context !== undefined)) return;
   const result = generateExercise(input, {
     canonicalize: stripJavaTraceAnnotations,
-    collect: collectJavaCandidates,
+    collect: (source, rules) =>
+      collectJavaCandidates(
+        source,
+        rules.map((rule) => rule.selector)
+      ),
+    acceptsRepairFailure: (failure) => failure.kind === 'compileError',
     evaluate,
     equals: (a, b) =>
       isSameTurtleState(
         { board: a.finalBoard, turtles: a.finalTurtles },
         { board: b.finalBoard, turtles: b.finalTurtles }
       ),
-    // Only turtles paint the board, so a program without one leaves nothing for grading to compare.
     isJudgeable: (target) => target.finalTurtles.length > 0,
   });
   if (!result) return;

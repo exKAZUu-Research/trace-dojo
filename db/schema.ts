@@ -36,6 +36,7 @@ export const problemSessions = sqliteTable(
     lectureId: text().notNull(),
     problemId: text().notNull(),
     problemVariablesSeed: text().notNull(),
+    generatedProblem: text(),
     problemType: text().notNull(),
     traceItemIndex: integer().notNull(),
     elapsedMilliseconds: integer().notNull().default(0),

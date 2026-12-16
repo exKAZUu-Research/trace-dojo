@@ -6,11 +6,11 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 
 import {
-  RegularChallengeBody,
-  type RegularChallengeTransport,
-} from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/RegularChallengeBody';
-import { challengeBases } from '../../../src/problems/catalog/java/definitions';
+  RegularExerciseBody,
+  type RegularExerciseTransport,
+} from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/RegularExerciseBody';
 import type { RegularExerciseDisplay } from '../../../src/problems/regular/exerciseProblem';
+import { challengeBases } from '../../helpers/courseSources';
 import { getProgramTemplate } from '../../helpers/nodeProblems';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
@@ -34,7 +34,7 @@ test.each(['executionResult', 'step'] as const)(
   'shows Java syntax hints in challenge %s without submitting from the keyboard',
   async (problemType) => {
     const user = userEvent.setup();
-    const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(executionDisplay);
+    const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(executionDisplay);
     const { container } = await renderBody({
       submit,
       display: { ...executionDisplay, problemType, traceItemIndex: problemType === 'step' ? 1 : 0 },
@@ -64,14 +64,14 @@ test.each(['executionResult', 'step'] as const)(
 );
 
 test('renders the independent problem title from public metadata', async () => {
-  const { id: problemId, title } = challengeBases[0];
+  const { sourceId: problemId, title } = challengeBases[0];
   await renderBody({ display: { ...executionDisplay, problemId, programTemplate: getProgramTemplate(problemId) } });
   expect(screen.getByRole('heading', { name: title, level: 1 })).toBeVisible();
 });
 
 test('uses the real editor local grader and sends only verdict with stored context', async () => {
   const user = userEvent.setup();
-  const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(executionDisplay);
+  const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(executionDisplay);
   await renderBody({ submit });
 
   const problemCard = getProblemCard();
@@ -111,7 +111,7 @@ test('Enter activates the focused completion action instead of being taken by th
 
 test('does not resubmit on Enter while a result dialog is open', async () => {
   const user = userEvent.setup();
-  const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(executionDisplay);
+  const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(executionDisplay);
   await renderBody({ submit });
   const inputs = screen.getAllByRole('textbox');
   for (const [input, value] of inputs.map((input, index) => [input, ['999', '2', '4'][index]] as const)) {
@@ -128,7 +128,7 @@ test('does not resubmit on Enter while a result dialog is open', async () => {
 
 test('keeps an incorrect draft mounted across repeated attempts and never switches automatically', async () => {
   const user = userEvent.setup();
-  const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(executionDisplay);
+  const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(executionDisplay);
   const switchToStep = vi.fn();
   await renderBody({ submit, switchToStep });
   const inputs = screen.getAllByRole('textbox');
@@ -154,7 +154,7 @@ test('preserves the draft on switch cancel or failure and resets only after succ
   const user = userEvent.setup();
   const stepDisplay = { ...executionDisplay, problemType: 'step' as const, traceItemIndex: 1 };
   const switchToStep = vi
-    .fn<RegularChallengeTransport['switchToStep']>()
+    .fn<RegularExerciseTransport['switchToStep']>()
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(stepDisplay);
   await renderBody({ switchToStep });
@@ -212,7 +212,7 @@ test('locally grades a correct non-final step and resets to the authoritative ne
   const user = userEvent.setup();
   const stepOne = { ...executionDisplay, problemType: 'step' as const, traceItemIndex: 1 };
   const stepTwo = { ...stepOne, traceItemIndex: 2 };
-  const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(stepTwo);
+  const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(stepTwo);
   await renderBody({ display: stepOne, submit });
   await user.type(screen.getByRole('textbox'), '1');
   await user.click(screen.getByRole('button', { name: /提出/ }));
@@ -231,7 +231,7 @@ test('locally grades the final step and exposes completion actions', async () =>
   const user = userEvent.setup();
   const finalStep = { ...executionDisplay, problemType: 'step' as const, traceItemIndex: 5 };
   const completed = { ...finalStep, completed: true };
-  const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(completed);
+  const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(completed);
   await renderBody({ display: finalStep, submit });
   const problemCard = getProblemCard();
   expect(problemCard).toHaveTextContent(
@@ -256,7 +256,7 @@ test('locally grades the final step and exposes completion actions', async () =>
 test('deduplicates a pending completion action and keeps its failure recoverable', async () => {
   let rejectNext!: (reason: Error) => void;
   const next = vi
-    .fn<RegularChallengeTransport['next']>()
+    .fn<RegularExerciseTransport['next']>()
     .mockImplementationOnce(() => new Promise<RegularExerciseDisplay>((_resolve, reject) => (rejectNext = reject)))
     .mockResolvedValueOnce(executionDisplay);
   const user = userEvent.setup();
@@ -276,7 +276,7 @@ test('deduplicates synchronous Back and resets the action guard for a later comp
   const nextDisplay = { ...executionDisplay, sessionId: 18 };
   const completedNextDisplay = { ...nextDisplay, completed: true };
   const next = vi.fn(async () => nextDisplay);
-  const submit = vi.fn<RegularChallengeTransport['submit']>().mockResolvedValue(completedNextDisplay);
+  const submit = vi.fn<RegularExerciseTransport['submit']>().mockResolvedValue(completedNextDisplay);
   const back = vi.fn();
   const user = userEvent.setup();
   await renderBody({ display: { ...executionDisplay, completed: true }, next, submit, back });
@@ -296,7 +296,7 @@ test('deduplicates synchronous Back and resets the action guard for a later comp
 
 test('keeps completion actions usable after advancing to an already completed session', async () => {
   const next = vi
-    .fn<RegularChallengeTransport['next']>()
+    .fn<RegularExerciseTransport['next']>()
     .mockResolvedValueOnce({ ...executionDisplay, sessionId: 18, completed: true })
     .mockResolvedValueOnce({ ...executionDisplay, sessionId: 19 });
   const user = userEvent.setup();
@@ -310,9 +310,9 @@ test('keeps completion actions usable after advancing to an already completed se
 });
 
 const renderBody = async (
-  overrides: Partial<RegularChallengeTransport> & { display?: RegularExerciseDisplay; back?: () => void }
+  overrides: Partial<RegularExerciseTransport> & { display?: RegularExerciseDisplay; back?: () => void }
 ): Promise<ReturnType<typeof render>> => {
-  const transport: RegularChallengeTransport = {
+  const transport: RegularExerciseTransport = {
     submit: async () => executionDisplay,
     switchToStep: async () => ({ ...executionDisplay, problemType: 'step', traceItemIndex: 1 }),
     next: async () => executionDisplay,
@@ -320,7 +320,8 @@ const renderBody = async (
   };
   const rendered = render(
     <ChakraProvider>
-      <RegularChallengeBody
+      <RegularExerciseBody
+        mode="challenge"
         courseId="test"
         lectureId="test"
         display={overrides.display ?? executionDisplay}

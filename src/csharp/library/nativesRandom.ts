@@ -1,6 +1,15 @@
 import { defineNatives, type NativeCall } from '../natives';
 import { type CsArray, CsObject, type Value } from '../values';
-import { chargeElements, fail, failNull, failOutOfRange, libraryType, newArrayOf, typeArgument } from './support';
+import {
+  chargeElements,
+  fail,
+  failNegative,
+  failNull,
+  failOutOfRange,
+  libraryType,
+  newArrayOf,
+  typeArgument,
+} from './support';
 
 const INT_MAX = 2_147_483_647;
 
@@ -117,6 +126,19 @@ function nextBytes(source: RandomSource, buffer: Value[]): void {
   for (let index = 0; index < buffer.length; index++) buffer[index] = source.sample() & 0xff;
 }
 
+/** Shuffles values in place as .NET's `Random.Shuffle` does, drawing from a source. */
+function shuffle(source: RandomSource, items: Value[]): void {
+  for (let index = 0; index < items.length - 1; index++) {
+    const other = nextBetween(source, index, items.length);
+    if (other !== index) [items[index], items[other]] = [items[other], items[index]];
+  }
+}
+
+/** Shuffles values in place from an unseeded source, as `Enumerable.Shuffle` does with `Random.Shared`. */
+export function shuffleUnseeded(items: Value[]): void {
+  shuffle(new UnseededSource(), items);
+}
+
 /** Each run's `Random.Shared`, which lasts as long as the run. */
 const shared = new WeakMap<object, CsObject>();
 
@@ -173,12 +195,16 @@ defineNatives({
     if (values === undefined) failNull('values');
     const items = (values as CsArray).values;
     chargeElements(call, items.length);
-    const source = sourceOf(receiver);
-    for (let index = 0; index < items.length - 1; index++) {
-      const other = nextBetween(source, index, items.length);
-      if (other !== index) [items[index], items[other]] = [items[other], items[index]];
-    }
+    shuffle(sourceOf(receiver), items);
     return;
+  },
+  // .NET draws each digit as `GetItems` draws a choice, so a seed gives .NET's digits.
+  'System.Random.GetHexString': (call, receiver, [length, lowercase]) => {
+    if ((length as number) < 0) failNegative(call, 'length', length as number);
+    call.frame.runtime.allocateString(length as number);
+    const digits = lowercase === true ? '0123456789abcdef' : '0123456789ABCDEF';
+    const source = sourceOf(receiver);
+    return Array.from({ length: length as number }, () => digits[nextBelow(source, digits.length)]).join('');
   },
   'System.Random.GetItems': (call, receiver, [choices, length]) => {
     if (choices === undefined) failNull('choices');

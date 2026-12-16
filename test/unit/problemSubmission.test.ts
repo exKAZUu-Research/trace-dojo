@@ -26,6 +26,7 @@ beforeAll(async () => {
   directory = mkdtempSync(resolve('.tmp/problem-submission-'));
   const path = `${directory}/test.sqlite3`;
   database = new DatabaseSync(path);
+  vi.stubEnv('NEXT_PUBLIC_COURSE_ID_TO_LECTURE_IDS_JSON', JSON.stringify({ test: ['test'] }));
   vi.stubEnv('DATABASE_URL', `file:${path}`);
   ({ db } = await import('../../src/infrastructures/database'));
   migrate(db, { migrationsFolder: 'drizzle' });
