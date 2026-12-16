@@ -162,7 +162,7 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
     result = runHandler(runtime, buffer, context.op);
     if (result.stillOpen) buffer.flags |= HANDLER_STARTED;
   } catch (error) {
-    disableBufferOnFatal(buffer, error);
+    disableBuffer(buffer, error);
     throw error;
   } finally {
     runtime.runningOutputBuffer = undefined;
@@ -170,10 +170,8 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
   context.output = result.output;
   if (!result.stillOpen) return result.status;
   if (result.status === 'failure') {
-    buffer.flags |= HANDLER_DISABLED;
     context.output = buffer.data;
-    buffer.data = '';
-    buffer.allocated = 0;
+    disableBuffer(buffer);
   } else {
     if (result.status === 'no-data') context.input = '';
     buffer.data = '';
@@ -183,8 +181,9 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
   return result.status;
 }
 
-function disableBufferOnFatal(buffer: OutputBuffer, error: unknown): void {
-  if (!(error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error))) return;
+function disableBuffer(buffer: OutputBuffer, error?: unknown): void {
+  const fatal = error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error);
+  if (error !== undefined && !fatal) return;
   buffer.flags |= HANDLER_DISABLED;
   buffer.data = '';
   buffer.allocated = 0;
