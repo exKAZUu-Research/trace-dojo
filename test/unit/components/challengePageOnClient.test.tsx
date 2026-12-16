@@ -15,7 +15,6 @@ import {
 import { getProgramTemplate } from '../../helpers/nodeProblems';
 
 const transport = vi.hoisted(() => ({
-  availableFormats: vi.fn(),
   start: vi.fn(),
   next: vi.fn(),
   end: vi.fn(),
@@ -25,14 +24,17 @@ const transport = vi.hoisted(() => ({
 }));
 const generate = vi.hoisted(() => vi.fn());
 vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateInBrowser: generate }));
-const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), reload: vi.fn() }));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ courseId: 'test', lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d' }),
   useRouter: () => navigation,
 }));
+vi.mock(
+  import('../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/ReloadNotice'),
+  async (importOriginal) => ({ ...(await importOriginal()), reloadPage: navigation.reload })
+);
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
-    availableExerciseFormats: { useQuery: () => ({ refetch: transport.availableFormats }) },
     startExercise: { useMutation: () => ({ mutateAsync: transport.start }) },
     nextExercise: { useMutation: () => ({ mutateAsync: transport.next }) },
     endExercise: { useMutation: () => ({ mutateAsync: transport.end }) },
@@ -265,89 +267,27 @@ test('browser generation exhaustion stays inside the modal and the same format c
   renderPage('fillInBlank');
   const status = await screen.findByRole('status');
   expect(screen.getByRole('dialog')).toContainElement(status);
-  expect(status).toHaveTextContent(/穴埋め問題.*出題できません/);
+  expect(status).toHaveTextContent(/穴埋め問題.*もう一度お試しください/);
+  expect(navigation.reload).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
   expect(await screen.findByRole('textbox', { name: /Java/ })).toBeVisible();
   expect(transport.start).toHaveBeenCalledTimes(2);
-  expect(transport.availableFormats).not.toHaveBeenCalled();
 });
 
-test('server unavailability reconciles the remaining challenge choices or returns to the lecture when none remain', async () => {
-  transport.start
-    .mockResolvedValueOnce({ status: 'noProblems' })
-    .mockResolvedValueOnce({ status: 'noProblems' })
-    .mockResolvedValueOnce({ status: 'noProblems' })
-    .mockRejectedValue(new Error('start reset'));
-  transport.availableFormats
-    .mockResolvedValueOnce({ data: ['fillInBlank', 'bugFix'] })
-    .mockResolvedValueOnce({ data: [] })
-    .mockRejectedValueOnce(new Error('network reset'))
-    .mockResolvedValueOnce({ status: 'error', isError: true, data: ['regular', 'fillInBlank'] })
-    .mockResolvedValueOnce({ data: [] });
+test('server unavailability hides cached challenge choices and reloads the route', async () => {
+  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
   const user = userEvent.setup();
-  const first = renderPage('regular');
+  const initial = renderPage('regular', true);
+  await waitFor(() => expect(navigation.reload).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
+  initial.unmount();
+
+  navigation.reload.mockReset();
+  renderPage();
   const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
-  expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
-  const blankButton = within(dialog).getByRole('button', { name: /穴埋め問題/ });
-  await waitFor(() => expect(blankButton).toHaveFocus());
-  first.unmount();
-
-  // Cached multi-format props still return to the lecture when the server reports no remaining formats.
-  const empty = render(
-    <ChakraProvider>
-      <AuthContextProvider currentUserId="user-1">
-        <ChallengePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="regular" />
-      </AuthContextProvider>
-    </ChakraProvider>
-  );
-  await waitFor(() =>
-    expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
-  );
-  expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
-  empty.unmount();
-
-  // Failed availability refreshes hide cached choices, and Retry only queries availability without calling start again.
-  navigation.replace.mockReset();
-  render(
-    <ChakraProvider>
-      <AuthContextProvider currentUserId="user-1">
-        <ChallengePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="regular" />
-      </AuthContextProvider>
-    </ChakraProvider>
-  );
-  expect(await screen.findByRole('alert')).toHaveTextContent('利用可能な形式を確認できませんでした');
-  expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
-  expect(transport.start).toHaveBeenCalledTimes(3);
-  await user.click(screen.getByRole('button', { name: '再試行' }));
-  // Error response carrying stale previous data is rejected without calling start or restoring cached choices.
-  await waitFor(() => expect(transport.availableFormats).toHaveBeenCalledTimes(4));
-  expect(transport.start).toHaveBeenCalledTimes(3);
-  expect(screen.getByRole('alert')).toHaveTextContent('利用可能な形式を確認できませんでした');
-  expect(screen.queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '授業回に戻る' }));
-  expect(navigation.push).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d');
-  await user.click(screen.getByRole('button', { name: '再試行' }));
-  await waitFor(() =>
-    expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
-  );
-  expect(transport.start).toHaveBeenCalledTimes(3);
-});
-
-test('an empty regular format can recover by choosing fill-in-blank', async () => {
-  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce(blankDisplay);
-  transport.availableFormats.mockResolvedValueOnce({ data: ['fillInBlank', 'bugFix'] });
-  const user = userEvent.setup();
-  renderPage('regular');
-  expect(await screen.findByRole('status')).toHaveTextContent(/通常問題.*出題できません/);
-  await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
-  expect(await screen.findByRole('textbox', { name: /Java/ })).toBeVisible();
-  expect(transport.start).toHaveBeenNthCalledWith(2, {
-    courseId: 'test',
-    lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
-    problemFormat: 'fillInBlank',
-    generatesInBrowser: true,
-  });
+  await user.click(within(dialog).getByRole('button', { name: /通常問題/ }));
+  await waitFor(() => expect(navigation.reload).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument());
 });
 
 test('a regular submission refused on a stale session state replaces the exercise with a reload notice', async () => {

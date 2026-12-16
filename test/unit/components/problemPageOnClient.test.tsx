@@ -20,7 +20,6 @@ const infrastructure = vi.hoisted(() => ({
   courseId: 'test',
   lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
   admit: vi.fn(),
-  availableFormats: vi.fn(),
   problemId: 'test3',
   save: vi.fn(),
   start: vi.fn(),
@@ -48,7 +47,6 @@ vi.mock('../../../src/contexts/AuthContext', () => ({
 }));
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
-    availableExerciseFormats: { useQuery: () => ({ refetch: infrastructure.availableFormats }) },
     startExercise: { useMutation: () => ({ mutateAsync: infrastructure.start }) },
     nextExercise: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     endExercise: { useMutation: () => ({ mutateAsync: vi.fn() }) },
@@ -110,7 +108,6 @@ beforeEach(() => {
   infrastructure.problemId = 'test3';
   infrastructure.userId = 'user-1';
   grade.mockReset();
-  infrastructure.availableFormats.mockReset();
   infrastructure.save.mockReset();
   infrastructure.start.mockReset();
 });

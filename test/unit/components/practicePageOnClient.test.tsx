@@ -7,7 +7,6 @@ import { StrictMode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({
-  availableFormats: vi.fn(),
   start: vi.fn(),
   next: vi.fn(),
   submit: vi.fn(),
@@ -20,6 +19,7 @@ vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateI
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
+  reload: vi.fn(),
   courseId: 'test',
   lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
 }));
@@ -27,9 +27,12 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ courseId: navigation.courseId, lectureId: navigation.lectureId }),
   useRouter: () => navigation,
 }));
+vi.mock(
+  import('../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/ReloadNotice'),
+  async (importOriginal) => ({ ...(await importOriginal()), reloadPage: navigation.reload })
+);
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
-    availableExerciseFormats: { useQuery: () => ({ refetch: transport.availableFormats }) },
     submitExercise: { useMutation: () => ({ mutateAsync: transport.submitBlank }) },
     startExercise: { useMutation: () => ({ mutateAsync: transport.start }) },
     nextExercise: { useMutation: () => ({ mutateAsync: transport.next }) },
@@ -399,9 +402,8 @@ test('generated practice grades in the browser, sends practice mode payloads, an
   });
   rendered.unmount();
 
-  // When a practice format is withdrawn while browser generation is running, confirmation returns noProblems and refreshes choices.
+  // When a practice format is withdrawn while browser generation is running, confirmation returns noProblems and reloads.
   transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce({ status: 'noProblems' });
-  transport.availableFormats.mockResolvedValueOnce({ data: ['regular'] });
   generate.mockResolvedValueOnce({ ticket: 't'.repeat(64), predecessor: 0, seed: 's', problemId: 'p', snapshot: {} });
   const withdrawnDuringGeneration = render(
     <ChakraProvider>
@@ -410,30 +412,39 @@ test('generated practice grades in the browser, sends practice mode payloads, an
       </AuthContextProvider>
     </ChakraProvider>
   );
-  const remainingDialog = await screen.findByRole('dialog', { name: '練習形式を選択' });
-  expect(within(remainingDialog).queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
-  await waitFor(() => expect(within(remainingDialog).getByRole('button', { name: /通常問題/ })).toHaveFocus());
+  await waitFor(() => expect(navigation.reload).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog', { name: '練習形式を選択' })).not.toBeInTheDocument();
   withdrawnDuringGeneration.unmount();
 
-  // When two formats are withdrawn together while bugFix remains, the practice modal refreshes to only bugFix and focuses it.
-  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
-  transport.availableFormats.mockResolvedValueOnce({ data: ['bugFix'] }).mockResolvedValueOnce({ data: [] });
-  const fallback = render(
+  // Initial server noProblems also reloads instead of presenting stale cached choices.
+  navigation.reload.mockReset();
+  transport.start.mockResolvedValueOnce({ status: 'noProblems' });
+  const staleInitial = render(
     <ChakraProvider>
       <AuthContextProvider currentUserId="user-1">
         <PracticePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
       </AuthContextProvider>
     </ChakraProvider>
   );
-  const dialog = await screen.findByRole('dialog', { name: '練習形式を選択' });
-  expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
-  expect(within(dialog).queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
-  const bugFixButton = within(dialog).getByRole('button', { name: /バグ修正/ });
-  await waitFor(() => expect(bugFixButton).toHaveFocus());
-  await user.keyboard('{Enter}');
-  // When the last remaining format is also unavailable, the learner is sent back to the lecture.
-  await waitFor(() =>
-    expect(navigation.replace).toHaveBeenCalledWith(`/courses/test/lectures/${navigation.lectureId}`)
+  await waitFor(() => expect(navigation.reload).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog', { name: '練習形式を選択' })).not.toBeInTheDocument();
+  staleInitial.unmount();
+
+  // Browser generation exhaustion on a sole practice format keeps it retryable without reloading.
+  navigation.reload.mockReset();
+  transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce(blankPractice);
+  generate.mockResolvedValueOnce(undefined);
+  const exhausted = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['fillInBlank']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
   );
-  fallback.unmount();
+  const status = await screen.findByRole('status');
+  expect(status).toHaveTextContent(/穴埋め問題.*もう一度お試しください/);
+  expect(navigation.reload).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
+  expect(await screen.findByRole('textbox', { name: /Java/ })).toBeVisible();
+  exhausted.unmount();
 });

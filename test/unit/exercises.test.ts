@@ -2104,16 +2104,22 @@ test('challenge menu and router share one eligibility rule across owners, period
   auth.userId = 'student';
   await endExercise(blank.sessionId, 'fillInBlank');
   expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual(['regular']);
-  await expect(caller.availableExerciseFormats({ ...locationOnly(), learningMode: 'challenge' })).resolves.toEqual([
-    'regular',
-  ]);
+  await expect(
+    openChallenge({ params: Promise.resolve(locationOnly()), searchParams: Promise.resolve({ format: 'fillInBlank' }) })
+  ).rejects.toThrow(`NEXT_REDIRECT:/courses/${locationOnly().courseId}/lectures/${locationOnly().lectureId}/challenge`);
+  const remainingPage = await openChallenge({ params: Promise.resolve(locationOnly()) });
+  expect(
+    z.object({ props: z.object({ availableFormats: z.array(z.string()) }) }).parse(remainingPage).props.availableFormats
+  ).toEqual(['regular']);
   await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
 
   // Rolling over the learning period removes the remaining saved regular challenge for both menu and router.
   sqlite.prepare('UPDATE ExerciseSession SET createdAt = 0 WHERE id = ?').run(checkingRegular.sessionId);
   vi.setSystemTime(new Date('2026-07-15T12:00:00+09:00'));
   expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual([]);
-  await expect(caller.availableExerciseFormats({ ...locationOnly(), learningMode: 'challenge' })).resolves.toEqual([]);
+  await expect(openChallenge({ params: Promise.resolve(locationOnly()) })).rejects.toThrow(
+    `NEXT_REDIRECT:/courses/${locationOnly().courseId}/lectures/${locationOnly().lectureId}`
+  );
   await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'regular' })).resolves.toEqual({
     status: 'noProblems',
   });
