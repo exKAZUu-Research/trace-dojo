@@ -11,8 +11,9 @@ interface CatchClause {
   value: Eval;
 }
 
-export function ifEval(test: Eval, thenEval: Eval, elseEval: Eval | undefined): Eval {
-  if (elseEval) return (frame) => (test(frame) ? thenEval(frame) : elseEval(frame));
+export function ifEval(test: Eval, thenEval: Eval, elseEval: Eval | undefined, unreachableElse?: true): Eval {
+  const fallback = elseEval ?? (unreachableElse ? throwNoWhenBranch : undefined);
+  if (fallback) return (frame) => (test(frame) ? thenEval(frame) : fallback(frame));
   return (frame) => {
     if (test(frame)) thenEval(frame);
     return UNIT;
@@ -83,6 +84,10 @@ export function whenEval(
     }
   };
 }
+
+export const throwNoWhenBranch: Eval = (frame) => {
+  frame.runtime.throwError(frame, 'kotlin.NoWhenBranchMatchedException');
+};
 
 export function discardResult(evaluate: Eval): Eval {
   return (frame) => {

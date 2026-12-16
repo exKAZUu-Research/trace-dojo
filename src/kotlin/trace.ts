@@ -177,7 +177,7 @@ function fieldsOf(cls: ClassSymbol): PropertySymbol[] {
 /** The primitive kind a non-null primitive type holds its values as, unboxed. */
 function primitiveKindOf(type: KType): PrimitiveKind | undefined {
   const actual = resolved(type);
-  if (actual.kind !== 'class' || actual.nullable) return undefined;
+  if (actual.kind !== 'class' || actual.nullable || actual.platform) return undefined;
   return getLibrary().core.primitives.get(actual.cls);
 }
 
