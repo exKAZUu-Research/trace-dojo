@@ -5,7 +5,7 @@ export const problems = {
   pythonElif1: {
     title: '三歩進んで右、あとは後退',
     program: `t = Turtle(3, 2)
-for i in range(<4-7>):
+for i in range(<5-8>):
     if i < 3:
         t.前に進む()
     elif i == 3:

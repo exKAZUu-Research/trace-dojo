@@ -276,9 +276,10 @@ second.右を向く()`,
   },
   pythonChallengeII1WaitForRoom: {
     title: 'どいてもらってから進む',
-    program: `walker = Turtle(1, 3)
+    program: `row = <1-5>
+walker = Turtle(1, row)
 walker.右を向く()
-blocker = Turtle(<2-4>, 3)
+blocker = Turtle(2, row)
 if walker.前に進めるか():
     walker.前に進む()
 blocker.前に進む()

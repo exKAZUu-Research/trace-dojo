@@ -49,8 +49,10 @@ function problemCounts(courseId: string): { main: number; challenge: number }[] 
 test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))(
   '$sourceId runs to its end and leaves turtles that learners can place',
   async ({ sourceId, program }) => {
+    const executedLines = new Set<string>();
     for (const choice of programChoices(program)) {
       const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'python');
+      executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
       expect(uncaughtException !== undefined).toBe(problemsEndingWithException.has(sourceId));
       expect(traceItems.at(-1)?.turtles).not.toEqual([]);
       for (const { turtles } of traceItems) {
@@ -59,6 +61,8 @@ test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))
         expect(new Set(turtles.map(({ x, y }) => `${x},${y}`)).size).toBe(turtles.length);
       }
     }
+    // A random number must not skip the construct the problem teaches, such as an else branch.
+    expect(executedLines.size).toBe(1);
   }
 );
 
