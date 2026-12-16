@@ -821,10 +821,28 @@ const k = new Map([[new Date(0), 1]]);`;
   expect(trace.traceItems.at(-1)?.referenceVars).toEqual({
     m: { kind: 'object', entries: [['a', value(1)]] },
     n: {
-      kind: 'object',
+      kind: 'array',
       entries: [
-        ['2', value('b')],
-        ['1', value('a')],
+        [
+          '0',
+          {
+            kind: 'array',
+            entries: [
+              ['0', value(2)],
+              ['1', value('b')],
+            ],
+          },
+        ],
+        [
+          '1',
+          {
+            kind: 'array',
+            entries: [
+              ['0', value(1)],
+              ['1', value('a')],
+            ],
+          },
+        ],
       ],
     },
     s: {

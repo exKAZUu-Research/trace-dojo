@@ -286,7 +286,8 @@ function collectionNodeOf(
     const key = keys[index];
     if (key.kind !== 'value' || entry.key instanceof JsObject) return [];
     const text = String(key.value);
-    return fieldNames.has(text) ? [] : [text];
+    // Keep integer-keyed Maps as [key, value] pairs so they keep the bounded array preview and avoid path collisions.
+    return /^(?:0|[1-9]\d*)$/.test(text) || fieldNames.has(text) ? [] : [text];
   });
   if (texts.length === items.length && new Set(texts).size === texts.length) {
     return containerNode(
