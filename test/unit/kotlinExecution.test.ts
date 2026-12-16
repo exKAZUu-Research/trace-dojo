@@ -15363,11 +15363,18 @@ fun main() {
     println(File("a.txt").parentFile?.mkdirs())
     println(File("missing").listFiles()?.size)
     println(File("missing").listFiles()?.forEach { println(it.name) })
+    var anyLine: Any? = null
+    anyLine = reader.readLine()
+    println(anyLine ?: "eof")
+    var anyList: Any? = null
+    anyList = File("missing").list()
+    println(anyList == null)
     reader.close()
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: '5\ntrue\n[a.txt, d]\n[e.txt]\n[d/e.txt, d]\nnull\neof\n|true\ntrue\nnull!\nnull\nnull\nnull\nnull\n',
+    stdout:
+      '5\ntrue\n[a.txt, d]\n[e.txt]\n[d/e.txt, d]\nnull\neof\n|true\ntrue\nnull!\nnull\nnull\nnull\nnull\neof\ntrue\n',
   });
 });
 

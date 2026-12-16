@@ -269,7 +269,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     if (!declared || compiled.repr !== 'ref') return undefined;
     if (resolved(declared).kind === 'param') return convertErasedResult(this.core, compiled.eval, target);
     if (this.isClass(target, this.core.array) && !isSameType(declared, target))
-      return checkedRead(this.core, compiled.eval, isPlatform(target) ? nullable(target) : target);
+      return checkedRead(this.core, compiled.eval, target);
     return undefined;
   }
 
