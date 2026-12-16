@@ -314,7 +314,7 @@ const renderBlankChallenge = async (
   });
   return render(
     <ChakraProvider>
-      <ChallengePageOnClient initialFormat="fillInBlank" />
+      <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
     </ChakraProvider>
   );
 };
@@ -1501,7 +1501,7 @@ test.each(['fillInBlank', 'bugFix'] as const)(
     const renderChallenge = (): ReturnType<typeof render> =>
       render(
         <ChakraProvider>
-          <ChallengePageOnClient initialFormat={format} />
+          <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat={format} />
         </ChakraProvider>
       );
     let rendered = renderChallenge();

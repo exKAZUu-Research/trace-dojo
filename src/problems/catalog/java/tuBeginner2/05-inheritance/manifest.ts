@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const inheritance = defineLecture({
     publishedRegular('polymorphism2'),
     publishedRegular('polymorphism3'),
   ],
-  practice: [
-    'practiceEasyV1Beginner2L5InheritedMethodV1',
-    'practiceEasyV1Beginner2L5InheritedMethodV2',
-    'practiceEasyV1Beginner2L5InheritedMethodV3',
-    'practiceEasyV1Beginner2L5OverrideMethodV1',
-    'practiceEasyV1Beginner2L5OverrideMethodV2',
-    'practiceEasyV1Beginner2L5OverrideMethodV3',
-    'practiceEasyV1Beginner2L5BaseReferenceV1',
-    'practiceEasyV1Beginner2L5BaseReferenceV2',
-    'practiceEasyV1Beginner2L5BaseReferenceV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner2L5InheritedMethodV1',
+      'practiceEasyV1Beginner2L5InheritedMethodV2',
+      'practiceEasyV1Beginner2L5InheritedMethodV3',
+      'practiceEasyV1Beginner2L5OverrideMethodV1',
+      'practiceEasyV1Beginner2L5OverrideMethodV2',
+      'practiceEasyV1Beginner2L5OverrideMethodV3',
+      'practiceEasyV1Beginner2L5BaseReferenceV1',
+      'practiceEasyV1Beginner2L5BaseReferenceV2',
+      'practiceEasyV1Beginner2L5BaseReferenceV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });
