@@ -515,18 +515,19 @@ export function isLibraryClass(type: Type, name?: string): type is ClassType {
   return type.kind === 'class' && type.cls.library !== undefined && (!name || type.cls.library.kind === name);
 }
 
-export function hasVacuousInitialization(type: Type, visited = new Set<ClassInfo>()): boolean {
-  return heldClassTypes(type, visited).every(({ cls }) => {
-    if (cls.library) {
-      const array = cls.library.aggregateArray?.type;
-      return array ? array.length === 0 || hasVacuousInitialization(array.of, visited) : cls.library.kind === 'functor';
-    }
-    return (
-      cls.constructors.length === 0 &&
-      !cls.isPolymorphic &&
-      !cls.hasUserDestructor &&
-      cls.ownFields.every((field) => !field.initializer)
-    );
+export function hasVacuousInitialization(type: Type): boolean {
+  return everyHeldType(type, {
+    nonClass: () => true,
+    skipEmptyArray: true,
+    class: ({ cls }) => {
+      if (cls.library) return cls.library.kind === 'functor';
+      return cls.constructors.length === 0 &&
+        !cls.isPolymorphic &&
+        !cls.hasUserDestructor &&
+        cls.ownFields.every((field) => !field.initializer)
+        ? undefined
+        : false;
+    },
   });
 }
 
@@ -932,43 +933,49 @@ function isPodForLayout(cls: ClassInfo): boolean {
   return isPodType(classType(cls));
 }
 
-function isPodType(type: Type, visited = new Set<ClassInfo>()): boolean {
+function isPodType(type: Type): boolean {
   return (
     type.kind !== 'reference' &&
-    heldClassTypes(type, visited).every(({ cls }) => {
-      if (cls.library) return cls.library.kind === 'array' && isPodType(cls.library.args[0], visited);
-      if (cls.isPolymorphic || cls.constructors.length > 0 || cls.destructor) return false;
-      // A standard-layout class declares all its data members in one class of its hierarchy, with the same access.
-      if (cls.base && cls.base.fields.length > 0 && cls.ownFields.length > 0) return false;
-      const [first] = cls.fields;
-      return cls.fields.every(
-        (field) => field.access === first.access && !field.initializer && field.type.kind !== 'reference'
-      );
+    everyHeldType(type, {
+      nonClass: () => true,
+      class: ({ cls }) => {
+        if (cls.library) return false;
+        if (cls.isPolymorphic || cls.constructors.length > 0 || cls.destructor) return false;
+        // A standard-layout class declares all its data members in one class of its hierarchy, with the same access.
+        if (cls.base && cls.base.fields.length > 0 && cls.ownFields.length > 0) return false;
+        const [first] = cls.fields;
+        return cls.fields.every(
+          (field) => field.access === first.access && !field.initializer && field.type.kind !== 'reference'
+        )
+          ? undefined
+          : false;
+      },
     })
   );
 }
 
 /**
- * Whether every class and non-class type reached through non-empty arrays, `std::array`, bases, and own fields
- * satisfies the predicates, checking each class at most once. Returning `undefined` from `class` recurses into the
- * class's base and own fields.
+ * Whether every class and non-class type reached through arrays, `std::array`, bases, and own fields satisfies the
+ * predicates in declaration order, checking each class at most once. Returning `undefined` from `class` recurses into
+ * the class's base and own fields.
  */
 export function everyHeldType(
   type: Type,
   check: {
     readonly nonClass: (type: Type) => boolean;
-    readonly class: (cls: ClassInfo) => boolean | undefined;
+    readonly class: (type: ClassType) => boolean | undefined;
     readonly field?: (field: FieldInfo) => boolean;
+    readonly skipEmptyArray?: boolean;
   }
 ): boolean {
   const answered = new Set<ClassInfo>();
   const visit = (current: Type): boolean => {
-    if (current.kind === 'array') return current.length === 0 || visit(current.of);
+    if (current.kind === 'array') return (check.skipEmptyArray === true && current.length === 0) || visit(current.of);
     if (current.kind !== 'class') return check.nonClass(current);
     const { cls } = current;
     if (answered.has(cls)) return true;
     const array = cls.library?.aggregateArray;
-    const direct = array ? visit(array.type) : check.class(cls);
+    const direct = array ? visit(array.type) : check.class(current);
     const holds =
       direct ??
       ((!cls.base || visit(classType(cls.base))) &&
@@ -984,20 +991,19 @@ export function everyHeldType(
  * class, then the classes its base and its members that are not references hold, which include the subobjects of its
  * bases after the first. The classes a library class holds are left out.
  */
-export function heldClassTypes(type: Type, visited = new Set<ClassInfo>()): ClassType[] {
-  const found: ClassType[] = [];
+export function heldClassTypes(type: Type): ClassType[] {
+  const found = new Map<ClassInfo, ClassType>();
   const visit = (type: Type): void => {
     const element = elementType(type);
-    if (element.kind !== 'class' || visited.has(element.cls)) return;
+    if (element.kind !== 'class' || found.has(element.cls)) return;
     const { cls } = element;
-    visited.add(cls);
-    found.push(element);
+    found.set(cls, element);
     if (cls.library) return;
     if (cls.base) visit(classType(cls.base));
     for (const field of cls.ownFields) if (field.type.kind !== 'reference') visit(field.type);
   };
   visit(type);
-  return found;
+  return [...found.values()];
 }
 
 function elementType(type: Type): Type {

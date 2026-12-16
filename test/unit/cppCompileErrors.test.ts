@@ -2656,6 +2656,22 @@ int main() {
   });
 });
 
+test('short-circuits std::is_trivially_copyable in declaration order across std::array members', () => {
+  const shortCircuitsBeforeOptional = `#include <array>
+#include <iostream>
+#include <optional>
+#include <type_traits>
+struct Nontrivial { ~Nontrivial() {} };
+struct Element { Nontrivial first; std::optional<int> second; };
+struct Outer { std::array<Element, 1> wrapped; Nontrivial direct; };
+int main() { std::cout << std::is_trivially_copyable_v<Outer>; }`;
+  expect(executeProgram('cpp', shortCircuitsBeforeOptional)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '0',
+  });
+});
+
 test.each([
   ['#include <cstdlib>\nint main() { std::atexit(nullptr); }', 'nullptr（NULL）のポインタ'],
   ['#include <optional>\nint main() { std::optional<int> o; return *o; }', '値の入っていない std::optional'],

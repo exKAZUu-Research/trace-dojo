@@ -5333,7 +5333,8 @@ const target = (type: Type): Type | undefined =>
 function isConstDefaultConstructible(type: Type): boolean {
   return everyHeldType(type, {
     nonClass: () => false,
-    class: (cls) => (cls.library !== undefined || cls.constructors.length > 0 ? true : undefined),
+    skipEmptyArray: true,
+    class: ({ cls }) => (cls.library !== undefined || cls.constructors.length > 0 ? true : undefined),
     field: (field) => field.initializer !== undefined,
   });
 }
