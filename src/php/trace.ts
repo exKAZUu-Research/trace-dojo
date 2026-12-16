@@ -25,7 +25,7 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
   });
 }
 
-type ArraySnapshot = readonly [Key, unknown][] | typeof DISPLAY_ONLY_ARRAY;
+type ArraySnapshot = readonly (readonly [Key, unknown])[] | typeof DISPLAY_ONLY_ARRAY;
 const arraySnapshots = new WeakMap<DisplayNode, ArraySnapshot>();
 const DISPLAY_ONLY_ARRAY = Symbol('display-only array');
 
@@ -155,12 +155,13 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   const isList = packed !== undefined || array.isList();
   const collectScalar = isList && array.size < MAX_SCALAR_EXPANSION;
   const scalarItems: Scalar[] | undefined = collectScalar ? [] : undefined;
-  const ordered: [Key, unknown][] = [];
+  const ordered: [Key, unknown][] | undefined = isList ? undefined : [];
   const entries = packed
-    ? fillPackedPrimitives(packed, scalarItems, ordered)
+    ? fillPackedPrimitives(packed, scalarItems)
     : fillMapPrimitives(array, isList, scalarItems, ordered);
   const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-  arraySnapshots.set(node, ordered);
+  if (ordered) arraySnapshots.set(node, ordered);
+  else if (!collectScalar) arraySnapshots.set(node, entries);
   const snapshot: PrimitiveArraySnapshot = {
     version: array.mutationVersion,
     scalar: scalarItems ? (scalarItems as Scalar) : NOT_SCALAR,
@@ -170,21 +171,13 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   return snapshot;
 }
 
-function fillPackedPrimitives(
-  packed: readonly (Value | Ref)[],
-  scalarItems: Scalar[] | undefined,
-  ordered: [Key, unknown][]
-): DisplayEntry[] {
+function fillPackedPrimitives(packed: readonly (Value | Ref)[], scalarItems: Scalar[] | undefined): DisplayEntry[] {
   const entries: DisplayEntry[] = [];
   const limit = scalarItems ? packed.length : Math.min(packed.length, MAX_DISPLAY_EXPANSION - 1);
   for (let index = 0; index < limit; index++) {
     const scalar = primitiveScalar(packed[index] as Value);
     scalarItems?.push(scalar);
-    if (index < MAX_DISPLAY_EXPANSION - 1) {
-      const child = primitiveNode(scalar);
-      entries.push([String(index), child]);
-      ordered.push([BigInt(index), child]);
-    }
+    if (index < MAX_DISPLAY_EXPANSION - 1) entries.push([String(index), primitiveNode(scalar)]);
   }
   return entries;
 }
@@ -193,7 +186,7 @@ function fillMapPrimitives(
   array: PhpArray,
   isList: boolean,
   scalarItems: Scalar[] | undefined,
-  ordered: [Key, unknown][]
+  ordered: [Key, unknown][] | undefined
 ): DisplayEntry[] {
   const entries = new Map<string, DisplayNode>();
   let count = 0;
@@ -203,7 +196,7 @@ function fillMapPrimitives(
     if (count < MAX_DISPLAY_EXPANSION - 1) {
       const child = primitiveNode(scalar);
       entries.set(keyLabel(key, isList), child);
-      ordered.push([key, child]);
+      ordered?.push([key, child]);
       count++;
     } else if (!scalarItems) break;
   }
@@ -297,9 +290,10 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
       const map = new Map<string, DisplayNode>();
       const ordered: [Key, unknown][] = [];
       for (const [key, slot] of value.map.entries()) {
+        const label = keyLabel(key, isList);
         const child = displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE;
-        map.set(keyLabel(key, isList), child);
-        ordered.push([key, arraySnapshots.get(child) ?? child]);
+        map.set(label, child);
+        ordered.push([isList ? label : key, arraySnapshotOf(child)]);
         if (budget.remaining <= 0) break;
       }
       const node: DisplayNode = { kind: isList ? 'array' : 'object', entries: [...map] };
@@ -330,6 +324,10 @@ function objectEntries(value: PhpObject, seen: Set<object>, budget: { remaining:
     if (budget.remaining <= 0) break;
   }
   return [...entries];
+}
+
+function arraySnapshotOf(node: DisplayNode): unknown {
+  return arraySnapshots.get(node) ?? (node.kind === 'array' ? node.entries : node);
 }
 
 function keyLabel(key: Key, isList: boolean): string {
