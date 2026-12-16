@@ -3,7 +3,7 @@ import { CsDecimal } from '../decimal';
 import type { Evaluator } from '../evaluator';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { arithmetic, decimalArithmetic, PendingException } from '../numeric';
-import { environmentOf, runtimeTypeName } from '../objects';
+import { runtimeTypeName } from '../objects';
 import type { NativeState } from '../runtime';
 import {
   type MethodSymbol,
@@ -25,10 +25,12 @@ import {
   newList,
   sortChecked,
 } from './nativesCollections';
+import { shuffleUnseeded } from './nativesRandom';
 import { stableSort } from './sort';
 import {
   arrayOfBuffer,
   bufferedElements,
+  callImplementation,
   evaluatorOf,
   fail,
   failNull,
@@ -86,6 +88,16 @@ interface SortKey {
   select: (value: Value) => Value;
   compare: (a: Value, b: Value) => number;
   descending: boolean;
+}
+
+/** A library sequence that runs anew at each enumeration, as a LINQ query does, shown by .NET's name of its type. */
+export function deferredSequence(
+  call: NativeCall,
+  elementType: Type,
+  displayName: string,
+  run: () => Iterable<Value>
+): CsObject {
+  return query(call, elementType, displayName, [], run);
 }
 
 function query(
@@ -221,23 +233,14 @@ function collectionContains(call: NativeCall, items: Value): ((value: Value) => 
     return (value) => value instanceof CsStruct && pairs.containsPair(value, call);
   }
   const evaluator = evaluatorOf(call);
-  if (!evaluator.isInstanceOf(items, libraryType(call, 'System.Collections.Generic.ICollection', [call.typeArgs[0]])))
-    return undefined;
-  const face = call.frame.runtime.library.typeNamed('System.Collections.Generic.ICollection', 1);
-  const method = face.methods.find((candidate) => candidate.name === 'Contains') as MethodSymbol;
-  const implementation = call.frame.runtime.dispatch(method, items);
+  const collection = libraryType(call, 'System.Collections.Generic.ICollection', [call.typeArgs[0]]);
+  if (!evaluator.isInstanceOf(items, collection)) return undefined;
+  const method = collection.symbol.methods.find((candidate) => candidate.name === 'Contains') as MethodSymbol;
+  const { implementation, environment } = call.frame.runtime.resolve(method, items, undefined, collection);
   // A library collection that implements the interface without declaring Contains, as the dictionaries do for their
   // pairs, is searched as any sequence is.
   if (implementation === method || implementation.isAbstract) return undefined;
-  return (value) =>
-    evaluator.invoke(
-      call.frame,
-      implementation,
-      items,
-      [value],
-      undefined,
-      environmentOf(evaluator, implementation, items)
-    ) as boolean;
+  return (value) => evaluator.invoke(call.frame, implementation, items, [value], undefined, environment) as boolean;
 }
 
 /** An element of a sequence as `object` sees it: a value-type value in a box of its type, other values as they are. */
@@ -378,40 +381,41 @@ function delegateCall(call: NativeCall, delegate: Value, name: string): (...args
 }
 
 /**
- * `Join` and `GroupJoin`: each outer element with the inner elements whose key equals its own, or none for a null key,
- * which `results` turns into the query's elements.
+ * `Join`, `GroupJoin`, `LeftJoin`, and `RightJoin`: each element of the driving sequence, the outer one or for
+ * `RightJoin` the inner one, with the other's elements whose key equals its own, or none for a null key, which
+ * `results` turns into the query's elements.
  */
 function joinQuery(
   call: NativeCall,
-  [outer, inner, outerKey, innerKey, resultSelector]: Value[],
+  [outer, inner, outerKey, innerKey, resultSelector, comparer]: Value[],
   name: string,
-  results: (item: Value, group: Value[] | undefined, resultOf: (...args: Value[]) => Value) => Iterable<Value>
+  results: (item: Value, group: Value[] | undefined, resultOf: (...args: Value[]) => Value) => Iterable<Value>,
+  isDrivenByInner = false
 ): Value {
+  const outers = source(call, outer, 'outer');
+  const inners = source(call, inner, 'inner');
   const outerKeyOf = delegateCall(call, outerKey, 'outerKeySelector');
   const innerKeyOf = delegateCall(call, innerKey, 'innerKeySelector');
   const resultOf = delegateCall(call, resultSelector, 'resultSelector');
-  const outers = source(call, outer, 'outer');
-  const inners = source(call, inner, 'inner');
+  const [driving, drivingKeyOf, looked, lookedKeyOf] = isDrivenByInner
+    ? [inners, innerKeyOf, outers, outerKeyOf]
+    : [outers, outerKeyOf, inners, innerKeyOf];
   return query(call, call.typeArgs[3], name, [outer, inner], function* () {
-    const keyType = call.typeArgs[2];
-    const equality = equalityOf(call, undefined, keyType);
-    // .NET reads the inner sequence only once the outer one has an element.
-    let groupsByHash: Map<number, { key: Value; elements: Value[] }[]> | undefined;
-    for (const item of outers) {
-      groupsByHash ??= Map.groupBy(
-        groupsOf(call, inners, innerKeyOf, (element) => element, undefined, keyType).filter(
-          (group) => group.key !== undefined
-        ),
-        (group) => equality.hash(group.key)
-      );
-      const key = outerKeyOf(item);
-      const group =
-        key === undefined
-          ? undefined
-          : groupsByHash.get(equality.hash(key))?.find((candidate) => equality.equals(candidate.key, key));
+    // .NET reads the other sequence only once the driving one has an element.
+    let index: GroupIndex | undefined;
+    for (const item of driving) {
+      index ??= groupIndexOf(call, looked, lookedKeyOf, (element) => element, comparer, call.typeArgs[2]);
+      const key = drivingKeyOf(item);
+      // A null key matches no element, not even one with a null key.
+      const group = key === undefined ? undefined : index.groupOf(key);
       yield* results(item, group?.elements, resultOf);
     }
   });
+}
+
+/** The result of each match, selected as it is read, so a query that stops early selects no more. */
+function* matchResults(matches: Value[], select: (match: Value) => Value): Generator<Value> {
+  for (const match of matches) yield select(match);
 }
 
 /**
@@ -436,6 +440,19 @@ function predicateQuery(
 function source(call: NativeCall, value: Value, name = 'source'): Iterable<Value> {
   if (value === undefined) failNull(name);
   return { [Symbol.iterator]: () => iterate(call, value, name) };
+}
+
+/**
+ * The count of a sequence that is an `ICollection<T>` in .NET, which a collection made from it sizes itself by, or
+ * undefined: a collection's or an array's, or a LINQ iterator's that is an `IList<T>` there, as `Range`'s is.
+ */
+export function collectionCount(call: NativeCall, items: Value, elementType: Type): number | undefined {
+  if (items instanceof CsObject && items.native instanceof QueryState)
+    return items.native.shape ? cheapCount(call, items) : undefined;
+  const collection = libraryType(call, 'System.Collections.Generic.ICollection', [elementType]);
+  if (!evaluatorOf(call).isInstanceOf(items, collection)) return undefined;
+  const count = collection.symbol.properties.find((property) => property.name === 'Count')?.getter as MethodSymbol;
+  return callImplementation(call, count, items, []) as number;
 }
 
 /** The element count of a collection that knows it without enumerating, as `Count()` reads it. */
@@ -647,6 +664,30 @@ function first(
   throw predicate ? noMatch() : noElements();
 }
 
+/** The arguments of a `GroupBy` or `ToLookup` overload, by the parameters' names. */
+function groupingArguments(
+  call: NativeCall,
+  args: Value[]
+): {
+  items: Value;
+  keyOf: (value: Value) => Value;
+  elementOf: (value: Value) => Value;
+  resultSelector: Value;
+  comparer: Value;
+} {
+  const argument = (name: string): Value =>
+    args[call.method.parameters.findIndex((parameter) => parameter.name === name)];
+  const elementSelector = argument('elementSelector');
+  const hasElement = call.method.parameters.some((parameter) => parameter.name === 'elementSelector');
+  return {
+    items: args[0],
+    keyOf: delegateCall(call, argument('keySelector'), 'keySelector'),
+    elementOf: hasElement ? delegateCall(call, elementSelector, 'elementSelector') : (item: Value): Value => item,
+    resultSelector: argument('resultSelector'),
+    comparer: argument('comparer'),
+  };
+}
+
 /** Groups elements by key in the order their keys first appear, as `GroupBy` and `ToLookup` do. */
 function groupsOf(
   call: NativeCall,
@@ -655,29 +696,62 @@ function groupsOf(
   elementOf: (value: Value) => Value,
   comparer: Value,
   keyType: Type | undefined = call.typeArgs[1]
-): { key: Value; elements: Value[] }[] {
-  const equality = equalityOf(call, comparer, keyType);
-  const groups: { key: Value; elements: Value[] }[] = [];
-  const index = new Map<number, { key: Value; elements: Value[] }[]>();
+): Group[] {
+  return groupIndexOf(call, items, keyOf, elementOf, comparer, keyType).groups;
+}
+
+/** The groups of `groupsOf` with the hash index that found each key's group, which a lookup keeps to find keys by. */
+function groupIndexOf(
+  call: NativeCall,
+  items: Iterable<Value>,
+  keyOf: (value: Value) => Value,
+  elementOf: (value: Value) => Value,
+  comparer: Value,
+  keyType: Type | undefined
+): GroupIndex {
+  const index = new GroupIndex(equalityOf(call, comparer, keyType));
   for (const item of items) {
     const key = keyOf(item);
-    const hash = key === undefined ? 0 : equality.hash(key);
-    const bucket = index.get(hash) ?? [];
-    let group = bucket.find((candidate) =>
-      candidate.key === undefined ? key === undefined : key !== undefined && equality.equals(candidate.key, key)
-    );
-    if (!group) {
-      call.frame.runtime.retainSlots(1, [key]);
-      group = { key, elements: [] };
-      bucket.push(group);
-      index.set(hash, bucket);
-      groups.push(group);
-    }
+    const group = index.groupOf(key, () => call.frame.runtime.retainSlots(1, [key]));
     const element = elementOf(item);
     call.frame.runtime.retainSlots(1, [element]);
     group.elements.push(element);
   }
-  return groups;
+  return index;
+}
+
+interface Group {
+  key: Value;
+  elements: Value[];
+}
+
+/** Groups in the order their keys were added, found by a key comparer's hash and equality; a null key has its own. */
+class GroupIndex {
+  readonly groups: Group[] = [];
+  private readonly buckets = new Map<number, Group[]>();
+
+  constructor(private readonly equality: Equality) {}
+
+  /** The group of a key, or, with `onAdd`, a new one added for it after `onAdd` runs; the key is hashed once. */
+  groupOf(key: Value): Group | undefined;
+  groupOf(key: Value, onAdd: () => void): Group;
+  groupOf(key: Value, onAdd?: () => void): Group | undefined {
+    const hash = key === undefined ? 0 : this.equality.hash(key);
+    let bucket = this.buckets.get(hash);
+    const found = bucket?.find((group) =>
+      group.key === undefined ? key === undefined : key !== undefined && this.equality.equals(group.key, key)
+    );
+    if (found || !onAdd) return found;
+    onAdd();
+    const group = { key, elements: [] };
+    if (!bucket) {
+      bucket = [];
+      this.buckets.set(hash, bucket);
+    }
+    bucket.push(group);
+    this.groups.push(group);
+    return group;
+  }
 }
 
 function grouping(
@@ -1074,55 +1148,32 @@ const linq: Record<string, NativeMethod> = {
   [`${ENUMERABLE}.SingleOrDefault`]: (call, _receiver, args) =>
     first(call, args as Value[], { single: true, orDefault: true }),
   [`${ENUMERABLE}.GroupBy`]: (call, _receiver, args) => {
-    const [items, keySelector, third] = args as Value[];
-    const keyOf = delegateCall(call, keySelector, 'keySelector');
+    const { items, keyOf, elementOf, resultSelector, comparer } = groupingArguments(call, args as Value[]);
     const all = source(call, items);
     const [sourceType, keyType] = call.typeArgs;
-    const thirdType = call.method.parameters[2]?.type;
-    const isResult = thirdType !== undefined && thirdType.kind === 'named' && thirdType.args.length === 3;
-    if (isResult) {
-      const resultOf = delegateCall(call, third, 'resultSelector');
-      return query(
-        call,
-        call.typeArgs[2],
-        iteratorName('GroupByResultIterator', [sourceType, keyType, call.typeArgs[2]]),
-        [items],
-        () =>
-          groupsOf(call, all, keyOf, (item) => item, undefined).map((group) =>
-            resultOf(group.key, newArray(call, sourceType, group.elements))
-          )
+    const hasElement = call.method.parameters.some((parameter) => parameter.name === 'elementSelector');
+    const elementType = hasElement ? call.typeArgs[2] : sourceType;
+    const groups = (): { key: Value; elements: Value[] }[] => groupsOf(call, all, keyOf, elementOf, comparer);
+    if (call.method.parameters.some((parameter) => parameter.name === 'resultSelector')) {
+      const resultOf = delegateCall(call, resultSelector, 'resultSelector');
+      const resultType = call.typeArgs.at(-1) as Type;
+      return query(call, resultType, iteratorName('GroupByResultIterator', call.typeArgs), [items], () =>
+        groups().map((group) => resultOf(group.key, newArray(call, elementType, group.elements)))
       );
     }
-    const elementOf = third === undefined ? (item: Value): Value => item : delegateCall(call, third, 'elementSelector');
-    const elementType = third === undefined ? sourceType : call.typeArgs[2];
     const groupType = libraryType(call, 'System.Linq.IGrouping', [keyType, elementType]);
-    return query(
-      call,
-      groupType,
-      third === undefined
-        ? iteratorName('GroupByIterator', [sourceType, keyType])
-        : iteratorName('GroupByIterator', [sourceType, keyType, elementType]),
-      [items],
-      () => groupsOf(call, all, keyOf, elementOf, undefined).map((group) => grouping(call, keyType, elementType, group))
+    return query(call, groupType, iteratorName('GroupByIterator', call.typeArgs), [items], () =>
+      groups().map((group) => grouping(call, keyType, elementType, group))
     );
   },
   [`${ENUMERABLE}.ToLookup`]: (call, _receiver, args) => {
-    const [items, keySelector, elementSelector] = args as Value[];
-    const keyOf = delegateCall(call, keySelector, 'keySelector');
-    const elementOf =
-      elementSelector === undefined
-        ? (item: Value): Value => item
-        : delegateCall(call, elementSelector, 'elementSelector');
-    const [, keyType] = call.typeArgs;
-    const elementType = elementSelector === undefined ? call.typeArgs[0] : call.typeArgs[2];
-    const groups = groupsOf(call, source(call, items), keyOf, elementOf, undefined);
+    const { items, keyOf, elementOf, comparer } = groupingArguments(call, args as Value[]);
+    const [sourceType, keyType] = call.typeArgs;
+    const elementType = call.typeArgs[2] ?? sourceType;
+    const index = groupIndexOf(call, source(call, items), keyOf, elementOf, comparer, keyType);
     const lookup = new CsObject(libraryType(call, 'System.Linq.Internal.Lookup', [keyType, elementType]), []);
-    lookup.native = new LookupState(
-      groups.map((group) => grouping(call, keyType, elementType, group)),
-      groups,
-      keyType,
-      elementType
-    );
+    const groupings = new Map(index.groups.map((group) => [group, grouping(call, keyType, elementType, group)]));
+    lookup.native = new LookupState(groupings, index, keyType, elementType, comparer);
     return lookup;
   },
   [`${ENUMERABLE}.GroupJoin`]: (call, _receiver, args) =>
@@ -1131,11 +1182,30 @@ const linq: Record<string, NativeMethod> = {
     ]),
   [`${ENUMERABLE}.Join`]: (call, _receiver, args) =>
     joinQuery(call, args as Value[], generatedIterator(call, 'JoinIterator', 126), (item, group, resultOf) =>
-      // Each pair's result is selected as it is read, so a query that stops early selects no more.
-      (function* () {
-        for (const match of group ?? []) yield resultOf(item, match);
-      })()
+      matchResults(group ?? [], (match) => resultOf(item, match))
     ),
+  // An element without a match pairs with the default of the other side's type.
+  [`${ENUMERABLE}.LeftJoin`]: (call, _receiver, args) =>
+    joinQuery(call, args as Value[], generatedIterator(call, 'LeftJoinIterator', 138), (item, group, resultOf) =>
+      matchResults(group ?? [evaluatorOf(call).defaultOf(call.typeArgs[1])], (match) => resultOf(item, match))
+    ),
+  [`${ENUMERABLE}.RightJoin`]: (call, _receiver, args) =>
+    joinQuery(
+      call,
+      args as Value[],
+      generatedIterator(call, 'RightJoinIterator', 248),
+      (item, group, resultOf) =>
+        matchResults(group ?? [evaluatorOf(call).defaultOf(call.typeArgs[0])], (match) => resultOf(match, item)),
+      true
+    ),
+  [`${ENUMERABLE}.Shuffle`]: (call, _receiver, [items]) => {
+    const all = source(call, items as Value);
+    return query(call, call.typeArgs[0], iteratorName('ShuffleIterator', call.typeArgs), [items as Value], () => {
+      const buffered = bufferedElements(call, all);
+      shuffleUnseeded(buffered);
+      return buffered;
+    });
+  },
   [`${ENUMERABLE}.Index`]: (call, _receiver, [items]) => {
     const all = source(call, items as Value);
     const types = [libraryType(call, 'System.Int32'), call.typeArgs[0]];
@@ -1208,11 +1278,14 @@ const linq: Record<string, NativeMethod> = {
       : withIndex
         ? `<SelectManyIterator>d__262\`2[${typeArgs}]`
         : `SelectManySingleSelectorIterator\`2[${typeArgs}]`;
+    // Each selected sequence is an IEnumerable of the second type argument (TResult, or TCollection with a result
+    // selector), which picks among the constructions its type implements, not the source's.
+    const innerFace = libraryType(call, 'System.Collections.Generic.IEnumerable', [call.typeArgs[1]]);
     return query(call, resultType, `System.Linq.Enumerable+${name}`, [items], function* () {
       let index = 0;
       for (const item of all) {
         const inners = withIndex ? collect(item, index++) : collect(item);
-        for (const inner of iterate(call, inners)) yield resultOf ? resultOf(item, inner) : inner;
+        for (const inner of iterate(call, inners, 'source', innerFace)) yield resultOf ? resultOf(item, inner) : inner;
       }
     });
   },
@@ -1357,14 +1430,18 @@ const linq: Record<string, NativeMethod> = {
       [first, second, third],
       function* () {
         const iterators = sources.map((items) => items[Symbol.iterator]());
-        for (;;) {
-          const values: Value[] = [];
-          for (const iterator of iterators) {
-            const next = iterator.next();
-            if (next.done) return;
-            values.push(next.value);
+        try {
+          for (;;) {
+            const values: Value[] = [];
+            for (const iterator of iterators) {
+              const next = iterator.next();
+              if (next.done) return;
+              values.push(next.value);
+            }
+            yield tuple(call, types, values);
           }
-          yield tuple(call, types, values);
+        } finally {
+          closeInReverse(iterators);
         }
       }
     );
@@ -1411,18 +1488,27 @@ const linq: Record<string, NativeMethod> = {
       function* () {
         const left = a[Symbol.iterator]();
         const right = b[Symbol.iterator]();
-        for (;;) {
-          const x = left.next();
-          if (x.done) return;
-          const y = right.next();
-          if (y.done) return;
-          yield resultOf ? resultOf(x.value, y.value) : tuple(call, types, [x.value, y.value]);
+        try {
+          for (;;) {
+            const x = left.next();
+            if (x.done) return;
+            const y = right.next();
+            if (y.done) return;
+            yield resultOf ? resultOf(x.value, y.value) : tuple(call, types, [x.value, y.value]);
+          }
+        } finally {
+          closeInReverse([left, right]);
         }
       }
     );
   },
 };
 defineNatives(linq);
+
+/** Ends the enumerations of a method's sources, the last first, as the `using`s of .NET's iterator dispose them. */
+function closeInReverse(iterators: Iterator<Value>[]): void {
+  for (const iterator of iterators.toReversed()) iterator.return?.();
+}
 
 function tupleTypeOf(call: NativeCall, types: Type[]): Type {
   return libraryType(call, 'System.ValueTuple', types);
@@ -1484,28 +1570,23 @@ function setOperationBy(
   );
 }
 
-/** The index of a lookup's group of a key, where a null key has its own group. */
-function groupIndexOf(call: NativeCall, state: LookupState, key: Value): number {
-  const equality = equalityOf(call, undefined);
-  return state.groups.findIndex((group) =>
-    group.key === undefined ? key === undefined : key !== undefined && equality.equals(group.key, key)
-  );
-}
-
 class LookupState implements NativeState {
   constructor(
-    readonly groupings: CsObject[],
-    readonly groups: { key: Value; elements: Value[] }[],
+    /** Each group's grouping object, in the order the groups were made. */
+    readonly groupings: Map<Group, CsObject>,
+    /** The groups by key, as the lookup's comparer found them, which its indexer and Contains find keys by. */
+    readonly index: GroupIndex,
     readonly keyType: Type,
-    readonly elementType: Type
+    readonly elementType: Type,
+    readonly comparer: Value
   ) {}
 
   enumerate(): Iterable<Value> {
-    return this.groupings;
+    return this.groupings.values();
   }
 
   references(): Value[] {
-    return this.groupings;
+    return [...this.groupings.values(), this.comparer];
   }
 }
 
@@ -1524,7 +1605,9 @@ defineNatives({
     ((receiver as CsObject).native as LibraryEnumerator).reset();
     return;
   },
-  'System.Linq.Internal.Enumerator`1.Dispose': () => {},
+  'System.Linq.Internal.Enumerator`1.Dispose': (_call, receiver) => {
+    ((receiver as CsObject).native as LibraryEnumerator).dispose();
+  },
   'System.Linq.Internal.Grouping`2.get_Key': (_call, receiver) => ((receiver as CsObject).native as GroupingState).key,
   'System.Linq.Internal.Grouping`2.GetEnumerator': (call, receiver) => {
     const state = (receiver as CsObject).native as GroupingState;
@@ -1535,15 +1618,14 @@ defineNatives({
     return enumerator;
   },
   'System.Linq.Internal.Lookup`2.get_Count': (_call, receiver) =>
-    ((receiver as CsObject).native as LookupState).groupings.length,
+    ((receiver as CsObject).native as LookupState).groupings.size,
   'System.Linq.Internal.Lookup`2.get_Item': (call, receiver, [key]) => {
     const state = (receiver as CsObject).native as LookupState;
-    const index = groupIndexOf(call, state, key as Value);
-    if (index === -1) return newArray(call, state.elementType, []);
-    return state.groupings[index];
+    const group = state.index.groupOf(key as Value);
+    return group ? state.groupings.get(group) : newArray(call, state.elementType, []);
   },
-  'System.Linq.Internal.Lookup`2.Contains': (call, receiver, [key]) =>
-    groupIndexOf(call, (receiver as CsObject).native as LookupState, key as Value) !== -1,
+  'System.Linq.Internal.Lookup`2.Contains': (_call, receiver, [key]) =>
+    ((receiver as CsObject).native as LookupState).index.groupOf(key as Value) !== undefined,
   'System.Linq.Internal.Lookup`2.GetEnumerator': (call, receiver) => {
     const state = (receiver as CsObject).native as LookupState;
     const enumerator = new CsObject(
@@ -1552,7 +1634,7 @@ defineNatives({
       ]),
       []
     );
-    enumerator.native = new LibraryEnumerator(state.groupings[Symbol.iterator](), [receiver]);
+    enumerator.native = new LibraryEnumerator(state.groupings.values(), [receiver]);
     return enumerator;
   },
 });

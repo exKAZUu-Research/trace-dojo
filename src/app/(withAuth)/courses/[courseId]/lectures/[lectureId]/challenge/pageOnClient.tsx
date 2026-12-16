@@ -19,9 +19,9 @@ import { FillInBlankBody } from '../problems/[problemId]/FillInBlankBody';
 import { ProblemPageHeader } from '../problems/[problemId]/ProblemPageHeader';
 import { ReloadNotice } from '../problems/[problemId]/ReloadNotice';
 import type { CompletionAction } from '../problems/[problemId]/ResultAlertDialog';
+import { RegularExerciseBody } from '../RegularExerciseBody';
 import { type ChallengeProblemFormat } from './ChallengeSelection';
 import { ChallengeSelectionModal } from './ChallengeSelectionModal';
-import { RegularChallengeBody } from './RegularChallengeBody';
 
 type Display = ExerciseDisplay | RegularExerciseDisplay;
 interface Props {
@@ -285,7 +285,8 @@ const ChallengeAttempt: React.FC<Props & { userId: string; courseId: CourseId; l
         </Center>
       )}
       {exercise?.problemFormat === 'regular' && format === 'regular' && (
-        <RegularChallengeBody
+        <RegularExerciseBody
+          mode="challenge"
           key={exercise.sessionId}
           courseId={courseId}
           lectureId={lectureId}
