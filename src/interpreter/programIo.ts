@@ -26,8 +26,8 @@ export const UTF8_DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
 const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /**
- * The standard streams and the file system of one run, which every language's builtins share. Files hold text, which
- * languages encode as UTF-8 where they count bytes.
+ * The standard streams and the file system of one run, which every language's builtins share. Files hold bytes, which
+ * text reads decode as UTF-8 and text writes encode as UTF-8.
  */
 export class ProgramIO {
   readonly stdin: StandardInput;
@@ -364,22 +364,19 @@ export interface OpenMode {
   append: boolean;
 }
 
+const EMPTY_BYTES = new Uint8Array(0);
+
 class FileNode {
   readonly kind = 'file';
-  content = '';
-  /** Backing UTF-8 byte buffer when byte-addressed writes have updated the file. */
-  rawBytes?: Uint8Array;
-  rawByteLength = 0;
-  syncedByteLength = 0;
+  /** Backing byte buffer; bytes `0..byteLength` are the file's contents. */
+  bytes: Uint8Array = EMPTY_BYTES;
+  byteLength = 0;
+  /** Lazily decoded UTF-8 text of `bytes[0..byteLength]`, cleared when bytes change. */
+  cachedText: string | undefined = '';
   rejectPendingByteWrite?: () => never;
-  rejectInvalidRawBytes?: () => never;
-  rawTextLength?: number;
-  /** Whether a path names the file, whose contents then count as stored; a deleted file counts only what is written. */
+  rejectInvalidUtf8?: () => never;
+  /** Whether a path names the file, whose bytes then count as stored; a deleted file counts only what is written. */
   isLinked = true;
-
-  get storedLength(): number {
-    return this.rawTextLength ?? this.content.length;
-  }
 }
 
 class DirectoryNode {
@@ -397,8 +394,7 @@ class DirectoryNode {
 export class FileHandle {
   /** Whether the program closed the handle, after which it neither reads nor writes. */
   isClosed = false;
-  /** Where the next write goes, or `undefined` for the end of the file. */
-  position: number | undefined;
+  /** Where the next read or write goes in bytes, or `undefined` for the end of the file. */
   private bytePosition: number | undefined;
   private rejectPendingByteWrite?: () => never;
   private decoder: TextDecoder | undefined;
@@ -412,7 +408,6 @@ export class FileHandle {
     readonly canWrite = true,
     readonly canRead = false
   ) {
-    this.position = append ? undefined : 0;
     this.bytePosition = append ? undefined : 0;
   }
 
@@ -423,7 +418,7 @@ export class FileHandle {
 
   get byteLength(): number {
     this.requireCompleteByteWrite();
-    return this.files.ensureByteLength(this.node);
+    return this.node.byteLength;
   }
 
   get hasUnreadBytes(): boolean {
@@ -435,38 +430,46 @@ export class FileHandle {
   }
 
   write(text: string): void {
-    this.files.syncRawBytes(this.node);
-    this.writeAt(this.position ?? this.node.content.length, text);
-    if (this.position !== undefined) this.position += text.length;
+    const encoded = UTF8_ENCODER.encode(text);
+    const start = this.bytePosition ?? this.node.byteLength;
+    const previousText = start === this.node.byteLength ? this.node.cachedText : undefined;
+    this.files.writeBytesAt(this.node, start, encoded);
+    if (previousText !== undefined && encoded.length > 0) {
+      this.node.cachedText = `${previousText}${text.isWellFormed() ? text : text.toWellFormed()}`;
+    }
+    if (this.bytePosition !== undefined) this.bytePosition += encoded.length;
   }
 
   /** The file's text as it is now, for a language that keeps its own position in the file. */
   get content(): string {
-    this.requireCompleteByteWrite();
-    this.files.syncRawBytes(this.node);
-    return this.node.content;
+    return this.files.textOf(this.node);
   }
 
   seekBytesToEnd(): void {
     this.requireCompleteByteWrite();
-    this.bytePosition = this.files.ensureByteLength(this.node);
+    this.bytePosition = this.node.byteLength;
   }
 
-  /** Writes UTF-8 bytes at the handle's byte offset or the end of the file. */
-  writeBytes(bytes: Uint8Array, decoder = UTF8_DECODER, rejectPending?: () => never, position?: number): void {
+  /** Marks or clears a pending-write guard on the file (e.g., an unflushed stream whose file must not be reopened). */
+  setPendingWrite(rejectPending?: () => never): void {
     if (this.node.rejectPendingByteWrite !== this.rejectPendingByteWrite) this.requireCompleteByteWrite();
-    if (bytes.length > 0) {
-      const start = position ?? this.bytePosition ?? this.files.ensureByteLength(this.node);
-      this.files.writeBytesAt(this.node, start, bytes, decoder);
-      if (position === undefined && this.bytePosition !== undefined) this.bytePosition += bytes.length;
-    }
     this.rejectPendingByteWrite = rejectPending;
     this.files.setPendingByteWrite(this.node, rejectPending);
   }
 
+  /** Writes raw bytes at the handle's byte offset, a given byte offset, or the end of the file. */
+  writeBytes(bytes: Uint8Array, position?: number): void {
+    if (this.node.rejectPendingByteWrite !== this.rejectPendingByteWrite) this.requireCompleteByteWrite();
+    if (bytes.length > 0) {
+      const start = position ?? this.bytePosition ?? this.node.byteLength;
+      this.files.writeBytesAt(this.node, start, bytes, this.rejectPendingByteWrite);
+      if (position === undefined && this.bytePosition !== undefined) this.bytePosition += bytes.length;
+    }
+  }
+
   writeRawBytes(bytes: Uint8Array, rejectInvalid: () => never): void {
     if (bytes.length === 0) return;
-    const start = this.bytePosition ?? this.files.ensureByteLength(this.node);
+    const start = this.bytePosition ?? this.node.byteLength;
     this.files.writeRawBytesAt(this.node, start, bytes, rejectInvalid);
     if (this.bytePosition !== undefined) this.bytePosition += bytes.length;
   }
@@ -482,7 +485,7 @@ export class FileHandle {
     return bytes;
   }
 
-  /** Writes at a position that the caller keeps instead of {@link position}, as a handle that also reads does. */
+  /** Writes at a UTF-16 position that the caller keeps instead of the handle's byte offset. */
   writeAt(position: number, text: string): void {
     this.files.writeAt(this.node, position, text);
   }
@@ -493,10 +496,18 @@ export class FileHandle {
 
   writeUtf8Chunk(bytes: Uint8Array, rejectIncomplete: () => never, position?: number): number {
     if (this.pendingUtf8Length && position !== this.pendingUtf8Position) rejectIncomplete();
+    if (this.node.rejectPendingByteWrite !== this.rejectPendingByteWrite) this.requireCompleteByteWrite();
     this.decoder ??= new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
     const complete = UTF8_ENCODER.encode(this.decoder.decode(bytes, { stream: true }));
     const pending = this.pendingUtf8Length + bytes.length - complete.length;
-    this.writeBytes(complete, STRICT_UTF8_DECODER, pending ? rejectIncomplete : undefined, position);
+    if (complete.length > 0) {
+      const start = position ?? this.bytePosition ?? this.node.byteLength;
+      this.files.writeCheckedUtf8At(this.node, start, complete, this.rejectPendingByteWrite);
+      if (position === undefined && this.bytePosition !== undefined) this.bytePosition += complete.length;
+    }
+    const nextPending = pending ? rejectIncomplete : undefined;
+    this.rejectPendingByteWrite = nextPending;
+    this.files.setPendingByteWrite(this.node, nextPending);
     this.pendingUtf8Length = pending;
     this.pendingUtf8Position = position === undefined ? undefined : position + complete.length;
     return complete.length;
@@ -577,14 +588,14 @@ type StreamStep =
   | { kind: 'devFd'; dir: DirectoryNode | undefined };
 
 /**
- * An in-memory file system holding text files, whose total length is bounded by {@link LIMITS}. Each call charges
+ * An in-memory file system holding byte files, whose total byte length is bounded by {@link LIMITS}. Each call charges
  * the run for the names of its paths, which a program can make as long as its strings.
  */
 export class VirtualFileSystem {
   private readonly root = new DirectoryNode();
   private readonly pendingByteWrites = new Set<FileNode>();
-  private readonly dirtyByteFiles = new Set<FileNode>();
-  /** The total length of the files' contents and of all the program writes to files it deleted while open. */
+  private readonly dirtyUtf8Files = new Set<FileNode>();
+  /** The total byte length of the files' contents and of all the program writes to files it deleted while open. */
   private storedLength = 0;
 
   constructor(private readonly budget: ExecutionBudget) {}
@@ -664,7 +675,7 @@ export class VirtualFileSystem {
     if (!node) return undefined;
     if (node.kind === 'directory') return { kind: 'directory', byteLength: 0 };
     node.rejectPendingByteWrite?.();
-    return { kind: 'file', byteLength: this.ensureByteLength(node) };
+    return { kind: 'file', byteLength: node.byteLength };
   }
 
   private existingNode(path: string, errors: 'ignore' | 'propagate' = 'ignore'): FileSystemNode | undefined {
@@ -680,23 +691,33 @@ export class VirtualFileSystem {
     return this.readNode(this.fileNodeOf(path));
   }
 
-  readNode(node: FileNode): string {
+  readBytes(path: string): Uint8Array {
+    const node = this.fileNodeOf(path);
+    return this.readBytesAt(node, 0, node.byteLength);
+  }
+
+  byteLengthOf(path: string): number {
+    const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    this.syncRawBytes(node);
-    const { content } = node;
+    return node.byteLength;
+  }
+
+  readNode(node: FileNode): string {
+    const content = this.textOf(node);
     this.budget.spend(Math.ceil((content.length + 1) / 64));
     return content;
+  }
+
+  textOf(node: FileNode): string {
+    node.rejectPendingByteWrite?.();
+    return this.decodeNodeText(node);
   }
 
   /** The text of a file as it is whenever it is called, which follows the file after a rename or a deletion. */
   openForReading(path: string): () => string {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    return () => {
-      node.rejectPendingByteWrite?.();
-      this.syncRawBytes(node);
-      return node.content;
-    };
+    return () => this.textOf(node);
   }
 
   openForReadingBytes(path: string): (position: number, count: number, delimiter?: number) => Uint8Array {
@@ -707,15 +728,14 @@ export class VirtualFileSystem {
 
   readBytesAt(node: FileNode, position: number, count: number, delimiter?: number): Uint8Array {
     node.rejectPendingByteWrite?.();
-    const bytes = this.ensureByteBuffer(node);
-    const start = Math.min(position, node.rawByteLength);
-    let end = Math.min(start + count, node.rawByteLength);
+    const start = Math.min(position, node.byteLength);
+    let end = Math.min(start + count, node.byteLength);
     if (delimiter !== undefined) {
-      const index = bytes.subarray(start, end).indexOf(delimiter);
+      const index = node.bytes.subarray(start, end).indexOf(delimiter);
       if (index !== -1) end = start + index + 1;
     }
     this.budget.spend(Math.ceil((end - start + 1) / 64));
-    return bytes.slice(start, end);
+    return node.bytes.slice(start, end);
   }
 
   /** @param beforeOpen Runs once the file exists and is truncated; when it throws, the file is restored as it was. */
@@ -729,10 +749,12 @@ export class VirtualFileSystem {
     const saved = { ...node };
     parent.children.set(name, node);
     if (mode.truncate) {
-      this.storedLength -= node.storedLength;
-      this.dirtyByteFiles.delete(node);
-      node.content = '';
-      resetByteBuffer(node);
+      this.storedLength -= node.byteLength;
+      this.dirtyUtf8Files.delete(node);
+      node.bytes = EMPTY_BYTES;
+      node.byteLength = 0;
+      node.cachedText = '';
+      node.rejectInvalidUtf8 = undefined;
     }
     try {
       beforeOpen?.();
@@ -744,11 +766,11 @@ export class VirtualFileSystem {
     return new FileHandle(this, node, mode.append, true, read);
   }
 
-  private restoreFileAfterOpen(node: FileNode, saved: Omit<FileNode, 'storedLength'>, truncated: boolean): void {
+  private restoreFileAfterOpen(node: FileNode, saved: FileNode, truncated: boolean): void {
     Object.assign(node, saved);
     if (!truncated) return;
-    this.storedLength += node.storedLength;
-    if (node.rejectInvalidRawBytes) this.dirtyByteFiles.add(node);
+    this.storedLength += node.byteLength;
+    if (node.rejectInvalidUtf8) this.dirtyUtf8Files.add(node);
   }
 
   /**
@@ -790,27 +812,40 @@ export class VirtualFileSystem {
 
   writeAt(node: FileNode, position: number, text: string): void {
     node.rejectPendingByteWrite?.();
-    this.syncRawBytes(node);
-    this.budget.spend(Math.ceil((text.length + Math.max(position - node.content.length, 0) + 1) / 64));
-    resetByteBuffer(node);
+    const current = this.decodeNodeText(node);
+    if (position === current.length) {
+      if (text === '') return;
+      const encoded = UTF8_ENCODER.encode(text);
+      this.writeBytesAt(node, node.byteLength, encoded);
+      node.cachedText = `${current}${text.isWellFormed() ? text : text.toWellFormed()}`;
+      return;
+    }
+    this.budget.spend(Math.ceil((text.length + Math.max(position - current.length, 0) + 1) / 64));
     // Writing past the end, as a handle may after another truncates the file, leaves a gap of NUL characters.
-    const content = node.content.padEnd(text === '' ? 0 : position, '\0');
-    const updated = `${content.slice(0, position)}${text}${content.slice(position + text.length)}`;
-    const gap = Math.max(position - node.content.length, 0);
-    this.storedLength += node.isLinked ? updated.length - node.content.length : text.length + gap;
-    if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    node.content = updated;
+    const padded = current.padEnd(text === '' ? 0 : position, '\0');
+    const updated = `${padded.slice(0, position)}${text}${padded.slice(position + text.length)}`;
+    const encoded = UTF8_ENCODER.encode(updated);
+    const written = UTF8_ENCODER.encode(text).length + Math.max(position - current.length, 0);
+    const nextStoredLength = this.storedLength + (node.isLinked ? encoded.length - node.byteLength : written);
+    if (nextStoredLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    this.storedLength = nextStoredLength;
+    node.bytes = encoded;
+    node.byteLength = encoded.length;
+    node.cachedText = updated.isWellFormed() ? updated : updated.toWellFormed();
   }
 
   replace(node: FileNode, text: string): void {
     node.rejectPendingByteWrite?.();
     this.budget.spend(Math.ceil((text.length + 1) / 64));
-    const length = this.storedLength + (node.isLinked ? text.length - node.storedLength : text.length);
-    if (length > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    resetByteBuffer(node);
-    this.dirtyByteFiles.delete(node);
-    this.storedLength = length;
-    node.content = text;
+    const encoded = UTF8_ENCODER.encode(text);
+    const nextStoredLength = this.storedLength + (node.isLinked ? encoded.length - node.byteLength : encoded.length);
+    if (nextStoredLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    this.dirtyUtf8Files.delete(node);
+    node.rejectInvalidUtf8 = undefined;
+    this.storedLength = nextStoredLength;
+    node.bytes = encoded;
+    node.byteLength = encoded.length;
+    node.cachedText = text.isWellFormed() ? text : text.toWellFormed();
   }
 
   setPendingByteWrite(node: FileNode, rejectPending: (() => never) | undefined): void {
@@ -821,112 +856,83 @@ export class VirtualFileSystem {
 
   requireCompleteByteWrites(): void {
     this.pendingByteWrites.values().next().value?.rejectPendingByteWrite?.();
-    for (const node of this.dirtyByteFiles) this.syncRawBytes(node);
+    for (const node of this.dirtyUtf8Files) this.decodeNodeText(node);
   }
 
-  ensureByteLength(node: FileNode): number {
-    this.ensureByteBuffer(node);
-    return node.rawByteLength;
-  }
-
-  writeBytesAt(node: FileNode, position: number, bytes: Uint8Array, decoder: TextDecoder): void {
-    this.syncRawBytes(node);
-    const initial = this.ensureByteBuffer(node);
-    const oldLength = node.rawByteLength;
+  writeBytesAt(node: FileNode, position: number, bytes: Uint8Array, allowedPending?: () => never): void {
+    if (node.rejectPendingByteWrite && node.rejectPendingByteWrite !== allowedPending) node.rejectPendingByteWrite();
+    if (bytes.length === 0) return;
+    const oldLength = node.byteLength;
     const gap = Math.max(position - oldLength, 0);
     const newLength = Math.max(oldLength, position + bytes.length);
-    const chargeBytes = position < oldLength ? newLength : bytes.length + gap;
-    this.budget.spend(Math.ceil((chargeBytes + 1) / 64));
+    const written = bytes.length + gap;
+    const nextStoredLength = this.storedLength + (node.isLinked ? newLength - oldLength : written);
+    if (nextStoredLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    this.budget.spend(Math.ceil((written + 1) / 64));
+    node.bytes = writeFileBytes(node.bytes, oldLength, newLength, position, bytes);
+    node.byteLength = newLength;
+    node.cachedText = undefined;
+    this.storedLength = nextStoredLength;
+  }
+
+  writeCheckedUtf8At(node: FileNode, position: number, bytes: Uint8Array, allowedPending?: () => never): void {
+    if (node.rejectPendingByteWrite && node.rejectPendingByteWrite !== allowedPending) node.rejectPendingByteWrite();
+    if (bytes.length === 0) return;
+    const oldLength = node.byteLength;
+    const gap = Math.max(position - oldLength, 0);
+    const newLength = Math.max(oldLength, position + bytes.length);
+    const written = bytes.length + gap;
+    const nextStoredLength = this.storedLength + (node.isLinked ? newLength - oldLength : written);
+    if (nextStoredLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+    const overwrites = position < oldLength;
+    this.budget.spend(Math.ceil(((overwrites ? newLength : written) + 1) / 64));
+    const initial = node.bytes;
     const overwritten =
-      decoder.fatal && newLength <= initial.length && position < oldLength
+      overwrites && newLength <= initial.length
         ? initial.slice(position, Math.min(oldLength, position + bytes.length))
         : undefined;
     const buffer = writeFileBytes(initial, oldLength, newLength, position, bytes);
-    let updated: string;
-    try {
-      updated =
-        position < oldLength
-          ? decoder.decode(buffer.subarray(0, newLength))
-          : node.content + decoder.decode(buffer.subarray(node.syncedByteLength, newLength));
-    } catch (error) {
-      if (overwritten) buffer.set(overwritten, position);
-      throw error;
+    let decoded: string | undefined;
+    if (overwrites) {
+      try {
+        decoded = STRICT_UTF8_DECODER.decode(buffer.subarray(0, newLength));
+      } catch (error) {
+        if (overwritten) buffer.set(overwritten, position);
+        throw error;
+      }
     }
-    this.storedLength += node.isLinked ? updated.length - node.content.length : bytes.length + gap;
-    if (this.storedLength > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    node.rawBytes = buffer;
-    node.rawByteLength = newLength;
-    node.syncedByteLength = newLength;
-    node.content = updated;
+    node.bytes = buffer;
+    node.byteLength = newLength;
+    node.cachedText = decoded;
+    this.storedLength = nextStoredLength;
   }
 
   writeRawBytesAt(node: FileNode, position: number, bytes: Uint8Array, rejectInvalid: () => never): void {
-    node.rejectPendingByteWrite?.();
-    const initial = this.ensureByteBuffer(node);
-    const oldLength = node.rawByteLength;
-    const newLength = Math.max(oldLength, position + bytes.length);
-    const written = bytes.length + Math.max(0, position - oldLength);
-    // Each UTF-16 unit accounts for at most three UTF-8 bytes, even in the decoder's replacement mode; a deleted file
-    // is charged only for what is written to it.
-    if (node.isLinked && newLength > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
-    this.budget.spend(Math.ceil((written + 1) / 64));
-    const overwritten =
-      position < oldLength && newLength <= initial.length
-        ? initial.slice(position, Math.min(oldLength, position + bytes.length))
-        : undefined;
-    // The replacement-mode decoder reaches the same state from any start within three bytes, as a UTF-8 scalar spans at
-    // most four, so decoding three bytes on each side of the change yields the change in the file's text length.
-    const windowStart = Math.max(0, Math.min(position, oldLength) - 3);
-    const windowEnd = Math.min(newLength, position + bytes.length + 3);
-    const oldWindowLength = UTF8_DECODER.decode(initial.subarray(windowStart, Math.min(oldLength, windowEnd))).length;
-    const buffer = writeFileBytes(initial, oldLength, newLength, position, bytes);
-    const textLength =
-      node.storedLength - oldWindowLength + UTF8_DECODER.decode(buffer.subarray(windowStart, windowEnd)).length;
-    const storedLength = this.storedLength + (node.isLinked ? textLength - node.storedLength : written);
-    if (storedLength > LIMITS.maxStoredLength) {
-      if (overwritten) initial.set(overwritten, position);
-      throw new ExecutionLimitError('storage');
-    }
-    this.storedLength = storedLength;
-    if (node.isLinked) this.dirtyByteFiles.add(node);
-    node.rawBytes = buffer;
-    node.rawByteLength = newLength;
-    node.rawTextLength = textLength;
-    node.content = '';
-    node.rejectInvalidRawBytes = rejectInvalid;
+    this.writeBytesAt(node, position, bytes);
+    if (node.isLinked) this.dirtyUtf8Files.add(node);
+    node.rejectInvalidUtf8 = rejectInvalid;
   }
 
-  syncRawBytes(node: FileNode): void {
-    if (!node.rejectInvalidRawBytes) return;
-    this.budget.spend(Math.ceil((node.rawByteLength + 1) / 64));
-    let content: string;
-    try {
-      content = STRICT_UTF8_DECODER.decode(node.rawBytes!.subarray(0, node.rawByteLength));
-    } catch (error) {
-      if (error instanceof TypeError) node.rejectInvalidRawBytes();
-      throw error;
+  private decodeNodeText(node: FileNode): string {
+    if (node.rejectInvalidUtf8) {
+      this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
+      let content: string;
+      try {
+        content = STRICT_UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
+      } catch (error) {
+        if (error instanceof TypeError) node.rejectInvalidUtf8();
+        throw error;
+      }
+      this.dirtyUtf8Files.delete(node);
+      node.rejectInvalidUtf8 = undefined;
+      node.cachedText = content;
+      return content;
     }
-    this.dirtyByteFiles.delete(node);
-    node.rejectInvalidRawBytes = undefined;
-    node.rawTextLength = undefined;
-    node.content = content;
-    node.syncedByteLength = node.rawByteLength;
-  }
-
-  private ensureByteBuffer(node: FileNode): Uint8Array {
-    if (node.rawBytes) return node.rawBytes;
-    if (node.content.length === 0) {
-      node.rawBytes = new Uint8Array(64);
-      node.rawByteLength = 0;
-      node.syncedByteLength = 0;
-      return node.rawBytes;
+    if (node.cachedText === undefined) {
+      this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
+      node.cachedText = UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
     }
-    this.budget.spend(Math.ceil((node.content.length + 1) / 64));
-    const encoded = UTF8_ENCODER.encode(node.content);
-    node.rawBytes = encoded;
-    node.rawByteLength = encoded.length;
-    node.syncedByteLength = encoded.length;
-    return encoded;
+    return node.cachedText;
   }
 
   /**
@@ -1013,7 +1019,7 @@ export class VirtualFileSystem {
     if (existing) this.release(existing);
   }
 
-  /** The files by path relative to the working directory, in path order. */
+  /** The files by path relative to the working directory, in path order, decoded as UTF-8. */
   snapshot(): Record<string, string> {
     const files: [string, string][] = [];
     // An explicit stack, since a program may nest directories deeper than the host's call stack.
@@ -1022,8 +1028,7 @@ export class VirtualFileSystem {
       const [directory, prefix] = entry;
       for (const [name, node] of directory.children) {
         if (node.kind === 'file') {
-          this.syncRawBytes(node);
-          files.push([`${prefix}${name}`, node.content]);
+          files.push([`${prefix}${name}`, this.decodeNodeText(node)]);
         } else pending.push([node, `${prefix}${name}/`]);
       }
     }
@@ -1033,8 +1038,8 @@ export class VirtualFileSystem {
   private release(node: FileSystemNode): void {
     node.isLinked = false;
     if (node.kind === 'file') {
-      this.dirtyByteFiles.delete(node);
-      this.storedLength -= node.storedLength;
+      this.dirtyUtf8Files.delete(node);
+      this.storedLength -= node.byteLength;
     }
   }
 
@@ -1138,14 +1143,6 @@ function segmentsOf(path: string): string[] {
     else segments.push(segment);
   }
   return segments;
-}
-
-function resetByteBuffer(node: FileNode): void {
-  node.rawBytes = undefined;
-  node.rawByteLength = 0;
-  node.syncedByteLength = 0;
-  node.rejectInvalidRawBytes = undefined;
-  node.rawTextLength = undefined;
 }
 
 function writeFileBytes(

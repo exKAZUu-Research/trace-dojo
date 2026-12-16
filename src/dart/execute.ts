@@ -67,13 +67,12 @@ export function runProgram(
 }
 
 /**
- * The run's text output and files cannot hold a UTF-8 character whose write never finished.
+ * The run's text output cannot hold a UTF-8 character whose write never finished.
  */
 function unfinishedWrite(runtime: Runtime): string | undefined {
   try {
     requireFinishedCharacter(runtime, false);
     requireFinishedCharacter(runtime, true);
-    runtime.io.files.requireCompleteByteWrites();
     return undefined;
   } catch (error) {
     return describeUncaught(runtime, error);

@@ -391,11 +391,10 @@ class FileStore implements ByteStore {
 
 /**
  * Stops the run before a file's bytes grow to `end` beyond what the run may store, before they are built. The file
- * system counts stored text in UTF-16 units, at least a third of its UTF-8 bytes, and checks the exact amount and
- * charges the write itself once the text is written.
+ * system checks the exact byte total across all files once the change is written.
  */
 function ensureFileFits(end: number): void {
-  if (end > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+  if (end > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
 }
 
 /** Bytes with `data` written at `offset`, past a gap of NUL bytes when the offset lies past their end. */
@@ -419,7 +418,7 @@ function decodeStrict(bytes: string): string | undefined {
   }
 }
 
-/** The text a file holds for bytes a program writes, which must be UTF-8 since files hold text. */
+/** The text a PHP file stream writes, rejecting bytes that are not valid UTF-8. */
 export function fileText(bytes: string): string {
   const text = decodeStrict(bytes);
   if (text === undefined) throw new UnsupportedFeatureError('UTF-8 として正しくない内容のファイル');
