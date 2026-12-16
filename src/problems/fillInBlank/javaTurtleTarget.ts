@@ -34,9 +34,8 @@ export interface ResolveTurtleTargetsOptions {
 
 type TargetContext = ResolveTurtleTargetsOptions;
 
-const identifierChar = /[\p{L}\p{N}\p{M}_$]/u;
-const identifierStartChar = /^[\p{L}_$]/u;
-const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
+const identifierChar = /[\p{L}\p{N}\p{M}\p{Pc}\p{Sc}]/u;
+const identifier = /[\p{L}\p{N}\p{M}\p{Pc}\p{Sc}]*/u;
 const placeholder = /【[1-9]\d*】/g;
 const leadingPlaceholder = /^【[1-9]\d*】/;
 const parenthesizedStatementOp = /^(?:\+\+|--|=(?!=)|[+\-*/%&|^]=|<<=|>>=|>>>=|\[)/;
@@ -163,26 +162,30 @@ function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange
 }
 
 function matchesTargetPrefix(targetContext: TargetContext, from: number, pos: number): boolean {
-  const { maskedDoc, tree, constructorCall, isTurtleVariable } = targetContext;
+  const { source, maskedDoc, tree, constructorCall, isTurtleVariable } = targetContext;
   if (constructorCall) return isAfterNewKeyword(maskedDoc, tree, from);
-  const receiver = memberReceiverAt(maskedDoc, from);
+  const receiver = memberReceiverAt(source, maskedDoc, tree, from);
   if (!receiver) return false;
   const node = tree?.resolveInner(from, -1);
   return Boolean(node && isTurtleVariable(node, from, pos, receiver));
 }
 
-function memberReceiverAt(maskedDoc: string, pos: number): string | undefined {
+function memberReceiverAt(source: string, maskedDoc: string, tree: SyntaxTree | null, pos: number): string | undefined {
   const dotEnd = skipWhitespaceBackward(maskedDoc, pos);
   if (dotEnd === 0 || maskedDoc[dotEnd - 1] !== '.') return undefined;
-  const nameEnd = skipWhitespaceBackward(maskedDoc, dotEnd - 1);
-  let nameStart = nameEnd;
-  while (nameStart > 0 && identifierChar.test(maskedDoc[nameStart - 1])) nameStart -= 1;
-  if (nameStart === nameEnd) return undefined;
-  const name = maskedDoc.slice(nameStart, nameEnd);
-  if (!identifierStartChar.test(name)) return undefined;
-  const beforeName = skipWhitespaceBackward(maskedDoc, nameStart);
+  const receiverEnd = skipWhitespaceBackward(maskedDoc, dotEnd - 1);
+  if (receiverEnd === 0) return undefined;
+  const receiverNode = tree?.resolveInner(receiverEnd, -1);
+  if (
+    !receiverNode ||
+    (receiverNode.name !== 'Identifier' && receiverNode.name !== 'TypeName') ||
+    receiverNode.to !== receiverEnd
+  ) {
+    return undefined;
+  }
+  const beforeName = skipWhitespaceBackward(maskedDoc, receiverNode.from);
   if (beforeName > 0 && maskedDoc[beforeName - 1] === '.') return undefined;
-  return name;
+  return source.slice(receiverNode.from, receiverNode.to);
 }
 
 function skipWhitespaceBackward(text: string, pos: number): number {
@@ -195,22 +198,22 @@ function analyzeCallBoundary(
   targetContext: TargetContext,
   span: TargetSpan
 ): { suffix: string; callEnd: number } | undefined {
-  const { source, maskedDoc, constructorCall, candidateLabels } = targetContext;
+  const { source, maskedDoc, constructorCall } = targetContext;
   const afterName = skipTrivia(source, span.to);
   if (!afterName) return undefined;
   const { index: nextPos, hasNewline } = afterName;
   const nextChar = source[nextPos];
 
   if (nextChar === '(') {
-    return analyzeParenthesizedFollower(source, maskedDoc, span.to, nextPos, hasNewline, constructorCall);
+    return analyzeParenthesizedFollower(targetContext, span.to, nextPos, hasNewline);
   }
   if (nextChar === '[') {
     if (!constructorCall) return undefined;
     return { suffix: '', callEnd: matchArrayDimensionsEnd(source, maskedDoc, nextPos, span.to) };
   }
-  if (nextChar && /[\p{L}\p{N}_$【]/u.test(nextChar)) {
+  if (nextChar && /[\p{L}\p{N}\p{Pc}\p{Sc}【]/u.test(nextChar)) {
     if (!hasNewline) return undefined;
-    if (span.name.length === 0 && looksLikeWrappedCallName(source, nextPos, constructorCall, candidateLabels)) {
+    if (span.name.length === 0 && looksLikeWrappedCallName(targetContext, span.from, nextPos)) {
       return undefined;
     }
     return { suffix: '()', callEnd: span.to };
@@ -220,13 +223,12 @@ function analyzeCallBoundary(
 }
 
 function analyzeParenthesizedFollower(
-  source: string,
-  maskedDoc: string,
+  targetContext: TargetContext,
   nameEnd: number,
   openIndex: number,
-  hasNewline: boolean,
-  constructorCall: boolean
+  hasNewline: boolean
 ): { suffix: string; callEnd: number } | undefined {
+  const { source, maskedDoc, tree, constructorCall } = targetContext;
   const balanced = matchBalanced(maskedDoc, openIndex, '(');
   if (!hasNewline) {
     return { suffix: '', callEnd: balanced ? balanced.closeIndex + 1 : nameEnd };
@@ -235,7 +237,10 @@ function analyzeParenthesizedFollower(
 
   const inside = skipTrivia(source, openIndex + 1);
   if (!inside) return undefined;
-  if (inside.index === balanced.closeIndex || balanced.hasTopLevelComma) {
+  if (
+    inside.index === balanced.closeIndex ||
+    hasTopLevelArgumentComma(tree, openIndex, balanced.closeIndex, balanced.hasTopLevelComma)
+  ) {
     return { suffix: '', callEnd: balanced.closeIndex + 1 };
   }
 
@@ -249,6 +254,22 @@ function analyzeParenthesizedFollower(
     return constructorCall ? undefined : { suffix: '()', callEnd: nameEnd };
   }
   return { suffix: '', callEnd: balanced.closeIndex + 1 };
+}
+
+function hasTopLevelArgumentComma(
+  tree: SyntaxTree | null,
+  openIndex: number,
+  closeIndex: number,
+  fallback: boolean
+): boolean {
+  const parenNode = tree?.resolveInner(openIndex, 1);
+  for (let current = parenNode?.parent; current; current = current.parent) {
+    if (current.from === openIndex && current.to === closeIndex + 1 && current.name === 'ArgumentList') {
+      return Boolean(current.getChild(','));
+    }
+    if (current.from < openIndex) break;
+  }
+  return fallback;
 }
 
 function matchArrayDimensionsEnd(source: string, maskedDoc: string, start: number, fallbackEnd: number): number {
@@ -265,20 +286,34 @@ function matchArrayDimensionsEnd(source: string, maskedDoc: string, start: numbe
   return end;
 }
 
-function looksLikeWrappedCallName(
-  source: string,
-  nameStart: number,
-  constructorCall: boolean,
-  candidateLabels: readonly string[]
-): boolean {
+function looksLikeWrappedCallName(targetContext: TargetContext, targetFrom: number, nameStart: number): boolean {
+  const { source, tree, constructorCall, candidateLabels } = targetContext;
   const rest = source.slice(nameStart, nameStart + 250);
   const name = leadingPlaceholder.exec(rest)?.[0] ?? identifier.exec(rest)![0];
   if (!name) return false;
-  if (!leadingPlaceholder.test(name) && !candidateLabels.some((label) => label.startsWith(name))) return false;
+  if (constructorCall) {
+    if (hasWrappedCreationType(tree, targetFrom, nameStart)) return true;
+    if (!leadingPlaceholder.test(name)) return false;
+  } else if (!leadingPlaceholder.test(name)) {
+    const nextNode = tree?.resolveInner(nameStart, 1);
+    if (nextNode?.name !== 'Identifier') return false;
+    if (!candidateLabels.some((label) => label.startsWith(name))) return false;
+  }
   const after = skipTrivia(source, nameStart + name.length);
   if (!after) return true;
   const follower = source[after.index];
   return follower === '(' || (constructorCall && follower === '[');
+}
+
+function hasWrappedCreationType(tree: SyntaxTree | null, targetFrom: number, nameStart: number): boolean {
+  const nextNode = tree?.resolveInner(nameStart, 1);
+  for (let current: SyntaxNode | null | undefined = nextNode; current; current = current.parent) {
+    if (current.from >= targetFrom) continue;
+    if (current.name === 'ObjectCreationExpression') return Boolean(current.getChild('ArgumentList'));
+    if (current.name === 'ArrayCreationExpression') return Boolean(current.getChild('Dimension'));
+    break;
+  }
+  return false;
 }
 
 function skipTrivia(source: string, start: number): { index: number; hasNewline: boolean } | undefined {

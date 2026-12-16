@@ -11,6 +11,7 @@ import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorSelection, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
+import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
 import { isJavaComposing } from './javaEditorDiagnostics';
 import { analyzeJavaNonCode, type JavaNonCodeSpan } from './javaSource';
 import {
@@ -50,7 +51,7 @@ interface ScopeCache {
 const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
 
-const identifier = /[\p{L}\p{N}\p{M}_$]*/u;
+const identifier = /[\p{L}\p{N}\p{M}\p{Pc}\p{Sc}]*/u;
 const methods: Completion[] = [
   ['前に進む', 'void', '向いている方向に1マス進む'],
   ['後に戻る', 'void', '向きを変えずに後ろに1マス戻る'],
@@ -65,7 +66,7 @@ const methods: Completion[] = [
   info,
   apply: insertTurtleCall,
 }));
-const methodLabels = methods.map(({ label }) => label);
+const wrappedMemberNames = Object.values(TURTLE_METHOD_NAMES).flat();
 const keywords: Completion[] = [
   'class',
   'public',
@@ -169,7 +170,7 @@ function memberCompletion(doc: CompletionDocument, mainSpan: TargetSpan): Comple
   const targets = resolveTurtleTargets({
     ...doc,
     constructorCall: false,
-    candidateLabels: methodLabels,
+    candidateLabels: wrappedMemberNames,
     isTurtleVariable: createTurtleVariableChecker(doc.state, createScopeCache()),
   });
   return targets ? { from: mainSpan.from, to: mainSpan.filterTo, options: methods } : null;
@@ -183,7 +184,7 @@ function insertTurtleCall(view: EditorView, completion: Completion): void {
   const targets = resolveTurtleTargets({
     ...doc,
     constructorCall,
-    candidateLabels: constructorCall ? [turtleClass.label] : methodLabels,
+    candidateLabels: constructorCall ? [turtleClass.label] : wrappedMemberNames,
     isTurtleVariable: createTurtleVariableChecker(state, createScopeCache()),
   });
   if (!targets) {

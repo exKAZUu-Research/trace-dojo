@@ -788,6 +788,22 @@ test.each([
     option: /前に進む/,
     expected: '亀.前に進む() /* note */\n((Turtle) 亀).右を向く();',
   },
+  {
+    input: '亀.前|\n(new java.util.TreeMap<String, Turtle>(turtles)).firstEntry().getValue().右を向く();',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n(new java.util.TreeMap<String, Turtle>(turtles)).firstEntry().getValue().右を向く();',
+  },
+  {
+    input: '亀.前|\n(this.<String, Turtle>ordered(turtles)).firstEntry().getValue().右を向く();',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n(this.<String, Turtle>ordered(turtles)).firstEntry().getValue().右を向く();',
+  },
+  { input: 'new Tu|\n(2, 3).右を向く();', option: /^Turtle亀を作る$/, expected: 'new Turtle\n(2, 3).右を向く();' },
+  {
+    input: 'new |\n  for (int i = 0; i < 4; i++) {}',
+    option: /^Turtle亀を作る$/,
+    expected: 'new Turtle()\n  for (int i = 0; i < 4; i++) {}',
+  },
 ])(
   'Turtle call completion supports selections, multiple cursors, comments and multiline edits for $input',
   async ({ input, option, expected }) => {
@@ -811,6 +827,12 @@ test.each([
 test.each([
   { input: '亀.| 前に進む();', option: /前に進む/ },
   { input: '亀.|\n  前に進む();', option: /前に進む/ },
+  { input: '亀.|\n  forward();', option: /前に進む/ },
+  { input: '亀.|\n  remove();', option: /前に進む/ },
+  { input: 'String value = new |\n  String("x");', option: /^Turtle亀を作る$/ },
+  { input: 'int[] values = new |\n  int[3];', option: /^Turtle亀を作る$/ },
+  { input: 'Robot 案内＿亀 = null; 亀.«前»(); 案内＿亀.\n  «前»();', option: /前に進む/ },
+  { input: 'Robot €亀 = null; 亀.«前»(); €亀.\n  «前»();', option: /前に進む/ },
   { input: '亀.«前(); 亀.右を向く();»', option: /前に進む/ },
   { input: 'if (亀.«前()) {}»', option: /前に進む/ },
   { input: '亀.«前\n(亀).右を向く();»', option: /前に進む/ },
