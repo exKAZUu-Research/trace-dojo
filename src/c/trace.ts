@@ -2,7 +2,7 @@ import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../problems/trace';
 import type { Scalar } from './arith';
 import type { CompiledProgram } from './compiler';
 import { CRuntimeError } from './errors';
@@ -234,12 +234,12 @@ class Snapshotter {
 
   private arrayNode(type: Extract<CType, { kind: 'array' }>, address: number, seen: Set<number>): DisplayNode {
     const size = sizeIn(type.of, this.vla);
-    const entries: Record<string, DisplayNode> = {};
+    const entries: DisplayEntry[] = [];
     const length =
       type.length === undefined && type.vla === undefined ? this.flexibleLength(address, size) : this.lengthOf(type);
     if (isCharType(type.of)) return { kind: 'value', value: this.stringAt(address, length * size) ?? '' };
     for (let index = 0; index < length; index++) {
-      entries[index] = this.nodeOf(type.of, { address: address + index * size }, seen) ?? NULL_NODE;
+      entries.push([String(index), this.nodeOf(type.of, { address: address + index * size }, seen) ?? NULL_NODE]);
     }
     return { kind: 'array', entries };
   }
@@ -253,12 +253,12 @@ class Snapshotter {
   private recordNode(type: Extract<CType, { kind: 'record' }>, address: number, seen: Set<number>): DisplayNode {
     const alreadySeen = seen.has(address);
     seen.add(address);
-    const entries: Record<string, DisplayNode> = {};
+    const entries: DisplayEntry[] = [];
     for (const field of type.info.fields ?? []) {
       if (field.isAnonymous) {
         // An unnamed member's members show as the struct's own, as the program names them.
         const inner = this.nodeOf(field.type, { address: address + field.offset }, seen);
-        if (inner?.kind === 'object') Object.assign(entries, inner.entries);
+        if (inner?.kind === 'object') entries.push(...inner.entries);
         continue;
       }
       if (field.name === undefined) continue;
@@ -266,7 +266,7 @@ class Snapshotter {
         field.bitWidth === undefined
           ? this.nodeOf(field.type, { address: address + field.offset }, seen)
           : this.bitFieldNode(type, field.name, address);
-      entries[field.name] = node ?? NULL_NODE;
+      entries.push([field.name, node ?? NULL_NODE]);
     }
     if (!alreadySeen) seen.delete(address);
     return { kind: 'object', entries };
@@ -306,7 +306,10 @@ class Snapshotter {
       if (!block.turtle.isAlive) return undefined;
       return {
         kind: 'object',
-        entries: { x: { kind: 'value', value: block.turtle.x }, y: { kind: 'value', value: block.turtle.y } },
+        entries: [
+          ['x', { kind: 'value', value: block.turtle.x }],
+          ['y', { kind: 'value', value: block.turtle.y }],
+        ],
       };
     }
     // A function pointer shows the name of the function, as the program wrote it where it stored the pointer.
@@ -316,10 +319,10 @@ class Snapshotter {
     if (isCharType(type)) return { kind: 'value', value: this.stringAt(address) ?? '' };
     const size = sizeIn(type, this.vla);
     if (size > 0 && blockIsArray(block, type) && type.kind !== 'record') {
-      const entries: Record<string, DisplayNode> = {};
+      const entries: DisplayEntry[] = [];
       let index = 0;
       for (let at = address; at + size <= block.end; at += size)
-        entries[index++] = this.nodeOf(type, { address: at }, seen) ?? NULL_NODE;
+        entries.push([String(index++), this.nodeOf(type, { address: at }, seen) ?? NULL_NODE]);
       return { kind: 'array', entries };
     }
     return this.nodeOf(type, { address }, seen);

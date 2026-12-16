@@ -643,7 +643,7 @@ test('cyclic reference arrays remain inspectable and do not interrupt execution'
   expect(trace.traceItems.at(-1)?.referenceVars.first).toEqual({
     kind: 'array',
     // oxlint-disable-next-line unicorn/no-null -- The trace format represents absent references with null.
-    entries: { 0: { kind: 'array', entries: { 0: { kind: 'value', value: null } } } },
+    entries: [['0', { kind: 'array', entries: [['0', { kind: 'value', value: null }]] }]],
   });
 });
 
@@ -847,6 +847,6 @@ test('shows a custom-ordered descending view in its iteration order', () => {
   expect(trace.stdout).toBe('[1, 2, 3, 4]\n');
   expect(trace.traceItems.at(-1)?.referenceVars.descending).toEqual({
     kind: 'array',
-    entries: Object.fromEntries([1, 2, 3, 4].map((value, index) => [index, { kind: 'value', value }])),
+    entries: [1, 2, 3, 4].map((value, index) => [String(index), { kind: 'value', value }]),
   });
 });
