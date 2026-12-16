@@ -18,7 +18,7 @@ import {
 } from '@/infrastructures/useClient/chakra';
 import { executeSqlInBrowser } from '@/problems/sql/executeSqlInBrowser';
 import { outcomesMatch, type SqlOutcome } from '@/problems/sql/outcome';
-import { gradeAnswer, runAnswer, type SqlAttempt, type SqlGrade } from '@/problems/sql/run';
+import { gradeAnswer, runAnswer, type SqlAttempt, type SqlDataset, type SqlGrade } from '@/problems/sql/run';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
@@ -67,32 +67,19 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) =>
     feedback?.attempt.kind === 'error' && feedback.attempt.error.part === 'query' ? feedback.attempt.error : undefined;
 
   return (
-    <VStack align="stretch" spacing={8}>
-      <SimpleGrid columns={{ base: 1, lg: 2 }} gap={6}>
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            最初の表
-          </Heading>
-          <SqlOutcomeView outcome={{ kind: 'tables', tables: shown.initialTables }} />
-        </VStack>
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            {shown.target.kind === 'result' ? '目標の表（SQL が返す表）' : '目標の表（SQL を実行した後の表）'}
-          </Heading>
-          <SqlOutcomeView outcome={shown.target} />
-          <Text color="gray.600" fontSize="sm">
-            {orderNote(shown.target)}
-          </Text>
-        </VStack>
-      </SimpleGrid>
-
-      <SqlStepMode
-        datasets={loaded}
-        problem={problem}
-        renderSteps={(plan) => (
+    <SqlStepMode
+      datasets={loaded}
+      problem={problem}
+      renderSteps={(plan) => (
+        <VStack align="stretch" spacing={8}>
+          <InitialAndTargetTables dataset={shown} />
           <SqlStepWriting initialTables={shown.initialTables} plan={plan} problem={problem} onSolved={onSolved} />
-        )}
-      >
+        </VStack>
+      )}
+    >
+      <VStack align="stretch" spacing={8}>
+        <InitialAndTargetTables dataset={shown} />
+
         <VStack align="stretch" spacing={3}>
           <Heading as="h2" size="md">
             SQL
@@ -128,10 +115,30 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) =>
             <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
           </VStack>
         )}
-      </SqlStepMode>
-    </VStack>
+      </VStack>
+    </SqlStepMode>
   );
 };
+
+const InitialAndTargetTables: React.FC<{ dataset: SqlDataset }> = ({ dataset }) => (
+  <SimpleGrid columns={{ base: 1, lg: 2 }} gap={6}>
+    <VStack align="stretch" spacing={3}>
+      <Heading as="h2" size="md">
+        最初の表
+      </Heading>
+      <SqlOutcomeView outcome={{ kind: 'tables', tables: dataset.initialTables }} />
+    </VStack>
+    <VStack align="stretch" spacing={3}>
+      <Heading as="h2" size="md">
+        {dataset.target.kind === 'result' ? '目標の表（SQL が返す表）' : '目標の表（SQL を実行した後の表）'}
+      </Heading>
+      <SqlOutcomeView outcome={dataset.target} />
+      <Text color="gray.600" fontSize="sm">
+        {orderNote(dataset.target)}
+      </Text>
+    </VStack>
+  </SimpleGrid>
+);
 
 const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ feedback, target }) => {
   const { attempt, verdict } = feedback;
