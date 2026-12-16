@@ -391,10 +391,11 @@ class FileStore implements ByteStore {
 
 /**
  * Stops the run before a file's bytes grow to `end` beyond what the run may store, before they are built. The file
- * system checks the exact byte total across all files once the change is written.
+ * system counts stored content in decoded UTF-16 units, at least a third of its UTF-8 bytes, and checks the exact
+ * amount once the change is written.
  */
 function ensureFileFits(end: number): void {
-  if (end > LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
+  if (end > 3 * LIMITS.maxStoredLength) throw new ExecutionLimitError('storage');
 }
 
 /** Bytes with `data` written at `offset`, past a gap of NUL bytes when the offset lies past their end. */
