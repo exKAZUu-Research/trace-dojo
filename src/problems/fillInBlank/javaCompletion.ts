@@ -4,6 +4,7 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  insertCompletionText,
   pickedCompletion,
   snippetCompletion,
 } from '@codemirror/autocomplete';
@@ -151,21 +152,17 @@ function wrapAfterNewOption(option: Completion): Completion {
     ...option,
     apply: (view, completion) => {
       const { state } = view;
-      const mainSpan = locateTargetSpan(state, state.selection.main);
+      const main = state.selection.main;
+      const span = locateTargetSpan(state, main);
+      const to = span.name.startsWith('【') ? span.to : Math.min(Math.max(main.to, span.from), span.to);
       if (typeof orig === 'function') {
-        orig(view, completion, mainSpan.from, mainSpan.to);
+        orig(view, completion, span.from, to);
         return;
       }
-      const text = orig ?? completion.label;
-      const spec = state.changeByRange((range) => {
-        const span = locateTargetSpan(state, range);
-        if (range !== state.selection.main && span.prefix !== mainSpan.prefix) return { range };
-        return {
-          changes: { from: span.from, to: span.to, insert: text },
-          range: EditorSelection.cursor(span.from + text.length),
-        };
+      view.dispatch({
+        ...insertCompletionText(state, orig ?? completion.label, span.from, to),
+        annotations: pickedCompletion.of(completion),
       });
-      dispatchCompletion(view, completion, spec);
     },
   };
 }

@@ -748,6 +748,16 @@ test.each([
   { input: 'new «Foo»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
   { input: 'int[] a = new« Foo»[3];', option: /^intJavaキーワード$/, expected: 'int[] a = new int[3];' },
   { input: 'int[] a = new\n«  Foo»[3];', option: /^intJavaキーワード$/, expected: 'int[] a = new\n  int[3];' },
+  {
+    input: 'int[] a = new «Foo»[3];\nint «Foo»Count = 0;',
+    option: /^intJavaキーワード$/,
+    expected: 'int[] a = new int[3];\nint intCount = 0;',
+  },
+  {
+    input: 'int[] a = new «Foo»[3];\nString s = "«Foo»Count";',
+    option: /^intJavaキーワード$/,
+    expected: 'int[] a = new int[3];\nString s = "intCount";',
+  },
   { input: 'new «Tu(2, 3)»;', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
   { input: 'Turtle[] ts = new «Tu[3]»;', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
   { input: '亀.前«に進む»();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
