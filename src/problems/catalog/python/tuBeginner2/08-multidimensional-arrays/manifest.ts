@@ -19,6 +19,7 @@ const challenges = [
 
 export const multidimensionalArrays = defineLecture({
   id: 'multidimensionalArrays',
+  title: '多次元リスト',
   problems,
   main: [
     publishedRegular('pythonNestedList1'),

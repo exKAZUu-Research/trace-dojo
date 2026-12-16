@@ -19,6 +19,7 @@ const challenges = [
 
 export const selection = defineLecture({
   id: 'selection',
+  title: '多分岐',
   problems,
   main: [
     publishedRegular('pythonElif1'),

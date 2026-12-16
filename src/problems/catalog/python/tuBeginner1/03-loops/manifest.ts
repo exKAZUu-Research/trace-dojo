@@ -19,6 +19,7 @@ const challenges = [
 
 export const loops = defineLecture({
   id: 'loops',
+  title: '繰り返し',
   problems,
   main: [
     publishedRegular('pythonWhile1'),

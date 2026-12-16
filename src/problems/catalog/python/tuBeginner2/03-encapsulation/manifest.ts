@@ -19,6 +19,7 @@ const challenges = [
 
 export const encapsulation = defineLecture({
   id: 'encapsulation',
+  title: 'カプセル化',
   problems,
   main: [
     publishedRegular('pythonEncapsulation'),

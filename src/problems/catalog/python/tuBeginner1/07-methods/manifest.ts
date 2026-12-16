@@ -19,6 +19,7 @@ const challenges = [
 
 export const methods = defineLecture({
   id: 'methods',
+  title: '関数',
   problems,
   main: [
     publishedRegular('pythonFunction1'),

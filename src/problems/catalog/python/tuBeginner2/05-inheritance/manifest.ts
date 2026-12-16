@@ -19,6 +19,7 @@ const challenges = [
 
 export const inheritance = defineLecture({
   id: 'inheritance',
+  title: '継承',
   problems,
   main: [
     publishedRegular('pythonInheritance1'),

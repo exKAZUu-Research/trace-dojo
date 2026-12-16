@@ -19,6 +19,7 @@ const challenges = [
 
 export const movement = defineLecture({
   id: 'movement',
+  title: '逐次実行',
   problems,
   main: [
     publishedRegular('pythonStraight'),

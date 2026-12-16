@@ -19,6 +19,7 @@ const challenges = [
 
 export const classes = defineLecture({
   id: 'classes',
+  title: 'クラスとインスタンス',
   problems,
   main: [
     publishedRegular('pythonMakeClass1'),

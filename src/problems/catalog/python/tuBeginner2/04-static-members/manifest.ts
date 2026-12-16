@@ -19,6 +19,7 @@ const challenges = [
 
 export const staticMembers = defineLecture({
   id: 'staticMembers',
+  title: 'クラス変数と静的メソッド',
   problems,
   main: [
     publishedRegular('pythonStaticMethod1'),

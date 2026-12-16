@@ -18,6 +18,7 @@ const challenges = [
 
 export const variables = defineLecture({
   id: 'variables',
+  title: '変数と演算',
   problems,
   main: [
     publishedRegular('pythonSquare1'),

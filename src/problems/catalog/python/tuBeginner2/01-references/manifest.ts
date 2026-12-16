@@ -19,6 +19,7 @@ const challenges = [
 
 export const references = defineLecture({
   id: 'references',
+  title: '参照',
   problems,
   main: [
     publishedRegular('pythonMultiObject1'),

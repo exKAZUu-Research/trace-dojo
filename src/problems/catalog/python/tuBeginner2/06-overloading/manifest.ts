@@ -19,6 +19,7 @@ const challenges = [
 
 export const overloading = defineLecture({
   id: 'overloading',
+  title: 'モジュールと引数の渡し方',
   problems,
   main: [
     publishedRegular('pythonModule1'),

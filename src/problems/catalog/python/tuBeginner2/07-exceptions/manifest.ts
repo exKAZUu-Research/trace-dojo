@@ -19,6 +19,7 @@ const challenges = [
 
 export const exceptions = defineLecture({
   id: 'exceptions',
+  title: '例外',
   problems,
   main: [
     publishedRegular('pythonException1'),

@@ -19,6 +19,7 @@ const challenges = [
 
 export const jumps = defineLecture({
   id: 'jumps',
+  title: '繰り返しの制御',
   problems,
   main: [
     publishedRegular('pythonBreak1'),
