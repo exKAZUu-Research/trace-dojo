@@ -19,7 +19,7 @@ const challenges = [
 
 export const arrays = defineLecture({
   id: 'arrays',
-  title: '配列・リスト',
+  title: 'リストと文字列',
   problems,
   main: [
     publishedRegular('pythonList1'),

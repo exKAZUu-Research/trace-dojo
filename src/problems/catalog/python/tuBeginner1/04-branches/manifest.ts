@@ -19,7 +19,7 @@ const challenges = [
 
 export const branches = defineLecture({
   id: 'branches',
-  title: '条件分岐',
+  title: '二重ループと条件分岐',
   problems,
   main: [
     publishedRegular('pythonDoubleLoop1'),
