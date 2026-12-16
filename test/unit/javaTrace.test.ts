@@ -5,6 +5,7 @@ import {
   TURTLE_GRAPHICS_BOARD_ROWS as GRID_ROWS,
 } from '../../src/constants';
 import { traceProgram } from '../../src/interpreter/program';
+import { gradeRegularAnswers, parseBoard } from '../../src/problems/regular/grade';
 import type { TraceItem, TurtleTrace } from '../../src/problems/trace';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
@@ -811,4 +812,90 @@ class Main {
     kind: 'array',
     entries: { 0: { kind: 'value', value: 2 } },
   });
+});
+
+test('long values beyond 2^53 stay exact bigints across trace variables, references, and grading', () => {
+  const program = `import java.util.*;
+class Box {
+  long value;
+  Box(long value) { this.value = value; }
+}
+class Main {
+  static long total = 1_000_000_007L * 1_000_000_007L;
+  public static void main(String[] args) {
+    long sq = 1_000_000_007L * 1_000_000_007L;
+    long big = 9007199254740992L;
+    big++;
+    long maxSafe = 9007199254740991L;
+    long minSafe = -9007199254740991L;
+    long minUnsafe = -9007199254740992L;
+    long maxLong = Long.MAX_VALUE;
+    long minLong = Long.MIN_VALUE;
+    Long boxed = big;
+    long[] arr = { big, maxSafe };
+    Box box = new Box(sq);
+    Map<Long, Long> map = new LinkedHashMap<>();
+    map.put(big, sq);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.finalVars).toEqual({
+    sq: 1_000_000_014_000_000_049n,
+    big: 9_007_199_254_740_993n,
+    maxSafe: 9_007_199_254_740_991,
+    minSafe: -9_007_199_254_740_991,
+    minUnsafe: -9_007_199_254_740_992n,
+    maxLong: 9_223_372_036_854_775_807n,
+    minLong: -9_223_372_036_854_775_808n,
+    boxed: 9_007_199_254_740_993n,
+    arr: [9_007_199_254_740_993n, 9_007_199_254_740_991],
+  });
+  const last = result.traceItems.at(-1) as TraceItem;
+  expect(result.traceItems.map(({ vars }) => vars.big)).toContain(9_007_199_254_740_992n);
+  expect(last.vars['Main.total']).toBe(1_000_000_014_000_000_049n);
+  expect(last.referenceVars).toEqual({
+    arr: {
+      kind: 'array',
+      entries: {
+        0: { kind: 'value', value: 9_007_199_254_740_993n },
+        1: { kind: 'value', value: 9_007_199_254_740_991 },
+      },
+    },
+    box: {
+      kind: 'object',
+      entries: { value: { kind: 'value', value: 1_000_000_014_000_000_049n } },
+    },
+    map: {
+      kind: 'object',
+      entries: { '9007199254740993': { kind: 'value', value: 1_000_000_014_000_000_049n } },
+    },
+  });
+
+  const answerBoard = parseBoard(result.finalBoard);
+  expect(
+    gradeRegularAnswers({
+      expectedBoard: result.finalBoard,
+      expectedTurtles: result.finalTurtles,
+      expectedVariables: result.finalVars,
+      answerBoard,
+      answerTurtles: result.finalTurtles,
+      answerVariables: {
+        sq: '1000000014000000049',
+        big: '9007199254740993',
+        minLong: 'ー9223372036854775808',
+      },
+      initialVariables: {},
+    })
+  ).toEqual({ status: 'correct', incorrectLocations: [], hintText: '' });
+  expect(
+    gradeRegularAnswers({
+      expectedBoard: result.finalBoard,
+      expectedTurtles: result.finalTurtles,
+      expectedVariables: result.finalVars,
+      answerBoard,
+      answerTurtles: result.finalTurtles,
+      answerVariables: { sq: '1000000014000000000', big: '9007199254740992' },
+      initialVariables: {},
+    })
+  ).toMatchObject({ status: 'incorrect', incorrectLocations: ['変数sq', '変数big'] });
 });
