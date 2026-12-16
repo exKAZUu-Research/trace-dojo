@@ -2523,21 +2523,21 @@ int main() {
 
 test.each([
   [
-    '100k list with tail iterator and 20k front push/pop pairs',
+    '50k list with tail iterator and 80k front push/pop pairs',
     `#include <iostream>
 #include <list>
 int main() {
   std::list<int> values;
-  for (int i = 0; i < 100000; ++i) values.push_back(i);
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
   auto tail = values.end();
   --tail;
-  for (int i = 0; i < 20000; ++i) {
+  for (int i = 0; i < 80000; ++i) {
     values.push_front(i);
     values.pop_front();
   }
   std::cout << *tail << ' ' << values.size();
 }`,
-    '99999 100000',
+    '49999 50000',
   ],
   [
     '50k list with short prefix traversal, tail iterator, and 20k front push/pop pairs',
