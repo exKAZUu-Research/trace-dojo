@@ -1,7 +1,4 @@
-import { isHostStackOverflow } from '../interpreter/limits';
 import { UnsupportedFeatureError } from './unsupported';
-
-export { isHostStackOverflow };
 
 /** The depth of a syntax tree this grader evaluates within any host's stack; deeper code may exhaust it. */
 export const SAFE_NESTING_DEPTH = 300;

@@ -1,5 +1,4 @@
 import { CompileError } from '../interpreter/diagnostics';
-import { isHostStackOverflow } from '../interpreter/limits';
 import type { Type } from './types';
 import { Box, endLifetime, Ptr, type Value } from './values';
 
@@ -91,8 +90,6 @@ export function unsupported(row: number, feature: string): never {
 export function unsupportedMessage(feature: string): string {
   return `${feature}は、この採点環境では使えません。`;
 }
-
-export { isHostStackOverflow };
 
 /** A C++ exception in flight: the exception object and the type `throw` gave it. */
 export class CppException extends Error {
