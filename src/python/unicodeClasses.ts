@@ -7,7 +7,7 @@ const CLASS_BITS = Object.fromEntries(CLASS_NAMES.map((name, index) => [name, 1 
   ClassName,
   number
 >;
-const ALNUM_BITS = CLASS_BITS.alpha | CLASS_BITS.decimal | CLASS_BITS.digit | CLASS_BITS.numeric;
+const ALNUM_BITS = CLASS_BITS.alpha | CLASS_BITS.numeric;
 /** The code points below this have their classes in a bit table, since most text consists of them. */
 const TABLED_CODES = 0x1_00;
 
@@ -36,12 +36,7 @@ export function isAlphaCode(code: number): boolean {
 export function isAlnumCode(code: number): boolean {
   const { runs, tabled } = tables();
   if (code >= 0 && code < TABLED_CODES) return (tabled[code] & ALNUM_BITS) !== 0;
-  return (
-    runIndex(runs.alpha, code) % 2 === 1 ||
-    runIndex(runs.numeric, code) % 2 === 1 ||
-    runIndex(runs.digit, code) % 2 === 1 ||
-    runIndex(runs.decimal, code) % 2 === 1
-  );
+  return runIndex(runs.alpha, code) % 2 === 1 || runIndex(runs.numeric, code) % 2 === 1;
 }
 
 /** Whether a code point is whitespace to `str.isspace()`, `split()`, `strip()`, and `re`'s `\s`. */
