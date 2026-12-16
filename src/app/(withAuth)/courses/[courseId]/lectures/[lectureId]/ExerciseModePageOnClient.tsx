@@ -610,7 +610,14 @@ function applyLoadOutcome(
     }
     callbacks.removeFormat(callbacks.format);
   }
-  callbacks.showSelection(unavailableFormatMessage(callbacks.format, callbacks.mode));
+  callbacks.showSelection(
+    unavailableFormatMessage(
+      callbacks.format,
+      callbacks.mode,
+      outcome.serverUnavailable,
+      callbacks.currentFormats.length
+    )
+  );
 }
 
 async function requestNextExercise({
@@ -732,9 +739,18 @@ function buildJavaSubmissionInput(
 const modePayload = (mode: ExerciseMode): { learningMode: 'practice' } | Record<string, never> =>
   mode === 'practice' ? { learningMode: 'practice' } : {};
 
-const unavailableFormatMessage = (format: ExerciseFormat, mode: ExerciseMode): string => {
+const unavailableFormatMessage = (
+  format: ExerciseFormat,
+  mode: ExerciseMode,
+  serverUnavailable: boolean,
+  visibleCount: number
+): string => {
   const label = format === 'regular' ? '通常問題' : format === 'bugFix' ? 'バグ修正' : '穴埋め問題';
-  return `${label}は現在${mode === 'practice' ? '練習' : '出題'}できません。別の形式を選んでください。`;
+  const verb = mode === 'practice' ? '練習' : '出題';
+  if (serverUnavailable) return `${label}は現在${verb}できません。別の形式を選んでください。`;
+  return visibleCount <= 1
+    ? `${label}は現在${verb}できません。もう一度お試しください。`
+    : `${label}は現在${verb}できません。もう一度お試しいただくか、別の形式を選んでください。`;
 };
 
 /** This page says it traces a regular exercise's template and generates a blank or bug repair exercise itself. */
