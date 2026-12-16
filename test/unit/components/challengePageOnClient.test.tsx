@@ -273,10 +273,19 @@ test('browser generation exhaustion stays inside the modal and the same format c
 });
 
 test('server unavailability reconciles the remaining challenge choices or returns to the lecture when none remain', async () => {
-  transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
+  transport.start
+    .mockResolvedValueOnce({ status: 'noProblems' })
+    .mockResolvedValueOnce({ status: 'noProblems' })
+    .mockResolvedValueOnce({ status: 'noProblems' })
+    .mockResolvedValueOnce({ status: 'noProblems' })
+    .mockResolvedValueOnce({ status: 'noProblems' });
   transport.availableFormats
     .mockResolvedValueOnce({ data: ['fillInBlank', 'bugFix'] })
+    .mockResolvedValueOnce({ data: [] })
+    .mockRejectedValueOnce(new Error('network reset'))
+    .mockResolvedValueOnce({ status: 'error', isError: true, data: ['regular', 'fillInBlank'] })
     .mockResolvedValueOnce({ data: [] });
+  const user = userEvent.setup();
   const first = renderPage('regular');
   const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
   expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
@@ -285,7 +294,7 @@ test('server unavailability reconciles the remaining challenge choices or return
   first.unmount();
 
   // Cached multi-format props still return to the lecture when the server reports no remaining formats.
-  render(
+  const empty = render(
     <ChakraProvider>
       <AuthContextProvider currentUserId="user-1">
         <ChallengePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="regular" />
@@ -296,6 +305,31 @@ test('server unavailability reconciles the remaining challenge choices or return
     expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
   );
   expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
+  empty.unmount();
+
+  // Failed availability refreshes (rejected or error-with-stale-data) hide cached choices and offer retry or lecture exit.
+  navigation.replace.mockReset();
+  render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <ChallengePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="regular" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('利用可能な形式を確認できませんでした');
+  expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '再試行' }));
+  // Error response carrying stale previous data is rejected rather than restoring cached choices.
+  await waitFor(() => expect(transport.availableFormats).toHaveBeenCalledTimes(4));
+  expect(screen.getByRole('alert')).toHaveTextContent('利用可能な形式を確認できませんでした');
+  expect(screen.queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '授業回に戻る' }));
+  expect(navigation.push).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d');
+  await user.click(screen.getByRole('button', { name: '再試行' }));
+  await waitFor(() =>
+    expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
+  );
 });
 
 test('an empty regular format can recover by choosing fill-in-blank', async () => {
