@@ -2392,6 +2392,12 @@ public class Main {
     m.subMap(2, 3).clear();
     System.out.println("after empty sub clear next=" + emptyClearIt.next());
     run("sub replaceAll CME", () -> sub2.replaceAll((k, v) -> { m.put(12, "v12"); return v; }));
+    TreeMap<Integer, String> lastMod = new TreeMap<>(Map.of(1, "a", 5, "b", 9, "c"));
+    lastMod.tailMap(5).forEach((k, v) -> { if (k == 9) lastMod.remove(9); });
+    lastMod.headMap(5, true).replaceAll((k, v) -> { if (k == 5) lastMod.put(10, "d"); return v + "!"; });
+    lastMod.navigableKeySet().forEach(k -> { if (k == 10) lastMod.put(11, "e"); });
+    System.out.println("last-entry mod: " + lastMod);
+    run("root forEach last CME", () -> lastMod.forEach((k, v) -> { if (k == 11) lastMod.remove(11); }));
     sub2.clear();
     System.out.println("after sub2 clear: " + m);
 
@@ -2488,6 +2494,8 @@ sub iter CME: ConcurrentModificationException:null
 sub iter end NSE: NoSuchElementException:null
 after empty sub clear next=1
 sub replaceAll CME: ConcurrentModificationException:null
+last-entry mod: {1=a!, 5=b!, 10=d, 11=e}
+root forEach last CME: ConcurrentModificationException:null
 after sub2 clear: {6=v6, 10=v10, 11=v11, 12=v12}
 ci comp: true true
 ci desc: {c=3, b=2, a=1} copySorted={c=3, b=2, a=1} copyMap={a=1, b=2, c=3}

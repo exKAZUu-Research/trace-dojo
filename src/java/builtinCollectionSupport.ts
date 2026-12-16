@@ -176,6 +176,8 @@ export function forEachLiveEntry(
   ordered: () => HashStore['entries'] = () => store().ordered()
 ): void {
   const expectedModCount = owner.modCount;
+  // NavigableSubMap inherits Map.forEach and sorted map views inherit Iterable.forEach, checking only in next().
+  const isSortedView = store().order === 'sorted' && (navigableViews.has(owner) || mapViewSources.has(owner));
   for (const entry of ordered()) {
     if (owner.modCount !== expectedModCount) {
       if (store().order === 'sorted') throwBuiltin(frame, 'ConcurrentModificationException');
@@ -183,7 +185,7 @@ export function forEachLiveEntry(
     }
     visit(entry);
   }
-  if (owner.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
+  if (!isSortedView && owner.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
 }
 
 /** The maps behind the views that `keySet`, `values`, and `entrySet` return. */

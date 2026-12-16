@@ -2,7 +2,7 @@ import { findEntry, javaEquals, putEntry, removeEntry } from './builtinCollectio
 import { checkModifiable, uncountedMapClasses } from './builtinCollectionSupport';
 import { callFunction } from './builtinFunctions';
 import { accessedEntry } from './builtinLinkedHashMap';
-import { backingStoreOf, hasEntries, orderedEntriesOf } from './builtinNavigable';
+import { backingStoreOf, hasEntries, navigableViews, orderedEntriesOf } from './builtinNavigable';
 import { classType, extendsOf, superOf } from './builtinStreamSupport';
 import { addMethod } from './builtinSupport';
 import { type Frame, throwBuiltin } from './runtime';
@@ -119,14 +119,17 @@ function replaceFailingFast(
   apply: (entry: HashEntry) => void
 ): void {
   const expectedModCount = map.modCount;
+  // NavigableSubMap inherits Map.replaceAll, which checks modCount only when its iterator advances to the next entry.
+  const isView = navigableViews.has(map);
   const check = (): void => {
     if (map.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
   };
   for (const entry of entries) {
+    if (isView) check();
     apply(entry);
-    if (store.compare) check();
+    if (!isView && store.compare) check();
   }
-  check();
+  if (!isView) check();
 }
 
 /**
