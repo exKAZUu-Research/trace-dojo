@@ -233,17 +233,6 @@ class ExpressionSession {
         if (!nextRaw) return 0n;
         current = nextRaw;
       }
-    } catch (error) {
-      if (error instanceof RangeError) {
-        throw formatError(
-          this.commandName,
-          current,
-          undefined,
-          firstNonSpace(current),
-          'expression recursion level exceeded'
-        );
-      }
-      throw error;
     } finally {
       this.depth -= entered;
     }

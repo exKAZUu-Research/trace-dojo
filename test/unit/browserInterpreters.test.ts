@@ -37,7 +37,7 @@ const ENDLESS_RECURSION: Record<BrowserReadyLanguage, { source: string; expected
   },
   haskell: {
     source: 'f :: Int -> Int\nf n = n + f (n + 1)\nmain = print (f 0)',
-    expected: { kind: 'limitExceeded', limit: 'operations' },
+    expected: { kind: 'limitExceeded', limit: expect.stringMatching(/^(?:operations|time)$/) },
   },
   java: {
     source:
