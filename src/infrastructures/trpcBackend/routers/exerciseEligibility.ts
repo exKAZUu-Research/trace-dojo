@@ -2,7 +2,7 @@ import { and, desc, eq, gte, type SQL } from 'drizzle-orm';
 
 import { getLearningPeriodFilter } from '@/learningPeriod';
 import { getExerciseCandidates } from '@/problems/courses/exerciseCandidates';
-import { coursesById } from '@/problems/courses/mainEntries';
+import { coursesById, getRegularProgram } from '@/problems/courses/mainEntries';
 import { type ExerciseFormat, exerciseFormats, type ExerciseMode } from '@/problems/courses/manifest';
 
 import { type ExerciseSession, exerciseSessions } from '../../../../db/schema';
@@ -52,7 +52,8 @@ export function resumableProblem(
     return (row) => candidates.has(row.problemId) && (format === 'regular' || row.generatedProblem !== null);
   }
   if (format !== 'regular') return (row) => row.generatedProblem !== null;
-  if (coursesById.get(courseId)?.regularChallengeResume === 'availableProgram') return () => true;
+  if (coursesById.get(courseId)?.regularChallengeResume === 'availableProgram')
+    return (row) => getRegularProgram(row.problemId, 'challenge') !== undefined;
   const candidates = new Set(getExerciseCandidates(courseId, lectureId, mode, format));
   return (row) => candidates.has(row.problemId);
 }

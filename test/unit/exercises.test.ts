@@ -605,7 +605,7 @@ test('keeps regular incorrect verdicts in execution-result mode and derives comp
   expect(submissions.map(({ status }) => status)).toEqual([...Array.from({ length: 4 }, () => 'incorrect'), 'correct']);
 });
 
-test('rejects a corrupted challenge identity without changing exercise rows', async () => {
+test('rejects submitting a corrupted challenge identity and skips it on start without modifying it', async () => {
   const regular = await startRegular();
   sqlite.prepare("UPDATE ExerciseSession SET problemId = 'does-not-exist' WHERE id = ?").run(regular.sessionId);
   const before = exerciseRows();
@@ -613,8 +613,7 @@ test('rejects a corrupted challenge identity without changing exercise rows', as
     code: 'INTERNAL_SERVER_ERROR',
   });
   expect(exerciseRows()).toEqual(before);
-  await expect(startRegular()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
-  expect(exerciseRows()).toEqual(before);
+  expectStartSkipsCorruptedRow(await startRegular(), regular.sessionId, before);
 });
 
 test('switches regular exercise one way, resumes step 1, then advances and completes at the final trace item', async () => {
@@ -829,10 +828,28 @@ test('completes a step session whose stored index is past the final trace item o
   expect(await submitRegular(resumed, 'past-final', true)).toMatchObject({ completed: true });
 });
 
-test('refuses to resume a regular session whose problem definition no longer exists', async () => {
-  const regular = await startRegular();
-  sqlite.prepare("UPDATE ExerciseSession SET problemId = 'removedProblem' WHERE id = ?").run(regular.sessionId);
-  await expect(startRegular()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+test('refuses to resume or advertise a regular session whose problem is unavailable or moved to practice', async () => {
+  const { getAvailableExerciseFormats } =
+    await import('../../src/infrastructures/trpcBackend/routers/exerciseEligibility');
+  for (const unavailableId of ['removedProblem', defaultPracticeRegular[0]!]) {
+    sqlite.exec('DELETE FROM ExerciseSubmission; DELETE FROM ExerciseSession');
+    challenge.regular = ['test1'];
+    const regular = await startRegular();
+    sqlite.prepare('UPDATE ExerciseSession SET problemId = ? WHERE id = ?').run(unavailableId, regular.sessionId);
+    challenge.regular = [];
+    expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual([
+      'fillInBlank',
+      'bugFix',
+    ]);
+    await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'regular' })).resolves.toEqual({
+      status: 'noProblems',
+    });
+    challenge.regular = ['test1'];
+    const before = exerciseRows();
+    const fresh = await startRegular();
+    expect(fresh.problemId).toBe('test1');
+    expectStartSkipsCorruptedRow(fresh, regular.sessionId, before);
+  }
 });
 
 test('rejects switching blank, later-step, and corrupt regular states', async () => {
