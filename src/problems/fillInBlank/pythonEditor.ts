@@ -43,12 +43,7 @@ const keywords = [
   'except',
   'raise',
 ].map((label) => ({ label, type: 'keyword' }));
-const turtleStatement = snippetCompletion('${亀} = Turtle()', {
-  label: 'Turtle',
-  detail: '亀を作る',
-  type: 'class',
-});
-const turtleExpression: Completion = { label: 'Turtle', detail: '亀を作る', type: 'class', apply: 'Turtle()' };
+const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
 
 export const pythonEditor = {
   // A line indented otherwise than by the problems' four spaces does not run.
@@ -68,17 +63,19 @@ function complete(context: CompletionContext): CompletionResult | null {
   if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   const { from } = prefix;
   const before = state.sliceDoc(0, from);
+  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   if (!before.endsWith('.')) {
     if (!prefix.text && !context.explicit) return null;
     const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
-    const turtle = startsStatement ? turtleStatement : turtleExpression;
-    return { from, options: [...keywords, turtle, ...programNames(state, from, pos)] };
+    const construction = startsStatement
+      ? snippetCompletion(`\${亀} = Turtle${call}`, turtle)
+      : { ...turtle, apply: `Turtle${call}` };
+    return { from, to, options: [...keywords, construction, ...programNames(state, from, to)] };
   }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
   if (!receiver || !new RegExp(`(?<![\\p{L}_\\d])${receiver}\\s*=\\s*Turtle\\s*\\(`, 'u').test(before)) return null;
-  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
-  const suffix = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
-  return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + suffix })) };
+  return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
 // An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
@@ -90,6 +87,6 @@ function programNames(state: EditorState, from: number, to: number): Completion[
         names.add(state.sliceDoc(node.from, node.to));
     },
   });
-  for (const { label } of [...keywords, turtleStatement]) names.delete(label);
+  for (const { label } of [...keywords, turtle]) names.delete(label);
   return [...names].map((label) => ({ label, type: 'variable' }));
 }
