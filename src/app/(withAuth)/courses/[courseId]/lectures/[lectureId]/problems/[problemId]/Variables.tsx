@@ -19,10 +19,11 @@ interface VariablesProps {
 }
 
 type DisplayRow =
-  | { kind: 'scalar'; path: string; depth: number; text: string }
+  | { kind: 'scalar'; id: string; label: string; depth: number; text: string }
   | {
       kind: 'reference';
-      path: string;
+      id: string;
+      label: string;
       depth: number;
       node: Extract<DisplayNode, { kind: 'object' | 'array' }>;
       expanded: boolean;
@@ -48,7 +49,7 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
         <Tbody>
           {rows.map((row) =>
             row.kind === 'reference' ? (
-              <Tr key={row.path}>
+              <Tr key={row.id}>
                 <Td colSpan={2} p={0}>
                   <Box
                     _focusVisible={{ outline: '2px solid', outlineColor: 'blue.500', outlineOffset: '2px' }}
@@ -73,7 +74,7 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
                     w="100%"
                     onClick={() => {
                       updateExpandedPaths((draft) => {
-                        draft[row.path] = !row.expanded;
+                        draft[row.id] = !row.expanded;
                       });
                     }}
                   >
@@ -81,7 +82,7 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
                       {row.expanded ? '▾' : '▸'}
                     </Box>
                     <Box as="span" flexShrink={0}>
-                      {row.path}
+                      {row.label}
                     </Box>
                     <Box as="span" color="gray.400" minW={0} ml="16px" overflowWrap="anywhere" whiteSpace="normal">
                       {formatSummary(row.node)}
@@ -90,9 +91,9 @@ export const Variables: React.FC<VariablesProps> = ({ traceItemVars, referenceVa
                 </Td>
               </Tr>
             ) : (
-              <Tr key={row.path}>
+              <Tr key={row.id}>
                 <Td fontFamily="mono" pl={`${32 + row.depth * 16}px`} py="8px">
-                  {row.path}
+                  {row.label}
                 </Td>
                 <Td isNumeric fontFamily="mono" py="8px">
                   {row.text}
@@ -115,43 +116,64 @@ const buildDisplayRows = (
   const referencePaths = new Set(references.flatMap(([name, node]) => collectPaths(name, node)));
   const rows: DisplayRow[] = Object.entries(traceItemVars)
     .filter(([name]) => !referencePaths.has(name))
-    .map(([path, value]) => ({
+    .map(([label, value]) => ({
       kind: 'scalar',
-      path,
+      id: JSON.stringify(label),
+      label,
       text: Array.isArray(value) ? value.join(', ') : String(value),
       depth: 0,
     }));
 
-  for (const [path, node] of references) appendReferenceRows(rows, path, node, 0, expandedPaths);
+  for (const [label, node] of references) {
+    appendReferenceRows(rows, JSON.stringify(label), label, node, 0, expandedPaths);
+  }
   return rows;
 };
 
 const appendReferenceRows = (
   rows: DisplayRow[],
-  path: string,
+  id: string,
+  label: string,
   node: DisplayNode,
   depth: number,
   expandedPaths: Record<string, boolean>
 ): void => {
   if (node.kind === 'value') {
-    rows.push({ kind: 'scalar', path, text: formatScalar(node), depth });
+    rows.push({ kind: 'scalar', id, label, text: formatScalar(node), depth });
     return;
   }
 
-  const expanded = expandedPaths[path] ?? path === 'this';
-  rows.push({ kind: 'reference', path, node, depth, expanded });
+  const expanded = expandedPaths[id] ?? label === 'this';
+  rows.push({ kind: 'reference', id, label, node, depth, expanded });
   if (!expanded) return;
   for (const [key, child] of node.entries) {
-    appendReferenceRows(rows, childPath(path, node.kind, key), child, depth + 1, expandedPaths);
+    appendReferenceRows(
+      rows,
+      `${id},${JSON.stringify(key)}`,
+      childLabel(label, node.kind, key),
+      child,
+      depth + 1,
+      expandedPaths
+    );
   }
 };
 
 const collectPaths = (path: string, node: DisplayNode): string[] => {
   if (node.kind === 'value') return [path];
-  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child))];
+  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(rawChildPath(path, node.kind, key), child))];
 };
 
-const childPath = (path: string, kind: 'object' | 'array', key: string): string =>
+const UNQUOTED_ARRAY_INDEX = /^(?:0|[1-9]\d*)$/;
+const QUOTED_OBJECT_KEY = /[.[\]"'\\\s\p{Cc}]/u;
+
+const childLabel = (label: string, kind: 'object' | 'array', key: string): string => {
+  if (kind === 'array') {
+    return UNQUOTED_ARRAY_INDEX.test(key) || key === '…' ? `${label}[${key}]` : `${label}[${JSON.stringify(key)}]`;
+  }
+  return key.length > 0 && !QUOTED_OBJECT_KEY.test(key) ? `${label}.${key}` : `${label}[${JSON.stringify(key)}]`;
+};
+
+const rawChildPath = (path: string, kind: 'object' | 'array', key: string): string =>
   kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
 
 const formatSummary = (node: DisplayNode): string => {
