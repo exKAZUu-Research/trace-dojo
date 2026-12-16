@@ -41,12 +41,6 @@ export interface SortedInterfaces {
   navigableMapClass: ClassInfo;
 }
 
-export interface SubMapClasses {
-  ascendingSubMap: ClassInfo;
-  descendingSubMap: ClassInfo;
-  treeMapKeySet: ClassInfo;
-}
-
 /** The live navigable views (`TreeMap$AscendingSubMap`, `TreeMap$DescendingSubMap`, `TreeMap$KeySet`, and `TreeSet` views). */
 export const navigableViews = new WeakMap<JavaObject, NavigableView>();
 

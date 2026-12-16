@@ -2427,6 +2427,11 @@ public class Main {
     System.out.println("ts copySorted=" + new TreeSet<>(ts.descendingSet()) + " copyColl=" + new TreeSet<>((Collection<Integer>) ts.descendingSet()));
     PriorityQueue<Integer> pq = new PriorityQueue<>(ts.descendingSet());
     System.out.println("pq from descSet: " + pq.poll() + "," + pq.poll());
+    TreeMap<Integer, String> revMap = new TreeMap<>(Comparator.reverseOrder());
+    revMap.put(2, "b"); revMap.put(1, "a"); revMap.put(3, "c");
+    PriorityQueue<Integer> pqUnmod = new PriorityQueue<>(Collections.unmodifiableMap(revMap).keySet());
+    PriorityQueue<Integer> pqUnmodSub = new PriorityQueue<>(Collections.unmodifiableMap(revMap.headMap(1)).keySet());
+    System.out.println("pq unmod: " + pqUnmod.poll() + " " + pqUnmod.size() + " " + pqUnmodSub.poll());
     System.out.println("stream/join: " + ts.subSet(1, true, 9, true).stream().map(String::valueOf).collect(Collectors.joining(",")));
     ts.subSet(1, true, 4, true).clear();
     System.out.println("ts after sub clear: " + ts);
@@ -2495,6 +2500,7 @@ descIter: [4, 3, 2, 1, 0] ts=[1, 3]
 ts descIter CME: ConcurrentModificationException:null
 ts copySorted=[9, 3, 1] copyColl=[1, 3, 9]
 pq from descSet: 9,3
+pq unmod: 1 2 2
 stream/join: 1,3,9
 ts after sub clear: [9]
 `,
