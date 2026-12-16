@@ -1,26 +1,84 @@
 import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 
+import { isAmbient } from '../namespaceInstantiation';
 import type { Checker } from './checker';
 import { memberName } from './declarations';
-import { hasToken, isClassConstructor, isConstructorName, named } from './syntax';
+import { hasToken, isConstructorName, named } from './syntax';
 import { errorType, permissiveAnyType } from './types';
 
 const invalidTypeMemberModifiers = new Set(['override_modifier', 'accessibility_modifier', 'static']);
 
 export function checkClassMemberModifiers(c: Checker, member: TreeNode, isAbstractClass: boolean): void {
   const name = member.childForFieldName('name');
+  if (name) checkModifierSequence(c, member, name);
   if (hasToken(member, 'abstract') && !isAbstractClass)
     c.error(name ?? member, '抽象メンバーは抽象クラスの中でのみ宣言できます。');
-  if (hasToken(member, 'accessor')) {
-    const accessorToken = member.children.find((child) => child?.type === 'accessor') ?? name ?? member;
-    for (const incompatible of ['declare', 'readonly']) {
-      if (hasToken(member, incompatible))
-        c.error(accessorToken, `'accessor' 修飾子と '${incompatible}' 修飾子は同時に使用できません。`);
-    }
-    if (hasToken(member, '?')) c.error(name ?? member, "'accessor' プロパティはオプションとして宣言できません。");
-  }
-  if (isClassConstructor(member) && hasToken(member, 'static'))
+  if (hasToken(member, 'accessor') && hasToken(member, '?'))
+    c.error(name ?? member, "'accessor' プロパティはオプションとして宣言できません。");
+  if (isConstructorDeclaration(member) && hasToken(member, 'static'))
     c.error(member, "'static' 修飾子はコンストラクタの宣言には付けられません。");
+}
+
+const modifierKinds = new Set([
+  'accessibility_modifier',
+  'abstract',
+  'accessor',
+  'async',
+  'declare',
+  'override_modifier',
+  'readonly',
+  'static',
+]);
+
+const laterModifiers: Record<string, string[]> = {
+  accessibility_modifier: ['override_modifier', 'static', 'accessor', 'readonly', 'async', 'abstract'],
+  static: ['readonly', 'async', 'accessor', 'override_modifier'],
+  override_modifier: ['readonly', 'accessor', 'async'],
+  abstract: ['override_modifier', 'accessor'],
+};
+
+const incompatibleModifiers = {
+  abstract: ['static', 'async', 'private'],
+  accessor: ['declare', 'readonly'],
+  override: ['declare'],
+};
+
+function checkModifierSequence(c: Checker, member: TreeNode, name: TreeNode): void {
+  const seen = new Map<string, string>();
+  for (const token of member.children) {
+    if (token.id === name.id) break;
+    if (!modifierKinds.has(token.type)) continue;
+    if (seen.has(token.type)) c.error(token, `修飾子 '${token.text}' が重複しています。`);
+    const misplaced = laterModifiers[token.type]?.find((kind) => seen.has(kind));
+    if (misplaced) c.error(token, `'${token.text}' 修飾子は '${seen.get(misplaced)}' 修飾子より前に書いてください。`);
+    seen.set(token.type, token.text);
+    if (!allowsModifier(member, name, token.type)) c.error(token, `'${token.text}' 修飾子はここでは使用できません。`);
+  }
+  if (seen.has('abstract') && member.type === 'method_definition')
+    c.error(name, `メソッド '${name.text}' は abstract に指定されているため、実装を含めることができません。`);
+  checkModifierConflicts(c, name, new Set(seen.values()));
+}
+
+function checkModifierConflicts(c: Checker, name: TreeNode, modifiers: Set<string>): void {
+  for (const [first, incompatible] of Object.entries(incompatibleModifiers)) {
+    if (!modifiers.has(first)) continue;
+    for (const second of incompatible) {
+      if (modifiers.has(second)) c.error(name, `'${first}' 修飾子と '${second}' 修飾子は同時に使用できません。`);
+    }
+  }
+}
+
+const invalidPrivateModifiers = new Set(['accessibility_modifier', 'abstract', 'declare', 'override_modifier']);
+
+function allowsModifier(member: TreeNode, name: TreeNode, modifier: string): boolean {
+  if (member.type === 'index_signature') return modifier === 'static' || modifier === 'readonly';
+  if (name.type === 'private_property_identifier' && invalidPrivateModifiers.has(modifier)) return false;
+  if (isConstructorDeclaration(member))
+    return modifier === 'accessibility_modifier' || modifier === 'override_modifier' || modifier === 'static';
+  if (member.type === 'field_definition') return modifier !== 'async';
+  if (modifier === 'async')
+    return isMethod(member) && !isAmbient(member) && !hasToken(member, 'get') && !hasToken(member, 'set');
+  return modifier !== 'accessor' && modifier !== 'declare';
 }
 
 /** Reports class-only member modifiers (`override`, accessibility, `static`) written on interface or object-type members. */
@@ -83,8 +141,9 @@ function checkOverrideMember(c: Checker, node: TreeNode, member: TreeNode, hasBa
 }
 
 function isConstructorDeclaration(member: TreeNode): boolean {
-  return (
-    (member.type === 'method_definition' || member.type === 'method_signature') &&
-    isConstructorName(member.childForFieldName('name'))
-  );
+  return isMethod(member) && isConstructorName(member.childForFieldName('name'));
+}
+
+function isMethod(member: TreeNode): boolean {
+  return member.type === 'method_definition' || member.type === 'method_signature';
 }

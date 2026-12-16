@@ -7,6 +7,7 @@ import type {
   Declarator,
   Expression,
   FieldDeclaration,
+  Qualifiers,
   Specifiers,
   StaticAssert,
   TypeName,
@@ -256,9 +257,30 @@ export abstract class CompilerBase {
   // Types -------------------------------------------------------------------------------------------------------------
 
   /** The type that specifiers name, declaring the structs, unions, and enums they define. */
-  protected baseType(specifiers: Specifiers): CType {
-    const type = this.typeSpecifier(specifiers.type);
-    return withQualifiers(type, specifiers.qualifiers.isConst, specifiers.qualifiers.isVolatile);
+  protected baseType(specifiers: Specifiers, directParameter = false): CType {
+    return this.qualify(this.typeSpecifier(specifiers.type), specifiers.qualifiers, directParameter);
+  }
+
+  private qualify(
+    type: CType,
+    { isConst, isVolatile, restrictRow, nullability }: Qualifiers,
+    directParameter = false
+  ): CType {
+    if (restrictRow !== undefined) {
+      let element = type;
+      while (element.kind === 'array') element = element.of;
+      if (element.kind !== 'pointer' || element.to.kind === 'function')
+        this.error(restrictRow, 'restrict はオブジェクトへのポインタにだけ指定できます。');
+    }
+    type = withQualifiers(type, isConst, isVolatile);
+    if (directParameter && type.kind === 'array') type = { kind: 'pointer', to: type.of };
+    for (const { word, row } of nullability ?? []) {
+      if (type.kind !== 'pointer') this.error(row, `${word} はポインタにだけ指定できます。`);
+      if (type.nullability && type.nullability !== word)
+        this.error(row, `${type.nullability} と ${word} は同時に指定できません。`);
+      type = { ...type, nullability: word };
+    }
+    return type;
   }
 
   private typeSpecifier(specifier: TypeSpecifier): CType {
@@ -491,11 +513,7 @@ export abstract class CompilerBase {
           return { type, ...(current.name === undefined ? {} : { name: current.name }), row: current.row };
         }
         case 'pointer': {
-          type = withQualifiers(
-            { kind: 'pointer', to: type },
-            current.qualifiers.isConst,
-            current.qualifiers.isVolatile
-          );
+          type = this.qualify({ kind: 'pointer', to: type }, current.qualifiers);
           break;
         }
         case 'array': {
@@ -560,22 +578,18 @@ export abstract class CompilerBase {
       return { kind: 'function', ret, variadic: false };
     }
     const params = declarator.params;
-    if (
-      params.length === 1 &&
-      params[0].declarator.kind === 'name' &&
-      params[0].declarator.name === undefined &&
-      params[0].specifiers.type.kind === 'builtin' &&
-      params[0].specifiers.type.words.join(' ') === 'void' &&
-      !params[0].specifiers.qualifiers.isConst
-    ) {
-      return { kind: 'function', ret, params: [], variadic: declarator.variadic };
-    }
     // In a prototype, earlier parameters are in scope for later ones' array lengths, which are only `[*]` there.
     this.prototypeDepth++;
     try {
       const types = this.withScope(() =>
-        params.map((param) => {
+        params.flatMap((param): CType[] => {
           const { type, name } = this.parameterType(param);
+          if (type.kind === 'void') {
+            const plainVoid =
+              !type.isConst && !type.isVolatile && !param.specifiers.storage && !param.specifiers.alignas;
+            if (plainVoid && params.length === 1 && !declarator.variadic && name === undefined) return [];
+            this.error(param.row, '引数の型に void は使えません。');
+          }
           if (name !== undefined) {
             const local: LocalInfo = {
               name,
@@ -588,7 +602,7 @@ export abstract class CompilerBase {
             };
             this.scope.ordinary.set(name, { kind: 'local', local, type });
           }
-          return type;
+          return [type];
         })
       );
       return { kind: 'function', ret, params: types, variadic: declarator.variadic };
@@ -605,20 +619,20 @@ export abstract class CompilerBase {
     if (param.specifiers.storage && param.specifiers.storage !== 'register') {
       this.error(param.row, '引数に記憶域の指定（static など）は書けません。');
     }
-    if (param.specifiers.isInline) this.error(param.row, '引数に inline は指定できません。');
     const previous = this.inParameter;
     this.inParameter = true;
     let declared: ReturnType<CompilerBase['declaredType']>;
     try {
-      declared = this.withScope(() => this.declaredType(this.baseType(param.specifiers), param.declarator));
+      const { specifiers, declarator } = param;
+      declared = this.withScope(() =>
+        this.declaredType(this.baseType(specifiers, declarator.kind === 'name'), declarator)
+      );
     } finally {
       this.inParameter = previous;
     }
     const { type, name } = declared;
-    if (type.kind === 'void') this.error(param.row, '引数の型に void は使えません。');
-    if (type.kind === 'array')
-      return { type: withQualifiers({ kind: 'pointer', to: type.of }, false, false), ...(name ? { name } : {}) };
-    if (type.kind === 'function') return { type: { kind: 'pointer', to: type }, ...(name ? { name } : {}) };
+    if (type.kind === 'array' || type.kind === 'function')
+      return { type: { kind: 'pointer', to: type.kind === 'array' ? type.of : type }, ...(name ? { name } : {}) };
     return { type, ...(name ? { name } : {}) };
   }
 

@@ -4,7 +4,8 @@ import type { Ref } from 'react';
 import type { IconType } from 'react-icons';
 
 import { Button, Heading, Icon, SimpleGrid, Text, VStack } from '@/infrastructures/useClient/chakra';
-import { MdCode, MdEditNote } from '@/infrastructures/useClient/icons';
+
+import { formatIcons } from '../formatIcons';
 
 export type ChallengeProblemFormat = 'regular' | 'fillInBlank' | 'bugFix';
 interface Props {
@@ -19,7 +20,7 @@ export const ChallengeSelection: React.FC<Props> = ({ isPending, onSelect, regul
       disabled={isPending}
       title="通常問題"
       description="盤面や変数の実行結果を作る問題です。"
-      icon={MdCode}
+      icon={formatIcons.regular}
       onClick={() => onSelect('regular')}
       buttonRef={regularButtonRef}
     />
@@ -27,14 +28,14 @@ export const ChallengeSelection: React.FC<Props> = ({ isPending, onSelect, regul
       disabled={isPending}
       title="穴埋め問題"
       description="プログラムの空欄を埋める問題です。"
-      icon={MdEditNote}
+      icon={formatIcons.fillInBlank}
       onClick={() => onSelect('fillInBlank')}
     />
     <Choice
       disabled={isPending}
       title="バグ修正"
       description="プログラムの誤りを見つけて直す問題です。"
-      icon={MdCode}
+      icon={formatIcons.bugFix}
       onClick={() => onSelect('bugFix')}
     />
   </SimpleGrid>

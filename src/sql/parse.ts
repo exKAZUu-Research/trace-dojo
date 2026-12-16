@@ -1,22 +1,14 @@
-import type { Node, Parser } from '@willbooster/web-tree-sitter';
+import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, diagnosticIndex } from '../interpreter/diagnostics';
-import { loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
+import { type LanguageParser, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { Statement } from './ast';
 import { SyntaxConverter } from './convert/converter';
 import { SqlSyntaxError } from './convert/syntaxError';
 import type { SqlDialect, SqlGrammar } from './dialect';
 
-const parsers = new Map<SqlGrammar, Promise<Parser>>();
-
-/** Loads a grammar once per process. */
-export function loadSqlParser(grammar: SqlGrammar): Promise<Parser> {
-  let parser = parsers.get(grammar);
-  if (!parser) {
-    parser = loadParser(`@willbooster/tree-sitter-sql/tree-sitter-${grammar}.wasm`);
-    parsers.set(grammar, parser);
-  }
-  return parser;
+export function loadSqlParser(grammar: SqlGrammar): Promise<LanguageParser> {
+  return loadParser(`@willbooster/tree-sitter-sql/tree-sitter-${grammar}.wasm`);
 }
 
 /** A problem in SQL source that stops it before it runs, located by an offset into the source. */
@@ -37,7 +29,12 @@ const MISSING_TOKEN_NAMES = new Map([
 ]);
 
 /** Parses a script of statements into `ast.ts`, throwing a {@link SqlSourceError} for what it cannot read. */
-export function parseSql(parser: Parser, dialect: SqlDialect, source: string, progress?: () => void): Statement[] {
+export function parseSql(
+  parser: LanguageParser,
+  dialect: SqlDialect,
+  source: string,
+  progress?: () => void
+): Statement[] {
   const converter = new SyntaxConverter(dialect);
   try {
     return parseSource(parser, source, missingTokenName, (root) => converter.statements(root), { progress });
@@ -71,7 +68,7 @@ function isCondition(expression: Node): boolean {
 }
 
 /** The offsets where each statement of `source` starts after the first, for numbering statements in messages. */
-export function statementBoundaries(parser: Parser, source: string): number[] {
+export function statementBoundaries(parser: LanguageParser, source: string): number[] {
   const tree = parseTree(parser, source);
   try {
     return tree.rootNode.descendantsOfType(';').map((node) => node.endIndex);

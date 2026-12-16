@@ -8,6 +8,7 @@ import {
   initializeAt,
   installBaseValue,
   invoke,
+  invokeStoredConstructor,
   makeEach,
   newObject,
   withTemporaries,
@@ -22,15 +23,29 @@ import {
   isArithmetic,
   isConstType,
   isCopyConstructor,
+  nonReference,
   type Type,
+  unqualified,
   withConst,
 } from '../types';
-import { ArrayStore, CObject, endLifetime, FunctionRef, holdValues, Ptr, Store, UNINIT, type Value } from '../values';
+import {
+  ArrayStore,
+  Box,
+  CObject,
+  containerFunctionObjects,
+  endLifetime,
+  FunctionRef,
+  holdValues,
+  Ptr,
+  Store,
+  UNINIT,
+  type Value,
+} from '../values';
 import { SequenceValue } from './containerValues';
 import type { LibraryClass } from './libraryClass';
 import { compareBytes, StringValue } from './string';
+import { nativeConstructor } from './support';
 
-/** What a container does with its elements: make them, copy them, assign them, and destroy them. */
 export interface ElementOperations {
   type: Type;
   arrayElement?: ElementOperations;
@@ -47,8 +62,9 @@ export interface ElementOperations {
 type ElementUse = 'copy' | 'assign' | 'relocate' | 'swap';
 
 type MoveConstruction =
-  | { kind: 'copy' | 'string' | 'sequence' | 'members' }
-  | { kind: 'array'; array: NonNullable<LibraryClass['aggregateArray']> };
+  | { kind: 'copy' | 'string' | 'sequence' | 'members' | 'library' }
+  | { kind: 'array'; array: NonNullable<LibraryClass['aggregateArray']> }
+  | { kind: 'program'; constructor: FunctionInfo };
 
 export function checkContainerElement(
   compiler: ExpressionCompiler,
@@ -90,7 +106,8 @@ export function swapElements(frame: Frame, a: Ptr, b: Ptr, ops: ElementOperation
     return;
   }
   const swap = swapFunction(ops.type);
-  if (swap) {
+  // A source member that no swap use compiled leaves the elements to the moves an algorithm requires.
+  if (swap && (swap.native || swap.compiled)) {
     invoke(frame, swap, [b], a, swap.row);
     return;
   }
@@ -110,6 +127,7 @@ function requireSwapUse(compiler: ExpressionCompiler, type: Type, row: number): 
   const swap = swapFunction(type);
   if (swap) {
     swap.nativeUses?.(row);
+    if (!swap.native) compiler.useFunction(swap, row);
     return;
   }
   requireMoves(compiler, type, row);
@@ -135,6 +153,11 @@ export function movedArgument(compiler: ExpressionCompiler, type: Type, argument
   const target: Type = { kind: 'reference', to: withConst(type) };
   const bound = implicitConversion(compiler, argument, target)?.apply(argument);
   if (bound?.isXvalue && !isConstType(bound.type)) return bound.run as Eval<Ptr>;
+  // A temporary that converting an argument of another class makes is an rvalue to move from too.
+  if (argument.type.kind === 'class' && argument.type.cls !== type.cls && (!argument.isLvalue || argument.isXvalue)) {
+    const rvalue: Type = { kind: 'reference', to: type, isRvalue: true };
+    return implicitConversion(compiler, argument, rvalue)?.apply(argument).run as Eval<Ptr> | undefined;
+  }
 }
 
 export function requireElementUse(
@@ -161,7 +184,11 @@ export function requireRelocation(compiler: ExpressionCompiler, type: Type, row:
 }
 
 function swapFunction(type: Type): FunctionInfo | undefined {
-  return type.kind === 'class' && type.cls.library ? type.cls.methods.get('swap')?.[0] : undefined;
+  if (type.kind !== 'class') return undefined;
+  // A class of the library's C++ source swaps through its member as the std::swap overload its source declares does,
+  // which a tuple of references needs to exchange what they refer to.
+  const isLibraryClass = type.cls.library !== undefined || type.cls.namespace?.qualifiedName === 'std';
+  return isLibraryClass ? type.cls.methods.get('swap')?.[0] : undefined;
 }
 
 export function assignElement(frame: Frame, location: Ptr, operations: ElementOperations, value: Value): void {
@@ -187,15 +214,41 @@ export function canTransferElementStorage(type: Type): boolean {
   if (type.kind === 'array') return type.length === 0 || canTransferElementStorage(type.of);
   if (type.kind !== 'class') return true;
   const { cls } = type;
-  if (!cls.isComplete || cls.isNoncopyable) return false;
+  if (!cls.isComplete) return false;
+  // A container moves an element whose move may throw only when it cannot copy it (`std::move_if_noexcept`).
+  if (cls.isNoncopyable || cls.isCopyDeletedByMove) return moveConstruction(type).kind !== 'copy';
+  return isNothrowMoveConstructible(type);
+}
+
+/**
+ * The classes that moving or copying their members was found not to throw for, within one question: a member class
+ * reached along several paths of members is asked once.
+ */
+interface Answered {
+  readonly moved: Set<ClassInfo>;
+  readonly copied: Set<ClassInfo>;
+}
+
+export function isNothrowMoveConstructible(type: Type, answered: Answered = noneAnswered()): boolean {
+  if (type.kind === 'array') return type.length === 0 || isNothrowMoveConstructible(type.of, answered);
+  if (type.kind !== 'class') return true;
+  const { cls } = type;
+  if (!cls.isComplete) return false;
   const move = moveConstruction(type);
-  if (move.kind === 'copy') return canCopyWithoutThrow(type);
-  if (move.kind === 'string' || move.kind === 'sequence') return true;
-  if (move.kind === 'array') return canTransferElementStorage(move.array.type);
-  return (
-    (!cls.base || canTransferElementStorage(classType(cls.base))) &&
-    cls.ownFields.every((field) => canTransferElementStorage(field.type))
-  );
+  if (move.kind === 'program') return move.constructor.isNoexcept === true;
+  if (move.kind === 'copy') return canCopyWithoutThrow(type, answered);
+  if (move.kind === 'string' || move.kind === 'sequence' || move.kind === 'library') return true;
+  if (move.kind === 'array') return isNothrowMoveConstructible(move.array.type, answered);
+  if (answered.moved.has(cls)) return true;
+  const nothrow =
+    (!cls.base || isNothrowMoveConstructible(classType(cls.base), answered)) &&
+    cls.ownFields.every((field) => isNothrowMoveConstructible(field.type, answered));
+  if (nothrow) answered.moved.add(cls);
+  return nothrow;
+}
+
+function noneAnswered(): Answered {
+  return { moved: new Set(), copied: new Set() };
 }
 
 export function moveConstruction(type: ClassType): MoveConstruction {
@@ -204,26 +257,31 @@ export function moveConstruction(type: ClassType): MoveConstruction {
   if (cls.library?.kind === 'string') return { kind: 'string' };
   if (ownsMovableSequence(type)) return { kind: 'sequence' };
   if (cls.library?.aggregateArray) return { kind: 'array', array: cls.library.aggregateArray };
-  return { kind: canMoveFields(cls) ? 'members' : 'copy' };
+  if (cls.operations?.move) return { kind: 'library' };
+  const constructor = writtenMove(cls, cls.constructors);
+  if (constructor) return { kind: 'program', constructor };
+  return { kind: canMoveFields(cls) || cls.hasDefaultedMoveConstructor ? 'members' : 'copy' };
 }
 
-function canCopyWithoutThrow(type: Type): boolean {
-  if (type.kind === 'array') return type.length === 0 || canCopyWithoutThrow(type.of);
+function canCopyWithoutThrow(type: Type, answered: Answered): boolean {
+  if (type.kind === 'array') return type.length === 0 || canCopyWithoutThrow(type.of, answered);
   if (type.kind !== 'class') return true;
   const { cls } = type;
-  if (!cls.isComplete || cls.isNoncopyable) return false;
+  if (!cls.isComplete || cls.isNoncopyable || cls.isCopyDeletedByMove) return false;
   const fixedArray = cls.library?.aggregateArray;
-  if (fixedArray) return canCopyWithoutThrow(fixedArray.type);
+  if (fixedArray) return canCopyWithoutThrow(fixedArray.type, answered);
   if (cls.library && cls.library.kind !== 'pair') return cls.operations?.copyIsNoexcept === true;
   // Apple clang++ uses the selected constructor's exception specification for the enclosing implicit move,
   // even when the constructor's default argument could throw.
   if (cls.constructors.some((ctor) => !ctor.native && isCopyConstructor(ctor, cls)))
     return cls.operations?.copyIsNoexcept === true;
-  return (
+  if (answered.copied.has(cls)) return true;
+  const nothrow =
     cls.implicitCopyFromConst &&
-    (!cls.base || canCopyWithoutThrow(classType(cls.base))) &&
-    cls.ownFields.every((field) => canCopyWithoutThrow(field.type))
-  );
+    (!cls.base || canCopyWithoutThrow(classType(cls.base), answered)) &&
+    cls.ownFields.every((field) => canCopyWithoutThrow(field.type, answered));
+  if (nothrow) answered.copied.add(cls);
+  return nothrow;
 }
 
 export function constructElementFromRvalue(frame: Frame, type: Type, source: Value, target?: InitializerTarget): Value {
@@ -239,10 +297,22 @@ export function constructElementFromRvalue(frame: Frame, type: Type, source: Val
     target.moveFrom(source as StringValue);
     return target;
   }
-  if (construction.kind === 'sequence') return (source as SequenceValue).moveStorage();
+  if (construction.kind === 'sequence') {
+    const moved = (source as SequenceValue).moveStorage();
+    copyFunctionObject(moved, source as SequenceValue);
+    return moved;
+  }
+  if (construction.kind === 'library') return cls.operations?.move?.(source, undefined, frame) ?? source;
   if (construction.kind === 'array')
     return constructMovedArray(frame, construction.array, (source as SequenceValue).items);
   const destination = target instanceof CObject ? target : undefined;
+  if (construction.kind === 'program') {
+    const object = newObject(frame, cls, false, destination);
+    object.needsConstruction = true;
+    invokeStoredConstructor(frame, construction.constructor, (source as CObject).receiver(), object.receiver());
+    object.needsConstruction = false;
+    return object;
+  }
   if (construction.kind === 'members') {
     const move = (): Value => transferSubobjects(frame, cls, source as CObject, destination);
     return canTransferElementStorage(type) ? frame.runtime.withoutOuterHandlers(move) : move();
@@ -416,8 +486,8 @@ export function elementOperations(
 
 /**
  * Move-assigns `source` to `target` as `*out = std::move(*in)` does, giving the target's new value. A moved-from
- * `std::string`, vector, deque, or list is left empty, as libc++ leaves it, and a class without a copy constructor or
- * destructor the program declared moves its members; any other value is copied.
+ * `std::string`, vector, deque, or list is left empty, as libc++ leaves it, a program class's own move assignment or
+ * by-value assignment is called, and a class with an implicit move moves its members; any other value is copied.
  */
 export function moveValue(frame: Frame, type: Type, target: Value, source: Value): Value {
   if (target === source || target === UNINIT || source === UNINIT) return source;
@@ -431,18 +501,37 @@ export function moveValue(frame: Frame, type: Type, target: Value, source: Value
   }
   if (type.kind !== 'class') return source;
   const { cls } = type;
+  const assignments = cls.library ? [] : (cls.methods.get('operator=') ?? []);
+  const assignment = writtenMove(cls, assignments);
+  const byValue = assignment ? undefined : byValueAssignment(cls, assignments);
   if (target instanceof StringValue && source instanceof StringValue) {
     target.moveFrom(source);
+  } else if (cls.operations?.move) {
+    cls.operations.move(source, target, frame);
   } else if (target instanceof SequenceValue && source instanceof SequenceValue && ownsMovableSequence(type)) {
     cls.operations?.destroy?.(frame, target);
     target.takeItems(source);
+    copyFunctionObject(target, source);
   } else if (target instanceof SequenceValue && source instanceof SequenceValue && cls.library?.aggregateArray) {
     const element = cls.library.aggregateArray.type.of;
     for (const [index, value] of source.items.entries()) {
       frame.runtime.spend();
       target.items[index] = moveValue(frame, element, target.items[index], value);
     }
-  } else if (canMoveFields(cls)) {
+  } else if (assignment) {
+    withTemporaries(frame, () =>
+      invoke(frame, assignment, [(source as CObject).receiver()], (target as CObject).receiver(), cls.row)
+    );
+  } else if (byValue) {
+    // As `target = std::move(source)` does, the parameter is made by the move constructor.
+    withTemporaries(frame, () =>
+      invoke(frame, byValue, [constructElementFromRvalue(frame, type, source)], (target as CObject).receiver(), cls.row)
+    );
+  } else if (
+    canMoveFields(cls) ||
+    cls.hasDefaultedMoveAssignment ||
+    (cls.isAssignmentDeleted && cls.movesByAssignment)
+  ) {
     const to = target as CObject;
     const from = source as CObject;
     if (cls.base) moveValue(frame, classType(cls.base), to, from);
@@ -463,11 +552,38 @@ function moveField(frame: Frame, type: Type, target: Value, source: Value): Valu
   return target;
 }
 
+/** The program's assignment operator that takes its source by value, as the copy-and-swap idiom writes it. */
+function byValueAssignment(cls: ClassInfo, candidates: readonly FunctionInfo[]): FunctionInfo | undefined {
+  return candidates.find((fn) => {
+    const [param, ...rest] = fn.params;
+    return (
+      !fn.native &&
+      !fn.isDeleted &&
+      param?.type.kind === 'class' &&
+      param.type.cls === cls &&
+      rest.every((other) => other.defaultValue !== undefined)
+    );
+  });
+}
+
+function writtenMove(cls: ClassInfo, candidates: readonly FunctionInfo[]): FunctionInfo | undefined {
+  return candidates.find((fn) => {
+    const [param, ...rest] = fn.params;
+    return (
+      !fn.native &&
+      !fn.isDeleted &&
+      param?.type.kind === 'reference' &&
+      param.type.isRvalue === true &&
+      param.type.to.kind === 'class' &&
+      param.type.to.cls === cls &&
+      !isConstType(param.type.to) &&
+      rest.every((other) => other.defaultValue !== undefined)
+    );
+  });
+}
+
 function canMoveFields(cls: ClassInfo): boolean {
-  return (
-    cls.library?.kind === 'pair' ||
-    (!cls.library && !cls.hasUserDestructor && !cls.constructors.some((ctor) => isCopyConstructor(ctor, cls)))
-  );
+  return cls.library?.kind === 'pair' || (!cls.library && cls.hasImplicitMove);
 }
 
 function defaultConstructor(
@@ -483,14 +599,37 @@ function defaultConstructor(
   }
 }
 
-/** A comparison of two elements, as `<` or a comparator object or function gives it. */
 export type Compare = (frame: Frame, a: Value, b: Value) => boolean;
 
-export type ValueComparison<T> = (a: Value, b: Value, frame: Frame) => T;
+/** A comparison of two values, which a container whose comparator holds state passes itself to. */
+export type ValueComparison<T> = (a: Value, b: Value, frame: Frame, container?: Store) => T;
+
+type ProgramOperator = (cls: ClassInfo, operator: '<' | '==') => ValueComparison<boolean> | undefined;
+
+let programOperator: ProgramOperator | undefined;
+
+export function provideProgramOperators(provide: ProgramOperator | undefined): void {
+  programOperator = provide;
+}
+
+/**
+ * Whether one value of a type is less than another as `std::less` says, calling a program's `operator<` once, or
+ * undefined when `<` does not apply.
+ */
+export function lessOperator(type: Type): ValueComparison<boolean> | undefined {
+  if (type.kind === 'class' && !type.cls.library) return programOperator?.(type.cls, '<');
+  const order = lessThan(type);
+  return order && ((a, b, frame) => order(a, b, frame) < 0);
+}
 
 /** Compares two values of a type with `<` as the library's default comparators do, or undefined when `<` does not apply. */
 export function lessThan(type: Type): ValueComparison<number> | undefined {
   if (type.kind === 'reference') return compareReferences(lessThan(type.to));
+  if (type.kind === 'class' && !type.cls.library) {
+    const less = programOperator?.(type.cls, '<');
+    if (!less) return undefined;
+    return (a, b, frame) => (less(a, b, frame) ? -1 : less(b, a, frame) ? 1 : 0);
+  }
   if (isArithmetic(type)) {
     return (a, b) => {
       const x = a as number | bigint;
@@ -499,7 +638,7 @@ export function lessThan(type: Type): ValueComparison<number> | undefined {
     };
   }
   if (type.kind === 'pointer') {
-    return (a, b) => (a as Ptr).compareAddress(b as Ptr);
+    return (a, b) => (a as Ptr | FunctionRef).compareAddress(b as Ptr | FunctionRef);
   }
   if (type.kind !== 'class') return undefined;
   const library = type.cls.library;
@@ -538,6 +677,7 @@ export function lessThan(type: Type): ValueComparison<number> | undefined {
 /** Whether two values of a type are equal, as `==` says, or undefined when `==` does not apply. */
 export function equalTo(type: Type): ValueComparison<boolean> | undefined {
   if (type.kind === 'reference') return compareReferences(equalTo(type.to));
+  if (type.kind === 'class' && !type.cls.library) return programOperator?.(type.cls, '==');
   if (type.kind === 'pointer') return (a, b) => (a as Ptr).equals(b as Ptr);
   if (type.kind === 'class' && type.cls.library?.kind === 'pair') {
     const [first, second] = type.cls.fields;
@@ -576,21 +716,70 @@ export function callbackOperands(
   }));
 }
 
+export const callablePositions = new WeakMap<Expr, number>();
+
+export function programCallable(arg: Expr | undefined): Expr | undefined {
+  if (!arg) return undefined;
+  const { type } = arg;
+  const isFunctionPointer = type.kind === 'pointer' && type.to.kind === 'function';
+  if (!isFunctionPointer && (type.kind !== 'class' || type.cls.library)) return undefined;
+  const position = callablePositions.get(arg);
+  if (position === undefined) return undefined;
+  if (isFunctionPointer)
+    return {
+      type: unqualified(type),
+      isLvalue: false,
+      row: arg.row,
+      run: (frame) => {
+        const value = frame.runtime.nativeArguments.at(-1)?.[position];
+        return value instanceof Ptr && !value.isNull ? value.read() : (value as Value);
+      },
+    };
+  if (type.kind !== 'class') return undefined;
+  return {
+    type: unqualifiedClass(type),
+    isLvalue: true,
+    row: arg.row,
+    run: (frame) => {
+      // The library function takes the callable by reference or by value.
+      const value = frame.runtime.nativeArguments.at(-1)?.[position];
+      return value instanceof Ptr ? value : new Ptr(new Box(value as Value), 0);
+    },
+  };
+}
+
+function unqualifiedClass(type: ClassType): ClassType {
+  return classType(type.cls);
+}
+
 export function predicateCallback(
   compiler: ExpressionCompiler,
   argumentType: Type,
   functions: FunctionCandidates | undefined,
   operands: CallbackOperand[],
-  row: number
+  row: number,
+  arg?: Expr
 ): ((frame: Frame, ...locations: Ptr[]) => Value) | undefined {
   if (functions) {
     return functionCallback(compiler, functions, operands, row, true);
   }
+  const callable = programCallable(arg);
+  if (callable) return callbackRunner(compiler, operands, row, (args) => compiler.callWith(callable, args, row), true);
   if (argumentType.kind === 'class' && argumentType.cls.library?.kind === 'functor' && operands.length === 2) {
     const callee: Expr = { type: argumentType, row, isLvalue: false, run: () => {} };
     return callbackRunner(compiler, operands, row, (args) => compiler.callWith(callee, args, row), true);
   }
   return undefined;
+}
+
+export function callableCallback(
+  compiler: ExpressionCompiler,
+  arg: Expr,
+  operands: CallbackOperand[]
+): ((frame: Frame, ...locations: Ptr[]) => Value) | undefined {
+  const callable = programCallable(arg);
+  if (!callable) return undefined;
+  return callbackRunner(compiler, operands, arg.row, (args) => compiler.callWith(callable, args, arg.row), false);
 }
 
 export function functionCallback(
@@ -625,9 +814,119 @@ function callbackRunner(
     });
 }
 
-/** Calls a predicate the program passed, which takes elements and gives a value that converts to `bool`. */
 export function truthy(value: Value): boolean {
   return value !== 0 && value !== 0n && value !== undefined && !(value instanceof Ptr && value.isNull);
 }
 
-export { CObject, FunctionRef, SequenceValue, Store, StringValue };
+export { CObject, containerFunctionObjects, FunctionRef, SequenceValue, Store, StringValue };
+
+export function functionObjectKeeper(
+  compiler: ExpressionCompiler,
+  type: Type
+): <T extends Store>(frame: Frame, container: T, object: unknown) => T {
+  // The copy compiles now: a class template's members compile only when the compiler sees their use.
+  const operations = elementOperations(compiler, unqualified(type), 0, 'copy');
+  return (frame, container, object) => {
+    containerFunctionObjects.set(container, operations.copy(frame, (object as Ptr).read()));
+    return container;
+  };
+}
+
+/**
+ * The standard constructors that pass a container its function objects with elements, a range or a bucket count,
+ * which the interpreter leaves out: a call of one gets the unavailable diagnostic instead of no matching constructor.
+ */
+export function functionObjectConstructorGap(
+  compiler: ExpressionCompiler,
+  cls: ClassInfo,
+  objectTypes: readonly Type[],
+  minimumArguments: number
+): FunctionInfo {
+  const isObject = (arg: Expr): boolean => {
+    const type = unqualified(nonReference(arg.type));
+    return type.kind === 'class' && objectTypes.some((object) => object.kind === 'class' && object.cls === type.cls);
+  };
+  return {
+    ...nativeConstructor(cls, [], () => {}),
+    isTemplate: true,
+    instantiate: (args) =>
+      args.length >= minimumArguments && args.some(isObject)
+        ? compiler.unsupported(
+            args[0]?.row ?? 0,
+            `${cls.name} に関数オブジェクトを要素や個数とともに渡すコンストラクタ`
+          )
+        : undefined,
+  };
+}
+
+export function copyFunctionObject(target: Store, source: Store): void {
+  const object = containerFunctionObjects.get(source);
+  if (object === undefined) containerFunctionObjects.delete(target);
+  else containerFunctionObjects.set(target, object);
+}
+
+export function swapFunctionObjects(a: Store, b: Store): void {
+  const first = containerFunctionObjects.get(a);
+  copyFunctionObject(a, b);
+  if (first === undefined) containerFunctionObjects.delete(b);
+  else containerFunctionObjects.set(b, first);
+}
+
+/**
+ * Calls a function object of a class the program writes with keys: the object the container was given
+ * (`containerFunctionObjects`), or for a class that holds nothing, any object of it. With `isConst`, the object and the
+ * keys are const lvalues, as the associative containers pass them; otherwise both are modifiable lvalues.
+ */
+export function functionObjectCall(
+  compiler: ExpressionCompiler,
+  keyType: Type,
+  cls: ClassInfo,
+  arity: number,
+  isConst: boolean,
+  options: { row?: number; resultType?: Type } = {}
+): (keys: Value[], frame: Frame, container?: Store) => Value {
+  const { row = 0, resultType } = options;
+  const empty = new CObject(cls, []);
+  const objects: Value[] = [];
+  const callee: Expr = {
+    type: classType(cls, isConst),
+    isLvalue: true,
+    row,
+    run: () => new Ptr(new Box(objects.at(-1) as Value), 0),
+  };
+  const operands: Value[][] = [];
+  const operand = (index: number): Expr => ({
+    type: isConst ? withConst(keyType) : keyType,
+    isLvalue: true,
+    row,
+    run: () => new Ptr(new Box((operands.at(-1) as Value[])[index]), 0),
+  });
+  const rawCall = compiler.callWith(
+    callee,
+    Array.from({ length: arity }, (_, index) => operand(index)),
+    row
+  );
+  const call = resultType ? compiler.convert(rawCall, resultType, row) : rawCall;
+  // A container constructed without a comparator value-initializes its own, which compiles now when it can.
+  const operations = cls.fields.length > 0 ? elementOperations(compiler, classType(cls), row) : undefined;
+  if (operations?.isDefaultConstructible) compiler.valueInitialized(classType(cls), row);
+  const held = (frame: Frame, container: Store | undefined): Value => {
+    if (!operations || !container) return empty;
+    let object = containerFunctionObjects.get(container);
+    if (object === undefined) {
+      object = operations.make(frame);
+      containerFunctionObjects.set(container, object);
+    }
+    return object;
+  };
+  return (keys, frame, container) => {
+    objects.push(held(frame, container));
+    operands.push(keys);
+    try {
+      return withTemporaries(frame, () => call.run(frame) as Value);
+    } finally {
+      operands.pop();
+      objects.pop();
+    }
+  };
+}
