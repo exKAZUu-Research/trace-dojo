@@ -5,6 +5,8 @@ import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import type { DisplayEntry, DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { UNNAMED } from './ast';
+import { mapViewSources } from './builtinCollectionSupport';
+import { traceEntriesOf } from './builtinNavigable';
 import { getBuiltins } from './builtins';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { runProgram } from './execute';
@@ -178,9 +180,16 @@ function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>): Displa
 }
 
 /** Lists and sets show as arrays of their elements, and maps as objects keyed by their keys. */
+// code-gauge-allow duplicateLines -- Mirrors src/kotlin/trace.ts collection display formatting for Java.
 function collectionNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode | undefined {
+  const view = mapViewSources.get(object);
   const items =
-    object.elements ?? (object.store && !isMap(object) ? object.store.ordered().map((entry) => entry.key) : undefined);
+    object.elements ??
+    (view
+      ? traceEntriesOf(view.map)?.map(view.elementOf)
+      : !isMap(object)
+        ? traceEntriesOf(object)?.map((entry) => entry.key)
+        : undefined);
   if (items && !object.cls.name.endsWith('Itr')) {
     const entries: DisplayEntry[] = items.map((item, index) => [
       String(index),
@@ -188,9 +197,9 @@ function collectionNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode |
     ]);
     return { kind: 'array', entries };
   }
-  if (!object.store) return;
+  const ordered = traceEntriesOf(object);
+  if (!ordered) return;
   const entries = new Map<string, DisplayNode>();
-  const ordered = object.store.ordered();
   for (const entry of ordered) entries.set(keyText(entry.key), displayNodeOf(entry.value, OBJECT, seen) ?? NULL_NODE);
   return { kind: 'object', entries: [...entries] };
 }

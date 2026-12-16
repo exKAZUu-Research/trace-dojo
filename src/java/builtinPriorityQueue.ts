@@ -16,6 +16,7 @@ import {
 } from './builtinCollectionSupport';
 import { callFunction } from './builtinFunctions';
 import { lazyComparator } from './builtinMaps';
+import { backingOf, backingStoreOf, comparatorOf } from './builtinNavigable';
 import { addConstructor, addInterface, addMethod, addTypeParameters } from './builtinSupport';
 import { type Frame, throwBuiltin } from './runtime';
 import { BOOLEAN, type ClassInfo, createClass, INT, type JavaType, type MethodInfo, VOID } from './types';
@@ -24,15 +25,15 @@ import { type HashStore, JavaObject, type Value } from './values';
 const comparators = new WeakMap<JavaObject, Value>();
 
 /**
- * The store of a `SortedSet` source, decided by its type as the JDK decides `instanceof SortedSet`: a `TreeSet`, or
- * a `TreeMap`'s key set, but not an unmodifiable wrapper of either, which only shares the store.
+ * The store of a `SortedSet` source, decided by its type as the JDK decides `instanceof SortedSet`: a `TreeSet` (or
+ * view), or a `TreeMap`'s key set, but not an unmodifiable wrapper of either, which only shares the store.
  */
 function sortedSetStore(source: Value): HashStore | undefined {
   if (!(source instanceof JavaObject) || unmodifiableWrappers.has(source)) return undefined;
   const view = mapViewSources.get(source);
-  const store = view ? (view.isKeySet ? view.store() : undefined) : source.store;
+  const store = view ? (view.isKeySet ? view.store() : undefined) : backingStoreOf(source);
   // EnumSet and EnumMap keep their constants sorted too, but are no SortedSet.
-  const owner = view ? view.map : source;
+  const owner = backingOf(view ? view.map : source);
   const isEnum = owner.cls.name === 'EnumSet' || owner.cls.name === 'EnumMap';
   return store?.order === 'sorted' && !isEnum ? store : undefined;
 }
@@ -44,7 +45,7 @@ function sortedSetStore(source: Value): HashStore | undefined {
 function fillFrom(frame: Frame, receiver: Value, source: Value, queueClass: ClassInfo): void {
   const sorted = sortedSetStore(source);
   const isQueue = source instanceof JavaObject && frame.runtime.isInstance(source, queueClass);
-  create(receiver, isQueue ? comparators.get(source as JavaObject) : sorted?.comparator);
+  create(receiver, isQueue ? comparators.get(source as JavaObject) : sorted ? comparatorOf(frame, source) : undefined);
   const heap = elementsOf(receiver);
   for (const item of itemsOf(frame, source)) {
     if (item === undefined) throwBuiltin(frame, 'NullPointerException');

@@ -916,3 +916,52 @@ class Main {
     entries: [['n', { kind: 'value', value: 2 }]],
   });
 });
+
+test('navigable map and set views trace their live in-range entries in view order', () => {
+  const program = `import java.util.*;
+class Main {
+  public static void main(String[] args) {
+    TreeMap<Integer, String> m = new TreeMap<>();
+    m.put(1, "a"); m.put(2, "b"); m.put(3, "c"); m.put(4, "d");
+    NavigableMap<Integer, String> sub = m.subMap(2, true, 4, false);
+    NavigableMap<Integer, String> desc = sub.descendingMap();
+    NavigableSet<Integer> keys = desc.navigableKeySet();
+    TreeSet<Integer> s = new TreeSet<>(List.of(10, 20, 30));
+    NavigableSet<Integer> sDesc = s.headSet(30, false).descendingSet();
+    m.put(2, "B");
+    System.out.println(desc + " " + sDesc);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('{3=c, 2=B} [20, 10]\n');
+  expect(result.uncaughtException).toBeUndefined();
+  const refs = result.traceItems.at(-1)?.referenceVars;
+  expect(refs?.sub).toEqual({
+    kind: 'object',
+    entries: [
+      ['2', { kind: 'value', value: 'B' }],
+      ['3', { kind: 'value', value: 'c' }],
+    ],
+  });
+  expect(refs?.desc).toEqual({
+    kind: 'object',
+    entries: [
+      ['3', { kind: 'value', value: 'c' }],
+      ['2', { kind: 'value', value: 'B' }],
+    ],
+  });
+  expect(refs?.keys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 3 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+  expect(refs?.sDesc).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 20 }],
+      ['1', { kind: 'value', value: 10 }],
+    ],
+  });
+});

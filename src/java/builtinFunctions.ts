@@ -13,6 +13,7 @@ import {
 import { defineKeyComparators } from './builtinComparators';
 import { recordAccess } from './builtinLinkedHashMap';
 import { defineMapRemappings, putComputed, startComputing, unchanging } from './builtinMapComputing';
+import { backingStoreOf, hasEntries, orderedEntriesOf } from './builtinNavigable';
 import {
   addAbstractMethod,
   addConstant,
@@ -41,7 +42,7 @@ import {
   VOID,
   type WildcardType,
 } from './types';
-import { type HashStore, JavaArray, JavaObject, type Value } from './values';
+import { JavaArray, JavaObject, type Value } from './values';
 
 export interface Functions {
   comparatorClass: ClassInfo;
@@ -609,8 +610,12 @@ function defineIterableDefaults(collections: Collections, functions: DefaultFunc
       // A map's views walk the map as Map.forEach does; other collections iterate as Iterable.forEach does.
       const view = mapViewSources.get(receiver as JavaObject);
       if (view) {
-        forEachLiveEntry(frame, receiver as JavaObject, view.store, (entry) =>
-          callFunction(frame, functions.consumer, action, [view.elementOf(entry)])
+        forEachLiveEntry(
+          frame,
+          receiver as JavaObject,
+          view.store,
+          (entry) => callFunction(frame, functions.consumer, action, [view.elementOf(entry)]),
+          () => view.entries(frame)
         );
         return;
       }
@@ -754,7 +759,7 @@ function forEachEntryOf(
   visit: (key: Value, value: Value) => void
 ): void {
   const entries = frame.runtime.invokeVirtual(frame, mapClass, 'entrySet', map, []) as JavaObject;
-  for (const node of entries.elements ?? []) {
+  for (const node of itemsOf(frame, entries)) {
     const [key, value] = (node as JavaObject).elements ?? [];
     visit(key, value);
   }
@@ -777,12 +782,13 @@ function defineMapDefaults(collections: Collections, functions: DefaultFunctions
         callFunction(frame, functions.biConsumer, action, [key, value]);
       };
       const map = receiver as JavaObject;
-      if (map.store)
+      if (hasEntries(map))
         forEachLiveEntry(
           frame,
           map,
-          () => map.store as HashStore,
-          (entry) => visit(entry.key, entry.value)
+          () => backingStoreOf(map),
+          (entry) => visit(entry.key, entry.value),
+          () => orderedEntriesOf(frame, map)
         );
       else forEachEntryOf(frame, mapClass, receiver, visit);
     }
