@@ -4,7 +4,6 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
-  insertCompletionText,
   pickedCompletion,
   snippetCompletion,
 } from '@codemirror/autocomplete';
@@ -12,13 +11,13 @@ import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorSelection, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-import { TURTLE_METHOD_NAMES } from '../../interpreter/turtleWorld';
 import { isJavaComposing } from './javaEditorDiagnostics';
 import { analyzeJavaNonCode, type JavaNonCodeSpan } from './javaSource';
 import {
   isAfterNewKeyword,
   isMemberAccessPrefix,
   isNonCodePosition,
+  isRecoveredMemberDefinition,
   locateTargetSpan,
   resolveTurtleTargets,
   type SyntaxNode,
@@ -68,7 +67,6 @@ const methods: Completion[] = [
   info,
   apply: insertTurtleCall,
 }));
-const wrappedMemberNames = Object.values(TURTLE_METHOD_NAMES).flat();
 const keywords: Completion[] = 'class public static void int boolean String return new else true false break continue'
   .split(' ')
   .map((label) => ({ label, type: 'keyword', detail: 'Javaキーワード' }));
@@ -105,7 +103,7 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   const afterNew =
     !isNonCodePosition(doc.nonCodeSpans, doc.tree, mainSpan.from) &&
     isAfterNewKeyword(doc.maskedDoc, doc.tree, mainSpan.from);
-  const { from, filterTo, excludeTo, typed } = resolveNonMemberSpan(context, mainSpan, afterNew);
+  const { from, to, filter, excludeTo, typed } = resolveNonMemberSpan(context, mainSpan, afterNew);
   if (!context.explicit && !typed) return null;
   const node = doc.tree?.resolveInner(from, -1);
   const cache: ScopeCache = { scopes: new Map(), fields: new Map() };
@@ -118,7 +116,7 @@ export function javaCompletion(context: CompletionContext): CompletionResult | n
   ];
   if (typed) options.push(...documentOptions(state, doc.maskedDoc, doc.tree, from, excludeTo, options));
   if (!afterNew) return { from, options };
-  return { from, to: filterTo, options: constructorOptions(doc, cache, options) };
+  return { from, to, filter, options: constructorOptions(doc, cache, options) };
 }
 
 function createCompletionDocument(state: EditorState): CompletionDocument {
@@ -132,39 +130,26 @@ function resolveNonMemberSpan(
   context: CompletionContext,
   mainSpan: TargetSpan,
   afterNew: boolean
-): { from: number; filterTo: number; excludeTo: number; typed: string } {
+): { from: number; to?: number; filter?: boolean; excludeTo: number; typed: string } {
   if (afterNew) {
-    return { from: mainSpan.from, filterTo: mainSpan.filterTo, excludeTo: mainSpan.to, typed: mainSpan.prefix };
+    const main = context.state.selection.main;
+    const to = mainSpan.name.startsWith('【') ? mainSpan.to : Math.min(Math.max(main.to, mainSpan.from), mainSpan.to);
+    return {
+      from: mainSpan.from,
+      to,
+      filter: to === mainSpan.filterTo,
+      excludeTo: mainSpan.to,
+      typed: mainSpan.prefix,
+    };
   }
   const word = context.matchBefore(identifier);
-  return { from: word?.from ?? context.pos, filterTo: context.pos, excludeTo: context.pos, typed: word?.text ?? '' };
+  return { from: word?.from ?? context.pos, excludeTo: context.pos, typed: word?.text ?? '' };
 }
 
 function constructorOptions(doc: CompletionDocument, cache: ScopeCache, options: Completion[]): Completion[] {
-  const result = options.filter((option) => option.label !== turtleClass.label).map(wrapAfterNewOption);
+  const result = options.filter((option) => option.label !== turtleClass.label);
   if (resolveTargets(doc, true, cache)) result.unshift({ ...turtleClass, apply: insertTurtleCall });
   return result;
-}
-
-function wrapAfterNewOption(option: Completion): Completion {
-  const orig = option.apply;
-  return {
-    ...option,
-    apply: (view, completion) => {
-      const { state } = view;
-      const main = state.selection.main;
-      const span = locateTargetSpan(state, main);
-      const to = span.name.startsWith('【') ? span.to : Math.min(Math.max(main.to, span.from), span.to);
-      if (typeof orig === 'function') {
-        orig(view, completion, span.from, to);
-        return;
-      }
-      view.dispatch({
-        ...insertCompletionText(state, orig ?? completion.label, span.from, to),
-        annotations: pickedCompletion.of(completion),
-      });
-    },
-  };
 }
 
 function memberCompletion(doc: CompletionDocument, mainSpan: TargetSpan): CompletionResult | null {
@@ -195,7 +180,12 @@ function insertTurtleCall(view: EditorView, completion: Completion): void {
     closeCompletion(view);
     return;
   }
-  dispatchCompletion(view, completion, spec);
+  view.dispatch({
+    ...spec,
+    scrollIntoView: true,
+    userEvent: 'input.complete',
+    annotations: pickedCompletion.of(completion),
+  });
 }
 
 function resolveTargets(
@@ -207,21 +197,7 @@ function resolveTargets(
   return resolveTurtleTargets({
     ...doc,
     constructorCall,
-    candidateLabels: constructorCall ? [turtleClass.label] : wrappedMemberNames,
     isTurtleVariable: (node, from, pos, name) => isTurtleVariableAt(doc.state, activeCache, node, from, pos, name),
-  });
-}
-
-function dispatchCompletion(
-  view: EditorView,
-  completion: Completion,
-  spec: ReturnType<EditorState['changeByRange']>
-): void {
-  view.dispatch({
-    ...spec,
-    scrollIntoView: true,
-    userEvent: 'input.complete',
-    annotations: pickedCompletion.of(completion),
   });
 }
 
@@ -431,7 +407,7 @@ function declarationVariables(
         }))
       : declaration.getChildren('Definition').map((definition) => ({ definition, turtle: scalarTurtle }));
   return definitions.flatMap(({ definition, turtle }) =>
-    definition
+    definition && !isRecoveredMemberDefinition(state, definition)
       ? [
           {
             name: state.sliceDoc(definition.from, definition.to),

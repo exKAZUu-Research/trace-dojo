@@ -28,7 +28,6 @@ export interface ResolveTurtleTargetsOptions {
   nonCodeSpans: readonly JavaNonCodeSpan[];
   tree: SyntaxTree | null;
   constructorCall: boolean;
-  candidateLabels: readonly string[];
   isTurtleVariable: TurtleVariablePredicate;
 }
 
@@ -69,6 +68,22 @@ export function isAfterNewKeyword(maskedDoc: string, tree: SyntaxTree | null, po
 export function isMemberAccessPrefix(maskedDoc: string, pos: number): boolean {
   const end = skipWhitespaceBackward(maskedDoc, pos);
   return end > 0 && maskedDoc[end - 1] === '.';
+}
+
+export function isRecoveredMemberDefinition(state: EditorState, node: SyntaxNode): boolean {
+  if (node.name !== 'Definition' || node.parent?.name !== 'VariableDeclarator') return false;
+  const declaration = node.parent.parent;
+  const previous = node.parent.prevSibling;
+  if (
+    declaration?.name !== 'LocalVariableDeclaration' ||
+    !previous ||
+    previous.name === 'PrimitiveType' ||
+    !/[\r\n]/.test(state.sliceDoc(previous.to, node.from))
+  ) {
+    return false;
+  }
+  const error = node.parent.getChild('⚠');
+  return Boolean(error && error.from >= node.to && state.sliceDoc(error.from, error.from + 1) === '.');
 }
 
 export function locateTargetSpan(state: EditorState, range: SelectionRange): TargetSpan {
@@ -140,19 +155,31 @@ function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange
 }
 
 function matchesTargetPrefix(targetContext: TargetContext, from: number, pos: number): boolean {
-  const { source, maskedDoc, tree, constructorCall, isTurtleVariable } = targetContext;
+  const { state, source, maskedDoc, tree, constructorCall, isTurtleVariable } = targetContext;
   if (constructorCall) return isAfterNewKeyword(maskedDoc, tree, from);
-  const receiver = memberReceiverAt(source, maskedDoc, tree, from);
+  const receiver = memberReceiverAt(state, source, maskedDoc, tree, from);
   const node = receiver ? tree?.resolveInner(from, -1) : undefined;
   return Boolean(receiver && node && isTurtleVariable(node, from, pos, receiver));
 }
 
-function memberReceiverAt(source: string, maskedDoc: string, tree: SyntaxTree | null, pos: number): string | undefined {
+function memberReceiverAt(
+  state: EditorState,
+  source: string,
+  maskedDoc: string,
+  tree: SyntaxTree | null,
+  pos: number
+): string | undefined {
   const dotEnd = skipWhitespaceBackward(maskedDoc, pos);
   if (dotEnd === 0 || maskedDoc[dotEnd - 1] !== '.') return undefined;
   const receiverEnd = skipWhitespaceBackward(maskedDoc, dotEnd - 1);
   const node = receiverEnd > 0 ? tree?.resolveInner(receiverEnd, -1) : undefined;
-  if (!node || (node.name !== 'Identifier' && node.name !== 'TypeName') || node.to !== receiverEnd) return undefined;
+  if (
+    !node ||
+    node.to !== receiverEnd ||
+    (node.name !== 'Identifier' && node.name !== 'TypeName' && !isRecoveredMemberDefinition(state, node))
+  ) {
+    return undefined;
+  }
   const beforeName = skipWhitespaceBackward(maskedDoc, node.from);
   return beforeName > 0 && maskedDoc[beforeName - 1] === '.' ? undefined : source.slice(node.from, node.to);
 }
@@ -167,7 +194,7 @@ function analyzeCallBoundary(
   targetContext: TargetContext,
   span: TargetSpan
 ): { suffix: string; callEnd: number } | undefined {
-  const { source, maskedDoc, constructorCall } = targetContext;
+  const { source, maskedDoc, tree, constructorCall } = targetContext;
   const afterName = skipTrivia(source, span.to);
   if (!afterName) return undefined;
   const { index: nextPos, hasNewline } = afterName;
@@ -178,11 +205,15 @@ function analyzeCallBoundary(
       ? { suffix: '', callEnd: matchArrayDimensionsEnd(source, maskedDoc, nextPos, span.to) }
       : undefined;
   }
+  if (
+    span.name.length === 0 &&
+    nextPos < source.length &&
+    isOwnedByTargetExpression(maskedDoc, tree, span.from, nextPos)
+  ) {
+    return undefined;
+  }
   if (nextChar && /[\p{L}\p{N}\p{Pc}\p{Sc}【]/u.test(nextChar)) {
-    if (!hasNewline || (span.name.length === 0 && looksLikeWrappedCallName(targetContext, span.from, nextPos))) {
-      return undefined;
-    }
-    return { suffix: '()', callEnd: span.to };
+    return hasNewline ? { suffix: '()', callEnd: span.to } : undefined;
   }
   return nextChar && invalidPostCallOp.test(source.slice(nextPos, nextPos + 4))
     ? undefined
@@ -239,31 +270,22 @@ function matchArrayDimensionsEnd(source: string, maskedDoc: string, start: numbe
   return end;
 }
 
-function looksLikeWrappedCallName(targetContext: TargetContext, targetFrom: number, nameStart: number): boolean {
-  const { source, tree, constructorCall, candidateLabels } = targetContext;
-  const rest = source.slice(nameStart, nameStart + 250);
-  const name = leadingPlaceholder.exec(rest)?.[0] ?? identifier.exec(rest)![0];
-  if (!name) return false;
-  if (constructorCall) {
-    if (hasWrappedCreationType(tree, targetFrom, nameStart)) return true;
-    if (!leadingPlaceholder.test(name)) return false;
-  } else if (!leadingPlaceholder.test(name)) {
-    if (tree?.resolveInner(nameStart, 1).name !== 'Identifier') return false;
-    if (!candidateLabels.some((label) => label.startsWith(name))) return false;
-  }
-  const after = skipTrivia(source, nameStart + name.length);
-  return !after || source[after.index] === '(' || (constructorCall && source[after.index] === '[');
-}
-
-function hasWrappedCreationType(tree: SyntaxTree | null, targetFrom: number, nameStart: number): boolean {
-  for (
-    let current: SyntaxNode | null | undefined = tree?.resolveInner(nameStart, 1);
-    current;
-    current = current.parent
-  ) {
-    if (current.from >= targetFrom) continue;
-    if (current.name === 'ObjectCreationExpression') return Boolean(current.getChild('ArgumentList'));
-    return current.name === 'ArrayCreationExpression' && Boolean(current.getChild('Dimension'));
+function isOwnedByTargetExpression(
+  maskedDoc: string,
+  tree: SyntaxTree | null,
+  targetFrom: number,
+  nextPos: number
+): boolean {
+  if (!tree) return true;
+  const anchorEnd = skipWhitespaceBackward(maskedDoc, targetFrom);
+  const anchor = tree.resolveInner(anchorEnd, -1);
+  const owner = anchor.parent;
+  if (!owner) return false;
+  for (let current: SyntaxNode | null = tree.resolveInner(nextPos, 1); current; current = current.parent) {
+    if (current.type.isError) return false;
+    if (current.from <= anchor.from) {
+      return current.from === owner.from && current.to === owner.to && current.name === owner.name;
+    }
   }
   return false;
 }
