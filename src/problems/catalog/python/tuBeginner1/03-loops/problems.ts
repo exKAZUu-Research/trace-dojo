@@ -83,6 +83,7 @@ for i in range(1, 5):
     total += i
 total //= 3
 亀 = Turtle(total, 2)
+亀.左を向く()
 亀.前に進む()`,
   },
   pythonFor6: {
@@ -95,6 +96,7 @@ for i in range(4, 0, -1):
 a //= 5
 b //= 3
 亀 = Turtle(a % 6, b % 6)
+亀.左を向く()
 亀.前に進む()`,
   },
   pythonFor7: {

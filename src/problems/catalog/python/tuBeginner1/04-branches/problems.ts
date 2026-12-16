@@ -212,7 +212,7 @@ t.前に進む()`,
   },
   pythonChallengeI4RememberPrevious: {
     title: '前の回の番号を覚える',
-    program: `t = Turtle(4, 2)
+    program: `t = Turtle(4, 3)
 previous = 3
 for i in range(3):
     if previous == 0:

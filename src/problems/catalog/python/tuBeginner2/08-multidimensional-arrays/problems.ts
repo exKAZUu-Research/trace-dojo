@@ -292,7 +292,7 @@ t.後に戻る()`,
   },
   pythonChallengeII8RowNickname: {
     title: '行に付けた別の名前',
-    program: `grid = [[1, 3], [2, 5]]
+    program: `grid = [[1, 4], [2, 5]]
 row = grid[1]
 row[1] = row[0] - 1
 x = grid[0][1]

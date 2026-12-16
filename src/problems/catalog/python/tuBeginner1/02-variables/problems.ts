@@ -54,6 +54,7 @@ export const problems = {
     title: '変数で決める高さ',
     program: `y = <1-6>
 亀 = Turtle(<1-6>, y)
+亀.右を向く()
 亀.後に戻る()`,
   },
   pythonVariable2: {
@@ -69,6 +70,7 @@ b = b + 2
 y = y - 1
 x = y + 2
 亀 = Turtle(x, y)
+亀.左を向く()
 亀.前に進む()`,
   },
   pythonVariable4: {
@@ -77,6 +79,7 @@ x = y + 2
 a = a * 2
 b = a - 1
 亀 = Turtle(b, a - 2)
+亀.右を向く()
 亀.前に進む()`,
   },
   pythonVariable5: {
@@ -86,6 +89,7 @@ x += 3
 y = x * 2
 y //= 4
 亀 = Turtle(x - 4, y)
+亀.右を向く()
 亀.前に進む()`,
   },
   pythonVariable6: {
@@ -94,6 +98,7 @@ y //= 4
 q = p + 2
 r = q * 2 - 5
 亀 = Turtle(q, r)
+亀.左を向く()
 亀.前に進む()`,
   },
   pythonVariable7: {
@@ -103,6 +108,7 @@ y = (x * 3) - 2
 z = (x + y) // 2
 x = z + 1
 亀 = Turtle(x, y)
+亀.右を向く()
 亀.前に進む()`,
   },
   pythonVariable8: {
@@ -123,6 +129,7 @@ z = (y * 2) - (x * 4)
 x = ((z // 3) + x) % 6
 y = (x + y) % 6
 亀 = Turtle(x, y)
+亀.右を向く()
 亀.前に進む()`,
   },
   pythonVariable10: {
@@ -134,6 +141,7 @@ w = (z - x) % 4
 x = ((z // 2) + w) % 6
 y = ((x * 2) + y) % 5
 亀 = Turtle(x, y)
+亀.右を向く()
 亀.前に進む()`,
   },
   pythonChallengeI2CopiedHeight: {

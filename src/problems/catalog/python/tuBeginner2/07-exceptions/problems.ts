@@ -26,7 +26,7 @@ except Exception:
     title: '種類の違う例外は捕まらない',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(3, 0)
+        self.t = Turtle(2, 0)
 
     def draw_line(self):
         for i in range(4):

@@ -3,16 +3,18 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonStraight: {
-    title: 'まっすぐ四歩',
+    title: '右を向いて四歩',
     program: `亀 = Turtle()
+亀.右を向く()
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()`,
   },
   pythonStraight2: {
-    title: 'まっすぐ五歩',
+    title: '右を向いて五歩',
     program: `亀 = Turtle()
+亀.右を向く()
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()
@@ -22,6 +24,7 @@ export const problems = {
   pythonStepBack: {
     title: '進みすぎて一歩戻る',
     program: `亀 = Turtle()
+亀.前に進む()
 亀.前に進む()
 亀.前に進む()
 亀.後に戻る()`,
@@ -47,6 +50,7 @@ export const problems = {
     program: `亀 = Turtle()
 亀.前に進む()
 亀.右を向く()
+亀.前に進む()
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()`,

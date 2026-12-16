@@ -123,7 +123,7 @@ for i in range(1, 6):
     total -= i
     if total <= 3:
         break
-t = Turtle(total, 2)
+t = Turtle(total, 3)
 t.右を向く()
 t.前に進む()
 t.前に進む()`,
