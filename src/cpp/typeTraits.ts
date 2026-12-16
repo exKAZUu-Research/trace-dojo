@@ -163,15 +163,22 @@ function isEmpty(cls: ClassInfo): boolean {
   );
 }
 
-function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = false): boolean {
+function isTriviallyCopyable(
+  type: Type,
+  row: number,
+  answersLibrarySource = false,
+  visited = new Set<ClassInfo>()
+): boolean {
   let element = type;
   while (element.kind === 'array') element = element.of;
   if (element.kind === 'reference' || element.kind === 'void' || element.kind === 'function') return false;
   // A reference member is copied as the reference, which keeps the copy trivial (C++20 [class.copy.ctor]p11).
-  return heldClassTypes(type).every((held) => {
+  return heldClassTypes(type, visited).every((held) => {
     const { cls } = held;
     if (cls.library)
-      return cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row, answersLibrarySource);
+      return (
+        cls.library.kind === 'array' && isTriviallyCopyable(cls.library.args[0], row, answersLibrarySource, visited)
+      );
     // The library's C++ source writes its classes' copies by hand where libc++ makes them trivial for some arguments.
     if (cls.isLibrarySource && !answersLibrarySource)
       return unsupported(row, `${typeName(held)} のトリビアルなコピーの判定`);

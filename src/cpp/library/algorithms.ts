@@ -11,6 +11,7 @@ import {
   BOOL,
   ClassInfo,
   classType,
+  everyHeldType,
   type FunctionInfo,
   intMax,
   isArithmetic,
@@ -370,10 +371,11 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       const type = unqualified(info.element);
       requireMoves(compiler(), type, args[0].row);
       const ops = elementOperations(compiler(), type, args[0].row);
+      const trivialAssignment = name === 'stable_sort' && hasTrivialCopyAssignment(type);
       return native(name, params(args), VOID, ([first, last], { frame }) => {
         const values = mutableRange(first, last, info, frame, ops, true);
         if (name === 'sort') introsort(values, less(frame));
-        else stableSort(values, less(frame), frame, ops);
+        else stableSort(values, less(frame), frame, ops, trivialAssignment);
         return;
       });
     });
@@ -2230,8 +2232,8 @@ function sortPart(
   }
 }
 
-function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperations): void {
-  const threshold = hasTrivialCopyAssignment(ops.type) ? 128 : 0;
+function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperations, trivialAssignment: boolean): void {
+  const threshold = trivialAssignment ? 128 : 0;
   const length = values.length;
   if (length <= Math.max(2, threshold)) {
     stableSortSmall(values, 0, length, less);
@@ -2250,18 +2252,10 @@ function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperati
 }
 
 function hasTrivialCopyAssignment(type: Type): boolean {
-  if (type.kind === 'array') return type.length === 0 || hasTrivialCopyAssignment(type.of);
-  if (type.kind !== 'class') return type.kind !== 'reference' && !isConstType(type);
-  const { cls } = type;
-  const array = cls.library?.aggregateArray;
-  if (array) return hasTrivialCopyAssignment(array.type);
-  return (
-    !cls.library &&
-    !cls.isAssignmentDeleted &&
-    cls.virtuals.size === 0 &&
-    (!cls.base || hasTrivialCopyAssignment(classType(cls.base))) &&
-    cls.ownFields.every(({ type: fieldType }) => hasTrivialCopyAssignment(fieldType))
-  );
+  return everyHeldType(type, {
+    nonClass: (leaf) => leaf.kind !== 'reference' && !isConstType(leaf),
+    class: (cls) => (!cls.library && !cls.isAssignmentDeleted && cls.virtuals.size === 0 ? undefined : false),
+  });
 }
 
 function stableSortSmall(values: Range, first: number, last: number, less: Less): void {
