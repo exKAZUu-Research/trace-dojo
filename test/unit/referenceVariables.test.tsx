@@ -458,6 +458,14 @@ test('large ordered maps keep a bounded collapsed summary', () => {
   );
   expect(longHtml).toContain('4=&quot;ok&quot;, 3=&quot;ok&quot;, 2=&quot;ok&quot;, …');
   expect(longHtml.length).toBeLessThan(2000);
+
+  const emojiSource = `const m = new Map([[9, ${JSON.stringify('🟩'.repeat(130))}], [8, "done"]]);`;
+  const emojiLast = traceProgram('javascript', emojiSource, emojiSource).traceItems.at(-1)!;
+  const emojiHtml = renderToStaticMarkup(
+    createElement(Variables, { traceItemVars: emojiLast.vars, referenceVars: emojiLast.referenceVars })
+  );
+  expect(emojiHtml.isWellFormed()).toBe(true);
+  expect(emojiHtml).toContain('🟩…');
 });
 
 test('dotted and bracketed map keys render with bracket notation distinct from nested paths', () => {
