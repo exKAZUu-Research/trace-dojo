@@ -96,7 +96,7 @@ The browser worker generates a new practice or challenge exercise from the offer
 
 ## Trace annotations
 
-Add `// atomic` (`# atomic` in Python) at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
+Add `// atomic` at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. In Python, add `# atomic` at the end of a line of the `def` header, from `def` to the `:` before the body. For example:
 
 ```java
 void turnTwice() { // atomic
