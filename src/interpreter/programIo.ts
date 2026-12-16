@@ -777,6 +777,17 @@ export class VirtualFileSystem {
     return new DirectoryHandle(node, this.budget);
   }
 
+  /** The file a path names, the same object as {@link FileHandle.file} of its handles, or `undefined` for none. */
+  fileOf(path: string): object | undefined {
+    try {
+      const { node } = this.locate(path);
+      return node?.kind === 'file' ? node : undefined;
+    } catch (error) {
+      if (error instanceof FileSystemError) return undefined;
+      throw error;
+    }
+  }
+
   writeAt(node: FileNode, position: number, text: string): void {
     node.rejectPendingByteWrite?.();
     this.syncRawBytes(node);

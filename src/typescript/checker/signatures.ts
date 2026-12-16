@@ -27,17 +27,11 @@ import {
   unknownType,
 } from './types';
 
-const methodDeclarationTypes = new Set(['method_definition', 'method_signature', 'abstract_method_signature']);
+const methodDeclarationTypes = new Set(['method_definition', 'method_signature']);
 const constructSignatureTypes = new Set(['construct_signature', 'constructor_type']);
 const typeNameDeclarationParents = new Set(['type_parameter', 'mapped_type_clause', 'infer_type']);
 /** The declarations whose return type, without an annotation or a body, is implicitly `any`. */
-const bodilessSignatureTypes = [
-  'function_signature',
-  'method_signature',
-  'abstract_method_signature',
-  'call_signature',
-  'construct_signature',
-];
+const bodilessSignatureTypes = ['function_signature', 'method_signature', 'call_signature', 'construct_signature'];
 
 export function hasBivariantParameters(signature: Signature): boolean {
   const declaration = signature.declaration;

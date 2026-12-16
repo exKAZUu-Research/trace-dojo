@@ -4,6 +4,7 @@ import { useLocalStorage } from '@willbooster/shared-lib-react';
 import { useParams } from 'next/navigation';
 import { MdOutlineVerified, MdVerified } from 'react-icons/md';
 
+import { coursesById, lecturesByCourse } from '@/problems/courses/mainEntries';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import { useAuthContextSelector } from '../../../../contexts/AuthContext';
@@ -24,11 +25,7 @@ import {
   VStack,
 } from '../../../../infrastructures/useClient/chakra';
 import type { CourseId } from '../../../../problems/problemData';
-import {
-  courseIdToLectureIds,
-  courseIdToLectureIndexToProblemIds,
-  courseIdToName,
-} from '../../../../problems/problemData';
+import { courseIdToLectureIndexToProblemIds, courseIdToName } from '../../../../problems/problemData';
 
 interface Props {
   learningPeriodStart?: string;
@@ -86,8 +83,13 @@ const LectureCard: React.FC<LectureCardProps> = ({
     getLectureStorageKey(courseId, lectureIndex, currentUserId, learningPeriodStart),
     false
   );
-  const isDisabled = !isOpened && problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId));
-  const url = isDisabled ? '#' : `${courseId}/lectures/${courseIdToLectureIds[courseId][lectureIndex]}`;
+  const lecture = lecturesByCourse.get(courseId)?.[lectureIndex];
+  const isDisabled =
+    !lecture?.id ||
+    (coursesById.get(courseId)?.linkAvailability !== 'always' &&
+      !isOpened &&
+      problemIds.every((problemId) => !currentUserStartedProblemIdSet.has(problemId)));
+  const url = isDisabled ? undefined : `${courseId}/lectures/${lecture.id}`;
 
   return (
     <Card p={2}>
@@ -98,7 +100,7 @@ const LectureCard: React.FC<LectureCardProps> = ({
           fontSize="3xl"
           mx="-0.125em"
         />
-        <Heading size="md">第{lectureIndex + 1}回</Heading>
+        <Heading size="md">{lecture?.title}</Heading>
         <Spacer />
         <Link href={url}>
           <Button colorScheme="brand" isDisabled={isDisabled} mt={4}>
@@ -108,7 +110,7 @@ const LectureCard: React.FC<LectureCardProps> = ({
       </CardHeader>
 
       <CardBody align="stretch" as={VStack}>
-        {isDisabled && (
+        {isDisabled && lecture?.id && (
           <Text color="red.500" fontSize="sm">
             第{lectureIndex + 1}回の配布資料のURLから問題を一度開くと、ボタンが有効になります。
           </Text>

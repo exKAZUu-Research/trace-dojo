@@ -121,7 +121,7 @@ class ErasedPointer extends Ptr {
   }
 }
 
-class IncompatiblePointer extends ErasedPointer {
+export class IncompatiblePointer extends ErasedPointer {
   constructor(
     readonly erased: ErasedPointer,
     readonly requested: Type

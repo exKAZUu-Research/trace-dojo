@@ -30,6 +30,7 @@ import {
   type SqlValue,
   toDecimal,
 } from '../values';
+import { ClauseRecorder, type ClauseTable, UNTRACED } from './clauseTrace';
 import { truthOf } from './conditions';
 import {
   compareKeys,
@@ -104,7 +105,8 @@ export function compileQuery(
   query: Query,
   parent: Scope | undefined,
   run: RunContext,
-  inheritedTables: ReadonlyMap<string, CommonTable> = parent?.commonTables ?? new Map()
+  inheritedTables: ReadonlyMap<string, CommonTable> = parent?.commonTables ?? new Map(),
+  trace?: ClauseTable[]
 ): CompiledQuery {
   const commonTables = new Map(inheritedTables);
   let cteCorrelated = false;
@@ -121,8 +123,11 @@ export function compileQuery(
     });
   }
   const level = new QueryLevel(parent, commonTables, run);
+  const recorder = trace && query.body.kind === 'select' ? new ClauseRecorder(trace, run.source) : UNTRACED;
   let body =
-    query.body.kind === 'select' ? compileSelect(query.body, query.orderBy, level) : compileBody(query.body, level);
+    query.body.kind === 'select'
+      ? compileSelect(query.body, query.orderBy, level, recorder)
+      : compileBody(query.body, level);
   if (query.body.kind !== 'select' && query.orderBy.length > 0) body = sortByOutput(body, query.orderBy, level);
   const offset = query.offset && rowCount(query.offset, 'OFFSET', level);
   const limit = query.limit && rowCount(query.limit, 'FETCH FIRST', level);
@@ -139,7 +144,8 @@ export function compileQuery(
       let rows = body.evaluate(outer);
       if (offset || limit) {
         const start = offset ? offset(outer) : 0;
-        rows = rows.slice(start, limitEnd(rows, start, limit?.(outer), ties));
+        const kept = rows.slice(start, limitEnd(rows, start, limit?.(outer), ties));
+        rows = recorder.limited([query.offset, query.limit], columns, rows, kept);
       }
       return { columns, rows };
     },
@@ -399,9 +405,15 @@ interface Source {
 
 // code-gauge-allow functionCognitiveComplexity -- The clauses of SELECT, kept in the order SQL evaluates them.
 // code-gauge-allow functionNcss -- The clauses of SELECT, kept in the order SQL evaluates them.
-function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], level: QueryLevel): CompiledBody {
+function compileSelect(
+  select: SelectBody,
+  orderBy: readonly OrderingTerm[],
+  level: QueryLevel,
+  clauses: ClauseRecorder = UNTRACED
+): CompiledBody {
   const { run } = level;
   const source = compileFrom(select.from, level);
+  const recorder = clauses.withSource(source.columns);
   const scope = level.scope(source.columns);
   const { semantics } = run;
   const aliases = aliasesOf(select, run);
@@ -464,21 +476,36 @@ function compileSelect(select: SelectBody, orderBy: readonly OrderingTerm[], lev
     evaluate: (outer) => {
       // Each step is one clause, in the order the standard evaluates them.
       let frames: Frame[] = source.rows(outer).map((row) => ({ row, outer }));
-      if (where) frames = frames.filter((frame) => truthOf(where(frame), run.semantics) === true);
-      if (grouped) frames = group(frames, groupBy, source.columns.length, outer, level, groupRow);
-      if (having) frames = frames.filter((frame) => truthOf(having(frame), run.semantics) === true);
+      recorder.from(select.from, frames);
+      if (where) frames = recorder.filtered('where', [select.where], frames, framesWhere(frames, where, run));
+      if (grouped) {
+        const groups = group(frames, groupBy, source.columns.length, outer, level, groupRow);
+        frames = recorder.grouped(select.groupBy, groups);
+      }
+      if (having) frames = recorder.filtered('having', [select.having], frames, framesWhere(frames, having, run));
       if (windowCalls.length > 0) computeWindows(frames, windowCalls, run);
       let outputs = frames.map((frame) => {
         run.budget.spend();
         return { frame, row: values.map((value) => value(frame)) as Row };
       });
+      recorder.selected(select.items, columns, outputs);
       if (select.distinct) {
-        outputs = distinctRows(outputs, ({ row }) => row.map((value) => keyOfValue(value, level)).join('\u0000'));
+        const distinct = distinctRows(outputs, ({ row }) =>
+          row.map((value) => keyOfValue(value, level)).join('\u0000')
+        );
+        outputs = recorder.distinct(select.items, columns, outputs, distinct);
       }
-      return ordering.length > 0 ? sorted.inOrder(outputs) : outputs.map(({ row }) => row);
+      return ordering.length > 0
+        ? recorder.ordered(orderBy, columns, sorted.inOrder(outputs))
+        : outputs.map(({ row }) => row);
     },
     ties: ordering.length > 0 ? sorted.ties : undefined,
   };
+}
+
+/** The frames that `condition` holds for, as `WHERE` and `HAVING` keep them. */
+function framesWhere(frames: readonly Frame[], condition: Evaluate, run: RunContext): Frame[] {
+  return frames.filter((frame) => truthOf(condition(frame), run.semantics) === true);
 }
 
 /** An `ORDER BY` term of a SELECT, which reads an output column by its position or evaluates over the source row. */

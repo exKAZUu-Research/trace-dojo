@@ -1,13 +1,14 @@
 import type { NextPage } from 'next';
 import { cookies } from 'next/headers';
 
-import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
 import { TryRefreshComponent } from '@/components/molecules/TryRefreshComponent';
-import { Box, Card, Heading, LinkBox, LinkOverlay, SimpleGrid, VStack } from '@/infrastructures/useClient/chakra';
-import { courseIds, courseIdToName } from '@/problems/problemData';
+import { Box, Heading, VStack } from '@/infrastructures/useClient/chakra';
+import { courseManifests } from '@/problems/courses/mainEntries';
 import { getNullableSessionOnServer } from '@/utils/session';
 
-const HomePage: NextPage = async () => {
+import { CourseList } from './CourseList';
+
+const HomePage = (async () => {
   const requestCookies = await cookies();
   const { hasToken, session } = await getNullableSessionOnServer(requestCookies);
   if (!session && hasToken) {
@@ -28,27 +29,10 @@ const HomePage: NextPage = async () => {
       <VStack align="stretch" spacing={6}>
         <Heading as="h2">コース</Heading>
 
-        <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
-          {courseIds.map((id) => (
-            <LinkBox
-              key={id}
-              _hover={{ shadow: 'md' }}
-              as={Card}
-              p={6}
-              transitionDuration="normal"
-              transitionProperty="box-shadow"
-            >
-              <Heading as="h3" size="md">
-                <LinkOverlay passHref as={NextLinkWithoutPrefetch} href={`/courses/${id}`}>
-                  {courseIdToName[id]}
-                </LinkOverlay>
-              </Heading>
-            </LinkBox>
-          ))}
-        </SimpleGrid>
+        <CourseList courses={courseManifests.map(({ id, title, language }) => ({ id, title, language }))} />
       </VStack>
     </VStack>
   );
-};
+}) satisfies NextPage;
 
 export default HomePage;
