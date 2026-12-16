@@ -465,7 +465,8 @@ test('large ordered maps keep a bounded collapsed summary', () => {
     createElement(Variables, { traceItemVars: emojiLast.vars, referenceVars: emojiLast.referenceVars })
   );
   expect(emojiHtml.isWellFormed()).toBe(true);
-  expect(emojiHtml).toContain('🟩…');
+  expect(emojiHtml).toContain('>…<');
+  expect(emojiHtml).not.toContain('🟩');
 });
 
 test('dotted and bracketed map keys render with bracket notation distinct from nested paths', () => {

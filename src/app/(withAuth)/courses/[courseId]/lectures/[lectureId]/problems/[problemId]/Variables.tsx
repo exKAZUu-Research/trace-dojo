@@ -180,7 +180,6 @@ const childPath = (path: string, kind: 'object' | 'array', key: string): string 
 
 const MAX_OBJECT_SUMMARY_ENTRIES = 12;
 const MAX_OBJECT_SUMMARY_LENGTH = 240;
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 const formatSummary = (node: DisplayNode): string => {
   if (node.kind === 'value') return formatScalar(node);
@@ -192,21 +191,10 @@ const formatObjectSummary = (entries: DisplayEntry[]): string => {
   let summary = '';
   for (const [key, child] of entries.slice(0, MAX_OBJECT_SUMMARY_ENTRIES)) {
     const next = `${summary ? `${summary}, ` : ''}${key}=${formatPreview(child)}`;
-    if (next.length > MAX_OBJECT_SUMMARY_LENGTH) {
-      return summary ? `${summary}, …` : `${truncateGraphemes(next, MAX_OBJECT_SUMMARY_LENGTH)}…`;
-    }
+    if (next.length > MAX_OBJECT_SUMMARY_LENGTH) return summary ? `${summary}, …` : '…';
     summary = next;
   }
   return entries.length > MAX_OBJECT_SUMMARY_ENTRIES ? `${summary}, …` : summary;
-};
-
-const truncateGraphemes = (text: string, maxLength: number): string => {
-  let end = 0;
-  for (const { index, segment } of graphemeSegmenter.segment(text)) {
-    if (index + segment.length > maxLength) break;
-    end = index + segment.length;
-  }
-  return text.slice(0, end);
 };
 
 const formatPreview = (node: DisplayNode, depth = 0): string => {
