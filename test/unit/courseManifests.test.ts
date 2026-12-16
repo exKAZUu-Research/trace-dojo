@@ -107,12 +107,34 @@ test('a key must resolve in its own lecture', async () => {
 });
 
 test.each([
-  { main: [regular('first-step', { id: 'alias' })], challenge: {} },
-  { main: [], challenge: { bugFix: ['first-step'] } },
+  { main: [regular('first-step', { id: 'alias' })], challenge: {}, practice: { regular: ['first-step'] } },
+  { main: [], challenge: { bugFix: ['first-step'] }, practice: { regular: ['first-step'] } },
+  { main: [regular('first-step', { id: 'alias' })], challenge: {}, practice: { fillInBlank: ['first-step'] } },
+  { main: [], challenge: { fillInBlank: ['first-step'] }, practice: { bugFix: ['first-step'] } },
 ])('practice sources cannot also supply graded work or challenges', async (publication) => {
-  await expect(
-    loadCourse({ ...course, lectures: [{ ...lines, ...publication, practice: ['first-step'] }] })
-  ).rejects.toThrow('Reserved practice source');
+  await expect(loadCourse({ ...course, lectures: [{ ...lines, ...publication }] })).rejects.toThrow(
+    'Reserved practice source'
+  );
+});
+
+test('a dedicated practice source can publish tracing, blank and repair practice together', async () => {
+  const catalog = await loadCourse({
+    ...course,
+    lectures: [
+      {
+        ...lines,
+        main: [],
+        challenge: {},
+        practice: { regular: ['first-step'], fillInBlank: ['first-step'], bugFix: ['first-step'] },
+      },
+    ],
+  });
+  const lecture = catalog.getLecture('fixture', 'lines')!;
+  expect(lecture.practice).toEqual({
+    regular: ['drawing-first-step'],
+    fillInBlank: ['drawing-first-step'],
+    bugFix: ['drawing-first-step'],
+  });
 });
 
 test.each(['int x = @[1]@;', '  '])('catalog sources require complete programs (%s)', async (program) => {
@@ -161,11 +183,11 @@ test('main and optional exercises use the same source policy for each format', a
   }
 });
 
-test.each(['main', 'challenge'] as const)('%s rejects an incomplete generation policy', async (mode) => {
+test.each(['main', 'practice', 'challenge'] as const)('%s rejects an incomplete generation policy', async (mode) => {
   const selected = {
     ...lines,
     main: mode === 'main' ? [bugFix('first-step')] : [],
-
+    practice: mode === 'practice' ? { bugFix: ['first-step'] } : {},
     challenge: mode === 'challenge' ? { bugFix: ['first-step'] } : {},
   };
   for (const generation of [undefined, { fillInBlank: [{ selector: 'call' }] }, { bugFix: [] }] as const) {

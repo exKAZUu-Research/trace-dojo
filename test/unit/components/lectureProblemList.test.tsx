@@ -86,7 +86,12 @@ function renderLecture(courseId: string, lectureId: string): void {
   render(
     <ChakraProvider>
       <AuthContextProvider currentUserId="learner">
-        <Lecture lectureIndex={0} problemSessions={[]} />
+        <Lecture
+          lectureIndex={0}
+          problemSessions={[]}
+          availablePracticeFormats={['regular']}
+          availableChallengeFormats={['regular', 'fillInBlank', 'bugFix']}
+        />
       </AuthContextProvider>
     </ChakraProvider>
   );
