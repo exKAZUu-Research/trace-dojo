@@ -353,11 +353,17 @@ t.forward();`;
 
 const turtle = (y: number): unknown => ({
   kind: 'object',
-  entries: { x: { kind: 'value', value: 0 }, y: { kind: 'value', value: y } },
+  entries: [
+    ['x', { kind: 'value', value: 0 }],
+    ['y', { kind: 'value', value: y }],
+  ],
 });
 const walker = (y: number, moved: number): unknown => ({
   kind: 'object',
-  entries: { turtle: turtle(y), '#moved': { kind: 'value', value: moved } },
+  entries: [
+    ['turtle', turtle(y)],
+    ['#moved', { kind: 'value', value: moved }],
+  ],
 });
 test('a function shows its own variables, then the outer variables it can see, then the fields of this', () => {
   const program = `const step = 2;
@@ -389,7 +395,7 @@ walker.walk(1);`;
       line: 4,
       callLines: [16],
       vars: { step: 2, count: 0, 'this.#moved': 0 },
-      referenceVars: { this: { kind: 'object', entries: { '#moved': { kind: 'value', value: 0 } } } },
+      referenceVars: { this: { kind: 'object', entries: [['#moved', { kind: 'value', value: 0 }]] } },
     },
     {
       line: 6,
@@ -793,11 +799,11 @@ test('a BigInt too large for a number stays a bigint and a symbol shows its text
   expect(trace.traceItems.at(-1)?.referenceVars).toEqual({
     o: {
       kind: 'object',
-      entries: {
-        big: { kind: 'value', value: 9_007_199_254_740_993n },
-        small: { kind: 'value', value: 5 },
-        s: { kind: 'value', value: 'Symbol(k)', verbatim: true },
-      },
+      entries: [
+        ['big', { kind: 'value', value: 9_007_199_254_740_993n }],
+        ['small', { kind: 'value', value: 5 }],
+        ['s', { kind: 'value', value: 'Symbol(k)', verbatim: true }],
+      ],
     },
   });
 });
@@ -806,26 +812,44 @@ const value = (v: string | number): DisplayNode => ({ kind: 'value', value: v })
 
 test('a trace shows the contents of Maps and Sets and the text of Dates and regular expressions', () => {
   const program = `const m = new Map([['a', 1]]);
-const n = new Map([[2, 'b']]);
+const n = new Map([[2, 'b'], [1, 'a']]);
 const s = new Set([1, 'b']);
 const d = new Date(0);
 const r = /a+/g;
 const k = new Map([[new Date(0), 1]]);`;
   const trace = traceProgram('javascript', program, program);
   expect(trace.traceItems.at(-1)?.referenceVars).toEqual({
-    m: { kind: 'object', entries: { a: value(1) } },
-    n: { kind: 'array', entries: { 0: { kind: 'array', entries: { 0: value(2), 1: value('b') } } } },
-    s: { kind: 'array', entries: { 0: value(1), 1: value('b') } },
+    m: { kind: 'object', entries: [['a', value(1)]] },
+    n: {
+      kind: 'object',
+      entries: [
+        ['2', value('b')],
+        ['1', value('a')],
+      ],
+    },
+    s: {
+      kind: 'array',
+      entries: [
+        ['0', value(1)],
+        ['1', value('b')],
+      ],
+    },
     d: { kind: 'value', value: '1970-01-01T00:00:00.000Z', verbatim: true },
     r: { kind: 'value', value: '/a+/g', verbatim: true },
     k: {
       kind: 'array',
-      entries: {
-        0: {
-          kind: 'array',
-          entries: { 0: { kind: 'value', value: '1970-01-01T00:00:00.000Z', verbatim: true }, 1: value(1) },
-        },
-      },
+      entries: [
+        [
+          '0',
+          {
+            kind: 'array',
+            entries: [
+              ['0', { kind: 'value', value: '1970-01-01T00:00:00.000Z', verbatim: true }],
+              ['1', value(1)],
+            ],
+          },
+        ],
+      ],
     },
   });
   expect(traceProgram('javascript', 'const x = new Number(3);', 'const x = new Number(3);').finalVars).toEqual({

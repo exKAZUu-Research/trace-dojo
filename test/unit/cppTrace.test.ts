@@ -62,17 +62,17 @@ int main() {
   const last = traceProgram('cpp', program, program).traceItems.at(-1);
   expect(last?.vars).toEqual({ target: 3, end: 0 });
   expect(last?.referenceVars).toEqual({
-    empty: { kind: 'object', entries: {} },
-    held: { kind: 'object', entries: {} },
-    shared: { kind: 'object', entries: {} },
-    weak: { kind: 'object', entries: {} },
-    either: { kind: 'object', entries: {} },
-    pair: { kind: 'object', entries: {} },
-    view: { kind: 'object', entries: {} },
-    items: { kind: 'object', entries: {} },
-    bits: { kind: 'object', entries: {} },
-    wrapper: { kind: 'object', entries: {} },
-    list: { kind: 'object', entries: {} },
+    empty: { kind: 'object', entries: [] },
+    held: { kind: 'object', entries: [] },
+    shared: { kind: 'object', entries: [] },
+    weak: { kind: 'object', entries: [] },
+    either: { kind: 'object', entries: [] },
+    pair: { kind: 'object', entries: [] },
+    view: { kind: 'object', entries: [] },
+    items: { kind: 'object', entries: [] },
+    bits: { kind: 'object', entries: [] },
+    wrapper: { kind: 'object', entries: [] },
+    list: { kind: 'object', entries: [] },
   });
 });
 
@@ -85,7 +85,7 @@ int main() { Derived d; int n = d.Base::x; }`;
   expect(derivedLast?.vars).toEqual({ n: 1 });
   expect(derivedLast?.referenceVars.d).toEqual({
     kind: 'object',
-    entries: { z: { kind: 'value', value: 4 } },
+    entries: [['z', { kind: 'value', value: 4 }]],
   });
 
   const lambdaProgram = `#include <cstdio>
@@ -1800,7 +1800,7 @@ test('character arrays show elements beyond the C string terminator', () => {
   expect(traceItems.find(({ line }) => line === 4)).toMatchObject({
     vars: { bytes: ['a', 'b', '\0', 'X'], text: 'ab' },
     referenceVars: {
-      bytes: { kind: 'array', entries: { 3: { kind: 'value', value: 'X' } } },
+      bytes: { kind: 'array', entries: expect.arrayContaining([['3', { kind: 'value', value: 'X' }]]) },
     },
   });
 });
@@ -1818,12 +1818,48 @@ int main() {
   const { traceItems } = traceProgram('cpp', program, program);
   expect(traceItems.at(-1)?.referenceVars.entries).toEqual({
     kind: 'array',
-    entries: {
-      0: { kind: 'object', entries: { first: { kind: 'value', value: 'a' }, second: { kind: 'value', value: 20 } } },
-      1: { kind: 'object', entries: { first: { kind: 'value', value: 'b' }, second: { kind: 'value', value: 10 } } },
-      2: { kind: 'object', entries: { first: { kind: 'value', value: 'b' }, second: { kind: 'value', value: 30 } } },
-      3: { kind: 'object', entries: { first: { kind: 'value', value: 'b' }, second: { kind: 'value', value: 40 } } },
-    },
+    entries: [
+      [
+        '0',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'a' }],
+            ['second', { kind: 'value', value: 20 }],
+          ],
+        },
+      ],
+      [
+        '1',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'b' }],
+            ['second', { kind: 'value', value: 10 }],
+          ],
+        },
+      ],
+      [
+        '2',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'b' }],
+            ['second', { kind: 'value', value: 30 }],
+          ],
+        },
+      ],
+      [
+        '3',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'b' }],
+            ['second', { kind: 'value', value: 40 }],
+          ],
+        },
+      ],
+    ],
   });
 });
 
@@ -1844,7 +1880,9 @@ int main() {
   const recording = traceProgram('cpp', program, program);
   const node = recording.traceItems.at(-1)?.referenceVars.entries;
   if (node?.kind !== 'array') throw new Error('Expected an ordered snapshot of entries');
-  const keys = Object.values(node.entries).map((entry) => (entry.kind === 'object' ? entry.entries.first : undefined));
+  const keys = node.entries.map(([, entry]) =>
+    entry.kind === 'object' ? entry.entries.find(([key]) => key === 'first')?.[1] : undefined
+  );
   expect(keys).toEqual(
     recording.stdout
       .trim()
@@ -2058,7 +2096,7 @@ int main() { Derived object; object.set(); }`;
     expect.objectContaining({
       vars: expect.objectContaining({ 'this->value': 3 }),
       referenceVars: expect.objectContaining({
-        this: { kind: 'object', entries: { value: { kind: 'value', value: 3 } } },
+        this: { kind: 'object', entries: [['value', { kind: 'value', value: 3 }]] },
       }),
     })
   );
@@ -2075,7 +2113,7 @@ int main() { int n = 1; Ref holder{n}; holder.set(); int done = 0; }`;
     expect.objectContaining({
       vars: expect.objectContaining({ 'this->value': 7 }),
       referenceVars: expect.objectContaining({
-        this: { kind: 'object', entries: { value: { kind: 'value', value: 7 } } },
+        this: { kind: 'object', entries: [['value', { kind: 'value', value: 7 }]] },
       }),
     })
   );

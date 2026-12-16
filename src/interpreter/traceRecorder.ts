@@ -1,6 +1,6 @@
 import { isEqual } from 'es-toolkit/predicate';
 
-import type { TraceItem, TraceItemVariable } from '../problems/trace';
+import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import type { ProgramRecording, ProgramRun } from './interpreter';
 import { ExecutionLimitError, MAX_TRACE_ITEMS } from './limits';
 import type { StepRecorder, StepTracker } from './stepTracker';
@@ -70,7 +70,7 @@ export function recordSizedTrace<F extends TracedFrame>(
   const recording = recordTrace(runtime, {
     ...traced,
     recordItem: (item) => {
-      charge(traceItemBaseCost(item) + traceCost(item.vars) + traceCost(item.referenceVars));
+      charge(traceItemBaseCost(item) + traceCost(item.vars) + referenceVarsCost(item.referenceVars));
       return item;
     },
   });
@@ -100,6 +100,19 @@ export function traceCost(data: unknown): number {
   if (typeof data !== 'object' || data === null) return String(data).length;
   let cost = TRACE_NODE_COST;
   for (const [key, child] of Object.entries(data)) cost += key.length + traceCost(child);
+  return cost;
+}
+
+function referenceVarsCost(referenceVars: Record<string, DisplayNode>): number {
+  let cost = TRACE_NODE_COST;
+  for (const [name, node] of Object.entries(referenceVars)) cost += name.length + displayNodeCost(node);
+  return cost;
+}
+
+function displayNodeCost(node: DisplayNode): number {
+  if (node.kind === 'value') return TRACE_NODE_COST + String(node.value).length;
+  let cost = TRACE_NODE_COST;
+  for (const [key, child] of node.entries) cost += key.length + displayNodeCost(child);
   return cost;
 }
 

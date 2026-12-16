@@ -9,7 +9,7 @@ import {
   traceItemBaseCost,
   type TraceVariables,
 } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import { byteArray } from './bytes';
 import type { CompiledProgram } from './compiler';
 import { CppRuntimeError } from './errors';
@@ -157,7 +157,10 @@ class Snapshotter {
       this.take(TRACE_NODE_COST * 2);
       return {
         kind: 'object',
-        entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
+        entries: [
+          ['x', { kind: 'value', value: turtle.x }],
+          ['y', { kind: 'value', value: turtle.y }],
+        ],
       };
     }
     const entries = this.messageEntries(value);
@@ -165,20 +168,22 @@ class Snapshotter {
       const node = this.nodeOf(value.values[field.index], field.type, seen);
       if (!node) continue;
       this.take(field.name.length);
-      entries[field.name] = node;
+      entries.push([field.name, node]);
     }
     return { kind: 'object', entries };
   }
 
-  private messageEntries(value: CObject): Record<string, DisplayNode> {
-    if (value.message === undefined) return {};
+  private messageEntries(value: CObject): DisplayEntry[] {
+    if (value.message === undefined) return [];
     this.take(TRACE_NODE_COST + value.message.length);
-    return { message: { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) } };
+    return [['message', { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) }]];
   }
 
   private arrayNode(items: readonly Value[], type: Type, seen: Set<unknown>): DisplayNode {
-    const entries: Record<string, DisplayNode> = {};
-    for (const [index, item] of items.entries()) entries[index] = this.nodeOf(item, type, seen) ?? NULL_NODE;
+    const entries: DisplayEntry[] = items.map((item, index) => [
+      String(index),
+      this.nodeOf(item, type, seen) ?? NULL_NODE,
+    ]);
     return { kind: 'array', entries };
   }
 

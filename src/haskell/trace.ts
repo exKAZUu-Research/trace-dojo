@@ -3,7 +3,7 @@ import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { TraceRecorder, type TraceVariables } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../problems/trace';
 import { CHAR_TYPE, CONS_CON, FLOAT_TYPE, NIL_CON, UNIT_CON } from './builtinTypes';
 import { compileProgram } from './compile';
 import { type CachedDisplay, displayCacheFor } from './displayCache';
@@ -456,7 +456,10 @@ class DisplayNodes {
       if (!value.turtle.isAlive) return undefined;
       return {
         kind: 'object',
-        entries: { x: { kind: 'value', value: value.turtle.x }, y: { kind: 'value', value: value.turtle.y } },
+        entries: [
+          ['x', { kind: 'value', value: value.turtle.x }],
+          ['y', { kind: 'value', value: value.turtle.y }],
+        ],
       };
     }
     if (!(value instanceof ConValue) || isHidden(value, type)) return undefined;
@@ -475,13 +478,13 @@ class DisplayNodes {
       return inner === undefined ? undefined : this.build(inner, elementType(type, 0), depth + 1);
     }
     if (value.fields.length === 0)
-      return con.isLibraryPrivate ? { kind: 'object', entries: {} } : { kind: 'value', value: con.name };
+      return con.isLibraryPrivate ? { kind: 'object', entries: [] } : { kind: 'value', value: con.name };
     return this.dataNodeOf(value, type, depth);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One bounded in-order walk handles the shared Set and Map tree representation.
   private containerNodeOf(value: ConValue, type: Type, depth: number, kind: 'map' | 'set'): DisplayNode {
-    const entries: Record<string, DisplayNode> = Object.create(null);
+    const entries: DisplayEntry[] = [];
     let count = 0;
     const visit = (slot: Slot): boolean => {
       this.runtime.spend();
@@ -492,19 +495,21 @@ class DisplayNodes {
       if (!visit(node.fields[left]) || count >= MAX_ELEMENTS) return false;
       const key = this.force(node.fields[1]);
       if (key === undefined) return false;
-      entries[count++] =
+      entries.push([
+        String(count++),
         this.memo(node, type, `entry:${depth}`, () => {
           const keyNode = this.build(key, elementType(type, 0), depth + 1) ?? NULL_NODE;
           if (kind === 'set') return keyNode;
           const item = this.force(node.fields[2]);
           return {
             kind: 'array',
-            entries: {
-              0: keyNode,
-              1: item === undefined ? NULL_NODE : (this.build(item, elementType(type, 1), depth + 1) ?? NULL_NODE),
-            },
+            entries: [
+              ['0', keyNode],
+              ['1', item === undefined ? NULL_NODE : (this.build(item, elementType(type, 1), depth + 1) ?? NULL_NODE)],
+            ],
           };
-        }) ?? NULL_NODE;
+        }) ?? NULL_NODE,
+      ]);
       return visit(node.fields[left + 1]);
     };
     return visit(value) ? { kind: 'array', entries } : this.truncated();
@@ -519,10 +524,10 @@ class DisplayNodes {
       for (const item of items) this.capture.slots.push(item.slot);
     }
     if (isStringType(type, value)) return { kind: 'value', value: charsOf(items) };
-    const entries: Record<string, DisplayNode> = Object.create(null);
-    for (const [index, item] of items.entries()) {
-      entries[index] = this.build(item.value, item.type, depth + 1) ?? NULL_NODE;
-    }
+    const entries: DisplayEntry[] = items.map((item, index) => [
+      String(index),
+      this.build(item.value, item.type, depth + 1) ?? NULL_NODE,
+    ]);
     return { kind: 'array', entries };
   }
 
@@ -534,15 +539,15 @@ class DisplayNodes {
 
   private dataNodeOf(value: ConValue, type: Type, depth: number): DisplayNode {
     const { con } = value;
-    const entries: Record<string, DisplayNode> = Object.create(null);
+    const entries: DisplayEntry[] = [];
     const isTuple = con.type.special === 'tuple';
-    if (!isTuple && con.type.cons.length > 1) entries['<constructor>'] = { kind: 'value', value: con.name };
+    if (!isTuple && con.type.cons.length > 1) entries.push(['<constructor>', { kind: 'value', value: con.name }]);
     for (const [index, field] of value.fields.entries()) {
       const forced = this.force(field);
       if (forced === undefined) continue;
       const fieldType = isTuple ? elementType(type, index) : constructorFieldType(con, type, index);
       const node = this.build(forced, slotDisplayType(field, fieldType), depth + 1);
-      if (node) entries[con.fieldNames?.[index] ?? String(index)] = node;
+      if (node) entries.push([con.fieldNames?.[index] ?? String(index), node]);
     }
     return { kind: isTuple ? 'array' : 'object', entries };
   }

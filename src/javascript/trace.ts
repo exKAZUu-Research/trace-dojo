@@ -3,7 +3,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode } from '../problems/trace';
+import type { DisplayEntry, DisplayNode } from '../problems/trace';
 import type { Program } from './ast';
 import { parseJavaScript } from './parse';
 import type { CollectionState } from './realmCollections';
@@ -200,8 +200,6 @@ function scalarOf(value: Value, seen: Set<JsArray>): Scalar | typeof NOT_SCALAR 
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows null and undefined as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
-type DisplayEntry = [string, DisplayNode];
-
 const BUILTIN_VALUE_LABEL = '[[PrimitiveValue]]';
 
 function displayNodeOf(value: Value, seen: Set<JsObject>, runtime: Runtime): DisplayNode | undefined {
@@ -214,7 +212,10 @@ function displayNodeOf(value: Value, seen: Set<JsObject>, runtime: Runtime): Dis
     if (!value.turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: value.turtle.x }, y: { kind: 'value', value: value.turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: value.turtle.x }],
+        ['y', { kind: 'value', value: value.turtle.y }],
+      ],
     };
   }
   seen.add(value);
@@ -284,8 +285,7 @@ function collectionNodeOf(
     const key = keys[index];
     if (key.kind !== 'value' || entry.key instanceof JsObject) return [];
     const text = String(key.value);
-    // Integer-like keys would be listed first in an object, out of the Map's order.
-    return /^(?:0|[1-9]\d*)$/.test(text) || fieldNames.has(text) ? [] : [text];
+    return fieldNames.has(text) ? [] : [text];
   });
   if (texts.length === items.length && new Set(texts).size === texts.length) {
     return containerNode(
@@ -296,13 +296,19 @@ function collectionNodeOf(
   }
   const pairs = items.map((entry, index): DisplayEntry => [
     String(index),
-    { kind: 'array', entries: { 0: keys[index], 1: node(entry.value) } },
+    {
+      kind: 'array',
+      entries: [
+        ['0', keys[index]],
+        ['1', node(entry.value)],
+      ],
+    },
   ]);
   return containerNode('array', pairs, fields);
 }
 
 function containerNode(kind: 'array' | 'object', contents: DisplayEntry[], fields: DisplayEntry[]): DisplayNode {
-  if (fields.length === 0) return { kind, entries: Object.fromEntries(contents) };
+  if (fields.length === 0) return { kind, entries: contents };
   const entries = new Map(contents);
   const reserved = new Set(fields.map(([name]) => name));
   const suffixes = new Map<string, number>();
@@ -317,7 +323,7 @@ function containerNode(kind: 'array' | 'object', contents: DisplayEntry[], field
     }
     entries.set(label, value);
   }
-  return { kind, entries: Object.fromEntries(entries) };
+  return { kind, entries: [...entries] };
 }
 
 /**

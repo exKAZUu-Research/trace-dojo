@@ -2,7 +2,7 @@ import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../problems/trace';
 import { dec } from './bytes';
 import { canAccessProp, declForKey, type LazyRef, lookupProp, propNameOf } from './classes';
 import { cachedObjectFree } from './gcRoots';
@@ -154,12 +154,11 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   const isList = packed !== undefined || array.isList();
   const collectScalar = isList && array.size < MAX_SCALAR_EXPANSION;
   const scalarItems: Scalar[] | undefined = collectScalar ? [] : undefined;
-  const entries: Record<string, DisplayNode> = {};
-  const ordered: [string, unknown][] | undefined = collectScalar ? undefined : [];
-  if (packed) fillPackedPrimitives(packed, scalarItems, entries, ordered);
-  else fillMapPrimitives(array, isList, scalarItems, entries, ordered);
+  const entries: DisplayEntry[] = [];
+  if (packed) fillPackedPrimitives(packed, scalarItems, entries);
+  else fillMapPrimitives(array, isList, scalarItems, entries);
   const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-  if (ordered) arraySnapshots.set(node, ordered);
+  if (!collectScalar) arraySnapshots.set(node, node);
   const snapshot: PrimitiveArraySnapshot = {
     version: array.mutationVersion,
     scalar: scalarItems ? (scalarItems as Scalar) : NOT_SCALAR,
@@ -172,19 +171,13 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
 function fillPackedPrimitives(
   packed: readonly (Value | Ref)[],
   scalarItems: Scalar[] | undefined,
-  entries: Record<string, DisplayNode>,
-  ordered: [string, unknown][] | undefined
+  entries: DisplayEntry[]
 ): void {
   const limit = scalarItems ? packed.length : Math.min(packed.length, MAX_DISPLAY_EXPANSION - 1);
   for (let index = 0; index < limit; index++) {
     const scalar = primitiveScalar(packed[index] as Value);
     scalarItems?.push(scalar);
-    if (index < MAX_DISPLAY_EXPANSION - 1) {
-      const label = String(index);
-      const child = primitiveNode(scalar);
-      entries[label] = child;
-      ordered?.push([label, child]);
-    }
+    if (index < MAX_DISPLAY_EXPANSION - 1) entries.push([String(index), primitiveNode(scalar)]);
   }
 }
 
@@ -192,18 +185,14 @@ function fillMapPrimitives(
   array: PhpArray,
   isList: boolean,
   scalarItems: Scalar[] | undefined,
-  entries: Record<string, DisplayNode>,
-  ordered: [string, unknown][] | undefined
+  entries: DisplayEntry[]
 ): void {
   let count = 0;
   for (const [key, slot] of array.map.entries()) {
     const scalar = primitiveScalar(slot as Value);
     scalarItems?.push(scalar);
     if (count < MAX_DISPLAY_EXPANSION - 1) {
-      const label = keyLabel(key, isList);
-      const child = primitiveNode(scalar);
-      define(entries, label, child);
-      ordered?.push([label, child]);
+      entries.push([keyLabel(key, isList), primitiveNode(scalar)]);
       count++;
     } else if (!scalarItems) break;
   }
@@ -276,7 +265,10 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
     if (!value.turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: value.turtle.x }, y: { kind: 'value', value: value.turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: value.turtle.x }],
+        ['y', { kind: 'value', value: value.turtle.y }],
+      ],
     };
   }
   if (value instanceof PhpArray && !value.composite) {
@@ -288,19 +280,17 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
   }
   seen.add(value);
   try {
-    const entries: Record<string, DisplayNode> = {};
     if (value instanceof PhpArray) {
       const isList = value.isList();
-      const ordered: [string, unknown][] = [];
+      const entries: DisplayEntry[] = [];
       for (const [key, slot] of value.map.entries()) {
         const label = keyLabel(key, isList);
         const child = displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE;
-        define(entries, label, child);
-        ordered.push([label, arraySnapshots.get(child) ?? child]);
+        entries.push([label, child]);
         if (budget.remaining <= 0) break;
       }
       const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-      arraySnapshots.set(node, ordered);
+      arraySnapshots.set(node, node);
       return node;
     }
     return { kind: 'object', entries: objectEntries(value, seen, budget) };
@@ -309,12 +299,8 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
   }
 }
 
-function objectEntries(
-  value: PhpObject,
-  seen: Set<object>,
-  budget: { remaining: number }
-): Record<string, DisplayNode> {
-  const entries: Record<string, DisplayNode> = {};
+function objectEntries(value: PhpObject, seen: Set<object>, budget: { remaining: number }): DisplayEntry[] {
+  const entries: DisplayEntry[] = [];
   const counts = new Map<string, number>();
   for (const [key, slot] of value.props)
     if (slot !== UNINIT) {
@@ -327,7 +313,7 @@ function objectEntries(
     const name = propNameOf(key);
     const decl = declForKey(value.cls, key);
     const label = (counts.get(name) ?? 0) > 1 && decl ? `${decl.cls.name}::$${name}` : name;
-    if (node) define(entries, dec(label), node);
+    if (node) entries.push([dec(label), node]);
     if (budget.remaining <= 0) break;
   }
   return entries;

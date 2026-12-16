@@ -5,7 +5,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordSizedTrace, TRACE_NODE_COST, traceBudget, type TraceVariables } from '../interpreter/traceRecorder';
 import type { TurtleState } from '../interpreter/turtleWorld';
-import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { INVARIANT } from './cultures';
 import { CsDecimal } from './decimal';
@@ -331,26 +331,26 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
   const text = value instanceof CsObject ? (value.native as NativeState | undefined)?.displayText?.() : undefined;
   if (text !== undefined) return { kind: 'value', value: shownText(text) };
   // A delegate shows as the Java interpreter shows a lambda: an object without fields.
-  if (value instanceof CsDelegate) return { kind: 'object', entries: {} };
+  if (value instanceof CsDelegate) return { kind: 'object', entries: [] };
   seen.add(value);
   try {
     if (value instanceof CsArray) {
       return byDimensions<DisplayNode>(
         value,
         (item) => displayNodeOf(item, value.type.element, seen) ?? NULL_NODE,
-        (items) => ({ kind: 'array', entries: Object.fromEntries(items.entries()) })
+        (items) => ({ kind: 'array', entries: items.map((item, index): DisplayEntry => [String(index), item]) })
       );
     }
     if (value instanceof CsBox) return displayNodeOf(value.value, value.type, seen);
     const collection = collectionNodeOf(value, seen);
     if (collection) return collection;
-    const entries: Record<string, DisplayNode> = {};
+    const entries: DisplayEntry[] = [];
     // An exception keeps its message in the library's state rather than in a field, as Java's Throwable does.
     if (value instanceof CsObject && isExceptionState(value.native))
-      entries.Message = { kind: 'value', value: shownText(exceptionMessage(value)) };
+      entries.push(['Message', { kind: 'value', value: shownText(exceptionMessage(value)) }]);
     for (const [field, fieldType] of instanceFields(value)) {
       const node = displayNodeOf(fieldValueOf(value, field), fieldType, seen);
-      if (node) entries[field.property?.name ?? field.name] = node;
+      if (node) entries.push([field.property?.name ?? field.name, node]);
     }
     return { kind: 'object', entries };
   } finally {
@@ -363,14 +363,20 @@ function collectionNodeOf(value: CsObject | CsStruct, seen: Set<unknown>): Displ
   const native = value.native as EnumerableState | undefined;
   const shown = native && typeof native.display === 'function' ? native.display() : undefined;
   if (!shown) return undefined;
-  // The keys are the program's, so they become own properties, which a key such as `__proto__` stays as.
-  const entries: Record<string, DisplayNode> = Object.fromEntries(
-    shown.items.map(([key, item, type]) => [key, displayNodeOf(item, type, seen) ?? NULL_NODE])
-  );
+  const entries: DisplayEntry[] = shown.items.map(([key, item, type]) => [
+    key,
+    displayNodeOf(item, type, seen) ?? NULL_NODE,
+  ]);
   return { kind: shown.kind, entries };
 }
 
 function turtleNodeOf(turtle: TurtleState): DisplayNode | undefined {
   if (!turtle.isAlive) return undefined;
-  return { kind: 'object', entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } } };
+  return {
+    kind: 'object',
+    entries: [
+      ['x', { kind: 'value', value: turtle.x }],
+      ['y', { kind: 'value', value: turtle.y }],
+    ],
+  };
 }
