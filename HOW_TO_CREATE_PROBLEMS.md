@@ -1,6 +1,6 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/java/`, `src/problems/catalog/javascript/`, or `src/problems/catalog/python/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript and Python self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
@@ -18,6 +18,14 @@ To publish a generated Java assignment, use `fillInBlank(key)` or `bugFix(key)` 
 The universities share the same dedicated challenge list across all three formats within each lecture. The checking course uses its main sources for challenges. Practice has a separate list of ordinary tracing problems.
 
 For an open Java challenge, keeping the original program in `problems.ts` lets a learner use it after withdrawal from the challenge lists. Practice-only sources and templates with blanks cannot supply a regular challenge. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list.
+
+## Python problems
+
+The Python courses in `src/problems/catalog/python/` give the Java university courses' lectures Python counterparts. They are listed on the top page under 「公開問題」 rather than 「コース」 because `src/problems/publicProblemSets.ts` names them; add a course there to move it. Prefix every key with `python`, and give each lecture as many problems as its Java counterpart. Keep the learning objective and a similar number of trace steps, but change the route, the values, and the title, so that the answer to the Java problem does not solve the Python one. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the Python generator reads `switch` as `match` and `variableDeclaration` as an assignment that binds a plain name.
+
+- Use only black turtles, and never put two turtles on one cell: the board editor can enter neither.
+- Give module-level variables names that start with a lowercase letter. Step mode takes a capitalized name for a class variable, whose value it does not carry over a function call.
+- Avoid values of type `float`: learners would have to enter `2.0` as `2`.
 
 ## Generated exercises
 
@@ -87,7 +95,7 @@ The browser worker generates a new practice or challenge exercise from the offer
 
 ## Trace annotations
 
-Add `// atomic` at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
+Add `// atomic` (`# atomic` in Python) at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
 
 ```java
 void turnTwice() { // atomic
@@ -107,6 +115,6 @@ The interpreter records traces using these rules:
 
 ## Validation
 
-Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
+Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/pythonCourses.test.ts` checks the Python courses, `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
 
 Open the applicable lecture and check both tracing and challenge displays. Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.

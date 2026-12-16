@@ -1,0 +1,75 @@
+/* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  snippetCompletion,
+} from '@codemirror/autocomplete';
+import { pythonLanguage as language } from '@codemirror/lang-python';
+import { indentUnit, syntaxTree } from '@codemirror/language';
+
+import { turtleMethodHints } from './turtleMethodHints';
+
+const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
+  label,
+  type: 'method',
+  detail: `${label}() -> ${result === 'boolean' ? 'bool' : 'None'}`,
+  info: info.replaceAll('true', 'True'),
+}));
+const keywords = [
+  'True',
+  'False',
+  'None',
+  'and',
+  'or',
+  'not',
+  'if',
+  'elif',
+  'else',
+  'while',
+  'for',
+  'in',
+  'range',
+  'break',
+  'continue',
+  'def',
+  'return',
+  'class',
+  'self',
+  'match',
+  'case',
+  'try',
+  'except',
+  'raise',
+].map((label) => ({ label, type: 'keyword' }));
+const turtle = snippetCompletion('${亀} = Turtle()', {
+  label: 'Turtle',
+  detail: '亀を作る',
+  type: 'class',
+});
+
+export const pythonEditor = {
+  // A line indented otherwise than by the problems' four spaces does not run.
+  extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
+  hasIncompletePlaceholders: (source: string): boolean => {
+    if (!source.includes('【')) return false;
+    const tree = language.parser.parse(source);
+    return [...source.matchAll(/【[1-9]\d*】/g)].some(
+      ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
+    );
+  },
+};
+
+function complete(context: CompletionContext): CompletionResult | null {
+  const { state, pos } = context;
+  const prefix = context.matchBefore(/[\p{L}\d_]*/u);
+  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
+  const { from } = prefix;
+  const before = state.sliceDoc(0, from);
+  if (!before.endsWith('.')) return prefix.text || context.explicit ? { from, options: [...keywords, turtle] } : null;
+  const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
+  if (!receiver || !new RegExp(`(?<![\\p{L}_\\d])${receiver}\\s*=\\s*Turtle\\s*\\(`, 'u').test(before)) return null;
+  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const suffix = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
+  return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + suffix })) };
+}

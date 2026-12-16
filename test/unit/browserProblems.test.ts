@@ -53,20 +53,27 @@ describe.each(browserEngines)('%s', (engine) => {
     }
   }, 60_000);
 
-  test.each(['Java', 'JavaScript'] as const)(
-    'ordinary %s entries use their template, seed and source rules in the generation worker',
-    async (name) => {
-      const language = name === 'Java' ? 'java' : 'javascript';
-      const programTemplate =
-        language === 'javascript'
-          ? javascriptSessionCourse.lectures[0].problems.corner.program.replace('3, 3', '<2-4>, 3')
-          : `public class Main {
+  test.each([
+    {
+      name: 'Java',
+      language: 'java',
+      programTemplate: `public class Main {
     public static void main(String[] args) {
         Turtle t = new Turtle(<1-3>, 2);
         t.前に進む();
         t.右を向く();
     }
-}`;
+}`,
+    },
+    {
+      name: 'JavaScript',
+      language: 'javascript',
+      programTemplate: javascriptSessionCourse.lectures[0].problems.corner.program.replace('3, 3', '<2-4>, 3'),
+    },
+    { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
+  ] as const)(
+    'ordinary $name entries use their template, seed and source rules in the generation worker',
+    async ({ name, language, programTemplate }) => {
       const session = await openBrowserInterpreterPage(
         'test/helpers/browserProblemPage.ts',
         'generateMainProblem',

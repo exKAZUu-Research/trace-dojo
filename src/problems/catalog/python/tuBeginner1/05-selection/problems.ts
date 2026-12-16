@@ -1,0 +1,289 @@
+import type { Problem } from '../../../../courses/manifest';
+import { generation } from '../../../java/selectors';
+
+export const problems = {
+  pythonElif1: {
+    title: '三歩進んで右、あとは後退',
+    program: `t = Turtle(3, 2)
+for i in range(<4-7>):
+    if i < 3:
+        t.前に進む()
+    elif i == 3:
+        t.右を向く()
+    else:
+        t.後に戻る()`,
+  },
+  pythonElif2: {
+    title: '四つの動きを繰り返す',
+    program: `t = Turtle(6, 1)
+for i in range(<5-8>):
+    if i % 4 == 0:
+        t.左を向く()
+    elif i % 4 == 1:
+        t.前に進む()
+    elif i % 4 == 2:
+        t.右を向く()
+    else:
+        t.前に進む()`,
+  },
+  pythonElif3: {
+    title: '曲がる回が二度ある',
+    program: `t = Turtle(5, 5)
+for i in range(7):
+    if i < 2:
+        t.後に戻る()
+    elif i == 3:
+        t.左を向く()
+    elif i == <4-6>:
+        t.右を向く()
+    else:
+        t.前に進む()`,
+  },
+  pythonElif4: {
+    title: '五回で一巡りする動き',
+    program: `t = Turtle(2, 4)
+for i in range(<6-8>):
+    if i % 5 == 0:
+        t.後に戻る()
+    elif i % 5 == 1:
+        t.右を向く()
+    elif i % 5 == 2:
+        t.前に進む()
+    else:
+        t.左を向く()`,
+  },
+  pythonElif5: {
+    title: '左へ折れて右へ戻す',
+    program: `t = Turtle(5, 0)
+for i in range(<7-9>):
+    if i % 5 == 2:
+        t.左を向く()
+    elif i % 5 == 4:
+        t.右を向く()
+    else:
+        t.前に進む()`,
+  },
+  pythonMatch1: {
+    title: '番号ごとの動き',
+    program: `t = Turtle(3, 5)
+for i in range(<5-8>):
+    match i:
+        case 0 | 2:
+            t.後に戻る()
+        case 1:
+            t.右を向く()
+        case _:
+            t.前に進む()`,
+  },
+  pythonMatch2: {
+    title: '三で割った余りで選ぶ',
+    program: `t = Turtle(2, 2)
+for i in range(<5-8>):
+    match i % 3:
+        case 0:
+            t.前に進む()
+        case 1:
+            t.右を向く()
+        case _:
+            t.後に戻る()`,
+  },
+  pythonMatch3: {
+    title: 'まとめて書いた番号',
+    program: `t = Turtle(4, 4)
+for i in range(<6-8>):
+    match i:
+        case 0 | 1:
+            t.後に戻る()
+        case 2:
+            t.右を向く()
+        case 3 | 4:
+            t.前に進む()
+        case _:
+            t.左を向く()`,
+  },
+  pythonMatch4: {
+    title: '残りはすべて後退',
+    program: `t = Turtle(3, 4)
+for i in range(<7-9>):
+    match i % 5:
+        case 0:
+            t.右を向く()
+        case 1:
+            t.前に進む()
+        case 2:
+            t.左を向く()
+        case _:
+            t.後に戻る()`,
+  },
+  pythonMatch5: {
+    title: '六回周期の道順',
+    program: `t = Turtle(2, 5)
+for i in range(<9-11>):
+    match i % 6:
+        case 0 | 1:
+            t.後に戻る()
+        case 2:
+            t.左を向く()
+        case 3:
+            t.後に戻る()
+        case _:
+            t.前に進む()`,
+  },
+  pythonChallengeI5FirstTrueWins: {
+    title: '最初に成り立つ条件だけ',
+    program: `t = Turtle(4, 2)
+for n in range(3, 0, -1):
+    if n >= 2:
+        t.前に進む()
+    elif n >= 1:
+        t.左を向く()
+    else:
+        t.後に戻る()
+t.前に進む()
+t.前に進む()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5RisingCategories: {
+    title: '増えていく番号の三分岐',
+    program: `t = Turtle(3, 5)
+for n in range(1, 4):
+    if n < 2:
+        t.後に戻る()
+        t.左を向く()
+    elif n == 2:
+        t.後に戻る()
+    else:
+        t.右を向く()
+        t.後に戻る()
+t.左を向く()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5TotalSelector: {
+    title: '合計の余りで選ぶ',
+    program: `t = Turtle(2, 4)
+total = 1
+for i in range(1, 4):
+    total += i
+    match total % 3:
+        case 1:
+            t.後に戻る()
+        case _:
+            t.右を向く()
+t.前に進む()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5SharedCase: {
+    title: '二つの番号に同じ計算',
+    program: `x = 6
+for n in range(1, 4):
+    match n:
+        case 1 | 2:
+            x -= 2
+        case _:
+            x += 1
+t = Turtle(x, 4)
+t.後に戻る()
+t.右を向く()
+t.前に進む()
+t.前に進む()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5FallbackState: {
+    title: '知らない状態からの復帰',
+    program: `t = Turtle(2, 4)
+state = 7
+for i in range(2):
+    match state:
+        case 2:
+            t.前に進む()
+        case _:
+            state = 2
+            t.左を向く()
+t.右を向く()
+t.前に進む()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5TwoActions: {
+    title: '一つの case に二つの動き',
+    program: `t = Turtle(4, 3)
+for n in range(2):
+    match n:
+        case 0:
+            t.右を向く()
+            t.前に進む()
+        case _:
+            t.左を向く()
+            t.後に戻る()
+t.左を向く()
+t.前に進む()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5MatchThenIf: {
+    title: '選んだ値を if で調べる',
+    program: `t = Turtle(4, 4)
+state = 5
+for i in range(2):
+    match i:
+        case 0:
+            state = 3
+        case _:
+            state = 1
+    if state < 3:
+        t.左を向く()
+    t.後に戻る()
+t.右を向く()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5SkippedElif: {
+    title: '調べられない elif',
+    program: `x = 3
+n = 4
+if n > 3:
+    x += 1
+elif n == 4:
+    x = 0
+else:
+    x = 6
+y = x - 3
+t = Turtle(x, y)
+t.右を向く()
+t.前に進む()
+t.左を向く()
+t.前に進む()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5IfInsideCase: {
+    title: 'case の中でもう一度選ぶ',
+    program: `t = Turtle(1, 3)
+for i in range(3):
+    match i % 2:
+        case 0:
+            if i == 2:
+                t.左を向く()
+            else:
+                t.右を向く()
+        case _:
+            t.前に進む()
+    t.前に進む()
+t.後に戻る()`,
+    generation: generation.selection,
+  },
+  pythonChallengeI5StateLoop: {
+    title: '三つの状態を渡り歩く',
+    program: `t = Turtle(4, 1)
+state = 1
+for i in range(3):
+    match state:
+        case 1:
+            t.左を向く()
+            state = 0
+        case 0:
+            t.前に進む()
+            state = 2
+        case _:
+            t.前に進む()
+            state = 1
+t.右を向く()`,
+    generation: generation.selection,
+  },
+} satisfies Record<string, Problem>;

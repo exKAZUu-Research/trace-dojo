@@ -1,5 +1,6 @@
 import fastDeepEqual from 'fast-deep-equal';
 
+import type { BrowserReadyLanguage } from '../../interpreter/browserReadyInterpreters';
 import type { ColorChar } from '../../types';
 import type { TraceItemVariable, TurtleTrace } from '../trace';
 
@@ -9,8 +10,8 @@ export interface RegularGradingResult {
   readonly hintText: string;
 }
 
-const ASSIGNMENT_HINT =
-  '変数を更新する代入演算子（=, +=, ++）などがなければ、計算が行われても変数の値は更新されません。代入されない限り、変数の値が変わらないことに注意してください';
+const assignmentHint = (programmingLanguageId: BrowserReadyLanguage): string =>
+  `変数を更新する代入演算子（${programmingLanguageId === 'python' ? '=, +=' : '=, +=, ++'}）などがなければ、計算が行われても変数の値は更新されません。代入されない限り、変数の値が変わらないことに注意してください`;
 const REMAINDER_HINT =
   '「%」は剰余算の演算子です。%の右側の数値で左側の数値を割った数の余りです。左右の数値が整数であれば、商も余りも整数になります。例えば、「1 % 7」は1を7で割った余りの数になるので1、「0 % 7」は0、「2 % 7」は2、「7 % 7」は0、「10 % 7」は3になります。';
 
@@ -22,6 +23,7 @@ export function gradeRegularAnswers(input: {
   answerTurtles: readonly TurtleTrace[];
   answerVariables: Readonly<Record<string, string>>;
   initialVariables: Readonly<Record<string, string>>;
+  programmingLanguageId: BrowserReadyLanguage;
   sourceLine?: string;
 }): RegularGradingResult {
   const incorrectLocations: string[] = [];
@@ -39,7 +41,7 @@ export function gradeRegularAnswers(input: {
 
     const isExpression = /[+\-*/%()[\]\\.]/.test(name);
     incorrectLocations.push(isExpression ? `式「${name}」` : `変数${name}`);
-    if (input.initialVariables[name] === String(expected)) hints.push(ASSIGNMENT_HINT);
+    if (input.initialVariables[name] === String(expected)) hints.push(assignmentHint(input.programmingLanguageId));
     if (input.sourceLine?.includes(' % ')) hints.push(REMAINDER_HINT);
   }
 
