@@ -181,7 +181,6 @@ export class Converter extends ExpressionConverter {
         bounds: bound ? [this.convertType(bound)] : [],
         variance: keywords.includes('in') ? 'in' : keywords.includes('out') ? 'out' : undefined,
         isReified: keywords.includes('reified'),
-        onlyInputTypes: this.isLibrary && annotations.some(({ name }) => name === 'OnlyInputTypes'),
         annotations,
       };
     });
@@ -327,6 +326,8 @@ export class Converter extends ExpressionConverter {
     };
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each branch checks one Kotlin class-modifier combination in declaration order.
+  // code-gauge-allow functionNcss -- Class header validation and AST construction read linearly together.
   private convertClass(node: Node): ClassDecl {
     const modifiersNode = firstOfType(node, 'modifiers');
     const modifiers = this.convertModifiers(
@@ -369,7 +370,6 @@ export class Converter extends ExpressionConverter {
       kind: 'class',
       row: rowOf(node),
       headerEndRow: bodyNode?.startPosition.row ?? node.endPosition.row,
-      endRow: node.endPosition.row,
       classKind,
       name: identifierName(required(node.childForFieldName('name'))),
       isFunInterface,
@@ -384,14 +384,12 @@ export class Converter extends ExpressionConverter {
     };
   }
 
-  // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
   protected convertObjectLiteral(node: Node): ClassDecl {
     const bodyNode = firstOfType(node, 'class_body');
     return {
       kind: 'class',
       row: rowOf(node),
       headerEndRow: bodyNode?.startPosition.row ?? node.endPosition.row,
-      endRow: node.endPosition.row,
       classKind: 'class',
       name: '<anonymous>',
       isFunInterface: false,
@@ -556,7 +554,6 @@ export class Converter extends ExpressionConverter {
     }
   }
 
-  // code-gauge-allow duplicateLines -- the copies compile the same Kotlin construct in different contexts, whose differences sit between the shared lines.
   private convertCompanion(node: Node): ClassDecl {
     const nameNode = node.childForFieldName('name');
     const bodyNode = firstOfType(node, 'class_body');
@@ -564,7 +561,6 @@ export class Converter extends ExpressionConverter {
       kind: 'class',
       row: rowOf(node),
       headerEndRow: rowOf(bodyNode ?? node),
-      endRow: node.endPosition.row,
       classKind: 'companion',
       name: nameNode ? identifierName(nameNode) : 'Companion',
       isFunInterface: false,
@@ -640,7 +636,6 @@ export class Converter extends ExpressionConverter {
           row,
           annotations: this.loopAnnotations(node),
           label: labelOf(node),
-          conditionRow: rowOf(condition),
           condition: this.convertExpression(condition),
           body: this.withLocal(true, () => this.convertBody(node.childForFieldName('body'), node)),
         };
@@ -670,7 +665,7 @@ export class Converter extends ExpressionConverter {
     let variable: Extract<Statement, { kind: 'for' }>['variable'];
     if (variableNode.type === 'multi_variable_declaration') {
       if (variableNode.childForFieldName('type')) throw syntaxError(variableNode, '分解宣言の全体には型を書けません。');
-      variable = { row: rowOf(variableNode), names: this.destructuredNames(variableNode) };
+      variable = { names: this.destructuredNames(variableNode) };
     } else {
       const declared = this.convertVariableDeclaration(variableNode);
       if (declared.name === undefined) throw syntaxError(variableNode, '_ は for の変数の名前に使えません。');

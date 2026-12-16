@@ -113,7 +113,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   compileBlockValue(
     scope: Scope,
     context: FunctionContext,
-    block: Block,
+    block: Pick<Block, 'statements'>,
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
