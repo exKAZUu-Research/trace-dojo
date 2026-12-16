@@ -1,5 +1,5 @@
-import { CompileError } from '../interpreter/diagnostics';
-import { MAX_NESTING_DEPTH, NESTING_TOO_DEEP } from '../interpreter/treeSitter';
+import { CompileError, NESTING_TOO_DEEP } from '../interpreter/diagnostics';
+import { MAX_NESTING_DEPTH } from '../interpreter/treeSitter';
 import type {
   Block,
   Designation,

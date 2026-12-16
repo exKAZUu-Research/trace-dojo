@@ -1,6 +1,6 @@
 import type { TraceItem, TraceItemVariable, TurtleTrace } from '../problems/trace';
-import { CompileError, type SourceDiagnostic } from './diagnostics';
-import { ExecutionLimitError } from './limits';
+import { CompileError, NESTING_TOO_DEEP, type SourceDiagnostic } from './diagnostics';
+import { ExecutionLimitError, isHostStackOverflow } from './limits';
 import type { ProgramInput, ProgramIO, ProgramOutput } from './programIo';
 import { atomicAnnotationsOf, removeAnnotations, type TraceAnnotation, type TraceOptions } from './traceAnnotations';
 import type { TurtleWorld } from './turtleWorld';
@@ -27,7 +27,15 @@ export function executeCompiled<Compiled>(
   run: (compiled: Compiled) => ProgramRun
 ): ProgramExecution {
   try {
-    const compiled = compile();
+    let compiled: Compiled;
+    try {
+      compiled = compile();
+    } catch (error) {
+      if (isHostStackOverflow(error)) {
+        return { kind: 'compileError', diagnostics: [{ row: 0, message: NESTING_TOO_DEEP }] };
+      }
+      throw error;
+    }
     return { kind: 'executed', ...run(compiled) };
   } catch (error) {
     if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };
