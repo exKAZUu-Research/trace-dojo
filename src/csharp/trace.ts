@@ -344,15 +344,15 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
     if (value instanceof CsBox) return displayNodeOf(value.value, value.type, seen);
     const collection = collectionNodeOf(value, seen);
     if (collection) return collection;
-    const entries: DisplayEntry[] = [];
+    const entries = new Map<string, DisplayNode>();
     // An exception keeps its message in the library's state rather than in a field, as Java's Throwable does.
     if (value instanceof CsObject && isExceptionState(value.native))
-      entries.push(['Message', { kind: 'value', value: shownText(exceptionMessage(value)) }]);
+      entries.set('Message', { kind: 'value', value: shownText(exceptionMessage(value)) });
     for (const [field, fieldType] of instanceFields(value)) {
       const node = displayNodeOf(fieldValueOf(value, field), fieldType, seen);
-      if (node) entries.push([field.property?.name ?? field.name, node]);
+      if (node) entries.set(field.property?.name ?? field.name, node);
     }
-    return { kind: 'object', entries };
+    return { kind: 'object', entries: [...entries] };
   } finally {
     seen.delete(value);
   }
@@ -363,11 +363,9 @@ function collectionNodeOf(value: CsObject | CsStruct, seen: Set<unknown>): Displ
   const native = value.native as EnumerableState | undefined;
   const shown = native && typeof native.display === 'function' ? native.display() : undefined;
   if (!shown) return undefined;
-  const entries: DisplayEntry[] = shown.items.map(([key, item, type]) => [
-    key,
-    displayNodeOf(item, type, seen) ?? NULL_NODE,
-  ]);
-  return { kind: shown.kind, entries };
+  const entries = new Map<string, DisplayNode>();
+  for (const [key, item, type] of shown.items) entries.set(key, displayNodeOf(item, type, seen) ?? NULL_NODE);
+  return { kind: shown.kind, entries: [...entries] };
 }
 
 function turtleNodeOf(turtle: TurtleState): DisplayNode | undefined {

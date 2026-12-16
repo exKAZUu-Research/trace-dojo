@@ -300,7 +300,7 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
 }
 
 function objectEntries(value: PhpObject, seen: Set<object>, budget: { remaining: number }): DisplayEntry[] {
-  const entries: DisplayEntry[] = [];
+  const entries = new Map<string, DisplayNode>();
   const counts = new Map<string, number>();
   for (const [key, slot] of value.props)
     if (slot !== UNINIT) {
@@ -313,10 +313,10 @@ function objectEntries(value: PhpObject, seen: Set<object>, budget: { remaining:
     const name = propNameOf(key);
     const decl = declForKey(value.cls, key);
     const label = (counts.get(name) ?? 0) > 1 && decl ? `${decl.cls.name}::$${name}` : name;
-    if (node) entries.push([dec(label), node]);
+    if (node) entries.set(dec(label), node);
     if (budget.remaining <= 0) break;
   }
-  return entries;
+  return [...entries];
 }
 
 function keyLabel(key: Key, isList: boolean): string {

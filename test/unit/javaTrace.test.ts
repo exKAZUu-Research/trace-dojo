@@ -899,3 +899,20 @@ class Main {
     })
   ).toMatchObject({ status: 'incorrect', incorrectLocations: ['変数sq', '変数big'] });
 });
+
+test('a subclass hiding an inherited field shows only one entry for the visible field', () => {
+  const program = `class Base { int n = 1; }
+class Child extends Base { int n = 2; }
+class Main {
+  public static void main(String[] args) {
+    Child child = new Child();
+    System.out.println(child.n);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('2\n');
+  expect(result.traceItems.at(-1)?.referenceVars.child).toEqual({
+    kind: 'object',
+    entries: [['n', { kind: 'value', value: 2 }]],
+  });
+});

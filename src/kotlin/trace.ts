@@ -342,10 +342,10 @@ function turtleNodeOf(turtle: TurtleState): DisplayNode | undefined {
 }
 
 function objectEntriesOf(object: KObject, seen: Set<unknown>): DisplayEntry[] {
-  const entries: DisplayEntry[] = [];
+  const entries = new Map<string, DisplayNode>();
   // A Throwable keeps its message outside the declared fields.
   const message = (object.native as { message?: unknown } | undefined)?.message;
-  if (typeof message === 'string') entries.push(['message', { kind: 'value', value: message }]);
+  if (typeof message === 'string') entries.set('message', { kind: 'value', value: message });
   for (const property of fieldsOf(object.cls)) {
     const value = object.fields[property.slot as number];
     const kind = primitiveKindOf(property.type as KType);
@@ -353,7 +353,7 @@ function objectEntriesOf(object: KObject, seen: Set<unknown>): DisplayEntry[] {
       kind && (typeof value === 'number' || typeof value === 'bigint') ? new Boxed(kind, value) : value,
       seen
     );
-    if (node) entries.push([property.name, node]);
+    if (node) entries.set(property.name, node);
   }
-  return entries;
+  return [...entries];
 }

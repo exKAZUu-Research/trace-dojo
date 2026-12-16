@@ -225,12 +225,12 @@ function arrayEntriesOf(array: JavaArray, seen: Set<unknown>): DisplayEntry[] {
 }
 
 function objectEntriesOf(object: JavaObject, seen: Set<unknown>): DisplayEntry[] {
-  const entries: DisplayEntry[] = [];
+  const entries = new Map<string, DisplayNode>();
   // Throwable keeps its message outside the declared fields.
-  if (object.message) entries.push(['message', { kind: 'value', value: object.message.value }]);
+  if (object.message) entries.set('message', { kind: 'value', value: object.message.value });
   for (const field of object.cls.instanceFields) {
     const node = displayNodeOf(object.fields[field.slot], field.type, seen);
-    if (node) entries.push([field.name, node]);
+    if (node) entries.set(field.name, node);
   }
-  return entries;
+  return [...entries];
 }

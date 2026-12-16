@@ -163,14 +163,14 @@ class Snapshotter {
         ],
       };
     }
-    const entries = this.messageEntries(value);
+    const entries = new Map<string, DisplayNode>(this.messageEntries(value));
     for (const field of shownFields(cls)) {
       const node = this.nodeOf(value.values[field.index], field.type, seen);
       if (!node) continue;
       this.take(field.name.length);
-      entries.push([field.name, node]);
+      entries.set(field.name, node);
     }
-    return { kind: 'object', entries };
+    return { kind: 'object', entries: [...entries] };
   }
 
   private messageEntries(value: CObject): DisplayEntry[] {

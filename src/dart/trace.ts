@@ -352,13 +352,13 @@ function displayNodeOf(value: Value, budget: SnapshotBudget, previous?: DisplayN
     if (object instanceof DartRecord) return entriesNode('object', recordFields(object), budget);
     const store = object.native as unknown as HashStore | undefined;
     if (store && typeof store.positions === 'function') return storeNodeOf(store, budget);
-    const entries: DisplayEntry[] = [];
+    const entries = new Map<string, DisplayNode>();
     for (const field of allFields(object.cls)) {
       const node = displayNodeOf(object.fields[field.slot], budget);
-      if (node) entries.push([field.name, node]);
+      if (node) entries.set(field.name, node);
       if (node === TRUNCATED_NODE) break;
     }
-    return { kind: 'object', entries };
+    return { kind: 'object', entries: [...entries] };
   } finally {
     seen.delete(object);
   }

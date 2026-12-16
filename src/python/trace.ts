@@ -285,17 +285,19 @@ function containerNodeOf(value: PyObject, seen: Set<PyObject>): DisplayNode {
     for (const [index, entry] of ordered.entries())
       entries.push([labels[index], displayNodeOf(entry.value, seen) ?? NULL_NODE]);
   } else if (value instanceof PyInstance) {
-    addAttributeNodes(entries, value, seen);
+    return { kind: 'object', entries: attributeNodesOf(value, seen) };
   }
   return { kind: 'object', entries };
 }
 
-function addAttributeNodes(entries: DisplayEntry[], instance: PyInstance, seen: Set<PyObject>): void {
+function attributeNodesOf(instance: PyInstance, seen: Set<PyObject>): DisplayEntry[] {
+  const entries = new Map<string, DisplayNode>();
   for (const [key, item] of attributesOf(instance)) {
     if (!isVariableValue(item)) continue;
     const node = displayNodeOf(item, seen);
-    if (node) entries.push([key, node]);
+    if (node) entries.set(key, node);
   }
+  return [...entries];
 }
 
 /**
