@@ -7,6 +7,7 @@ import {
 } from '@codemirror/autocomplete';
 import { pythonLanguage as language } from '@codemirror/lang-python';
 import { indentUnit, syntaxTree } from '@codemirror/language';
+import type { EditorState } from '@codemirror/state';
 
 import { turtleMethodHints } from './turtleMethodHints';
 
@@ -70,11 +71,25 @@ function complete(context: CompletionContext): CompletionResult | null {
   if (!before.endsWith('.')) {
     if (!prefix.text && !context.explicit) return null;
     const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
-    return { from, options: [...keywords, startsStatement ? turtleStatement : turtleExpression] };
+    const turtle = startsStatement ? turtleStatement : turtleExpression;
+    return { from, options: [...keywords, turtle, ...programNames(state, from, pos)] };
   }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
   if (!receiver || !new RegExp(`(?<![\\p{L}_\\d])${receiver}\\s*=\\s*Turtle\\s*\\(`, 'u').test(before)) return null;
   const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
   const suffix = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + suffix })) };
+}
+
+// An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
+function programNames(state: EditorState, from: number, to: number): Completion[] {
+  const names = new Set<string>();
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (node.name === 'VariableName' && (node.to < from || node.from > to))
+        names.add(state.sliceDoc(node.from, node.to));
+    },
+  });
+  for (const { label } of [...keywords, turtleStatement]) names.delete(label);
+  return [...names].map((label) => ({ label, type: 'variable' }));
 }
