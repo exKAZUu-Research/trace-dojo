@@ -170,7 +170,6 @@ function isTriviallyCopyable(type: Type, row: number, answersLibrarySource = fal
   // A reference member is copied as the reference, which keeps the copy trivial (C++20 [class.copy.ctor]p11).
   return everyHeldType(element, {
     nonClass: () => true,
-    field: (field) => field.type.kind === 'reference',
     class: (held) => {
       const { cls } = held;
       if (cls.library) return false;
