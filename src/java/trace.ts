@@ -5,6 +5,8 @@ import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import type { DisplayEntry, DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { UNNAMED } from './ast';
+import { mapViewSources } from './builtinCollectionSupport';
+import { navigableViews, traceEntriesOf } from './builtinNavigable';
 import { getBuiltins } from './builtins';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { runProgram } from './execute';
@@ -169,30 +171,51 @@ function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>): Displa
   if (value instanceof JavaObject && value.enumConstant) return { kind: 'value', value: value.enumConstant.name.value };
   if (value instanceof JavaObject && value.builder !== undefined) return { kind: 'value', value: value.builder };
   seen.add(value);
-  const node: DisplayNode =
+  const node =
     value instanceof JavaArray
-      ? { kind: 'array', entries: arrayEntriesOf(value, seen) }
-      : (collectionNodeOf(value, seen) ?? { kind: 'object', entries: objectEntriesOf(value, seen) });
+      ? { kind: 'array' as const, entries: arrayEntriesOf(value, seen) }
+      : objectDisplayNodeOf(value, seen);
   seen.delete(value);
   return node;
 }
 
+function objectDisplayNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode {
+  const collection = collectionNodeOf(object, seen);
+  if (collection) return collection;
+  if (navigableViews.has(object) || mapViewSources.has(object)) {
+    return { kind: 'value', value: `[${object.cls.name}]`, verbatim: true };
+  }
+  return { kind: 'object', entries: objectEntriesOf(object, seen) };
+}
+
 /** Lists and sets show as arrays of their elements, and maps as objects keyed by their keys. */
 function collectionNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode | undefined {
-  const items =
-    object.elements ?? (object.store && !isMap(object) ? object.store.ordered().map((entry) => entry.key) : undefined);
-  if (items && !object.cls.name.endsWith('Itr')) {
-    const entries: DisplayEntry[] = items.map((item, index) => [
-      String(index),
-      displayNodeOf(item, OBJECT, seen) ?? NULL_NODE,
-    ]);
-    return { kind: 'array', entries };
+  if (object.cls.name.endsWith('Itr')) return undefined;
+  const view = mapViewSources.get(object);
+  if (view) {
+    const raw = traceEntriesOf(object) ?? traceEntriesOf(view.map);
+    return raw ? arrayNodeOf(raw.map(view.elementOf), seen) : undefined;
   }
-  if (!object.store) return;
+  if (object.elements) return arrayNodeOf(object.elements, seen);
+  const ordered = traceEntriesOf(object);
+  if (!ordered) return undefined;
+  if (!isMap(object))
+    return arrayNodeOf(
+      ordered.map((entry) => entry.key),
+      seen
+    );
   const entries = new Map<string, DisplayNode>();
-  const ordered = object.store.ordered();
-  for (const entry of ordered) entries.set(keyText(entry.key), displayNodeOf(entry.value, OBJECT, seen) ?? NULL_NODE);
+  for (const entry of ordered) {
+    entries.set(keyText(entry.key), displayNodeOf(entry.value, OBJECT, seen) ?? NULL_NODE);
+  }
   return { kind: 'object', entries: [...entries] };
+}
+
+function arrayNodeOf(items: readonly Value[], seen: Set<unknown>): DisplayNode {
+  return {
+    kind: 'array',
+    entries: items.map((item, index) => [String(index), displayNodeOf(item, OBJECT, seen) ?? NULL_NODE]),
+  };
 }
 
 function isMap(object: JavaObject): boolean {
