@@ -131,3 +131,57 @@ test('bug repair can be selected from the lecture', async () => {
     `/courses/test/lectures/${courseIdToLectureIds.test[0]}/challenge?format=bugFix`
   );
 });
+
+test('hides practice and challenge triggers when their banks are empty', () => {
+  renderInChakra(
+    <Lecture lectureIndex={0} problemSessions={[]} availablePracticeFormats={[]} availableChallengeFormats={[]} />
+  );
+  expect(screen.queryByText('練習する（成績に影響しません）')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'チャレンジモード（任意）' })).not.toBeInTheDocument();
+});
+
+test.each([
+  {
+    formats: ['fillInBlank', 'bugFix'] as const,
+    firstName: /穴埋め問題/,
+    hiddenName: /通常問題/,
+    expected: 'fillInBlank',
+  },
+  { formats: ['bugFix'] as const, firstName: /バグ修正/, hiddenName: /穴埋め問題/, expected: 'bugFix' },
+])(
+  'shows only available challenge formats, focuses the first visible choice, and Enter opens $expected',
+  async ({ formats, firstName, hiddenName, expected }) => {
+    navigation.push.mockReset();
+    const user = userEvent.setup();
+    renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} availableChallengeFormats={[...formats]} />);
+    await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
+    const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
+    await waitFor(() => expect(dialog).toBeVisible());
+    expect(within(dialog).queryByRole('button', { name: hiddenName })).not.toBeInTheDocument();
+    const first = within(dialog).getByRole('button', { name: firstName });
+    await waitFor(() => expect(first).toHaveFocus());
+    await user.keyboard('{Enter}');
+    expect(navigation.push).toHaveBeenCalledWith(
+      `/courses/test/lectures/${courseIdToLectureIds.test[0]}/challenge?format=${expected}`
+    );
+  }
+);
+
+test('mixed practice formats open a practice dialog, focus the first visible choice, and Enter navigates', async () => {
+  navigation.push.mockReset();
+  const user = userEvent.setup();
+  renderInChakra(
+    <Lecture lectureIndex={0} problemSessions={[]} availablePracticeFormats={['fillInBlank', 'bugFix']} />
+  );
+  await user.click(screen.getByRole('button', { name: '練習する（成績に影響しません）' }));
+  const dialog = await screen.findByRole('dialog', { name: '練習形式を選択' });
+  await waitFor(() => expect(dialog).toBeVisible());
+  expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
+  const blank = within(dialog).getByRole('button', { name: /穴埋め問題/ });
+  expect(within(dialog).getByRole('button', { name: /バグ修正/ })).toBeVisible();
+  await waitFor(() => expect(blank).toHaveFocus());
+  await user.keyboard('{Enter}');
+  expect(navigation.push).toHaveBeenCalledWith(
+    `/courses/test/lectures/${courseIdToLectureIds.test[0]}/practice?format=fillInBlank`
+  );
+});

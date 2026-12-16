@@ -9,7 +9,6 @@ import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefe
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import {
   Box,
-  Button,
   Card,
   CardBody,
   CardHeader,
@@ -30,14 +29,21 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import { mainEntriesById, sourcesById } from '@/problems/courses/mainEntries';
+import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifest';
 import { formatNames, type MainEntry } from '@/problems/courses/resolveCourses';
 import type { CourseId } from '@/problems/problemData';
-import { courseIdToLectureIndexToProblemIds, courseIdToName, getLectureTitle } from '@/problems/problemData';
+import {
+  courseIdToLectureIndexToProblemIds,
+  courseIdToName,
+  getLecture,
+  getLectureTitle,
+} from '@/problems/problemData';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/schema';
 import { ChallengeModeButton } from './ChallengeModeButton';
 import { formatIcons } from './formatIcons';
+import { PracticeModeButton } from './PracticeModeButton';
 
 const incorrectLabel = '初回の不正解';
 
@@ -49,10 +55,17 @@ interface Props {
   problemSessions: (Pick<ProblemSession, 'problemId' | 'completedAt'> & {
     submissions: Pick<ProblemSubmission, 'isCorrect'>[];
   })[];
+  availablePracticeFormats?: readonly ExerciseFormat[];
+  availableChallengeFormats?: readonly ExerciseFormat[];
 }
 
 export const Lecture: React.FC<Props> = (props) => {
   const params = useParams<{ courseId: CourseId; lectureId: string }>();
+  const lecture = getLecture(params.courseId, params.lectureId);
+  const availablePracticeFormats =
+    props.availablePracticeFormats ?? exerciseFormats.filter((format) => (lecture?.practice[format].length ?? 0) > 0);
+  const availableChallengeFormats =
+    props.availableChallengeFormats ?? exerciseFormats.filter((format) => (lecture?.challenge[format].length ?? 0) > 0);
   const completedProblemIdSet = new Set(props.problemSessions.filter((s) => s.completedAt).map((s) => s.problemId));
 
   const lectureProblemIds = courseIdToLectureIndexToProblemIds[params.courseId][props.lectureIndex];
@@ -97,14 +110,11 @@ export const Lecture: React.FC<Props> = (props) => {
               value={completedProblemCount}
             />
 
-            <Button
-              alignSelf="start"
-              as={NextLinkWithoutPrefetch}
-              colorScheme="brand"
-              href={`/courses/${params.courseId}/lectures/${params.lectureId}/practice`}
-            >
-              練習する（成績に影響しません）
-            </Button>
+            <PracticeModeButton
+              courseId={params.courseId}
+              lectureId={params.lectureId}
+              formats={availablePracticeFormats}
+            />
             <Table
               display={{ base: 'block', md: 'table' }}
               mx={{ base: 0, md: -5 }}
@@ -145,7 +155,11 @@ export const Lecture: React.FC<Props> = (props) => {
               </Tbody>
             </Table>
 
-            <ChallengeModeButton courseId={params.courseId} lectureId={params.lectureId} />
+            <ChallengeModeButton
+              courseId={params.courseId}
+              lectureId={params.lectureId}
+              formats={availableChallengeFormats}
+            />
           </CardBody>
         </Card>
       </SimpleGrid>

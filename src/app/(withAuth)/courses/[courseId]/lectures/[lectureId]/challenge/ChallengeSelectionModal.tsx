@@ -11,19 +11,24 @@ import {
   ModalOverlay,
   Text,
 } from '@/infrastructures/useClient/chakra';
+import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifest';
 
-import { type ChallengeProblemFormat, ChallengeSelection } from './ChallengeSelection';
+import { ChallengeSelection, visibleExerciseFormats } from './ChallengeSelection';
 
 interface ChallengeSelectionModalProps {
+  formats?: readonly ExerciseFormat[];
+  title?: string;
   isOpen: boolean;
   isPending: boolean;
   message?: string;
   messageRole?: 'alert' | 'status';
   onClose: () => void;
-  onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
+  onSelect: (format: ExerciseFormat) => void | Promise<void>;
 }
 
 export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = ({
+  formats = exerciseFormats,
+  title = 'チャレンジ形式を選択',
   isOpen,
   isPending,
   message,
@@ -32,12 +37,14 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
   onSelect,
 }) => {
   const initialFocusRef = useRef<HTMLButtonElement>(null);
+  const visible = visibleExerciseFormats(formats);
+  const size = visible.length <= 1 ? 'md' : visible.length === 2 ? '2xl' : '3xl';
 
   return (
-    <Modal initialFocusRef={initialFocusRef} isOpen={isOpen} onClose={onClose} size="3xl">
+    <Modal initialFocusRef={initialFocusRef} isOpen={isOpen} onClose={onClose} size={size}>
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>チャレンジ形式を選択</ModalHeader>
+        <ModalHeader>{title}</ModalHeader>
         <ModalCloseButton aria-label="閉じる" />
         <ModalBody pb={6}>
           {message && (
@@ -45,7 +52,12 @@ export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = (
               {message}
             </Text>
           )}
-          <ChallengeSelection isPending={isPending} onSelect={onSelect} regularButtonRef={initialFocusRef} />
+          <ChallengeSelection
+            formats={visible}
+            isPending={isPending}
+            onSelect={onSelect}
+            firstChoiceRef={initialFocusRef}
+          />
         </ModalBody>
       </ModalContent>
     </Modal>

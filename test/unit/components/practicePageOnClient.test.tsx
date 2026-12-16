@@ -16,6 +16,7 @@ const transport = vi.hoisted(() => ({
 }));
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
+  replace: vi.fn(),
   courseId: 'test',
   lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
 }));
@@ -347,4 +348,59 @@ test('a stale step draft is discarded when reloading the practice route into its
   expect(screen.queryByText('ステップ実行モード', { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(transport.start).toHaveBeenCalledTimes(2);
+});
+
+test('generated practice grades in the browser, sends practice mode payloads, and falls back to remaining options or lecture when withdrawn', async () => {
+  const blankPractice = {
+    problemFormat: 'fillInBlank' as const,
+    sessionId: 31,
+    problemId: 'practiceEasyV1TestL1ScalarUpdateV1',
+    displayProgram: 'class Main { public static void main(String[] args) { int x = 【1】; } }',
+    finalBoard: '.......\n.......\n.......\n.......\n.......\n.......\n.......',
+    finalTurtles: [],
+    completed: false,
+  };
+  transport.start
+    .mockResolvedValueOnce(blankPractice)
+    .mockResolvedValueOnce({ status: 'noProblems' })
+    .mockResolvedValueOnce({ status: 'noProblems' });
+  transport.submitBlank.mockResolvedValue(undefined);
+  const user = userEvent.setup();
+
+  const rendered = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  const editor = await screen.findByRole('textbox', { name: /Java/ });
+  expect(transport.start).toHaveBeenCalledWith({
+    courseId: 'test',
+    lectureId: navigation.lectureId,
+    learningMode: 'practice',
+    problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
+  });
+  await user.click(editor);
+  rendered.unmount();
+
+  // When fillInBlank becomes unavailable while bugFix remains, the practice modal shows only bugFix and focuses it.
+  const fallback = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  const dialog = await screen.findByRole('dialog', { name: '練習形式を選択' });
+  expect(within(dialog).queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
+  const bugFixButton = within(dialog).getByRole('button', { name: /バグ修正/ });
+  await waitFor(() => expect(bugFixButton).toHaveFocus());
+  await user.keyboard('{Enter}');
+  // When the last remaining format is also unavailable, the learner is sent back to the lecture.
+  await waitFor(() =>
+    expect(navigation.replace).toHaveBeenCalledWith(`/courses/test/lectures/${navigation.lectureId}`)
+  );
+  fallback.unmount();
 });

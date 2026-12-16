@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const encapsulation = defineLecture({
     publishedRegular('withEncapsulation6'),
     publishedRegular('withEncapsulation7'),
   ],
-  practice: [
-    'practiceEasyV1Beginner2L3PublicFieldV1',
-    'practiceEasyV1Beginner2L3PublicFieldV2',
-    'practiceEasyV1Beginner2L3PublicFieldV3',
-    'practiceEasyV1Beginner2L3AccessorV1',
-    'practiceEasyV1Beginner2L3AccessorV2',
-    'practiceEasyV1Beginner2L3AccessorV3',
-    'practiceEasyV1Beginner2L3GuardedSetterV1',
-    'practiceEasyV1Beginner2L3GuardedSetterV2',
-    'practiceEasyV1Beginner2L3GuardedSetterV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner2L3PublicFieldV1',
+      'practiceEasyV1Beginner2L3PublicFieldV2',
+      'practiceEasyV1Beginner2L3PublicFieldV3',
+      'practiceEasyV1Beginner2L3AccessorV1',
+      'practiceEasyV1Beginner2L3AccessorV2',
+      'practiceEasyV1Beginner2L3AccessorV3',
+      'practiceEasyV1Beginner2L3GuardedSetterV1',
+      'practiceEasyV1Beginner2L3GuardedSetterV2',
+      'practiceEasyV1Beginner2L3GuardedSetterV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });
