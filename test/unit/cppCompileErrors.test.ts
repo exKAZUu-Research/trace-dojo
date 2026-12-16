@@ -2617,6 +2617,93 @@ test('compiles an optional of a class whose members repeat a class along many pa
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed' });
 });
 
+test('handles classes whose members repeat a class along many paths without exponential compile or cast time', () => {
+  const nested = Array.from({ length: 29 }, (_, index) => `struct S${index + 1} { S${index} a; S${index} b; };`);
+  const plainProgram = `#include <algorithm>
+struct S0 { int x = 0; };
+${nested.join('\n')}
+void unused() { const S29 s; (void)s; }
+int main() {
+  S29* p = nullptr;
+  std::rotate(p, p, p);
+  std::stable_sort(p, p, [](const S29&, const S29&) { return false; });
+  int x = 0;
+  (void)static_cast<S29*>(static_cast<void*>(&x));
+}`;
+  expect(executeProgram('cpp', plainProgram)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+
+  const arrayNested = Array.from(
+    { length: 29 },
+    (_, index) => `struct S${index + 1} { std::array<S${index}, 1> a; std::array<S${index}, 2> b; };`
+  );
+  const arrayProgram = `#include <algorithm>
+#include <array>
+#include <iostream>
+#include <type_traits>
+struct S0 { int x; };
+${arrayNested.join('\n')}
+struct D : S29 { char c; };
+void unused(int k) { switch (k) { case 0: S29 s; (void)s; case 1: break; } }
+int main() {
+  S29* p = nullptr;
+  std::rotate(p, p, p);
+  int x = 0;
+  (void)static_cast<S29*>(static_cast<void*>(&x));
+  std::cout << (std::is_trivially_copyable_v<S29> && sizeof(D) > 0);
+}`;
+  expect(executeProgram('cpp', arrayProgram)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '1',
+  });
+});
+
+test('short-circuits std::is_trivially_copyable in declaration order across std::array members', () => {
+  const shortCircuitsBeforeOptional = `#include <array>
+#include <iostream>
+#include <optional>
+#include <type_traits>
+struct Nontrivial { ~Nontrivial() {} };
+struct Element { Nontrivial first; std::optional<int> second; };
+struct Outer { std::array<Element, 1> wrapped; Nontrivial direct; };
+int main() { std::cout << std::is_trivially_copyable_v<Outer>; }`;
+  expect(executeProgram('cpp', shortCircuitsBeforeOptional)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '0',
+  });
+});
+
+test('classifies forward-declared std::stable_sort element types after their definition', () => {
+  const program = `#include <algorithm>
+#include <iostream>
+struct Item;
+bool less(const Item& a, const Item& b);
+void sortItems(Item* first, Item* last) { std::stable_sort(first, last, less); }
+struct Item {
+  int rank;
+  Item(int value) : rank(value) {}
+  virtual void tag() {}
+};
+Item* firstItem;
+bool less(const Item& a, const Item& b) {
+  std::cout << (&a == firstItem || &a == firstItem + 1 || &a == firstItem + 2)
+            << (&b == firstItem || &b == firstItem + 1 || &b == firstItem + 2);
+  return a.rank < b.rank;
+}
+int main() {
+  Item values[] = {3, 1, 2};
+  firstItem = values;
+  sortItems(values, values + 3);
+  std::cout << ":" << values[0].rank << values[1].rank << values[2].rank;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '110000:123',
+  });
+});
+
 test.each([
   ['#include <cstdlib>\nint main() { std::atexit(nullptr); }', 'nullptr（NULL）のポインタ'],
   ['#include <optional>\nint main() { std::optional<int> o; return *o; }', '値の入っていない std::optional'],
