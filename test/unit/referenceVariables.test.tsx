@@ -450,6 +450,14 @@ test('large ordered maps keep a bounded collapsed summary', () => {
   expect(html).toContain('99=0, 98=1');
   expect(html).toContain(', …');
   expect(html).not.toContain('0=99');
+
+  const longValueSource = `const m = new Map([[4, "ok"], [3, "ok"], [2, "ok"], [1, ${JSON.stringify('log '.repeat(500))}]]);`;
+  const longLast = traceProgram('javascript', longValueSource, longValueSource).traceItems.at(-1)!;
+  const longHtml = renderToStaticMarkup(
+    createElement(Variables, { traceItemVars: longLast.vars, referenceVars: longLast.referenceVars })
+  );
+  expect(longHtml).toContain('4=&quot;ok&quot;, 3=&quot;ok&quot;, 2=&quot;ok&quot;, …');
+  expect(longHtml.length).toBeLessThan(2000);
 });
 
 test('dotted and bracketed map keys render with bracket notation distinct from nested paths', () => {

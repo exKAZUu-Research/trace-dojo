@@ -11,7 +11,7 @@ import {
   Thead,
   Tr,
 } from '../../../../../../../../infrastructures/useClient/chakra';
-import type { DisplayNode, TraceItemVariable } from '../../../../../../../../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../../../../../../../../problems/trace';
 
 interface VariablesProps {
   traceItemVars: TraceItemVariable;
@@ -176,16 +176,29 @@ const childPath = (path: string, kind: 'object' | 'array', key: string): string 
 };
 
 const MAX_OBJECT_SUMMARY_ENTRIES = 12;
+const MAX_OBJECT_SUMMARY_LENGTH = 240;
 
 const formatSummary = (node: DisplayNode): string => {
   if (node.kind === 'value') return formatScalar(node);
   if (node.entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
   if (node.kind === 'array') return formatPreview(node);
-  const summary = node.entries
-    .slice(0, MAX_OBJECT_SUMMARY_ENTRIES)
-    .map(([key, child]) => `${key}=${formatPreview(child)}`)
-    .join(', ');
-  return node.entries.length > MAX_OBJECT_SUMMARY_ENTRIES ? `${summary}, …` : summary;
+  return formatObjectSummary(node.entries);
+};
+
+const formatObjectSummary = (entries: DisplayEntry[]): string => {
+  const parts: string[] = [];
+  let length = 0;
+  for (const [key, child] of entries.slice(0, MAX_OBJECT_SUMMARY_ENTRIES)) {
+    const entry = `${key}=${formatPreview(child)}`;
+    const nextLength = length + (parts.length > 0 ? 2 : 0) + entry.length;
+    if (nextLength > MAX_OBJECT_SUMMARY_LENGTH) {
+      if (parts.length === 0) return `${[...entry].slice(0, MAX_OBJECT_SUMMARY_LENGTH).join('')}…`;
+      return `${parts.join(', ')}, …`;
+    }
+    parts.push(entry);
+    length = nextLength;
+  }
+  return entries.length > MAX_OBJECT_SUMMARY_ENTRIES ? `${parts.join(', ')}, …` : parts.join(', ');
 };
 
 const formatPreview = (node: DisplayNode, depth = 0): string => {
