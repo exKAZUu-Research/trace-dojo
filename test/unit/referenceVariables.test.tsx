@@ -359,3 +359,29 @@ test('the variable table appears for references alone and disappears when the sn
   expect(referenceOnlyHtml).toMatch(/<button(?=[^>]*type="button")(?=[^>]*aria-expanded="true")[^>]*>/);
   expect(emptyHtml).not.toContain('<table');
 });
+
+test('long variables beyond 2^53 render as unquoted exact numbers in scalar rows and reference summaries', () => {
+  const program = `
+public class Main {
+  public static void main(String[] args) {
+    long sq = 1_000_000_007L * 1_000_000_007L;
+    Box box = new Box(sq);
+  }
+}
+class Box {
+  long value;
+  Box(long value) { // atomic
+    this.value = value;
+  }
+}
+`;
+  const traced = traceProgram('java', program, program);
+  const last = traced.traceItems.at(-1)!;
+  const html = renderToStaticMarkup(
+    createElement(Variables, { traceItemVars: last.vars, referenceVars: last.referenceVars })
+  );
+  expect(html).toContain('>1000000014000000049<');
+  expect(html).toContain('value=1000000014000000049');
+  expect(html).not.toContain('&quot;1000000014000000049&quot;');
+  expect(html).not.toContain('1000000014000000049n');
+});
