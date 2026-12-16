@@ -108,7 +108,7 @@ function isBranch(node: OutputNode): node is OutputBranch {
 }
 
 function children(node: OutputBranch): [string, OutputNode][] {
-  return Array.isArray(node) ? Object.entries(node) : Object.entries(node.entries);
+  return Array.isArray(node) ? Object.entries(node) : node.entries;
 }
 
 function unknownChildren(node: OutputBranch): OutputBranch[] {

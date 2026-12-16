@@ -810,7 +810,7 @@ class Main {
   expect(result.uncaughtException).toBeUndefined();
   expect(result.traceItems.at(-1)?.referenceVars?.b).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 2 } },
+    entries: [['0', { kind: 'value', value: 2 }]],
   });
 });
 
@@ -856,18 +856,18 @@ class Main {
   expect(last.referenceVars).toEqual({
     arr: {
       kind: 'array',
-      entries: {
-        0: { kind: 'value', value: 9_007_199_254_740_993n },
-        1: { kind: 'value', value: 9_007_199_254_740_991 },
-      },
+      entries: [
+        ['0', { kind: 'value', value: 9_007_199_254_740_993n }],
+        ['1', { kind: 'value', value: 9_007_199_254_740_991 }],
+      ],
     },
     box: {
       kind: 'object',
-      entries: { value: { kind: 'value', value: 1_000_000_014_000_000_049n } },
+      entries: [['value', { kind: 'value', value: 1_000_000_014_000_000_049n }]],
     },
     map: {
       kind: 'object',
-      entries: { '9007199254740993': { kind: 'value', value: 1_000_000_014_000_000_049n } },
+      entries: [['9007199254740993', { kind: 'value', value: 1_000_000_014_000_000_049n }]],
     },
   });
 
@@ -898,4 +898,21 @@ class Main {
       initialVariables: {},
     })
   ).toMatchObject({ status: 'incorrect', incorrectLocations: ['変数sq', '変数big'] });
+});
+
+test('a subclass hiding an inherited field shows only one entry for the visible field', () => {
+  const program = `class Base { int n = 1; }
+class Child extends Base { int n = 2; }
+class Main {
+  public static void main(String[] args) {
+    Child child = new Child();
+    System.out.println(child.n);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('2\n');
+  expect(result.traceItems.at(-1)?.referenceVars.child).toEqual({
+    kind: 'object',
+    entries: [['n', { kind: 'value', value: 2 }]],
+  });
 });
