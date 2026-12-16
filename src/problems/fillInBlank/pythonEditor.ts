@@ -42,11 +42,12 @@ const keywords = [
   'except',
   'raise',
 ].map((label) => ({ label, type: 'keyword' }));
-const turtle = snippetCompletion('${亀} = Turtle()', {
+const turtleStatement = snippetCompletion('${亀} = Turtle()', {
   label: 'Turtle',
   detail: '亀を作る',
   type: 'class',
 });
+const turtleExpression: Completion = { label: 'Turtle', detail: '亀を作る', type: 'class', apply: 'Turtle()' };
 
 export const pythonEditor = {
   // A line indented otherwise than by the problems' four spaces does not run.
@@ -66,7 +67,11 @@ function complete(context: CompletionContext): CompletionResult | null {
   if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   const { from } = prefix;
   const before = state.sliceDoc(0, from);
-  if (!before.endsWith('.')) return prefix.text || context.explicit ? { from, options: [...keywords, turtle] } : null;
+  if (!before.endsWith('.')) {
+    if (!prefix.text && !context.explicit) return null;
+    const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
+    return { from, options: [...keywords, startsStatement ? turtleStatement : turtleExpression] };
+  }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
   if (!receiver || !new RegExp(`(?<![\\p{L}_\\d])${receiver}\\s*=\\s*Turtle\\s*\\(`, 'u').test(before)) return null;
   const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
