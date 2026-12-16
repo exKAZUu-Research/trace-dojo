@@ -1,4 +1,4 @@
-import { GenerationLimitError, MAX_REPLACEMENTS } from '../../limits';
+import { GenerationLimitError, MAX_REPLACEMENTS } from './limits';
 
 /** Missing arguments and pair swaps model arity and order mistakes; the interpreter checks whether they matter. */
 export function argumentListChanges(values: readonly string[], text: string): string[] {

@@ -1,7 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { argumentListChanges } from '../../argumentListChanges';
 import type { Selector } from '../../types';
-import { argumentListChanges } from './arguments';
 import { classNames, isConstruction, isInLoop, isVariableUse, meaningfulChildren, visibleNames } from './sourceFacts';
 
 const TURTLE_METHODS = [
