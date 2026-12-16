@@ -439,3 +439,15 @@ public class Main {
   );
   expect(pythonHtml).toContain('2=&quot;two&quot;, 1=&quot;one&quot;');
 });
+
+test('large ordered maps keep a bounded collapsed summary', () => {
+  const entries = Array.from({ length: 100 }, (_, i) => [99 - i, i]);
+  const source = `const m = new Map(${JSON.stringify(entries)});`;
+  const last = traceProgram('javascript', source, source).traceItems.at(-1)!;
+  const html = renderToStaticMarkup(
+    createElement(Variables, { traceItemVars: last.vars, referenceVars: last.referenceVars })
+  );
+  expect(html).toContain('99=0, 98=1');
+  expect(html).toContain(', …');
+  expect(html).not.toContain('0=99');
+});

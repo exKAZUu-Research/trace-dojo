@@ -154,11 +154,17 @@ const collectPaths = (path: string, node: DisplayNode): string[] => {
 const childPath = (path: string, kind: 'object' | 'array', key: string): string =>
   kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
 
+const MAX_OBJECT_SUMMARY_ENTRIES = 12;
+
 const formatSummary = (node: DisplayNode): string => {
   if (node.kind === 'value') return formatScalar(node);
   if (node.entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
   if (node.kind === 'array') return formatPreview(node);
-  return node.entries.map(([key, child]) => `${key}=${formatPreview(child)}`).join(', ');
+  const summary = node.entries
+    .slice(0, MAX_OBJECT_SUMMARY_ENTRIES)
+    .map(([key, child]) => `${key}=${formatPreview(child)}`)
+    .join(', ');
+  return node.entries.length > MAX_OBJECT_SUMMARY_ENTRIES ? `${summary}, …` : summary;
 };
 
 const formatPreview = (node: DisplayNode, depth = 0): string => {
