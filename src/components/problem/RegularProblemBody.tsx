@@ -70,13 +70,15 @@ export const RegularProblemBody: React.FC<Props> = ({
   };
 
   const submitExecutionResult = async ({ status, incorrectLocations }: RegularGradingResult): Promise<void> => {
+    const previousIncorrectCount = await countIncorrectSubmissions();
     if (status === 'correct') {
       await recordSubmission(true, true);
-      openAlertDialog('正解', `一発正解です！この問題は完了です。${COMPLETION_GUIDE}`, onCompletionClosed);
+      const praise = previousIncorrectCount === 0 ? '一発正解です！' : '正解です。';
+      openAlertDialog('正解', `${praise}この問題は完了です。${COMPLETION_GUIDE}`, onCompletionClosed);
       return;
     }
 
-    const incorrectCount = (await countIncorrectSubmissions()) + 1;
+    const incorrectCount = previousIncorrectCount + 1;
     await recordSubmission(false, false);
     const mistakeText = `${incorrectLocations.join('、')}に誤りがあります。`;
     if (incorrectCount < MAX_CHALLENGE_COUNT) {
