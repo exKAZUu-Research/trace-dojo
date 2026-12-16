@@ -34,7 +34,7 @@ const HomePage = (async () => {
       </VStack>
 
       <VStack align="stretch" spacing={6}>
-        <Heading as="h2">公開問題</Heading>
+        <Heading as="h2">問題集</Heading>
 
         <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
           <LinkBox
