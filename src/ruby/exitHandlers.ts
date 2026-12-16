@@ -1,7 +1,6 @@
-import { isHostStackOverflow } from '../interpreter/limits';
 import { def } from './define';
 import { rubyError } from './errors';
-import { callProc, type Gen, requireBlock, STACK_OVERFLOW } from './interp';
+import { callProc, consumeStackOverflow, type Gen, requireBlock } from './interp';
 import type { RProc } from './objects';
 import { ExitSignal, ReturnSignal, rt, RubyError, UnsupportedFeatureError } from './runtime';
 
@@ -27,7 +26,7 @@ export function* runAtExit(): Gen<(RubyError | ExitSignal | UnsupportedFeatureEr
       yield* callProc(handler, [], { used: false });
     } catch (error) {
       let failure = error;
-      if (failure === STACK_OVERFLOW || isHostStackOverflow(failure)) {
+      if (consumeStackOverflow(failure)) {
         failure = rubyError(runtime.c.SystemStackError, 'stack level too deep');
       } else if (failure instanceof ReturnSignal) {
         const converted = rubyError(runtime.c.LocalJumpError, 'unexpected return');

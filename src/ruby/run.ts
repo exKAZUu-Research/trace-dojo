@@ -1,12 +1,11 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { bootstrap } from './bootstrap';
 import { describeException } from './describe';
 import { runAtExit } from './exitHandlers';
 import { initializeInternedIds } from './internedIds';
-import { evalBody, runToEnd, STACK_OVERFLOW } from './interp';
+import { consumeStackOverflow, evalBody, runToEnd } from './interp';
 import { makeData } from './libData';
 import { parseRuby } from './parse';
 import {
@@ -59,6 +58,7 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (frame: F
         runToEnd(evalBody(program.body, frame));
       } catch (error) {
         if (error instanceof RubyError) runtime.globals.set('$!', error.exception);
+        else consumeStackOverflow(error);
         mainError = error;
       }
       let hookErrors: unknown[] = [];
@@ -69,8 +69,7 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (frame: F
           error instanceof RubyError ||
           error instanceof ExitSignal ||
           error instanceof UnsupportedFeatureError ||
-          error === STACK_OVERFLOW ||
-          isHostStackOverflow(error)
+          consumeStackOverflow(error)
         )
           hookErrors.push(error);
         else throw error;
@@ -91,7 +90,7 @@ export function runProgram(runtime: Runtime, program: Program, onEnd?: (frame: F
 
 function describeUncaught(runtime: Runtime, error: unknown, frame: Frame): string | undefined {
   if (error instanceof UnsupportedFeatureError) return error.message;
-  if (error === STACK_OVERFLOW || isHostStackOverflow(error)) return 'stack level too deep (SystemStackError)';
+  if (consumeStackOverflow(error)) return 'stack level too deep (SystemStackError)';
   if (error instanceof ExitSignal) return undefined;
   if (error instanceof ReturnSignal && error.target === frame) return undefined;
   if (error instanceof RubyError) {
