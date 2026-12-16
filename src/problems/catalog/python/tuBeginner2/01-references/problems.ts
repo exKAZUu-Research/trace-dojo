@@ -4,8 +4,8 @@ import { generation } from '../../../java/selectors';
 export const problems = {
   pythonMultiObject1: {
     title: '二匹の亀を別々に動かす',
-    program: `t1 = Turtle(2, 4)
-t2 = Turtle(5, 1)
+    program: `t1 = Turtle(<1-4>, 4)
+t2 = Turtle(5, <0-3>)
 t1.左を向く()
 t1.前に進む()
 t2.前に進む()
@@ -13,18 +13,18 @@ t2.左を向く()`,
   },
   pythonMultiObject2: {
     title: '後から加わる二匹目',
-    program: `t1 = Turtle(4, 1)
+    program: `t1 = Turtle(<3-6>, 1)
 t1.左を向く()
 t1.前に進む()
-t2 = Turtle(2, 4)
+t2 = Turtle(<1-3>, 4)
 t2.後に戻る()
 t2.右を向く()
 t2.前に進む()`,
   },
   pythonMultiObject3: {
     title: '三匹がそれぞれの道を行く',
-    program: `t1 = Turtle(1, 1)
-t2 = Turtle(4, 5)
+    program: `t1 = Turtle(<0-3>, 1)
+t2 = Turtle(<3-6>, 5)
 t3 = Turtle(6, 2)
 
 t1.右を向く()
@@ -41,8 +41,8 @@ t3.後に戻る()`,
   },
   pythonMultiObject4: {
     title: '上下から同じ合図で動く',
-    program: `t1 = Turtle(3, 0)
-t2 = Turtle(3, 6)
+    program: `t1 = Turtle(<1-4>, 0)
+t2 = Turtle(<2-5>, 6)
 
 t2.左を向く()
 t2.左を向く()
@@ -61,7 +61,7 @@ for i in range(5):
     title: '仲間の亀にぶつかるまで',
     program: `t1 = Turtle(4, 2)
 t2 = Turtle(4, 4)
-t3 = Turtle(2, 3)
+t3 = Turtle(<0-3>, 3)
 t4 = Turtle(0, 4)
 t5 = Turtle(6, 6)
 
@@ -78,18 +78,18 @@ while t1.前に進めるか():
 
 turtles = []
 for i in range(3):
-    turtles.append(Turtle(5 - i * 2, 6))
+    turtles.append(Turtle(<5-7> - i * 2, 6))
 
-for i in range(3):
+for i in range(<2-4>):
     for j in range(len(turtles)):
         N歩後に戻る(turtles[j], j)`,
   },
   pythonGarbageCollection1: {
     title: '名前を失った一匹目',
-    program: `t1 = Turtle(4, 4)
+    program: `t1 = Turtle(<3-6>, 4)
 t1.左を向く()
 t1.前に進む()
-t2 = Turtle(1, 1)
+t2 = Turtle(<0-3>, 1)
 t2.前に進む()
 # どの変数からも参照されなくなった亀は、盤面から消えることとする。
 t1 = t2
@@ -97,9 +97,9 @@ t1.前に進む()`,
   },
   pythonGarbageCollection2: {
     title: '三つの名前が一匹に集まる',
-    program: `t1 = Turtle(1, 5)
+    program: `t1 = Turtle(<0-3>, 5)
 t2 = Turtle(3, 3)
-t3 = Turtle(5, 1)
+t3 = Turtle(<4-7>, 1)
 
 t1.後に戻る()
 t2.後に戻る()
@@ -136,9 +136,9 @@ for i in range(len(turtles)):
     N回前に進む(turtles[i], 2)
 
 # リストから参照されなくなった亀は、盤面から消えることとする。
-turtles[0] = Turtle(2, 3)
+turtles[0] = Turtle(<0-3>, 3)
 # リストから参照されなくなった亀は、盤面から消えることとする。
-turtles[1] = Turtle(3, 1)
+turtles[1] = Turtle(3, <0-2>)
 
 for i in range(len(turtles)):
     N回右を向く(turtles[i], i)
@@ -149,7 +149,7 @@ for i in range(len(turtles)):
     title: '先頭から一匹ずつ消える列',
     program: `turtles = []
 for i in range(5):
-    turtles.append(Turtle(i + 1, 6))
+    turtles.append(Turtle(i + <0-2>, <5-7>))
 
 for i in range(4):
     # del は、リストから要素を取り除く。
@@ -169,9 +169,9 @@ for i in range(4):
         t.前に進む()
     # 線を描く() が終わると変数 t はなくなり、亀も消えることとする。
 
-線を描く(5, 5, 2, 6)
+線を描く(<4-6>, 5, 2, 6)
 線を描く(6, 2, 1, 6)
-t = Turtle(1, 3)`,
+t = Turtle(<0-3>, 3)`,
   },
   pythonGarbageCollection6: {
     title: '線を集めて四角を二つ',
@@ -189,8 +189,8 @@ def 四角を描く(x, y, size):
     線を描く(x - size, y + size, 2, size)
     線を描く(x - size, y, 3, size)
 
-四角を描く(6, 0, 5)
-四角を描く(4, 1, 4)
+四角を描く(<5-7>, 0, 5)
+四角を描く(4, <1-3>, 4)
 t = Turtle(3, 3)`,
   },
   pythonChallengeII1TwoNames: {

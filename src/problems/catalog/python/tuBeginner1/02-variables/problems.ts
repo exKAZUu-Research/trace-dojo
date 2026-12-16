@@ -4,7 +4,7 @@ import { generation } from '../../../java/selectors';
 export const problems = {
   pythonSquare1: {
     title: '右下から囲む四角',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-5>, <0-5>)
 亀.右を向く()
 亀.前に進む()
 亀.左を向く()
@@ -36,7 +36,7 @@ export const problems = {
   },
   pythonSquare4: {
     title: '横長の長方形',
-    program: `亀 = Turtle(1, 1)
+    program: `亀 = Turtle(<0-4>, <1-5>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -104,7 +104,7 @@ r = q * 2 - 5
   pythonVariable7: {
     title: '平均から作る横位置',
     program: `x = <1-3>
-y = (x * 3) - 2
+y = (x * 3) - <1-4>
 z = (x + y) // 2
 x = z + 1
 亀 = Turtle(x, y)
@@ -114,7 +114,7 @@ x = z + 1
   pythonVariable8: {
     title: '余りに収める高さ',
     program: `x = <1-3>
-y = (x * 4) + 1
+y = (x * 4) + <1-5>
 z = (y * 2) - x
 x = z // 5
 y = (y + z) % 6

@@ -6,7 +6,7 @@ export const problems = {
     title: 'メソッドで速さを変える',
     program: `class MyTurtle:
     def __init__(self):
-        self._t = Turtle(3, 0)
+        self._t = Turtle(<1-4>, 0)
         self._speed = 1
 
     def move_forward(self):
@@ -18,7 +18,7 @@ export const problems = {
 
 kame = MyTurtle()
 kame.move_forward()
-kame.change_speed(3)
+kame.change_speed(<2-5>)
 kame.move_forward()`,
   },
   pythonWithoutEncapsulation: {
@@ -29,7 +29,7 @@ kame.move_forward()`,
             t.前に進む()
         t.左を向く()
 
-t = Turtle(5, 2)
+t = Turtle(<4-7>, <1-4>)
 draw_square(t, 3)
 draw_square(t, 2)`,
   },
@@ -37,7 +37,7 @@ draw_square(t, 2)`,
     title: '四角を描く専用の亀',
     program: `class SquareTurtle:
     def __init__(self):
-        self._t = Turtle(4, 5)
+        self._t = Turtle(<2-5>, <3-6>)
 
     def draw(self, size):
         for i in range(4):
@@ -60,14 +60,14 @@ def draw_curve(t, speed):
     t.左を向く()
     draw_line(t, speed)
 
-t = Turtle(5, 1)
+t = Turtle(<4-7>, <0-3>)
 draw_curve(t, 3)`,
   },
   pythonWithEncapsulation2: {
     title: '内側だけで使うメソッド',
     program: `class CurveTurtle:
     def __init__(self):
-        self._t = Turtle(1, 5)
+        self._t = Turtle(<0-3>, <4-7>)
 
     def draw(self, speed):
         self._draw_line(speed)
@@ -97,7 +97,7 @@ kame.draw(2)`,
         for i in range(self._speed):
             self._t.前に進む()
 
-kame = MyTurtle(5, 0, 1)
+kame = MyTurtle(<4-7>, 0, <1-3>)
 kame.move_forward()
 kame.move_forward()
 # 参照されなくなった亀は、盤面から消えることとする。
@@ -132,7 +132,7 @@ kame.move_forward()`,
         for i in range(self._speed):
             self._t.後に戻る()
 
-kame = MyTurtle(4, 6, 3)
+kame = MyTurtle(<3-6>, 6, 3)
 kame.move_backward()
 kame.speed = kame.speed * 2 - 4
 kame.move_backward()
@@ -159,7 +159,7 @@ kame.move_forward()`,
             self._t.左を向く()
         self._speed = speed
 
-kame = MyTurtle(2, 1, -2)
+kame = MyTurtle(<1-4>, 1, -2)
 kame.move_forward()
 kame.change_speed(3)
 kame.move_forward()
@@ -179,9 +179,9 @@ kame.move_forward()`,
         # 参照されなくなった元の亀は、盤面から消えることとする。
         self._t = Turtle(x, y)
 
-kame = MyTurtle(1, 1)
+kame = MyTurtle(<0-3>, 1)
 kame.move_forward()
-kame.teleport(5, 3)
+kame.teleport(<4-7>, 3)
 kame.move_forward()
 kame.move_forward()
 kame.teleport(3, 2)`,
@@ -208,7 +208,7 @@ kame.teleport(3, 2)`,
                 case "L":
                     self._t.左を向く()
 
-kame = MyTurtle(2, 1)
+kame = MyTurtle(<0-3>, <1-4>)
 kame.set_operation("FRFFL")
 kame.operate()
 kame.set_operation("XBL")

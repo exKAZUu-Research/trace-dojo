@@ -6,7 +6,7 @@ export const problems = {
     title: '速さを変えられる亀',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(2, 1)
+        self.t = Turtle(<1-4>, <0-3>)
         self.speed = 1
 
     def move_forward(self):
@@ -22,7 +22,7 @@ kame.move_forward()`,
     title: '左上へ斜めに進む亀',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(6, 0)
+        self.t = Turtle(<4-7>, <0-2>)
         self.speed = 2
 
     def move_diagonally(self):
@@ -41,7 +41,7 @@ kame.move_diagonally()`,
     title: '大きさの変わる四角',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 1)
+        self.t = Turtle(<5-7>, <0-3>)
         self.size = 4
 
     def draw_square(self):
@@ -60,8 +60,8 @@ kame.draw_square()`,
     title: '二匹を持つクラス',
     program: `class MyTurtle:
     def __init__(self):
-        self.fast = Turtle(1, 6)
-        self.slow = Turtle(5, 0)
+        self.fast = Turtle(<0-2>, 6)
+        self.slow = Turtle(<4-7>, 0)
         self.speed = 1
 
     def move(self):
@@ -84,7 +84,7 @@ kame.move()`,
     title: '命令の文字列を覚える亀',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 1)
+        self.t = Turtle(<4-7>, <0-3>)
         self.operation = "FLFFR"
 
     def operate(self):
@@ -106,7 +106,7 @@ kame.operate()`,
     title: 'だんだん疲れる亀',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 1)
+        self.t = Turtle(<4-7>, <0-3>)
         self.speed = 3
 
     def move_forward(self):
@@ -138,7 +138,7 @@ kame.move_forward()`,
         for i in range(self.speed):
             self.t.後に戻る()
 
-kame = MyTurtle(4, 6, 2)
+kame = MyTurtle(<3-6>, 6, <2-4>)
 kame.move_backward()
 kame.speed = 1
 kame.move_backward()`,
@@ -162,14 +162,14 @@ kame.move_backward()`,
                 case "L":
                     self.t.左を向く()
 
-kame = MyTurtle(5, 2, "FLFRFFB")
+kame = MyTurtle(<4-7>, <0-3>, "FLFRFFB")
 kame.operate()`,
   },
   pythonInit3: {
     title: 'だんだん速くなる亀',
     program: `class MyTurtle:
     def __init__(self, speed):
-        self.t = Turtle(4, 3)
+        self.t = Turtle(<3-6>, 3)
         self.speed = speed
 
     def move_forward(self):
@@ -183,7 +183,7 @@ kame.operate()`,
     def turn_left(self):
         self.t.左を向く()
 
-kame = MyTurtle(0)
+kame = MyTurtle(<0-2>)
 kame.move_forward()
 kame.move_forward()
 kame.turn_left()
@@ -207,7 +207,7 @@ t1 = Turtle(5, 3)
 t2 = Turtle(6, 0)
 mover = TurtleMover(t1)
 mover.move_square(2)
-mover.t = Turtle(2, 3)
+mover.t = Turtle(<2-5>, 3)
 mover.move_square(3)
 mover.t = t2  # 参照されなくなった亀は、盤面から消えることとする。
 mover.move_square(3)`,

@@ -6,7 +6,7 @@ export const problems = {
     title: '壁に着いたら左へ逃げる',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 0)
+        self.t = Turtle(<1-7>, 0)
 
     def draw_line(self):
         for i in range(4):
@@ -26,7 +26,7 @@ except Exception:
     title: '種類の違う例外は捕まらない',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(2, 0)
+        self.t = Turtle(<1-5>, 0)
 
     def draw_line(self):
         for i in range(4):
@@ -46,7 +46,7 @@ except ZeroDivisionError:
     title: '右の壁で上へ逃げる',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(0, 3)
+        self.t = Turtle(0, <1-6>)
         self.t.右を向く()
 
     def draw_line(self):
@@ -68,7 +68,7 @@ except Exception:
     title: '捕まえてもう一度投げる',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(4, 0)
+        self.t = Turtle(<2-7>, 0)
 
     def draw_line(self):
         try:
@@ -92,7 +92,7 @@ except Exception:
     title: '最後まで投げ続ける',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(6, 0)
+        self.t = Turtle(<2-7>, 0)
 
     def draw_line(self):
         try:
@@ -120,7 +120,7 @@ except RuntimeError:
 
 class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 0)
+        self.t = Turtle(<2-7>, 0)
 
     def draw_line(self):
         try:
@@ -143,7 +143,7 @@ m.draw_line()`,
 
 class MyTurtle:
     def __init__(self):
-        self.t = Turtle(0, 5)
+        self.t = Turtle(0, <2-7>)
         self.t.右を向く()
 
     def draw_line(self):
@@ -170,7 +170,7 @@ class ColoredError(Exception):
 
 class MyTurtle:
     def __init__(self):
-        self.t = Turtle(4, 1)
+        self.t = Turtle(<2-6>, <0-3>)
 
     def draw_square(self):
         for i in range(4):
@@ -201,7 +201,7 @@ class ColoredError(Exception):
 
 class MyTurtle:
     def __init__(self):
-        self.t = Turtle(1, 2)
+        self.t = Turtle(1, <0-5>)
 
     def draw_square(self):
         for i in range(4):
@@ -231,7 +231,7 @@ class ColoredError(Exception):
 
 class MyTurtle:
     def __init__(self):
-        self.t = Turtle(1, 5)
+        self.t = Turtle(<1-4>, 5)
 
     def draw_square(self, size):
         for i in range(4):

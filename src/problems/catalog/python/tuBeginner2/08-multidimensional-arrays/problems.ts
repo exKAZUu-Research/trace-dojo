@@ -5,7 +5,7 @@ export const problems = {
   pythonNestedList1: {
     title: '命令と回数の組',
     program: `commands = [[0, 3], [2, 1], [0, 3], [1, 3], [0, 2]]
-t = Turtle(5, 0)
+t = Turtle(<3-7>, <0-2>)
 for i in range(len(commands)):
     count = commands[i][1]
     match commands[i][0]:
@@ -22,7 +22,7 @@ for i in range(len(commands)):
   pythonNestedList2: {
     title: '回数のいらない命令もある',
     program: `commands = [[0, 2], [1], [0, 3], [2], [0, 2]]
-t = Turtle(1, 1)
+t = Turtle(<0-3>, <0-2>)
 for i in range(len(commands)):
     match commands[i][0]:
         case 0:
@@ -54,14 +54,14 @@ commands = [
     ["right"],
     ["forward", 1],
 ]
-t = Turtle(5, 2)
+t = Turtle(<4-7>, <1-3>)
 for i in range(len(commands)):
     move_turtle(t, commands[i])`,
   },
   pythonNestedList4: {
     title: '亀を置く命令から始まる表',
     program: `commands = [
-    ["put", 4, 1],
+    ["put", <3-6>, <0-2>],
     ["forward", 2],
     ["left"],
     ["forward", 3],
@@ -86,10 +86,10 @@ for i in range(len(commands)):
   pythonNestedList5: {
     title: '途中で置き直される亀',
     program: `commands = [
-    ["put", 3, 4],
+    ["put", <3-7>, 4],
     ["left"],
     ["forward", 3],
-    ["put", 1, 0],
+    ["put", <0-3>, 0],
     ["forward", 2],
     ["right"],
     ["forward", 4],
@@ -120,7 +120,7 @@ for i in range(len(commands)):
 ]
 turtles = []
 for n in range(len(commands)):
-    turtles.append(Turtle(n + 3, 1))
+    turtles.append(Turtle(n + <2-4>, <0-3>))
 
 for n in range(len(commands)):
     for i in range(len(commands[n])):
@@ -136,7 +136,7 @@ for n in range(len(commands)):
   pythonTripleNestedList1: {
     title: '出発点も命令も一つの表に',
     program: `data = [
-    [[5, 0], [2, 1], [0, 4]],
+    [[<4-7>, <0-3>], [2, 1], [0, 4]],
     [[1, 4], [1, 1], [0, 3]],
 ]
 turtles = []
@@ -158,7 +158,7 @@ for i in range(len(data)):
   pythonTripleNestedList2: {
     title: '三匹分の命令と回数',
     program: `data = [
-    [[6, 1], ["left", 1], ["forward", 2]],
+    [[<3-7>, <0-2>], ["left", 1], ["forward", 2]],
     [[1, 4], ["forward", 2], ["right", 3], ["forward", 1]],
     [[3, 5], ["right", 2], ["forward", 3]],
 ]
@@ -182,7 +182,7 @@ for i in range(len(data)):
   pythonTripleNestedList3: {
     title: '出発点と命令の列の組',
     program: `data = [
-    [[5, 1], ["F", "L", "F", "F"]],
+    [[<2-7>, <0-2>], ["F", "L", "F", "F"]],
     [[2, 4], ["R", "F", "R", "F"]],
 ]
 turtles = []
@@ -204,7 +204,7 @@ for i in range(len(data)):
     [[4, 1], ["F", "R", "F", "F"]],
     [[3, 4], ["L", "F", "L", "F"]],
     [[5, 5], ["R", "R", "F", "L", "F"]],
-    [[1, 0], ["F", "L", "F", "R", "F"]],
+    [[<1-6>, 0], ["F", "L", "F", "R", "F"]],
 ]
 turtles = []
 for i in range(len(data)):

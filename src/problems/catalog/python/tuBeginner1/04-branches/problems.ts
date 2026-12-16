@@ -4,7 +4,7 @@ import { generation } from '../../../java/selectors';
 export const problems = {
   pythonDoubleLoop1: {
     title: '同じ長さの二辺',
-    program: `t = Turtle(1, 1)
+    program: `t = Turtle(<0-4>, <0-4>)
 for i in range(2):
     for j in range(3):
         t.前に進む()
@@ -12,7 +12,7 @@ for i in range(2):
   },
   pythonDoubleLoop2: {
     title: '左へ出てから上へ',
-    program: `t = Turtle(5, 1)
+    program: `t = Turtle(<3-7>, <0-4>)
 t.左を向く()
 for i in range(2):
     for j in range(3):
@@ -21,7 +21,7 @@ for i in range(2):
   },
   pythonDoubleLoop3: {
     title: '一歩ずつ短くなる辺',
-    program: `t = Turtle(5, 1)
+    program: `t = Turtle(<3-7>, <0-3>)
 for i in range(4, 1, -1):
     for j in range(i):
         t.前に進む()
@@ -29,7 +29,7 @@ for i in range(4, 1, -1):
   },
   pythonDoubleLoop4: {
     title: '内側の while で数える',
-    program: `t = Turtle(6, 1)
+    program: `t = Turtle(<3-7>, <0-3>)
 for i in range(3):
     j = i
     while j < 4:
@@ -40,8 +40,8 @@ for i in range(3):
   pythonDoubleLoop5: {
     title: '幅の広がる階段',
     program: `t = Turtle(6, 0)
-for i in range(3):
-    for j in range(2):
+for i in range(<2-4>):
+    for j in range(<1-3>):
         t.前に進む()
     t.左を向く()
     for k in range(i + 1):
@@ -50,7 +50,7 @@ for i in range(3):
   },
   pythonIf1: {
     title: '四歩ごとに左へ',
-    program: `t = Turtle(6, 1)
+    program: `t = Turtle(<4-7>, <0-3>)
 for i in range(<7-9>):
     t.前に進む()
     if i % 4 == 3:
@@ -67,7 +67,7 @@ for i in range(<6-8>):
   },
   pythonIf3: {
     title: '向きを選んでから進む',
-    program: `t = Turtle(6, 0)
+    program: `t = Turtle(<3-7>, <0-3>)
 for i in range(<4-6>):
     if i % 2 == 0:
         t.左を向く()
@@ -77,7 +77,7 @@ for i in range(<4-6>):
   },
   pythonIf4: {
     title: '三回に一度だけ左',
-    program: `t = Turtle(3, 3)
+    program: `t = Turtle(<2-5>, <2-5>)
 for i in range(<4-6>):
     t.前に進む()
     if i % 3 == 1:
@@ -87,8 +87,8 @@ for i in range(<4-6>):
   },
   pythonIf5: {
     title: '内側の番号で曲がる',
-    program: `t = Turtle(6, 0)
-for i in range(3):
+    program: `t = Turtle(6, <0-4>)
+for i in range(<2-4>):
     for j in range(3):
         if j % 2 == 0:
             t.前に進む()

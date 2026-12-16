@@ -9,7 +9,7 @@ import math
 
 class MyTurtle:
     def __init__(self):
-        self._t = Turtle(3, 1)
+        self._t = Turtle(<1-6>, <0-3>)
 
     def draw_line(self):
         for i in range(self._length()):
@@ -33,10 +33,10 @@ from math import gcd
 
 class LineTurtle:
     def __init__(self):
-        self._t = Turtle(3, 0)
+        self._t = Turtle(<1-6>, 0)
 
     def draw(self):
-        for i in range(gcd(6, 9)):
+        for i in range(gcd(6, <8-10>)):
             self._forward()
 
     def _forward(self):
@@ -79,16 +79,16 @@ class LongLineTurtle(LineTurtle):
         self._t.前に進む()
         self._t.前に進む()
 
-line = LineTurtle(1, 1)
+line = LineTurtle(<0-3>, 1)
 line.draw(gcd(6, 2))
-long_line = LongLineTurtle(4, 1)
+long_line = LongLineTurtle(<4-7>, 1)
 long_line.draw(math.gcd(6, 2))`,
   },
   pythonDefaultArgument1: {
     title: '歩数を省くと三歩',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 2)
+        self.t = Turtle(<3-7>, <1-4>)
 
     def draw_line(self, steps=3):
         for i in range(steps):
@@ -107,7 +107,7 @@ kame.draw_curve()`,
     title: '合図をいくつでも渡す',
     program: `class MyTurtle:
     def __init__(self):
-        self._t = Turtle(4, 1)
+        self._t = Turtle(<2-6>, <0-3>)
 
     def operate(self, *commands):
         for command in commands:
@@ -135,7 +135,7 @@ kame.operate("up", "up")`,
 
 class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 1)
+        self.t = Turtle(<3-7>, <0-3>)
 
     def draw_line(self, steps):
         for i in range(steps):
@@ -155,7 +155,7 @@ kame.t.左を向く()`,
     title: '縦だけでも縦横でも動く',
     program: `class MyTurtle:
     def __init__(self):
-        self._t = Turtle(3, 3)
+        self._t = Turtle(<2-4>, <2-4>)
 
     def move(self, dy, dx=0):
         while dy > 0:
@@ -200,9 +200,9 @@ class MyTurtle3(MyTurtle):
     def draw_line(self, steps=3):
         super().draw_line(steps)
 
-m2 = MyTurtle2(5, 0)
+m2 = MyTurtle2(<4-7>, 0)
 m2.draw_line()
-m3 = MyTurtle3(3, 0)
+m3 = MyTurtle3(<3-6>, 0)
 m3.draw_line()
 turtles = [m2, m3]
 for turtle in turtles:
@@ -227,7 +227,7 @@ class MyTurtle3(MyTurtle):
     def draw_line(self, steps=4):
         super().draw_line(steps)
 
-m2 = MyTurtle2(6, 1)
+m2 = MyTurtle2(<5-7>, <0-3>)
 m2.draw_line(1)
 m3 = MyTurtle3(4, 3)
 m3.draw_line(2)
@@ -255,11 +255,11 @@ class MyTurtle3(MyTurtle2):
         # MyTurtle2 クラスの draw_line() を呼ぶ。
         super().draw_line(steps * 2)
 
-m1 = MyTurtle(2, 0)
+m1 = MyTurtle(2, <0-2>)
 m1.draw_line(4)
-m2 = MyTurtle2(5, 3)
+m2 = MyTurtle2(<4-7>, 3)
 m2.draw_line(3)
-m3 = MyTurtle3(6, 0)
+m3 = MyTurtle3(6, <0-2>)
 m3.draw_line(1)
 turtles = [m1, m2, m3]
 for turtle in turtles:

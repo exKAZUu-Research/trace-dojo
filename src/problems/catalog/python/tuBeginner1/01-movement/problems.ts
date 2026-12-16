@@ -4,7 +4,7 @@ import { generation } from '../../../java/selectors';
 export const problems = {
   pythonStraight: {
     title: '右を向いて四歩',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-3>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -13,7 +13,7 @@ export const problems = {
   },
   pythonStraight2: {
     title: '右を向いて五歩',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-2>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -23,7 +23,7 @@ export const problems = {
   },
   pythonStepBack: {
     title: '進みすぎて一歩戻る',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()
@@ -31,7 +31,7 @@ export const problems = {
   },
   pythonStepBack2: {
     title: '三歩進んで二歩下がる',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()
@@ -40,14 +40,14 @@ export const problems = {
   },
   pythonTurnRight: {
     title: '右へ向かう道',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()`,
   },
   pythonTurnRight2: {
     title: '低い位置で曲がる道',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-3>, <0-3>)
 亀.前に進む()
 亀.右を向く()
 亀.前に進む()
@@ -57,7 +57,7 @@ export const problems = {
   },
   pythonTurnLeftAndRight: {
     title: '二歩目で上へ',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -66,7 +66,7 @@ export const problems = {
   },
   pythonTurnLeftAndRight2: {
     title: '二段目の曲がり角',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
 亀.右を向く()
@@ -76,7 +76,7 @@ export const problems = {
   },
   pythonTurnLeftAndRight3: {
     title: '背の高い階段',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.左を向く()
@@ -87,7 +87,7 @@ export const problems = {
   },
   pythonTurnLeftAndRight4: {
     title: '長い横道の先',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.右を向く()
 亀.前に進む()

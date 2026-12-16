@@ -28,7 +28,7 @@ for i in range(<5-8>):
   },
   pythonElif3: {
     title: '曲がる回が二度ある',
-    program: `t = Turtle(5, 5)
+    program: `t = Turtle(<4-7>, 5)
 for i in range(7):
     if i < 2:
         t.後に戻る()
@@ -41,7 +41,7 @@ for i in range(7):
   },
   pythonElif4: {
     title: '五回で一巡りする動き',
-    program: `t = Turtle(2, 4)
+    program: `t = Turtle(<1-4>, 4)
 for i in range(<6-8>):
     if i % 5 == 0:
         t.後に戻る()
@@ -54,7 +54,7 @@ for i in range(<6-8>):
   },
   pythonElif5: {
     title: '左へ折れて右へ戻す',
-    program: `t = Turtle(5, 0)
+    program: `t = Turtle(<4-7>, 0)
 for i in range(<7-9>):
     if i % 5 == 2:
         t.左を向く()
@@ -89,7 +89,7 @@ for i in range(<5-8>):
   },
   pythonMatch3: {
     title: 'まとめて書いた番号',
-    program: `t = Turtle(4, 4)
+    program: `t = Turtle(<2-5>, 4)
 for i in range(<6-8>):
     match i:
         case 0 | 1:
@@ -103,7 +103,7 @@ for i in range(<6-8>):
   },
   pythonMatch4: {
     title: '残りはすべて後退',
-    program: `t = Turtle(3, 4)
+    program: `t = Turtle(<2-5>, 4)
 for i in range(<7-9>):
     match i % 5:
         case 0:
@@ -117,7 +117,7 @@ for i in range(<7-9>):
   },
   pythonMatch5: {
     title: '六回周期の道順',
-    program: `t = Turtle(2, 5)
+    program: `t = Turtle(<1-4>, 5)
 for i in range(<9-11>):
     match i % 6:
         case 0 | 1:

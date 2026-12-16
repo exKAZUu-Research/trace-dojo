@@ -8,7 +8,7 @@ export const problems = {
     for i in range(n):
         t.前に進む()
 
-t = Turtle(3, 3)
+t = Turtle(<2-5>, 3)
 steps = [1, 2, <3-5>]
 for i in range(len(steps)):
     N歩前に進む(t, steps[i])
@@ -20,7 +20,7 @@ for i in range(len(steps)):
     for i in range(n):
         t.前に進む()
 
-t = Turtle(6, 1)
+t = Turtle(<5-7>, <1-3>)
 steps = [<3-5>, 5, 4]
 for i in range(len(steps)):
     N歩前に進む(t, steps[i])
@@ -28,7 +28,7 @@ for i in range(len(steps)):
   },
   pythonList3: {
     title: '番号のリストで動かす',
-    program: `t = Turtle(3, 1)
+    program: `t = Turtle(<2-5>, 1)
 commands = [0, 2, 0, 0, 1, 0]
 for i in range(len(commands)):
     match commands[i]:
@@ -41,7 +41,7 @@ for i in range(len(commands)):
   },
   pythonList4: {
     title: '命令を順に取り出す',
-    program: `t = Turtle(1, 2)
+    program: `t = Turtle(<0-3>, 2)
 commands = [1, 0, 2, 0, 0]
 for command in commands:
     match command:
@@ -54,7 +54,7 @@ for command in commands:
   },
   pythonList5: {
     title: '歩幅が増える命令',
-    program: `t = Turtle(1, 0)
+    program: `t = Turtle(<0-4>, 0)
 commands = [0, 3, 0, 1, 0, 2, 0]
 steps = 1
 for command in commands:
@@ -71,7 +71,7 @@ for command in commands:
   },
   pythonString1: {
     title: '一文字ずつの命令',
-    program: `t = Turtle(4, 1)
+    program: `t = Turtle(<3-6>, 1)
 s = "flffrf"
 for i in range(len(s)):
     match s[i]:
@@ -84,7 +84,7 @@ for i in range(len(s)):
   },
   pythonString2: {
     title: '後退の混じる命令',
-    program: `t = Turtle(2, 3)
+    program: `t = Turtle(<1-4>, 3)
 s = "rffblf"
 for i in range(len(s)):
     match s[i]:
@@ -99,7 +99,7 @@ for i in range(len(s)):
   },
   pythonString3: {
     title: '文字を順に取り出す',
-    program: `t = Turtle(1, 2)
+    program: `t = Turtle(<0-3>, 2)
 s = "frffl"
 for ch in s:
     match ch:
@@ -118,7 +118,7 @@ for ch in s:
     elif command == "left":
         t.左を向く()
 
-t = Turtle(4, 2)
+t = Turtle(<3-6>, 2)
 commands = ["left", "stop", "go"]
 for command in commands:
     t.前に進む()
@@ -138,7 +138,7 @@ def parse(t, command, n):
     elif command == "left":
         t.左を向く()
 
-t = Turtle(5, 1)
+t = Turtle(<3-6>, 1)
 commands = ["go", "add", "left", "go", "add", "right", "go"]
 x = 1
 for command in commands:

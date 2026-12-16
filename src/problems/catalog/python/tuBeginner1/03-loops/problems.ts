@@ -4,8 +4,8 @@ import { generation } from '../../../java/selectors';
 export const problems = {
   pythonWhile1: {
     title: '残りがなくなるまで',
-    program: `亀 = Turtle(2, 1)
-残り = <3-5>
+    program: `亀 = Turtle(<1-5>, 1)
+残り = <3-6>
 while 残り > 0:
     亀.前に進む()
     残り -= 1`,
@@ -20,7 +20,7 @@ while i < <4-6>:
   },
   pythonWhile3: {
     title: '向きを変えてから進む',
-    program: `亀 = Turtle(1, 4)
+    program: `亀 = Turtle(<0-5>, <1-5>)
 i = 0
 while i < 2:
     i += 1
@@ -50,7 +50,7 @@ while i < 2:
   },
   pythonFor1: {
     title: '決まった回数だけ進む',
-    program: `亀 = Turtle(4, 1)
+    program: `亀 = Turtle(<1-6>, <0-2>)
 for i in range(<4-6>):
     亀.前に進む()`,
   },
@@ -62,7 +62,7 @@ for i in range(<0-2>, <4-6>):
   },
   pythonFor3: {
     title: '後ろへ進んで左へ曲がる',
-    program: `亀 = Turtle(2, 3)
+    program: `亀 = Turtle(<1-5>, <1-5>)
 for i in range(2):
     亀.後に戻る()
     亀.左を向く()`,
@@ -79,18 +79,18 @@ for i in range(1, 3):
   pythonFor5: {
     title: '合計を割って出発',
     program: `total = 0
-for i in range(1, 5):
+for i in range(1, <4-7>):
     total += i
 total //= 3
-亀 = Turtle(total, 2)
+亀 = Turtle(total, <1-5>)
 亀.左を向く()
 亀.前に進む()`,
   },
   pythonFor6: {
     title: '減っていく番号で計算',
-    program: `a = 1
-b = 50
-for i in range(4, 0, -1):
+    program: `a = <1-6>
+b = <48-54>
+for i in range(<3-5>, 0, -1):
     a += i * 2
     b -= i
 a //= 5
@@ -101,7 +101,7 @@ b //= 3
   },
   pythonFor7: {
     title: '合計が決める二つ目のループ',
-    program: `亀 = Turtle(3, 3)
+    program: `亀 = Turtle(<2-5>, <0-4>)
 total = 0
 for i in range(1, <5-7>):
     total += i

@@ -10,9 +10,9 @@ export const problems = {
         t.後に戻る()
         t.後に戻る()
 
-t1 = Turtle(5, 5)
+t1 = Turtle(<4-7>, 5)
 Controller.move_back_two_steps(t1)
-t2 = Turtle(2, 3)
+t2 = Turtle(<1-4>, 3)
 Controller.move_back_two_steps(t2)`,
   },
   pythonStaticMethod2: {
@@ -23,8 +23,8 @@ Controller.move_back_two_steps(t2)`,
         t.左を向く()
         t.前に進む()
 
-t1 = Turtle(2, 1)
-t2 = Turtle(4, 5)
+t1 = Turtle(<1-4>, 1)
+t2 = Turtle(<3-6>, 5)
 Controller.turn_and_move(t1)
 Controller.turn_and_move(t2)
 t2.前に進む()`,
@@ -38,9 +38,9 @@ t2.前に進む()`,
         t.右を向く()
         t.前に進む()
 
-t1 = Turtle(0, 3)
+t1 = Turtle(<0-3>, 3)
 Controller.draw_hook(t1)
-t2 = Turtle(3, 1)
+t2 = Turtle(<2-5>, 1)
 t3 = Turtle(5, 4)
 Controller.draw_hook(t2)
 Controller.draw_hook(t3)`,
@@ -60,9 +60,9 @@ Controller.draw_hook(t3)`,
             t.前に進む()
 
 t1 = Turtle(6, 0)
-t2 = Turtle(2, 2)
+t2 = Turtle(2, <2-5>)
 Controller.draw_square(t1, 4)
-t3 = Turtle(5, 5)
+t3 = Turtle(<4-7>, 5)
 Controller.draw_square(t2, 3)
 Controller.draw_square(t3, 2)`,
   },
@@ -79,9 +79,9 @@ Controller.draw_square(t3, 2)`,
         t.前に進む()
         Controller.step_count += 1
 
-t1 = Turtle(5, 4)
+t1 = Turtle(<4-7>, 4)
 Controller.turn_and_move(t1)
-t2 = Turtle(3, 2)
+t2 = Turtle(<2-5>, 2)
 Controller.turn_and_move(t2)
 count = Controller.step_count`,
   },
@@ -98,9 +98,9 @@ class MyTurtle:
         for i in range(Settings.speed):
             self._t.前に進む()
 
-t1 = MyTurtle(1)
+t1 = MyTurtle(<0-3>)
 t1.move_forward()
-Settings.speed = 3
+Settings.speed = <2-5>
 t2 = MyTurtle(4)
 t1.move_forward()
 t2.move_forward()`,
@@ -112,7 +112,7 @@ t2.move_forward()`,
 
 class LineTurtle:
     def __init__(self):
-        self._t = Turtle(6, 0)
+        self._t = Turtle(<5-7>, 0)
 
     def draw_line(self):
         for i in range(Settings.speed):
@@ -120,7 +120,7 @@ class LineTurtle:
 
 class SquareTurtle:
     def __init__(self):
-        self._t = Turtle(4, 2)
+        self._t = Turtle(<2-5>, 2)
 
     def draw_square(self):
         for i in range(4):
@@ -142,7 +142,7 @@ t1.draw_line()`,
 
 class AcceleratedTurtle:
     def __init__(self):
-        self._t = Turtle(6, 6)
+        self._t = Turtle(<5-7>, 6)
 
     def draw_line(self):
         for i in range(Settings.speed):
@@ -151,7 +151,7 @@ class AcceleratedTurtle:
 
 class SquareTurtle:
     def __init__(self):
-        self._t = Turtle(4, 1)
+        self._t = Turtle(<3-5>, <0-3>)
 
     def draw_square(self):
         for i in range(4):
@@ -173,7 +173,7 @@ t1.draw_line()`,
 
 class SlowTurtle:
     def __init__(self):
-        self._t = Turtle(1, 1)
+        self._t = Turtle(<0-3>, 1)
         self._base = 1
 
     def move_forward(self):
@@ -182,7 +182,7 @@ class SlowTurtle:
 
 class FastTurtle:
     def __init__(self):
-        self._t = Turtle(4, 0)
+        self._t = Turtle(<3-6>, 0)
         self._base = 2
 
     def move_forward(self):
@@ -211,8 +211,8 @@ class MyTurtle:
         for i in range(self.base + Settings.additional_speed):
             self._t.前に進む()
 
-t1 = MyTurtle(2, 1)
-t2 = MyTurtle(5, 1)
+t1 = MyTurtle(<1-4>, 1)
+t2 = MyTurtle(<4-7>, 1)
 t1.move_forward()
 t2.move_forward()
 t2.base += 1

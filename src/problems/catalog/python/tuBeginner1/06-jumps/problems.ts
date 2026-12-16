@@ -4,7 +4,7 @@ import { generation } from '../../../java/selectors';
 export const problems = {
   pythonBreak1: {
     title: '右の壁まで進む',
-    program: `t = Turtle(1, 3)
+    program: `t = Turtle(1, <2-5>)
 t.右を向く()
 while True:
     if not t.前に進めるか():
@@ -13,7 +13,7 @@ while True:
   },
   pythonBreak2: {
     title: '壁に当たるまでの階段',
-    program: `t = Turtle(<3-5>, 3)
+    program: `t = Turtle(<3-5>, <2-5>)
 while True:
     if not t.前に進めるか():
         break
@@ -61,7 +61,7 @@ for i in range(3):
   },
   pythonContinue1: {
     title: '三回目だけ休む',
-    program: `t = Turtle(4, 1)
+    program: `t = Turtle(<3-6>, 1)
 for i in range(<4-6>):
     if i == 2:
         continue
@@ -78,7 +78,7 @@ for i in range(<5-8>):
   },
   pythonContinue3: {
     title: '途中の番号から始まる二周目',
-    program: `t = Turtle(6, 0)
+    program: `t = Turtle(<4-7>, 0)
 for i in range(2):
     for j in range(i * 3, 8):
         if j % 4 == 1:
@@ -92,7 +92,7 @@ for i in range(2):
   },
   pythonContinue4: {
     title: '奇数の回は左を向くだけ',
-    program: `t = Turtle(2, 2)
+    program: `t = Turtle(<1-4>, 2)
 for i in range(3):
     for j in range(i, 6):
         if j % 2 == 1:
@@ -104,7 +104,7 @@ for i in range(3):
   },
   pythonContinue5: {
     title: '二種類の曲がる回',
-    program: `t = Turtle(3, 3)
+    program: `t = Turtle(<2-5>, 3)
 for i in range(3):
     for j in range(i, 5):
         if j % 4 == 1:

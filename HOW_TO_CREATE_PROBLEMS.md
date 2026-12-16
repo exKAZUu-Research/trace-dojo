@@ -26,6 +26,7 @@ The Python courses in `src/problems/catalog/python/` give the Java university co
 - Use only black turtles, and never put two turtles on one cell: the board editor can enter neither.
 - Give module-level variables names that start with a lowercase letter. Step mode takes a capitalized name for a class variable, whose value it does not carry over a function call.
 - Avoid values of type `float`: learners would have to enter `2.0` as `2`.
+- Vary the final board of every ordinary problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty.
 
 ## Generated exercises
 

@@ -6,7 +6,7 @@ export const problems = {
     title: '線を描く力を受け継ぐ',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(4, 1)
+        self.t = Turtle(<3-6>, <1-4>)
 
     def draw_line(self):
         self.t.前に進む()
@@ -41,7 +41,7 @@ class StepTurtle(MyTurtle):
         self.t.右を向く()
         self.draw_line()
 
-kame = StepTurtle(5)
+kame = StepTurtle(<2-7>)
 kame.draw_step()`,
   },
   pythonInheritance3: {
@@ -63,7 +63,7 @@ class CurveTurtle(MyTurtle):
         self.t.左を向く()
         self.draw_line()
 
-kame = CurveTurtle(2)
+kame = CurveTurtle(<2-4>)
 kame.draw_curve()
 kame.draw_line()`,
   },
@@ -71,7 +71,7 @@ kame.draw_line()`,
     title: '孫のクラスが描く四角',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 2)
+        self.t = Turtle(<3-6>, <1-4>)
 
     def draw_line(self):
         self.t.前に進む()
@@ -96,7 +96,7 @@ kame.draw_square()`,
     title: '長さだけを変える子',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(2, 2)
+        self.t = Turtle(<1-5>, <0-3>)
 
     def draw_line(self):
         for i in range(self.length()):
@@ -116,7 +116,7 @@ kame.draw_line()`,
     title: '親の長さに足し引きする',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(4, 1)
+        self.t = Turtle(<2-6>, <0-2>)
 
     def draw_line(self):
         for i in range(self.length()):
@@ -142,7 +142,7 @@ kame.draw_line()`,
     title: '二度描いて角にする',
     program: `class MyTurtle:
     def __init__(self):
-        self.t = Turtle(5, 1)
+        self.t = Turtle(<3-7>, <0-4>)
 
     def draw(self):
         for i in range(self.length()):
@@ -186,7 +186,7 @@ class SlowTurtle(MyTurtle):
     def length(self):
         return 3
 
-turtles = [SlowTurtle(5), MyTurtle(2, 1)]
+turtles = [SlowTurtle(<4-7>), MyTurtle(<1-4>, 1)]
 for turtle in turtles:
     turtle.draw_line()`,
   },
@@ -221,7 +221,7 @@ class CurveTurtle(MyTurtle):
         # 親クラス (MyTurtle) の draw() を呼び出す。
         super().draw()
 
-turtles = [CurveTurtle(5), FastTurtle(1)]
+turtles = [CurveTurtle(<4-7>), FastTurtle(<0-2>)]
 for turtle in turtles:
     turtle.draw()`,
   },
@@ -256,7 +256,7 @@ class CurveTurtle(MyTurtle):
         # 親クラス (MyTurtle) の draw() を呼び出す。
         super().draw()
 
-turtles = [MyTurtle(6, 3), FastTurtle(5), CurveTurtle(1)]
+turtles = [MyTurtle(6, <3-5>), FastTurtle(<4-7>), CurveTurtle(1)]
 for turtle in turtles:
     turtle.draw()
     turtle.t.左を向く()
