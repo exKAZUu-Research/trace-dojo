@@ -3,7 +3,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../problems/trace';
-import { dec } from './bytes';
+import { dec, enc, utf8Chars } from './bytes';
 import { canAccessProp, declForKey, type LazyRef, lookupProp, propNameOf } from './classes';
 import { cachedObjectFree } from './gcRoots';
 import { parsePhp } from './parse';
@@ -192,15 +192,18 @@ function fillMapPrimitives(
   scalarItems: Scalar[] | undefined,
   entries: DisplayEntry[]
 ): void {
-  let count = 0;
+  const keys: Key[] = [];
+  const nodes: DisplayNode[] = [];
   for (const [key, slot] of array.map.entries()) {
     const scalar = primitiveScalar(slot as Value);
     scalarItems?.push(scalar);
-    if (count < MAX_DISPLAY_EXPANSION - 1) {
-      entries.push([keyLabel(key, isList), primitiveNode(scalar)]);
-      count++;
+    if (keys.length < MAX_DISPLAY_EXPANSION - 1) {
+      keys.push(key);
+      nodes.push(primitiveNode(scalar));
     } else if (!scalarItems) break;
   }
+  const labels = arrayKeyLabels(keys, isList);
+  for (const [index, node] of nodes.entries()) entries.push([labels[index], node]);
 }
 
 function primitiveScalar(value: Value): Scalar {
@@ -287,13 +290,15 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
   try {
     if (value instanceof PhpArray) {
       const isList = value.isList();
-      const entries: DisplayEntry[] = [];
+      const keys: Key[] = [];
+      const children: DisplayNode[] = [];
       for (const [key, slot] of value.map.entries()) {
-        const label = keyLabel(key, isList);
-        const child = displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE;
-        entries.push([label, child]);
+        keys.push(key);
+        children.push(displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE);
         if (budget.remaining <= 0) break;
       }
+      const labels = arrayKeyLabels(keys, isList);
+      const entries: DisplayEntry[] = children.map((child, index) => [labels[index], child]);
       const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
       arraySnapshots.set(node, node);
       return node;
@@ -322,6 +327,36 @@ function objectEntries(value: PhpObject, seen: Set<object>, budget: { remaining:
     if (budget.remaining <= 0) break;
   }
   return [...entries];
+}
+
+function arrayKeyLabels(keys: readonly Key[], isList: boolean): string[] {
+  const base = keys.map((key) => keyLabel(key, isList));
+  const counts = new Map<string, number>();
+  for (const label of base) counts.set(label, (counts.get(label) ?? 0) + 1);
+  if (counts.size === base.length) return base;
+  const used = new Set(base.filter((label) => counts.get(label) === 1));
+  return keys.map((key, index) => {
+    const label = base[index];
+    return counts.get(label) === 1 ? label : resolveCollidingLabel(key, label, used);
+  });
+}
+
+function resolveCollidingLabel(key: Key, base: string, used: Set<string>): string {
+  const candidate = typeof key === 'string' && enc(base) !== key ? escapeBinaryKey(key) : base;
+  let label = candidate;
+  let suffix = 2;
+  while (used.has(label)) label = `${candidate} (${suffix++})`;
+  used.add(label);
+  return label;
+}
+
+function escapeBinaryKey(bytes: string): string {
+  let result = '';
+  for (const chunk of utf8Chars(bytes)) {
+    const code = chunk.codePointAt(0)!;
+    result += chunk.length === 1 && code >= 0x80 ? `\\x${code.toString(16).padStart(2, '0')}` : dec(chunk);
+  }
+  return result;
 }
 
 function keyLabel(key: Key, isList: boolean): string {

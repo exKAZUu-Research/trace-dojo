@@ -424,3 +424,31 @@ function f(&$a) {
 }`;
   expect(phpTrace(program).map((item) => item.line)).toEqual([0, 2, 6, 3, 4]);
 });
+
+test('assigns distinct labels to colliding PHP binary array keys in primitive and composite snapshots', () => {
+  const program = `<?php
+$first = chr(233);
+$second = chr(255);
+$nested = [$first => [1], $second => [2]];
+$flat = [$first => 1, $second => 2, "\\xEF\\xBF\\xBD" => 3, '\\\\xe9' => 4];
+echo count($nested), ' ', $nested[$first][0], ' ', $nested[$second][0];`;
+  const recording = traceProgram('php', program, program);
+  expect(recording.stdout).toBe('2 1 2');
+  const last = recording.traceItems.at(-1)?.referenceVars;
+  expect(last?.$nested).toEqual({
+    kind: 'object',
+    entries: [
+      [String.raw`\xe9`, { kind: 'array', entries: [['0', { kind: 'value', value: 1 }]] }],
+      [String.raw`\xff`, { kind: 'array', entries: [['0', { kind: 'value', value: 2 }]] }],
+    ],
+  });
+  expect(last?.$flat).toEqual({
+    kind: 'object',
+    entries: [
+      [String.raw`\xe9 (2)`, { kind: 'value', value: 1 }],
+      [String.raw`\xff`, { kind: 'value', value: 2 }],
+      ['\uFFFD', { kind: 'value', value: 3 }],
+      [String.raw`\xe9`, { kind: 'value', value: 4 }],
+    ],
+  });
+});
