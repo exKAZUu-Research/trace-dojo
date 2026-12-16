@@ -45,16 +45,17 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   // The turtles that main's variables reach when its body completes are the final ones, as in Java, before the
   // variables' lifetimes end and their turtles leave the board.
   // Destructors that run afterward may still move the captured turtles, so their positions are read at the end.
-  const captureTurtles = (): readonly TurtleState[] => {
+  const captureTurtles = (mainFrame?: Frame): readonly TurtleState[] => {
     if (!finalTurtles) {
       runtime.collectGarbage();
       finalTurtles = runtime.world.currentTurtles();
+      runtime.beginTeardown(mainFrame);
     }
     return finalTurtles;
   };
   runtime.onMainEnd = (frame) => {
     onEnd?.(frame);
-    captureTurtles();
+    captureTurtles(frame);
   };
   // An uncaught exception stops the program at the throw, so the turtles that state reaches are the final ones.
   runtime.onAbort = () => {
