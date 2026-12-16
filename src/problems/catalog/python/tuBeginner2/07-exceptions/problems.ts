@@ -262,7 +262,7 @@ for n in range(3):
     for i in range(count):
         t.後に戻る()
 
-t = Turtle(4, 5)
+t = Turtle(<3-6>, 5)
 try:
     retreat(t, 0)
     t.右を向く()
@@ -282,7 +282,7 @@ t.前に進む()`,
         raise RuntimeError()
     t.右を向く()
 
-t = Turtle(4, 4)
+t = Turtle(<3-6>, 4)
 try:
     risky(t, 3)
     t.前に進む()
@@ -301,7 +301,7 @@ t.左を向く()`,
     if value < 3:
         raise ValueError()
 
-t = Turtle(5, 4)
+t = Turtle(<4-7>, 4)
 stock = 3
 try:
     t.後に戻る()
@@ -329,7 +329,7 @@ t.前に進む()`,
         t.右を向く()
         t.後に戻る()
 
-t = Turtle(5, 1)
+t = Turtle(<4-7>, 1)
 visit(t, 0)
 t.前に進む()
 visit(t, 1)
@@ -348,7 +348,7 @@ t.前に進む()`,
         t.左を向く()
         raise
 
-t = Turtle(5, 3)
+t = Turtle(<4-7>, 3)
 try:
     inner(t, 0)
     t.右を向く()
@@ -372,7 +372,7 @@ def request(t, amount):
     t.後に戻る()
     t.後に戻る()
 
-t = Turtle(4, 5)
+t = Turtle(<3-6>, 5)
 try:
     request(t, 2)
     request(t, 0)
@@ -394,7 +394,7 @@ def check(stock):
     if stock < 1:
         raise NoStockError()
 
-t = Turtle(4, 1)
+t = Turtle(<3-6>, 1)
 stock = 2
 try:
     for i in range(5):
@@ -415,7 +415,7 @@ def check(n):
     if n % 2 == 1:
         raise SkippedError()
 
-t = Turtle(5, 1)
+t = Turtle(<4-7>, 1)
 for i in range(4):
     try:
         check(i)
@@ -435,7 +435,7 @@ def check(n):
     if n == 2:
         raise ArrivedError()
 
-t = Turtle(5, 6)
+t = Turtle(<4-7>, 6)
 try:
     for i in range(5):
         t.後に戻る()
@@ -461,7 +461,7 @@ def convert(t, n):
         t.左を向く()
         raise RouteAlert()
 
-t = Turtle(4, 1)
+t = Turtle(<3-6>, 1)
 try:
     convert(t, 1)
     t.後に戻る()

@@ -218,7 +218,7 @@ kame.operate()`,
     title: '一から三だけ受け付ける',
     program: `class Gate:
     def __init__(self):
-        self._t = Turtle(4, 4)
+        self._t = Turtle(<3-6>, <3-5>)
         self._amount = 2
 
     def set_amount(self, value):
@@ -244,7 +244,7 @@ g.use()`,
     title: '足りないときは進めない',
     program: `class Wallet:
     def __init__(self):
-        self._t = Turtle(4, 2)
+        self._t = Turtle(<3-6>, <1-3>)
         self._left = 4
 
     def spend(self, amount):
@@ -264,7 +264,7 @@ w.spend(1)`,
     title: '曲がる向きを反転させる',
     program: `class Switch:
     def __init__(self):
-        self._t = Turtle(3, 3)
+        self._t = Turtle(<2-5>, <2-4>)
         self._left = True
 
     def toggle(self):
@@ -290,7 +290,7 @@ s.move()`,
     title: '回数だけを初めに戻す',
     program: `class Pulse:
     def __init__(self):
-        self._t = Turtle(4, 1)
+        self._t = Turtle(<3-6>, <1-3>)
         self._count = 0
 
     def reset(self):
@@ -314,7 +314,7 @@ p.pulse()`,
     title: '前に読み取った数と比べる',
     program: `class Meter:
     def __init__(self):
-        self._t = Turtle(3, 4)
+        self._t = Turtle(<2-5>, <3-5>)
         self._count = 2
 
     @property
@@ -346,7 +346,7 @@ m.choose(saved)`,
     title: '全部引き出して戻す',
     program: `class Purse:
     def __init__(self):
-        self._t = Turtle(4, 2)
+        self._t = Turtle(<3-6>, <1-3>)
         self._credit = 3
 
     def withdraw(self):
@@ -374,7 +374,7 @@ p.mark()`,
     title: '縦長のときだけ曲がる',
     program: `class Frame:
     def __init__(self):
-        self._t = Turtle(4, 3)
+        self._t = Turtle(<3-6>, <2-4>)
         self._width = 2
         self._height = 2
 
@@ -399,7 +399,7 @@ f.mark()`,
     title: '三回たまると動く',
     program: `class Collector:
     def __init__(self):
-        self._t = Turtle(3, 3)
+        self._t = Turtle(<2-5>, <2-4>)
         self._pending = 1
 
     def request(self):
@@ -421,7 +421,7 @@ c.request()`,
     title: '一番下の目盛りで曲がる',
     program: `class Dial:
     def __init__(self):
-        self._t = Turtle(4, 2)
+        self._t = Turtle(<3-6>, <1-3>)
         self._level = 2
 
     def raise_level(self):
@@ -451,7 +451,7 @@ d.mark()`,
     title: '番号を渡してから減らす',
     program: `class Ticket:
     def __init__(self):
-        self._t = Turtle(4, 4)
+        self._t = Turtle(<3-6>, <3-5>)
         self._next = 3
 
     def take(self):

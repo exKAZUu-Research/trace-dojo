@@ -221,7 +221,7 @@ for i in range(len(data)):
   },
   pythonChallengeII8FirstRowTotal: {
     title: '一行目だけを合計する',
-    program: `grid = [[3, 1], [1, 1]]
+    program: `grid = [[3, <0-3>], [1, 1]]
 total = 0
 for value in grid[0]:
     total += value
@@ -234,7 +234,7 @@ t.右を向く()`,
   },
   pythonChallengeII8FirstOfEachRow: {
     title: '各行の先頭を集める',
-    program: `grid = [[2, 5], [3, 1]]
+    program: `grid = [[2, 5], [<1-4>, 1]]
 total = 0
 for row in grid:
     total += row[0]
@@ -247,7 +247,7 @@ t.前に進む()`,
   },
   pythonChallengeII8CornerCheck: {
     title: '左上と右下の大小',
-    program: `grid = [[4, 1], [2, 3]]
+    program: `grid = [[4, 1], [<1-4>, 3]]
 x = grid[1][0]
 y = grid[1][1]
 t = Turtle(x, y)
@@ -263,7 +263,7 @@ t.後に戻る()`,
   },
   pythonChallengeII8UnevenRows: {
     title: '二つの行と一つの行',
-    program: `rows = [[1, 1], [3]]
+    program: `rows = [[1, 1], [<2-5>]]
 total = 0
 for row in rows:
     for value in row:
@@ -278,7 +278,7 @@ t.前に進む()`,
   },
   pythonChallengeII8UpdatedCell: {
     title: '上書きしたマスから出発',
-    program: `grid = [[3, 1], [2, 4]]
+    program: `grid = [[3, 1], [<1-4>, 4]]
 grid[0][1] = grid[1][0] + 2
 x = grid[0][1]
 y = grid[0][0] - 1
@@ -292,7 +292,7 @@ t.後に戻る()`,
   },
   pythonChallengeII8RowNickname: {
     title: '行に付けた別の名前',
-    program: `grid = [[1, 4], [2, 5]]
+    program: `grid = [[1, 4], [<1-4>, 5]]
 row = grid[1]
 row[1] = row[0] - 1
 x = grid[0][1]
@@ -306,7 +306,7 @@ t.前に進む()`,
   },
   pythonChallengeII8PreviousLayer: {
     title: '一つ前の層を読む',
-    program: `layers = [[[2, 4]], [[5, 1]]]
+    program: `layers = [[[<1-4>, 4]], [[5, 1]]]
 layer = 1
 layer -= 1
 x = layers[layer][0][0]
@@ -320,7 +320,7 @@ t.左を向く()`,
   },
   pythonChallengeII8TwoLayers: {
     title: '二つの層の差と和',
-    program: `layers = [[[4, 1]], [[1, 3]]]
+    program: `layers = [[[<3-6>, 1]], [[1, 3]]]
 x = layers[0][0][0] - layers[1][0][0]
 y = layers[0][0][1] + layers[1][0][1]
 t = Turtle(x, y)
@@ -334,7 +334,7 @@ t.前に進む()`,
   },
   pythonChallengeII8SavedRow: {
     title: '入れ替える前の行を残す',
-    program: `layers = [[[1, 5]], [[4, 2]]]
+    program: `layers = [[[<0-3>, 5]], [[4, 2]]]
 saved = layers[1][0]
 layers[1][0] = layers[0][0]
 x = layers[1][0][0]
@@ -348,7 +348,7 @@ t.左を向く()`,
   },
   pythonChallengeII8EveryValue: {
     title: '三重のループで全部足す',
-    program: `layers = [[[1, 1]], [[1], [1]]]
+    program: `layers = [[[1, 1]], [[1], [<1-4>]]]
 total = 0
 for layer in layers:
     for row in layer:

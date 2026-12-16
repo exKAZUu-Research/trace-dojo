@@ -266,7 +266,7 @@ for turtle in turtles:
     title: '子が減らす親の回数',
     program: `class Base:
     def __init__(self):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, 2)
         self.count = 4
 
     def act(self):
@@ -301,7 +301,7 @@ class Reverse(Base):
         self.t.前に進む()
         self.t.左を向く()
 
-a = Base(5)
+a = Base(<4-7>)
 b = Reverse(2)
 a.act()
 b.act()
@@ -313,7 +313,7 @@ a.act()`,
     title: '親の動きに一歩付け足す',
     program: `class Base:
     def __init__(self):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, 2)
 
     def act(self):
         self.t.前に進む()
@@ -336,7 +336,7 @@ a.t.前に進む()`,
     title: '二倍して渡し、一つ減らす',
     program: `class Base:
     def __init__(self, value):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, 2)
         self.mode = value
 
     def act(self):
@@ -361,7 +361,7 @@ a.act()`,
     title: '親のまとめ役が子を呼ぶ',
     program: `class Base:
     def __init__(self):
-        self.t = Turtle(4, 3)
+        self.t = Turtle(<3-6>, 3)
         self.count = 0
 
     def unit(self):
@@ -403,7 +403,7 @@ class Right(Base):
         self.t.右を向く()
 
 a = Right(1, 2)
-b = Left(5, 3)
+b = Left(<4-7>, 3)
 selected = b
 selected.act()
 selected = a
@@ -433,7 +433,7 @@ class Retreat(Base):
         self.t.後に戻る()
         self.t.右を向く()
 
-a = Corner(4, 4)
+a = Corner(<4-7>, 4)
 b = Retreat(2, 4)
 choices = [a, b]
 first = choices[1]
@@ -447,7 +447,7 @@ first.act()`,
     title: '後半だけを変えた子',
     program: `class Base:
     def __init__(self):
-        self.t = Turtle(3, 1)
+        self.t = Turtle(<2-5>, 1)
 
     def first(self):
         self.t.前に進む()
@@ -475,7 +475,7 @@ a.t.左を向く()`,
     title: '三世代の動きをつなげる',
     program: `class Base:
     def __init__(self):
-        self.t = Turtle(4, 4)
+        self.t = Turtle(<3-6>, 4)
 
     def act(self):
         self.t.後に戻る()
@@ -502,7 +502,7 @@ a.t.前に進む()`,
     title: '偶数回だけ親の動き',
     program: `class Base:
     def __init__(self):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, 2)
         self.count = 0
 
     def act(self):

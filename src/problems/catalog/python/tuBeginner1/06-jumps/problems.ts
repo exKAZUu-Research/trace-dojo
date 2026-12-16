@@ -123,7 +123,7 @@ for i in range(1, 6):
     total -= i
     if total <= 3:
         break
-t = Turtle(total, 3)
+t = Turtle(total, <1-6>)
 t.右を向く()
 t.前に進む()
 t.前に進む()`,
@@ -131,7 +131,7 @@ t.前に進む()`,
   },
   pythonChallengeI6BreakFirst: {
     title: '戻る前に打ち切る',
-    program: `t = Turtle(4, 5)
+    program: `t = Turtle(<2-6>, 5)
 for i in range(5):
     if i == 2:
         break
@@ -143,7 +143,7 @@ t.前に進む()`,
   },
   pythonChallengeI6BreakLast: {
     title: '戻った後で打ち切る',
-    program: `t = Turtle(4, 5)
+    program: `t = Turtle(<1-5>, 5)
 for i in range(4):
     t.後に戻る()
     if i == 1:
@@ -155,7 +155,7 @@ t.前に進む()`,
   },
   pythonChallengeI6InnerOnly: {
     title: '短くなる内側の繰り返し',
-    program: `t = Turtle(4, 2)
+    program: `t = Turtle(<2-6>, 2)
 for i in range(2):
     for j in range(4):
         t.前に進む()
@@ -172,14 +172,14 @@ for i in range(1, 5):
     if i == 3:
         continue
     total -= i
-t = Turtle(total, 4)
+t = Turtle(total, <2-6>)
 t.右を向く()
 t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6LastOneSkipped: {
     title: '最後の一回は動かない',
-    program: `t = Turtle(3, 5)
+    program: `t = Turtle(<1-5>, 5)
 remaining = 3
 while remaining > 0:
     remaining -= 1
@@ -192,7 +192,7 @@ t.前に進む()`,
   },
   pythonChallengeI6SkipAndQuit: {
     title: '初回を飛ばし四回目で終える',
-    program: `t = Turtle(5, 1)
+    program: `t = Turtle(<2-6>, 1)
 for i in range(6):
     if i == 0:
         continue
@@ -205,7 +205,7 @@ t.前に進む()`,
   },
   pythonChallengeI6TurnAtWall: {
     title: '右の壁で左へ曲がる',
-    program: `t = Turtle(4, 2)
+    program: `t = Turtle(<2-6>, 2)
 t.右を向く()
 for i in range(5):
     if not t.前に進めるか():
@@ -218,7 +218,7 @@ t.左を向く()`,
   },
   pythonChallengeI6InnerSkip: {
     title: '同じ番号の回は休む',
-    program: `t = Turtle(4, 4)
+    program: `t = Turtle(<1-5>, 4)
 for i in range(2):
     for j in range(3):
         if j == i:
@@ -229,7 +229,7 @@ for i in range(2):
   },
   pythonChallengeI6MatchThenBreak: {
     title: 'match の後でループを抜ける',
-    program: `t = Turtle(3, 4)
+    program: `t = Turtle(<2-6>, 4)
 for i in range(5):
     match i:
         case 0:

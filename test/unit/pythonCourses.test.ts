@@ -20,9 +20,12 @@ const randomNumber = /<(\d+)-(\d+)>/;
  * The share of random choices that the most common final board may take, which is the chance that a copied answer
  * fits. The movement lecture and the class-centred second course have fewer values to vary than the rest.
  */
-const mainProblems = pythonCourses.flatMap(({ courseId }) =>
-  (lecturesByCourse.get(courseId) ?? []).flatMap(({ main }, lectureIndex) =>
-    main.map((id) => ({ id, limit: courseId === 'pythonTuBeginner1' && lectureIndex > 0 ? 1 / 3 : 1 / 2 }))
+const answeredProblems = pythonCourses.flatMap(({ courseId }) =>
+  (lecturesByCourse.get(courseId) ?? []).flatMap(({ main, challenge }, lectureIndex) =>
+    [...main, ...challenge.regular].map((id) => ({
+      id,
+      limit: courseId === 'pythonTuBeginner1' && lectureIndex > 0 ? 1 / 3 : 1 / 2,
+    }))
   )
 );
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
@@ -59,17 +62,20 @@ test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))
   }
 );
 
-test.each(mainProblems)('$id gives one final board to at most $limit of its random choices', async ({ id, limit }) => {
-  const choices = programChoices(sourcesById.get(id)!.program);
-  const counts = new Map<string, number>();
-  for (const choice of choices) {
-    const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'python');
-    const { board, turtles } = traceItems.at(-1)!;
-    const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
-    counts.set(answer, (counts.get(answer) ?? 0) + 1);
+test.each(answeredProblems)(
+  '$id gives one final board to at most $limit of its random choices',
+  async ({ id, limit }) => {
+    const choices = programChoices(sourcesById.get(id)!.program);
+    const counts = new Map<string, number>();
+    for (const choice of choices) {
+      const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'python');
+      const { board, turtles } = traceItems.at(-1)!;
+      const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
+      counts.set(answer, (counts.get(answer) ?? 0) + 1);
+    }
+    expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
   }
-  expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
-});
+);
 
 /** Every program a template can become, one for each choice of its random numbers. */
 function programChoices(template: string): string[] {
@@ -88,16 +94,18 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   'every Python challenge problem generates playable %s exercises',
   async (format) => {
     expect(challengeIds).toHaveLength(160);
-    for (const id of challengeIds) {
-      const exercise = await instantiateGeneratedChallenge(id, 'catalog-coverage', format);
-      assert.isDefined(exercise, id);
-      expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'python'), id).toEqual({
-        status: 'correct',
-      });
-      expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'python'), id).toMatchObject({
-        status: 'incorrect',
-      });
-    }
+    // Each seed also draws the source's random numbers, so several seeds cover several of its programs.
+    for (const id of challengeIds)
+      for (const seed of ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3']) {
+        const exercise = await instantiateGeneratedChallenge(id, seed, format);
+        assert.isDefined(exercise, `${id} ${seed}`);
+        expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'python'), id).toEqual({
+          status: 'correct',
+        });
+        expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'python'), id).toMatchObject({
+          status: 'incorrect',
+        });
+      }
   },
-  120_000
+  600_000
 );

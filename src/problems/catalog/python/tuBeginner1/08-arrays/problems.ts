@@ -152,7 +152,7 @@ for command in commands:
 x = 0
 for i in range(len(values) - 1, 0, -1):
     x = values[i] - x
-t = Turtle(x, 3)
+t = Turtle(x, <2-6>)
 t.前に進む()
 t.左を向く()
 t.前に進む()
@@ -166,7 +166,7 @@ values[1] = values[0] - 1
 total = 0
 for value in values:
     total += value
-t = Turtle(total, 2)
+t = Turtle(total, <1-5>)
 t.後に戻る()
 t.左を向く()
 t.前に進む()
@@ -175,7 +175,7 @@ t.前に進む()`,
   },
   pythonChallengeI8CompareNext: {
     title: '次の値より大きいとき',
-    program: `t = Turtle(4, 3)
+    program: `t = Turtle(<2-6>, 3)
 values = [5, 2, 4]
 for i in range(len(values) - 1):
     if values[i] > values[i + 1]:
@@ -194,14 +194,14 @@ for i in range(len(values)):
     if values[i] == 3:
         found = i
         break
-t = Turtle(found, 5)
+t = Turtle(found, <2-6>)
 t.後に戻る()
 t.右を向く()`,
     generation: generation.arrays,
   },
   pythonChallengeI8ElementCopy: {
     title: '写した値だけ増やす',
-    program: `values = [4, 1]
+    program: `values = [4, <1-5>]
 copied = values[1]
 copied += 2
 x = values[1]
@@ -220,7 +220,7 @@ count = 0
 for ch in text:
     if ch == "o":
         count += 1
-t = Turtle(count, 4)
+t = Turtle(count, <2-6>)
 t.後に戻る()
 t.右を向く()
 t.前に進む()`,
@@ -228,7 +228,7 @@ t.前に進む()`,
   },
   pythonChallengeI8ReversedText: {
     title: '逆さに読む合図',
-    program: `t = Turtle(4, 4)
+    program: `t = Turtle(<2-6>, 4)
 text = "xxo"
 for ch in text[::-1]:
     if ch == "o":
@@ -246,7 +246,7 @@ positions = [5, 2]
 index = 0
 if label != "east":
     index = 1
-t = Turtle(positions[index], 3)
+t = Turtle(positions[index], <2-6>)
 t.右を向く()
 t.前に進む()
 t.前に進む()
@@ -259,7 +259,7 @@ t.左を向く()`,
 total = 0
 for word in words:
     total += len(word)
-t = Turtle(total, 1)
+t = Turtle(total, <1-5>)
 t.左を向く()
 t.前に進む()
 t.前に進む()
@@ -274,7 +274,7 @@ for ch in text:
     if ch == ",":
         break
     count += 1
-t = Turtle(count, 5)
+t = Turtle(count, <2-6>)
 t.後に戻る()
 t.右を向く()
 t.前に進む()`,

@@ -146,9 +146,9 @@ y = ((x * 2) + y) % 5
   },
   pythonChallengeI2CopiedHeight: {
     title: '写した後で下げる高さ',
-    program: `y = 4
+    program: `y = <3-6>
 x = y
-y -= 3
+y -= <2-4>
 t = Turtle(x, y)
 t.前に進む()
 t.右を向く()
@@ -160,8 +160,8 @@ t.前に進む()`,
   },
   pythonChallengeI2SwapAtOnce: {
     title: '一行で入れ替える座標',
-    program: `x = 4
-y = 2
+    program: `x = <4-7>
+y = <1-4>
 x, y = y, x
 t = Turtle(x, y)
 t.右を向く()
@@ -174,7 +174,7 @@ t.後に戻る()`,
   },
   pythonChallengeI2KeptValue: {
     title: '取っておいた値から作り直す',
-    program: `value = 5
+    program: `value = <4-8>
 kept = value - 4
 value //= 2
 value = kept + 3
@@ -188,7 +188,7 @@ t.左を向く()`,
   },
   pythonChallengeI2QuotientRemainder: {
     title: '四で割った商と余り',
-    program: `total = 17
+    program: `total = <13-19>
 x = total // 4
 y = total % 4
 total += y
@@ -202,8 +202,8 @@ t.前に進む()`,
   },
   pythonChallengeI2LateChange: {
     title: '出発後に変わった変数',
-    program: `x = 4
-y = 3
+    program: `x = <3-7>
+y = <2-5>
 t = Turtle(x, y)
 x -= 3
 y = x
@@ -216,7 +216,7 @@ t.前に進む()`,
   },
   pythonChallengeI2TwoBranches: {
     title: '分かれた計算が出会う',
-    program: `base = 3
+    program: `base = <2-7>
 left = base * 2
 right = base + 2
 x = left - right
@@ -230,7 +230,7 @@ t.後に戻る()`,
   },
   pythonChallengeI2HeightFirst: {
     title: '高さを先に決め直す',
-    program: `x = 2
+    program: `x = <1-5>
 y = 5
 y = x + 2
 x = y - 3
@@ -244,7 +244,7 @@ t.前に進む()`,
   },
   pythonChallengeI2MultiplyOrder: {
     title: '割ってから掛ける、掛けてから割る',
-    program: `n = 7
+    program: `n = <3-9>
 x = n // 3
 x *= 2
 y = n * 2 // 3
@@ -258,8 +258,8 @@ t.前に進む()`,
   },
   pythonChallengeI2ChainedUpdate: {
     title: '増えた値で減らす',
-    program: `x = 5
-y = 1
+    program: `x = <5-8>
+y = <0-3>
 y += 3
 x -= y
 y -= 2
@@ -272,10 +272,10 @@ t.左を向く()`,
   },
   pythonChallengeI2SavedMiddle: {
     title: '途中で保存した値',
-    program: `value = 6
+    program: `value = <5-8>
 value -= 4
 saved = value
-value += 3
+value += <1-4>
 t = Turtle(saved, value)
 t.左を向く()
 t.前に進む()

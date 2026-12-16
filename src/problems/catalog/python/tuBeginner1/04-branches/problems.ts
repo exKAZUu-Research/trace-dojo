@@ -99,7 +99,7 @@ for i in range(<2-4>):
   },
   pythonChallengeI4RestartedCountdown: {
     title: '毎回二から数え下ろす',
-    program: `t = Turtle(2, 2)
+    program: `t = Turtle(<2-6>, <0-4>)
 for i in range(2):
     for j in range(2, 0, -1):
         t.前に進む()
@@ -108,7 +108,7 @@ for i in range(2):
   },
   pythonChallengeI4IdleFirstPass: {
     title: '一周目は動かない',
-    program: `t = Turtle(4, 4)
+    program: `t = Turtle(<1-5>, <2-6>)
 for i in range(2):
     for j in range(i):
         t.後に戻る()
@@ -125,7 +125,7 @@ t.前に進む()`,
 for i in range(1, 3):
     for j in range(2):
         total += i
-t = Turtle(total, 3)
+t = Turtle(total, <1-6>)
 t.左を向く()
 t.前に進む()
 t.前に進む()
@@ -135,7 +135,7 @@ t.前に進む()`,
   },
   pythonChallengeI4MiddleTurn: {
     title: '真ん中の回で曲がる',
-    program: `t = Turtle(3, 2)
+    program: `t = Turtle(<1-5>, <1-5>)
 for i in range(2):
     for j in range(3):
         if j == 1:
@@ -147,7 +147,7 @@ t.後に戻る()`,
   },
   pythonChallengeI4ShrinkingInner: {
     title: '少なくなる内側の回数',
-    program: `t = Turtle(3, 4)
+    program: `t = Turtle(<3-7>, <2-6>)
 for i in range(3):
     for j in range(i, 2):
         t.後に戻る()
@@ -158,7 +158,7 @@ t.前に進む()`,
   },
   pythonChallengeI4DecreaseThenTest: {
     title: '減らした直後に判定',
-    program: `t = Turtle(3, 4)
+    program: `t = Turtle(<1-5>, <2-6>)
 n = 3
 for i in range(3):
     n -= 1
@@ -171,7 +171,7 @@ t.前に進む()`,
   },
   pythonChallengeI4TwoIfs: {
     title: '続けて成り立つ二つの if',
-    program: `t = Turtle(4, 3)
+    program: `t = Turtle(<2-6>, <1-5>)
 state = 1
 for i in range(2):
     if state == 1:
@@ -184,7 +184,7 @@ t.右を向く()`,
   },
   pythonChallengeI4NestedIf: {
     title: '二段構えの条件',
-    program: `t = Turtle(5, 2)
+    program: `t = Turtle(<4-7>, <1-6>)
 for i in range(3):
     if i < 2:
         if i == 0:
@@ -197,13 +197,13 @@ t.右を向く()`,
   },
   pythonChallengeI4PlusMinus: {
     title: '増やす回と減らす回',
-    program: `x = 5
+    program: `x = <3-7>
 for i in range(2):
     if i == 1:
         x -= 3
     else:
         x += 1
-t = Turtle(x, 1)
+t = Turtle(x, <0-4>)
 t.前に進む()
 t.前に進む()
 t.右を向く()
@@ -212,7 +212,7 @@ t.前に進む()`,
   },
   pythonChallengeI4RememberPrevious: {
     title: '前の回の番号を覚える',
-    program: `t = Turtle(4, 3)
+    program: `t = Turtle(<2-6>, <1-5>)
 previous = 3
 for i in range(3):
     if previous == 0:

@@ -100,7 +100,7 @@ export const problems = {
   },
   pythonChallengeI1LowBranch: {
     title: '低い枝に寄り道',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.右を向く()
 亀.前に進む()
@@ -115,7 +115,7 @@ export const problems = {
   },
   pythonChallengeI1BackwardStairs: {
     title: '後ろ向きに上る段差',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.左を向く()
 亀.後に戻る()
@@ -130,7 +130,7 @@ export const problems = {
   },
   pythonChallengeI1TallGate: {
     title: '背の高い門をくぐる',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-3>)
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()
@@ -150,7 +150,7 @@ export const problems = {
   },
   pythonChallengeI1SideBump: {
     title: '途中で出っぱる道',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-3>, <0-6>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -166,7 +166,7 @@ export const problems = {
   },
   pythonChallengeI1CrossSign: {
     title: '十字路を描く',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -185,7 +185,7 @@ export const problems = {
   },
   pythonChallengeI1HookTip: {
     title: '先が曲がった釣り針',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
 亀.右を向く()
@@ -201,7 +201,7 @@ export const problems = {
   },
   pythonChallengeI1StairPause: {
     title: '段の途中で引き返す',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-5>)
 亀.右を向く()
 亀.前に進む()
 亀.左を向く()
@@ -217,7 +217,7 @@ export const problems = {
   },
   pythonChallengeI1FoldedPath: {
     title: '折りたたまれた道',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-5>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -237,7 +237,7 @@ export const problems = {
   },
   pythonChallengeI1BothSides: {
     title: '左右に伸びる枝',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-4>, <0-6>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()
@@ -253,7 +253,7 @@ export const problems = {
   },
   pythonChallengeI1InwardBackward: {
     title: '後ろ歩きで内側へ',
-    program: `亀 = Turtle()
+    program: `亀 = Turtle(<0-5>, <0-4>)
 亀.前に進む()
 亀.前に進む()
 亀.前に進む()

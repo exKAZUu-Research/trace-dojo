@@ -216,7 +216,7 @@ mover.move_square(3)`,
     title: '戻れる回数は二回まで',
     program: `class Budget:
     def __init__(self, amount):
-        self.t = Turtle(4, 4)
+        self.t = Turtle(<3-6>, <3-5>)
         self.remaining = amount
 
     def use(self):
@@ -245,7 +245,7 @@ b.t.前に進む()`,
         self.t.前に進む()
         self.t.右を向く()
 
-c = Compass(5, 2)
+c = Compass(<4-6>, <1-4>)
 c.advance()
 c.t.右を向く()
 c.advance()
@@ -266,8 +266,8 @@ c.advance()`,
             self.t.左を向く()
         self.t.後に戻る()
 
-a = Counter(2)
-b = Counter(5)
+a = Counter(<1-3>)
+b = Counter(<4-6>)
 a.tick()
 a.tick()
 b.tick()
@@ -279,7 +279,7 @@ b.t.左を向く()`,
     title: 'size と self.size',
     program: `class Memory:
     def __init__(self, size):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, <1-3>)
         self.size = size
 
     def store(self, size):
@@ -308,7 +308,7 @@ m.t.後に戻る()`,
         self.partner.前に進む()
         self.partner.右を向く()
 
-t = Turtle(4, 3)
+t = Turtle(<3-6>, <2-4>)
 p = Partner(t)
 t.後に戻る()
 p.corner()
@@ -322,7 +322,7 @@ t.前に進む()`,
     title: '一回遅れで動く亀',
     program: `class Delayed:
     def __init__(self):
-        self.t = Turtle(4, 4)
+        self.t = Turtle(<3-6>, <3-5>)
         self.previous = 0
 
     def request(self, value):
@@ -345,7 +345,7 @@ d.t.前に進む()`,
     title: '曲がるかどうかのスイッチ',
     program: `class Signal:
     def __init__(self):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, <1-3>)
         self.turn = True
         self.count = 0
 
@@ -367,7 +367,7 @@ signal.act()`,
     title: '二つの引数を足した回数',
     program: `class Allowance:
     def __init__(self, base, extra):
-        self.t = Turtle(3, 3)
+        self.t = Turtle(<2-5>, <2-4>)
         self.left = base + extra
 
     def step(self):
@@ -394,8 +394,8 @@ a.t.前に進む()`,
         self.t.左を向く()
         self.t.前に進む()
 
-a = Turtle(5, 4)
-b = Turtle(1, 1)
+a = Turtle(<4-6>, 4)
+b = Turtle(1, <1-3>)
 h = Holder(a)
 h.stroke()
 h.t = b
@@ -409,7 +409,7 @@ h.stroke()`,
     title: '数えてから向きを選ぶ',
     program: `class PairAction:
     def __init__(self):
-        self.t = Turtle(3, 4)
+        self.t = Turtle(<2-5>, <3-5>)
         self.count = 0
 
     def run(self):

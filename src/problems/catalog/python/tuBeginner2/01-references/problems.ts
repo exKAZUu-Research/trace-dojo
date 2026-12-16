@@ -195,9 +195,9 @@ t = Turtle(3, 3)`,
   },
   pythonChallengeII1TwoNames: {
     title: '二つの名前で交互に操る',
-    program: `a = Turtle(4, 4)
+    program: `a = Turtle(<3-5>, 4)
 b = a
-c = Turtle(1, 5)
+c = Turtle(1, <4-6>)
 b.後に戻る()
 a.左を向く()
 b.前に進む()
@@ -211,8 +211,8 @@ c.後に戻る()`,
   },
   pythonChallengeII1ExchangeNames: {
     title: '一行で名前を取り替える',
-    program: `first = Turtle(1, 4)
-second = Turtle(5, 2)
+    program: `first = Turtle(<1-3>, 4)
+second = Turtle(5, <1-4>)
 first.右を向く()
 second.左を向く()
 first, second = second, first
@@ -228,8 +228,8 @@ second.後に戻る()`,
   },
   pythonChallengeII1PickedFromList: {
     title: 'リストから選んだ亀',
-    program: `a = Turtle(1, 3)
-b = Turtle(5, 3)
+    program: `a = Turtle(<1-3>, 3)
+b = Turtle(5, <2-5>)
 pair = [a, b]
 selected = pair[0]
 selected.右を向く()
@@ -244,8 +244,8 @@ a.後に戻る()`,
   },
   pythonChallengeII1OverwrittenSlot: {
     title: '上書きされた要素のその後',
-    program: `old = Turtle(5, 4)
-new = Turtle(2, 2)
+    program: `old = Turtle(<5-7>, 4)
+new = Turtle(2, <1-4>)
 slots = [old, new]
 held = slots[1]
 slots[1] = old
@@ -260,8 +260,8 @@ slots[0].前に進む()`,
   },
   pythonChallengeII1SwitchActive: {
     title: '操る相手を途中で変える',
-    program: `first = Turtle(1, 1)
-second = Turtle(5, 5)
+    program: `first = Turtle(<1-3>, 1)
+second = Turtle(5, <4-6>)
 active = second
 active.後に戻る()
 active.左を向く()
@@ -278,7 +278,7 @@ second.右を向く()`,
     title: 'どいてもらってから進む',
     program: `walker = Turtle(1, 3)
 walker.右を向く()
-blocker = Turtle(2, 3)
+blocker = Turtle(<2-4>, 3)
 if walker.前に進めるか():
     walker.前に進む()
 blocker.前に進む()
@@ -294,8 +294,8 @@ walker.右を向く()`,
   },
   pythonChallengeII1SameTurtleTwice: {
     title: '最初と最後が同じ亀',
-    program: `shared = Turtle(4, 3)
-separate = Turtle(1, 1)
+    program: `shared = Turtle(<4-6>, 3)
+separate = Turtle(1, <1-3>)
 turns = [shared, separate, shared]
 turns[0].左を向く()
 turns[2].左を向く()
@@ -315,8 +315,8 @@ separate.前に進む()`,
     t.左を向く()
     t.前に進む()
 
-a = Turtle(4, 4)
-b = Turtle(2, 2)
+a = Turtle(<3-5>, 4)
+b = Turtle(2, <1-3>)
 draw(b)
 a.右を向く()
 draw(a)
@@ -328,10 +328,10 @@ b.前に進む()`,
   },
   pythonChallengeII1RememberFirst: {
     title: '最初の亀を覚えておく',
-    program: `current = Turtle(5, 2)
+    program: `current = Turtle(<4-6>, 2)
 original = current
 current.前に進む()
-current = Turtle(1, 4)
+current = Turtle(1, <3-5>)
 current.右を向く()
 current.前に進む()
 original.左を向く()
@@ -350,8 +350,8 @@ original.前に進む()`,
     selected.右を向く()
     selected.前に進む()
 
-a = Turtle(5, 4)
-b = Turtle(1, 2)
+a = Turtle(<4-6>, 4)
+b = Turtle(1, <1-3>)
 shift(a, b)
 a.前に進む()
 b.後に戻る()

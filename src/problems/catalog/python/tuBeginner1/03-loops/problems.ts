@@ -114,7 +114,7 @@ for j in range(total // 3):
   },
   pythonChallengeI3CountdownAdvance: {
     title: '戻りすぎた分を取り戻す',
-    program: `t = Turtle(4, 5)
+    program: `t = Turtle(<2-6>, <3-7>)
 t.後に戻る()
 t.後に戻る()
 t.後に戻る()
@@ -127,7 +127,7 @@ t.前に進む()`,
   },
   pythonChallengeI3OddCounter: {
     title: '奇数だけの番号',
-    program: `t = Turtle(3, 3)
+    program: `t = Turtle(<2-6>, <1-5>)
 for i in range(1, 7, 2):
     t.後に戻る()
     t.右を向く()
@@ -137,7 +137,7 @@ t.左を向く()`,
   },
   pythonChallengeI3SpendTwo: {
     title: '一つだけ残る予算',
-    program: `t = Turtle(5, 1)
+    program: `t = Turtle(<2-6>, <0-4>)
 budget = 7
 while budget > 1:
     t.前に進む()
@@ -148,7 +148,7 @@ t.前に進む()`,
   },
   pythonChallengeI3SubtractedOrigin: {
     title: '引き続けて決まる出発点',
-    program: `total = 10
+    program: `total = <9-13>
 for i in range(1, 4):
     total -= i
 x = total - 3
@@ -159,7 +159,7 @@ t.右を向く()`,
   },
   pythonChallengeI3HalvingStop: {
     title: '半分になるカウンター',
-    program: `t = Turtle(4, 6)
+    program: `t = Turtle(<2-6>, <4-7>)
 n = 8
 while n > 1:
     t.後に戻る()
@@ -170,7 +170,7 @@ t.前に進む()`,
   },
   pythonChallengeI3UpAndDown: {
     title: '数え上げてから数え下ろす',
-    program: `t = Turtle(3, 1)
+    program: `t = Turtle(<2-6>, <0-4>)
 n = 0
 while n < 2:
     t.前に進む()
@@ -183,7 +183,7 @@ while n > 0:
   },
   pythonChallengeI3MeetingValues: {
     title: '上と下から近づく',
-    program: `t = Turtle(4, 5)
+    program: `t = Turtle(<1-5>, <2-6>)
 low = 0
 high = 4
 while low < high:
@@ -196,7 +196,7 @@ t.前に進む()`,
   },
   pythonChallengeI3DecreaseFirst: {
     title: '減らしてから曲がる',
-    program: `t = Turtle(2, 4)
+    program: `t = Turtle(<1-5>, <1-5>)
 remaining = 2
 while remaining > 0:
     remaining -= 1
@@ -208,7 +208,7 @@ t.左を向く()`,
   },
   pythonChallengeI3EvenTotal: {
     title: '偶数の合計を割る',
-    program: `total = 3
+    program: `total = <1-6>
 for i in range(3):
     total += i * 2
 x = total % 5
@@ -220,7 +220,7 @@ t.左を向く()`,
   },
   pythonChallengeI3EmptyRange: {
     title: '空っぽの range',
-    program: `t = Turtle(4, 3)
+    program: `t = Turtle(<3-7>, <1-5>)
 t.後に戻る()
 for i in range(3, 3):
     t.前に進む()

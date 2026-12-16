@@ -226,7 +226,7 @@ t2.move_forward()`,
     total = 0
 
     def __init__(self, x):
-        self.t = Turtle(x, 4)
+        self.t = Turtle(x, <3-5>)
         Shared.total += 1
 
     def mark(self):
@@ -234,9 +234,9 @@ t2.move_forward()`,
             self.t.左を向く()
         self.t.前に進む()
 
-a = Shared(2)
+a = Shared(<2-4>)
 a.mark()
-b = Shared(5)
+b = Shared(<4-6>)
 a.mark()
 b.mark()
 b.t.右を向く()
@@ -250,7 +250,7 @@ a.t.左を向く()`,
     left = 3
 
     def __init__(self, x):
-        self.t = Turtle(x, 2)
+        self.t = Turtle(x, <1-3>)
         self.t.左を向く()
 
     def use(self):
@@ -259,8 +259,8 @@ a.t.左を向く()`,
             Shared.left -= 1
         self.t.右を向く()
 
-a = Shared(3)
-b = Shared(6)
+a = Shared(<2-4>)
+b = Shared(<5-7>)
 a.use()
 b.use()
 b.use()
@@ -273,7 +273,7 @@ a.use()`,
     default_mode = 2
 
     def __init__(self, x):
-        self.t = Turtle(x, 4)
+        self.t = Turtle(x, <3-5>)
         self.mode = Shared.default_mode
 
     def move(self):
@@ -283,9 +283,9 @@ a.use()`,
             self.t.左を向く()
         self.t.前に進む()
 
-a = Shared(5)
+a = Shared(<4-6>)
 Shared.default_mode = 1
-b = Shared(1)
+b = Shared(<1-3>)
 a.move()
 a.move()
 b.move()`,
@@ -297,7 +297,7 @@ b.move()`,
     count = 0
 
     def __init__(self, x):
-        self.t = Turtle(x, 3)
+        self.t = Turtle(x, <2-4>)
         self.t.左を向く()
 
     @staticmethod
@@ -310,8 +310,8 @@ b.move()`,
             self.t.右を向く()
         self.t.前に進む()
 
-a = Shared(3)
-b = Shared(5)
+a = Shared(<2-4>)
+b = Shared(<5-7>)
 a.act()
 b.act()
 Shared.reset()
@@ -329,8 +329,8 @@ b.t.左を向く()`,
         first.前に進む()
         second.前に進む()
 
-a = Turtle(5, 4)
-b = Turtle(1, 2)
+a = Turtle(<4-6>, 4)
+b = Turtle(1, <1-3>)
 Utility.cross(a, b)
 a.後に戻る()
 b.前に進む()
@@ -343,7 +343,7 @@ Utility.cross(b, a)`,
     left = True
 
     def __init__(self, x):
-        self.t = Turtle(x, 3)
+        self.t = Turtle(x, <2-4>)
         self.t.後に戻る()
 
     def flip(self):
@@ -356,8 +356,8 @@ Utility.cross(b, a)`,
             self.t.右を向く()
         self.t.前に進む()
 
-a = Shared(4)
-b = Shared(1)
+a = Shared(<3-5>)
+b = Shared(<0-2>)
 a.flip()
 a.move()
 b.move()
@@ -371,7 +371,7 @@ a.move()`,
     total = 0
 
     def __init__(self, x):
-        self.t = Turtle(x, 2)
+        self.t = Turtle(x, <1-3>)
         self.own = 0
 
     def act(self):
@@ -381,8 +381,8 @@ a.move()`,
             self.t.左を向く()
         self.t.前に進む()
 
-a = Shared(2)
-b = Shared(5)
+a = Shared(<1-3>)
+b = Shared(<4-6>)
 a.act()
 a.act()
 b.act()`,
@@ -397,10 +397,10 @@ b.act()`,
     def position(origin):
         return origin - Offset.shift
 
-first = Offset.position(5)
-a = Turtle(first, 4)
+first = Offset.position(<4-6>)
+a = Turtle(first, <3-5>)
 Offset.shift = 1
-second = Offset.position(5)
+second = Offset.position(<4-6>)
 b = Turtle(second, 4)
 a.後に戻る()
 b.右を向く()
@@ -417,7 +417,7 @@ b.前に進む()`,
     sequence = 1
 
     def __init__(self, x):
-        self.t = Turtle(x, 3)
+        self.t = Turtle(x, <2-4>)
         self.number = Shared.sequence
         Shared.sequence += 1
 
@@ -428,8 +428,8 @@ b.前に進む()`,
             self.t.左を向く()
         self.t.前に進む()
 
-a = Shared(4)
-b = Shared(1)
+a = Shared(<4-6>)
+b = Shared(<0-2>)
 b.mark()
 a.mark()
 b.mark()`,
@@ -441,7 +441,7 @@ b.mark()`,
     count = 3
 
     def __init__(self, x):
-        self.t = Turtle(x, 3)
+        self.t = Turtle(x, <2-5>)
         self.t.左を向く()
 
     @staticmethod
@@ -453,7 +453,7 @@ b.mark()`,
             self.t.右を向く()
         self.t.前に進む()
 
-a = Shared(4)
+a = Shared(<2-5>)
 b = Shared(6)
 saved = Shared.count
 Shared.decrement()

@@ -270,7 +270,7 @@ for turtle in turtles:
     title: '省くと覚えた値を使う',
     program: `class Dial:
     def __init__(self):
-        self.t = Turtle(4, 4)
+        self.t = Turtle(<3-6>, 4)
         self.amount = 2
 
     def act(self, value=None):
@@ -291,7 +291,7 @@ d.act(3)`,
     title: '名前を付けて渡す設定',
     program: `class Dial:
     def __init__(self):
-        self.t = Turtle(3, 3)
+        self.t = Turtle(<2-5>, 3)
         self.count = 1
         self.left = False
 
@@ -320,7 +320,7 @@ d.move()`,
     title: '二つ目は渡さなくてもよい',
     program: `class Dial:
     def __init__(self):
-        self.t = Turtle(4, 3)
+        self.t = Turtle(<3-6>, 3)
         self.left = 0
         self.right = 0
 
@@ -357,7 +357,7 @@ d.move()`,
         target.左を向く()
         target.前に進む()
 
-a = Turtle(5, 3)
+a = Turtle(<4-7>, 3)
 b = Turtle(2, 1)
 d = Dial(a)
 d.draw(b)
@@ -370,7 +370,7 @@ d.draw()`,
     title: '数も向きも一つの命令で',
     program: `class Dial:
     def __init__(self):
-        self.t = Turtle(2, 3)
+        self.t = Turtle(<2-5>, 3)
         self.count = 0
 
     def command(self, count=None, turn=False):
@@ -397,7 +397,7 @@ d.move()`,
     title: '子だけが省略できる引数',
     program: `class Parent:
     def __init__(self):
-        self.t = Turtle(4, 2)
+        self.t = Turtle(<3-6>, 2)
 
     def act(self, value):
         if value > 0:
@@ -420,7 +420,7 @@ d.t.右を向く()`,
     title: '親が省いた引数は子が決める',
     program: `class Parent:
     def __init__(self):
-        self.t = Turtle(1, 3)
+        self.t = Turtle(<0-3>, 3)
 
     def act(self, value=1):
         self.t.前に進む()
@@ -446,7 +446,7 @@ d.twice()`,
     title: '省いたときだけ親に二を渡す',
     program: `class Parent:
     def __init__(self):
-        self.t = Turtle(5, 2)
+        self.t = Turtle(<4-7>, 2)
 
     def act(self, value=0):
         if value == 2:
@@ -472,7 +472,7 @@ d.act(1)`,
     title: 'いくつ渡しても合計する',
     program: `class Dial:
     def __init__(self):
-        self.t = Turtle(4, 3)
+        self.t = Turtle(<3-6>, 3)
         self.amount = 0
 
     def load(self, *values):
@@ -503,7 +503,7 @@ d.move()`,
             target.左を向く()
         target.前に進む()
 
-a = Turtle(5, 3)
+a = Turtle(<4-7>, 3)
 b = Turtle(4, 1)
 Order.act(a, 1)
 Order.act(value=1, target=b)

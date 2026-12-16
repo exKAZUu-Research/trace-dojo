@@ -158,7 +158,7 @@ for i in range(3):
     for j in range(n):
         t.前に進む()
 
-t = Turtle(4, 1)
+t = Turtle(<2-6>, 1)
 n = 1
 advance(t, n)
 for i in range(n):
@@ -177,7 +177,7 @@ t.右を向く()`,
     t.前に進む()
     t.後に戻る()
 
-t = Turtle(4, 2)
+t = Turtle(<2-6>, 2)
 corner(t)
 t.前に進む()
 corner(t)
@@ -191,7 +191,7 @@ t.後に戻る()`,
     budget -= 2
     return budget
 
-t = Turtle(3, 5)
+t = Turtle(<2-6>, 5)
 remaining = consume(t, 4)
 t.左を向く()
 for i in range(remaining):
@@ -208,7 +208,7 @@ t.右を向く()`,
     t.右を向く()
     t.前に進む()
 
-t = Turtle(3, 3)
+t = Turtle(<2-6>, 3)
 guarded(t, 0)
 t.左を向く()
 guarded(t, 1)
@@ -223,7 +223,7 @@ t.左を向く()`,
     result = a // b
     return result
 
-x = quotient(9, 2)
+x = quotient(9, <2-6>)
 y = quotient(x, 3)
 t = Turtle(x, y)
 t.前に進む()
@@ -243,7 +243,7 @@ def travel(t, request):
     for i in range(count):
         t.後に戻る()
 
-t = Turtle(4, 5)
+t = Turtle(<2-6>, 5)
 travel(t, 2)
 t.左を向く()
 t.前に進む()
@@ -260,7 +260,7 @@ t.右を向く()`,
     t.後に戻る()
     t.前に進む()
 
-t = Turtle(3, 4)
+t = Turtle(<1-5>, 4)
 visit(t, 2)
 t.左を向く()
 visit(t, 1)
@@ -275,7 +275,7 @@ t.右を向く()`,
     for j in range(count):
         t.前に進む()
 
-t = Turtle(5, 1)
+t = Turtle(<3-7>, 1)
 count = 1
 walk(t)
 t.左を向く()
@@ -290,7 +290,7 @@ t.右を向く()`,
     program: `def is_over(value, limit):
     return value > limit
 
-t = Turtle(4, 5)
+t = Turtle(<1-5>, 5)
 for i in range(1, 4):
     over = is_over(i, 2)
     if over:
@@ -307,7 +307,7 @@ t.左を向く()`,
     result = n * 2
     return result
 
-t = Turtle(2, 6)
+t = Turtle(<1-5>, 6)
 count = double(1)
 count = double(count)
 for i in range(count):

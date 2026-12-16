@@ -131,7 +131,7 @@ for i in range(<9-11>):
   },
   pythonChallengeI5FirstTrueWins: {
     title: '最初に成り立つ条件だけ',
-    program: `t = Turtle(4, 2)
+    program: `t = Turtle(<2-6>, 2)
 for n in range(3, 0, -1):
     if n >= 2:
         t.前に進む()
@@ -145,7 +145,7 @@ t.前に進む()`,
   },
   pythonChallengeI5RisingCategories: {
     title: '増えていく番号の三分岐',
-    program: `t = Turtle(3, 5)
+    program: `t = Turtle(<1-5>, 5)
 for n in range(1, 4):
     if n < 2:
         t.後に戻る()
@@ -160,7 +160,7 @@ t.左を向く()`,
   },
   pythonChallengeI5TotalSelector: {
     title: '合計の余りで選ぶ',
-    program: `t = Turtle(2, 4)
+    program: `t = Turtle(<2-6>, 4)
 total = 1
 for i in range(1, 4):
     total += i
@@ -174,7 +174,7 @@ t.前に進む()`,
   },
   pythonChallengeI5SharedCase: {
     title: '二つの番号に同じ計算',
-    program: `x = 6
+    program: `x = <4-8>
 for n in range(1, 4):
     match n:
         case 1 | 2:
@@ -190,7 +190,7 @@ t.前に進む()`,
   },
   pythonChallengeI5FallbackState: {
     title: '知らない状態からの復帰',
-    program: `t = Turtle(2, 4)
+    program: `t = Turtle(<1-5>, 4)
 state = 7
 for i in range(2):
     match state:
@@ -205,7 +205,7 @@ t.前に進む()`,
   },
   pythonChallengeI5TwoActions: {
     title: '一つの case に二つの動き',
-    program: `t = Turtle(4, 3)
+    program: `t = Turtle(<1-5>, 3)
 for n in range(2):
     match n:
         case 0:
@@ -220,7 +220,7 @@ t.前に進む()`,
   },
   pythonChallengeI5MatchThenIf: {
     title: '選んだ値を if で調べる',
-    program: `t = Turtle(4, 4)
+    program: `t = Turtle(<1-5>, 4)
 state = 5
 for i in range(2):
     match i:
@@ -236,7 +236,7 @@ t.右を向く()`,
   },
   pythonChallengeI5SkippedElif: {
     title: '調べられない elif',
-    program: `x = 3
+    program: `x = <2-5>
 n = 4
 if n > 3:
     x += 1
@@ -254,7 +254,7 @@ t.前に進む()`,
   },
   pythonChallengeI5IfInsideCase: {
     title: 'case の中でもう一度選ぶ',
-    program: `t = Turtle(1, 3)
+    program: `t = Turtle(<0-4>, 3)
 for i in range(3):
     match i % 2:
         case 0:
@@ -270,7 +270,7 @@ t.後に戻る()`,
   },
   pythonChallengeI5StateLoop: {
     title: '三つの状態を渡り歩く',
-    program: `t = Turtle(4, 1)
+    program: `t = Turtle(<2-6>, 1)
 state = 1
 for i in range(3):
     match state:
