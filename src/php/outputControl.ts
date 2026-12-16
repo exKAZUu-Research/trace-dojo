@@ -1,6 +1,7 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
+import { isHostStackOverflow } from '../interpreter/limits';
 import { callValue, consumeInvokedResult } from './callables';
-import { activeFunctionName } from './calls';
+import { activeFunctionName, HostStackExhaustion } from './calls';
 import { deprecated, notice } from './errors';
 import { toStr } from './operators';
 import { ExitSignal, FatalError, PhpThrow, type Runtime, setOutputBuffering } from './runtime';
@@ -160,6 +161,9 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
   try {
     result = runHandler(runtime, buffer, context.op);
     if (result.stillOpen) buffer.flags |= HANDLER_STARTED;
+  } catch (error) {
+    disableBufferOnFatal(buffer, error);
+    throw error;
   } finally {
     runtime.runningOutputBuffer = undefined;
   }
@@ -177,6 +181,13 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
   }
   context.op = originalOp;
   return result.status;
+}
+
+function disableBufferOnFatal(buffer: OutputBuffer, error: unknown): void {
+  if (!(error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error))) return;
+  buffer.flags |= HANDLER_DISABLED;
+  buffer.data = '';
+  buffer.allocated = 0;
 }
 
 /** Runs a buffer's handler on its contents; `stillOpen` is false when the handler closed its own buffer. */
