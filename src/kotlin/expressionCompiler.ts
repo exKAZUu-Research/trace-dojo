@@ -167,7 +167,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   abstract compileBlockValue(
     scope: Scope,
     context: FunctionContext,
-    block: Block,
+    block: Pick<Block, 'statements'>,
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled;
@@ -2873,17 +2873,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       returned: [],
       exits: [],
     };
-    const bodyBlock: Block = {
-      row: lambda.row,
-      endRow: lambda.endRow,
-      statements: lambda.statements,
-      isBraced: true,
-    };
     const body = this.literalForResult(
       this.compileBlockValue(
         lambdaScope,
         lambdaContext,
-        bodyBlock,
+        lambda,
         returnsUnit ? undefined : lambdaContext.lambdaResult.hint,
         (!isSynthetic && returnsUnit) || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
       ),
