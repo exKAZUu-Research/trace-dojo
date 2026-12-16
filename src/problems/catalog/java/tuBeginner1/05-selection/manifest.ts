@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const selection = defineLecture({
     publishedRegular('switch4'),
     publishedRegular('switch5'),
   ],
-  practice: [
-    'practiceEasyV1Beginner1L5EitherDirectionV1',
-    'practiceEasyV1Beginner1L5EitherDirectionV2',
-    'practiceEasyV1Beginner1L5EitherDirectionV3',
-    'practiceEasyV1Beginner1L5ThreeChoicesV1',
-    'practiceEasyV1Beginner1L5ThreeChoicesV2',
-    'practiceEasyV1Beginner1L5ThreeChoicesV3',
-    'practiceEasyV1Beginner1L5SingleSwitchV1',
-    'practiceEasyV1Beginner1L5SingleSwitchV2',
-    'practiceEasyV1Beginner1L5SingleSwitchV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner1L5EitherDirectionV1',
+      'practiceEasyV1Beginner1L5EitherDirectionV2',
+      'practiceEasyV1Beginner1L5EitherDirectionV3',
+      'practiceEasyV1Beginner1L5ThreeChoicesV1',
+      'practiceEasyV1Beginner1L5ThreeChoicesV2',
+      'practiceEasyV1Beginner1L5ThreeChoicesV3',
+      'practiceEasyV1Beginner1L5SingleSwitchV1',
+      'practiceEasyV1Beginner1L5SingleSwitchV2',
+      'practiceEasyV1Beginner1L5SingleSwitchV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

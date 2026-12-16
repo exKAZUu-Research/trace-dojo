@@ -109,7 +109,7 @@ async function restart(
               return {
                 ...lecture,
                 problems: { ...lecture.problems, [source]: lecture.problems[lecture.main[0].key] },
-                practice: withdrawn ? [source] : [],
+                practice: withdrawn ? { regular: [source] } : {},
                 challenge: { regular: withdrawn ? [] : [source] },
               };
             }

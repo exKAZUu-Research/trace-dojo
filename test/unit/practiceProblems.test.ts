@@ -50,7 +50,9 @@ for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
 test('all authored templates remain reachable through configured lecture pools', () => {
   const reachable = new Set(
     Object.entries(courseIdToLectureIds).flatMap(([courseId, lectures]) =>
-      lectures.flatMap((lectureId) => (lectureId ? getLecture(courseId, lectureId)!.practice : []))
+      lectures.flatMap((lectureId) =>
+        lectureId ? Object.values(getLecture(courseId, lectureId)!.practice).flat() : []
+      )
     )
   );
   for (const id of practiceIds) expect(reachable.has(id), id).toBe(true);
