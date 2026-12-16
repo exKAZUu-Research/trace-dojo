@@ -30,7 +30,7 @@ const results = scenarios
     const source = `import Control.Monad
 data Record=Record{payload::[[Int]],small::Int}
 main=do
- let xs=replicate ${outer} (${text ? `replicate 4 ${JSON.stringify('x'.repeat(10_000))}` : strings ? `replicate ${inner} '${escaped ? String.raw`\n` : 'x'}'` : `[1..${inner}::Int]`})
+ let xs=replicate ${outer} (${text ? `replicate 4 (replicate 10 (replicate 1000 'x'))` : strings ? `replicate ${inner} '${escaped ? String.raw`\n` : 'x'}'` : `[1..${inner}::Int]`})
  ${binding}
  let cheap=42::Int
  print(length xs)
