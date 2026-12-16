@@ -384,12 +384,6 @@ interface FileContent {
   version: number;
   rejectInvalidUtf8?: () => never;
 }
-interface ReadCursor {
-  content?: FileContent;
-  version: number;
-  index: number;
-  offset: number;
-}
 
 class FileNode {
   readonly kind = 'file';
@@ -734,23 +728,26 @@ export class VirtualFileSystem {
   openForReading(path: string): { text: () => string; charAt: (pos: number) => string | undefined } {
     const node = this.fileNodeOf(path);
     node.rejectPendingByteWrite?.();
-    const cursor: ReadCursor = { version: -1, index: 0, offset: 0 };
-    return { text: () => this.textOf(node), charAt: (pos) => this.charAt(node, pos, cursor) };
+    const cur: [FileContent | undefined, number, number, number] = [undefined, -1, 0, 0];
+    return { text: () => this.textOf(node), charAt: (pos) => this.charAt(node, pos, cur) };
   }
 
-  private charAt(node: FileNode, pos: number, cursor: ReadCursor): string | undefined {
+  private charAt(
+    node: FileNode,
+    pos: number,
+    cur: [FileContent | undefined, number, number, number]
+  ): string | undefined {
     node.rejectPendingByteWrite?.();
     const { content } = node;
     if (content.rejectInvalidUtf8) this.decodeNodeText(node);
     if (content.cachedText !== undefined) return content.cachedText[pos];
     if (pos < 0 || pos >= content.storedLength) return undefined;
     const { chunks } = content;
-    if (cursor.content !== content || cursor.version !== content.version)
-      Object.assign(cursor, { content, version: content.version, index: 0, offset: 0 });
-    while (cursor.index > 0 && pos < cursor.offset) cursor.offset -= chunks[--cursor.index].text.length;
-    while (cursor.index < chunks.length && pos >= cursor.offset + chunks[cursor.index].text.length)
-      cursor.offset += chunks[cursor.index++].text.length;
-    return chunks[cursor.index]?.text[pos - cursor.offset];
+    if (cur[0] !== content || cur[1] !== content.version)
+      [cur[0], cur[1], cur[2], cur[3]] = [content, content.version, 0, 0];
+    while (cur[2] > 0 && pos < cur[3]) cur[3] -= chunks[--cur[2]].text.length;
+    while (cur[2] < chunks.length && pos >= cur[3] + chunks[cur[2]].text.length) cur[3] += chunks[cur[2]++].text.length;
+    return chunks[cur[2]]?.text[pos - cur[3]];
   }
 
   openForReadingBytes(path: string): (position: number, count: number, delimiter?: number) => Uint8Array {
