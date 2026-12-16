@@ -15,7 +15,7 @@ vi.mock('../../../src/contexts/AuthContext', () => ({ useAuthContextSelector: ()
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
     countIncorrectSubmissions: {
-      useQuery: () => ({ refetch: async () => ({ data: count.value++ }) }),
+      useQuery: () => ({ refetch: async () => ({ data: count.value++, isSuccess: true }) }),
     },
   },
 }));
