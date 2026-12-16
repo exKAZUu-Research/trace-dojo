@@ -181,13 +181,13 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
     if (!members) return undefined;
     seen.add(value);
     try {
-      const entries: DisplayEntry[] = [];
+      const entries = new Map<string, DisplayNode>();
       for (const [name, member] of members) {
-        entries.push([name, displayNodeOf(member, seen, budget) ?? NULL_NODE]);
+        entries.set(name, displayNodeOf(member, seen, budget) ?? NULL_NODE);
         if (budget.remaining <= 0) break;
       }
       if (budget.remaining > 0) addInstanceEntries(entries, value, seen, budget);
-      return { kind: 'object', entries };
+      return { kind: 'object', entries: [...entries] };
     } finally {
       seen.delete(value);
     }
@@ -210,14 +210,15 @@ function rangeText(value: RRange): string {
 }
 
 function containerNodeOf(value: RBasic, seen: Set<object>, budget: { remaining: number }): DisplayNode {
-  const entries: DisplayEntry[] = [];
   if (value instanceof RArray) {
+    const entries: DisplayEntry[] = [];
     addArrayEntries(entries, value, seen, budget);
     return { kind: 'array', entries };
   }
-  if (value instanceof RHash) addHashEntries(entries, value, seen, budget);
-  else addInstanceEntries(entries, value, seen, budget);
-  return { kind: 'object', entries };
+  if (value instanceof RHash) return { kind: 'object', entries: hashEntriesOf(value, seen, budget) };
+  const entries = new Map<string, DisplayNode>();
+  addInstanceEntries(entries, value, seen, budget);
+  return { kind: 'object', entries: [...entries] };
 }
 
 function addArrayEntries(
@@ -235,31 +236,30 @@ function addArrayEntries(
   }
 }
 
-function addHashEntries(entries: DisplayEntry[], value: RHash, seen: Set<object>, budget: { remaining: number }): void {
+function hashEntriesOf(value: RHash, seen: Set<object>, budget: { remaining: number }): DisplayEntry[] {
   const ordered: HashEntry[] = [];
   for (const entry of value.map.values()) {
     if (ordered.length >= Math.max(1, budget.remaining)) break;
     ordered.push(entry);
   }
   const labels = keyLabels(ordered.map((entry) => entry.key));
-  const used = new Set<string>();
+  const entries = new Map<string, DisplayNode>();
   for (const [index, entry] of ordered.entries()) {
-    const label = labels[index];
-    used.add(label);
-    entries.push([label, displayNodeOf(entry.value, seen, budget) ?? NULL_NODE]);
+    entries.set(labels[index], displayNodeOf(entry.value, seen, budget) ?? NULL_NODE);
     if (budget.remaining <= 0) {
       if (index + 1 < value.map.size) {
         let marker = '…';
-        while (used.has(marker)) marker += '…';
-        entries.push([marker, { kind: 'value', value: '…' }]);
+        while (entries.has(marker)) marker += '…';
+        entries.set(marker, { kind: 'value', value: '…' });
       }
       break;
     }
   }
+  return [...entries];
 }
 
 function addInstanceEntries(
-  entries: DisplayEntry[],
+  entries: Map<string, DisplayNode>,
   value: RBasic,
   seen: Set<object>,
   budget: { remaining: number }
@@ -267,7 +267,7 @@ function addInstanceEntries(
   for (const [key, item] of value.ivars ?? []) {
     if (!isVariableValue(item)) continue;
     const node = displayNodeOf(item, seen, budget);
-    if (node) entries.push([key, node]);
+    if (node) entries.set(key, node);
     if (budget.remaining <= 0) break;
   }
 }
