@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { initialGlobals, topLevelFunctionClosure } from './declarationRuntime';
@@ -120,9 +121,4 @@ function describeUncaught(runtime: Runtime, error: unknown): string | undefined 
     }
     throw formattingError;
   }
-}
-
-/** The host's stack can run out before Dart's call depth limit when each call nests many expressions. */
-function isHostStackOverflow(error: unknown): boolean {
-  return error instanceof RangeError && /call stack/i.test(error.message);
 }
