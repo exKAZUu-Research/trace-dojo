@@ -3,7 +3,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../problems/trace';
-import { dec, enc, utf8Chars } from './bytes';
+import { dec } from './bytes';
 import { canAccessProp, declForKey, type LazyRef, lookupProp, propNameOf } from './classes';
 import { cachedObjectFree } from './gcRoots';
 import { parsePhp } from './parse';
@@ -25,7 +25,7 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
   });
 }
 
-const arraySnapshots = new WeakMap<DisplayNode, unknown>();
+const arraySnapshots = new WeakMap<DisplayNode, readonly DisplayEntry[] | typeof DISPLAY_ONLY_ARRAY>();
 const DISPLAY_ONLY_ARRAY = Symbol('display-only array');
 
 function stateVariables({ vars, referenceVars }: TraceVariables): Record<string, unknown> {
@@ -154,11 +154,9 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   const isList = packed !== undefined || array.isList();
   const collectScalar = isList && array.size < MAX_SCALAR_EXPANSION;
   const scalarItems: Scalar[] | undefined = collectScalar ? [] : undefined;
-  const entries: DisplayEntry[] = [];
-  const rawKeys = packed ? undefined : fillMapPrimitives(array, isList, scalarItems, entries);
-  if (packed) fillPackedPrimitives(packed, scalarItems, entries);
+  const entries = packed ? fillPackedPrimitives(packed, scalarItems) : fillMapPrimitives(array, isList, scalarItems);
   const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-  if (!collectScalar) arraySnapshots.set(node, rawKeys ? [node, rawKeys] : [node]);
+  if (!collectScalar) arraySnapshots.set(node, entries);
   const snapshot: PrimitiveArraySnapshot = {
     version: array.mutationVersion,
     scalar: scalarItems ? (scalarItems as Scalar) : NOT_SCALAR,
@@ -168,38 +166,29 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   return snapshot;
 }
 
-function fillPackedPrimitives(
-  packed: readonly (Value | Ref)[],
-  scalarItems: Scalar[] | undefined,
-  entries: DisplayEntry[]
-): void {
+function fillPackedPrimitives(packed: readonly (Value | Ref)[], scalarItems: Scalar[] | undefined): DisplayEntry[] {
+  const entries: DisplayEntry[] = [];
   const limit = scalarItems ? packed.length : Math.min(packed.length, MAX_DISPLAY_EXPANSION - 1);
   for (let index = 0; index < limit; index++) {
     const scalar = primitiveScalar(packed[index] as Value);
     scalarItems?.push(scalar);
     if (index < MAX_DISPLAY_EXPANSION - 1) entries.push([String(index), primitiveNode(scalar)]);
   }
+  return entries;
 }
 
-function fillMapPrimitives(
-  array: PhpArray,
-  isList: boolean,
-  scalarItems: Scalar[] | undefined,
-  entries: DisplayEntry[]
-): Key[] {
-  const keys: Key[] = [];
-  const nodes: DisplayNode[] = [];
+function fillMapPrimitives(array: PhpArray, isList: boolean, scalarItems: Scalar[] | undefined): DisplayEntry[] {
+  const entries = new Map<string, DisplayNode>();
+  let count = 0;
   for (const [key, slot] of array.map.entries()) {
     const scalar = primitiveScalar(slot as Value);
     scalarItems?.push(scalar);
-    if (keys.length < MAX_DISPLAY_EXPANSION - 1) {
-      keys.push(key);
-      nodes.push(primitiveNode(scalar));
+    if (count < MAX_DISPLAY_EXPANSION - 1) {
+      entries.set(keyLabel(key, isList), primitiveNode(scalar));
+      count++;
     } else if (!scalarItems) break;
   }
-  const labels = arrayKeyLabels(keys, isList);
-  for (const [index, node] of nodes.entries()) entries.push([labels[index], node]);
-  return keys;
+  return [...entries];
 }
 
 function primitiveScalar(value: Value): Scalar {
@@ -286,20 +275,14 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
   try {
     if (value instanceof PhpArray) {
       const isList = value.isList();
-      const keys: Key[] = [];
-      const children: DisplayNode[] = [];
+      const map = new Map<string, DisplayNode>();
       for (const [key, slot] of value.map.entries()) {
-        keys.push(key);
-        children.push(displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE);
+        map.set(keyLabel(key, isList), displayNodeOf(slot instanceof Ref ? slot.v : slot, seen, budget) ?? NULL_NODE);
         if (budget.remaining <= 0) break;
       }
-      const labels = arrayKeyLabels(keys, isList);
-      const entries: DisplayEntry[] = children.map((child, index) => [labels[index], child]);
+      const entries = [...map];
       const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-      arraySnapshots.set(
-        node,
-        keys.map((key, index) => [key, arraySnapshots.get(children[index]) ?? children[index]])
-      );
+      arraySnapshots.set(node, entries);
       return node;
     }
     return { kind: 'object', entries: objectEntries(value, seen, budget) };
@@ -326,37 +309,6 @@ function objectEntries(value: PhpObject, seen: Set<object>, budget: { remaining:
     if (budget.remaining <= 0) break;
   }
   return [...entries];
-}
-
-function arrayKeyLabels(keys: readonly Key[], isList: boolean): string[] {
-  const base = keys.map((key) => keyLabel(key, isList));
-  const counts = new Map<string, number>();
-  for (const label of base) counts.set(label, (counts.get(label) ?? 0) + 1);
-  if (counts.size === base.length) return base;
-  const used = new Set(base.filter((label) => counts.get(label) === 1));
-  return keys.map((key, index) => {
-    const label = base[index];
-    return counts.get(label) === 1 ? label : resolveCollidingLabel(key, label, used);
-  });
-}
-
-function resolveCollidingLabel(key: Key, base: string, used: Set<string>): string {
-  const candidate = typeof key === 'string' && enc(base) !== key ? escapeBinaryKey(key) : base;
-  let label = candidate;
-  let suffix = 2;
-  while (used.has(label)) label = `${candidate} (${suffix++})`;
-  used.add(label);
-  return label;
-}
-
-function escapeBinaryKey(bytes: string): string {
-  let result = '';
-  for (const chunk of utf8Chars(bytes)) {
-    const code = chunk.codePointAt(0)!;
-    if (chunk.length === 1 && code >= 0x80) result += `\\x${code.toString(16).padStart(2, '0')}`;
-    else result += chunk === '\\' || chunk === '"' ? `\\${chunk}` : dec(chunk);
-  }
-  return `b"${result}"`;
 }
 
 function keyLabel(key: Key, isList: boolean): string {

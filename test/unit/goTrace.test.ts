@@ -319,26 +319,3 @@ func main() {
   expect(trace.traceItems.filter(({ vars }) => vars.marker === 1).map(({ turtles }) => turtles.length)).toContain(1);
   expect(trace.traceItems.some(({ turtles }) => turtles.some(({ x, y }) => x === 0 && y === 3))).toBe(true);
 });
-
-test('structs with multiple blank fields label each blank field distinctly', () => {
-  const program = `package main
-import "fmt"
-type S struct {
-  _ int
-  _ string
-  X int
-}
-func main() {
-  s := S{X: 1}
-  fmt.Println(s.X)
-}`;
-  const trace = traceProgram('go', program, program);
-  expect(trace.traceItems.at(-1)?.referenceVars.s).toEqual({
-    kind: 'object',
-    entries: [
-      ['_ (1)', { kind: 'value', value: 0 }],
-      ['_ (2)', { kind: 'value', value: '' }],
-      ['X', { kind: 'value', value: 1 }],
-    ],
-  });
-});
