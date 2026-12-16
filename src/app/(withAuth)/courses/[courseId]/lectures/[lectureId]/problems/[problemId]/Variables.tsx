@@ -118,14 +118,14 @@ const buildDisplayRows = (
     .filter(([name]) => !referencePaths.has(name))
     .map(([label, value]) => ({
       kind: 'scalar',
-      id: scalarRowId(label),
+      id: JSON.stringify(label),
       label,
       text: Array.isArray(value) ? value.join(', ') : String(value),
       depth: 0,
     }));
 
   for (const [label, node] of references) {
-    appendReferenceRows(rows, referenceRootId(label), label, node, 0, expandedPaths);
+    appendReferenceRows(rows, JSON.stringify(label), label, node, 0, expandedPaths);
   }
   return rows;
 };
@@ -143,16 +143,13 @@ const appendReferenceRows = (
     return;
   }
 
-  const expanded = expandedPaths[id] ?? (depth === 0 && label === 'this');
+  const expanded = expandedPaths[id] ?? label === 'this';
   rows.push({ kind: 'reference', id, label, node, depth, expanded });
   if (!expanded) return;
-  const occurrences = new Map<string, number>();
   for (const [key, child] of node.entries) {
-    const occurrence = occurrences.get(key) ?? 0;
-    occurrences.set(key, occurrence + 1);
     appendReferenceRows(
       rows,
-      childRowId(id, node.kind, key, occurrence),
+      `${id},${JSON.stringify(key)}`,
       childLabel(label, node.kind, key),
       child,
       depth + 1,
@@ -165,13 +162,6 @@ const collectPaths = (path: string, node: DisplayNode): string[] => {
   if (node.kind === 'value') return [path];
   return [path, ...node.entries.flatMap(([key, child]) => collectPaths(rawChildPath(path, node.kind, key), child))];
 };
-
-const scalarRowId = (name: string): string => `v:${JSON.stringify(name)}`;
-
-const referenceRootId = (name: string): string => `r:${JSON.stringify(name)}`;
-
-const childRowId = (parentId: string, kind: 'object' | 'array', key: string, occurrence: number): string =>
-  `${parentId},${kind === 'array' ? 'a' : 'o'}:${JSON.stringify(key)}${occurrence > 0 ? `#${occurrence}` : ''}`;
 
 const UNQUOTED_ARRAY_INDEX = /^(?:0|[1-9]\d*)$/;
 const QUOTED_OBJECT_KEY = /[.[\]"'\\\s\p{Cc}]/u;
