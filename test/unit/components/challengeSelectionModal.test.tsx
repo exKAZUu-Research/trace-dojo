@@ -19,6 +19,8 @@ import { ChallengeSelectionModal } from '../../../src/app/(withAuth)/courses/[co
 import { ChallengeModeButton } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/ChallengeModeButton';
 import { Lecture } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/pageOnClient';
 
+const allFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
+const regularOnly = ['regular'] as const;
 const renderInChakra = (node: React.ReactNode): ReturnType<typeof render> =>
   render(<ChakraProvider>{node}</ChakraProvider>);
 
@@ -27,7 +29,14 @@ beforeEach(() => {
 });
 
 test('the lecture offers practice immediately before the graded assignments and challenge after them', () => {
-  renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} />);
+  renderInChakra(
+    <Lecture
+      lectureIndex={0}
+      problemSessions={[]}
+      availablePracticeFormats={regularOnly}
+      availableChallengeFormats={allFormats}
+    />
+  );
   const practice = screen.getByRole('link', { name: '練習する（成績に影響しません）' });
   expect(practice).toBeVisible();
   expect(practice).toHaveAttribute('href', `/courses/test/lectures/${courseIdToLectureIds.test[0]}/practice`);
@@ -46,7 +55,14 @@ test('the lecture offers practice immediately before the graded assignments and 
 test('the lecture trigger opens a labelled dialog, focuses the regular native card, and Enter navigates', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} />);
+  renderInChakra(
+    <Lecture
+      lectureIndex={0}
+      problemSessions={[]}
+      availablePracticeFormats={regularOnly}
+      availableChallengeFormats={allFormats}
+    />
+  );
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
   await waitFor(() => expect(dialog).toBeVisible());
@@ -70,7 +86,7 @@ test.each([
 ])('%s cancels without navigation and returns focus to the lecture trigger', async (_label, close) => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" />);
+  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" formats={allFormats} />);
   const trigger = screen.getByRole('button', { name: 'チャレンジモード（任意）' });
   await user.click(trigger);
   await close(user);
@@ -82,7 +98,7 @@ test.each([
 test('fill-in-blank card navigates with its format', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" />);
+  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" formats={allFormats} />);
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
   expect(navigation.push).toHaveBeenCalledWith('/courses/test-course/lectures/lecture-1/challenge?format=fillInBlank');
@@ -91,7 +107,7 @@ test('fill-in-blank card navigates with its format', async () => {
 test('suppresses two format activations in the same event turn', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" />);
+  renderInChakra(<ChallengeModeButton courseId="test-course" lectureId="lecture-1" formats={allFormats} />);
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   const regular = await screen.findByRole('button', { name: /通常問題/ });
   const blank = screen.getByRole('button', { name: /穴埋め問題/ });
@@ -108,6 +124,7 @@ test('suppresses two format activations in the same event turn', async () => {
 test('shows recovery feedback inside the modal while preserving both choices', async () => {
   renderInChakra(
     <ChallengeSelectionModal
+      formats={allFormats}
       isOpen={true}
       isPending={false}
       message="問題を取得できませんでした。"
@@ -124,7 +141,14 @@ test('shows recovery feedback inside the modal while preserving both choices', a
 test('bug repair can be selected from the lecture', async () => {
   navigation.push.mockReset();
   const user = userEvent.setup();
-  renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} />);
+  renderInChakra(
+    <Lecture
+      lectureIndex={0}
+      problemSessions={[]}
+      availablePracticeFormats={regularOnly}
+      availableChallengeFormats={allFormats}
+    />
+  );
   await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
   await user.click(screen.getByRole('button', { name: /バグ修正/ }));
   expect(navigation.push).toHaveBeenCalledWith(
@@ -153,7 +177,14 @@ test.each([
   async ({ formats, firstName, hiddenName, expected }) => {
     navigation.push.mockReset();
     const user = userEvent.setup();
-    renderInChakra(<Lecture lectureIndex={0} problemSessions={[]} availableChallengeFormats={[...formats]} />);
+    renderInChakra(
+      <Lecture
+        lectureIndex={0}
+        problemSessions={[]}
+        availablePracticeFormats={regularOnly}
+        availableChallengeFormats={[...formats]}
+      />
+    );
     await user.click(screen.getByRole('button', { name: 'チャレンジモード（任意）' }));
     const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
     await waitFor(() => expect(dialog).toBeVisible());
@@ -171,7 +202,12 @@ test('mixed practice formats open a practice dialog, focus the first visible cho
   navigation.push.mockReset();
   const user = userEvent.setup();
   renderInChakra(
-    <Lecture lectureIndex={0} problemSessions={[]} availablePracticeFormats={['fillInBlank', 'bugFix']} />
+    <Lecture
+      lectureIndex={0}
+      problemSessions={[]}
+      availablePracticeFormats={['fillInBlank', 'bugFix']}
+      availableChallengeFormats={allFormats}
+    />
   );
   await user.click(screen.getByRole('button', { name: '練習する（成績に影響しません）' }));
   const dialog = await screen.findByRole('dialog', { name: '練習形式を選択' });

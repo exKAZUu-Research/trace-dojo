@@ -75,6 +75,7 @@ const regularDisplay = {
   completed: false,
   programTemplate: getProgramTemplate('test3'),
 };
+const allFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 const page = (
   initialFormat?: 'regular' | 'fillInBlank' | 'bugFix',
   strict = false,
@@ -84,10 +85,10 @@ const page = (
     <AuthContextProvider currentUserId={account}>
       {strict ? (
         <StrictMode>
-          <ChallengePageOnClient initialFormat={initialFormat} />
+          <ChallengePageOnClient availableFormats={allFormats} initialFormat={initialFormat} />
         </StrictMode>
       ) : (
-        <ChallengePageOnClient initialFormat={initialFormat} />
+        <ChallengePageOnClient availableFormats={allFormats} initialFormat={initialFormat} />
       )}
     </AuthContextProvider>
   </ChakraProvider>

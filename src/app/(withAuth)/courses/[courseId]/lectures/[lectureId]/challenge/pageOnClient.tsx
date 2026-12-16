@@ -6,7 +6,7 @@ import { ExerciseModePageOnClient } from '../ExerciseModePageOnClient';
 
 interface Props {
   initialFormat?: ExerciseFormat;
-  availableFormats?: readonly ExerciseFormat[];
+  availableFormats: readonly ExerciseFormat[];
 }
 
 export const ChallengePageOnClient: React.FC<Props> = ({ initialFormat, availableFormats }) => (

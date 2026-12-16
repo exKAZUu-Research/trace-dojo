@@ -44,6 +44,7 @@ import { PracticePageOnClient } from '../../../src/app/(withAuth)/courses/[cours
 import { AuthContextProvider } from '../../../src/contexts/AuthContext';
 import { courseIdToLectureIds } from '../../../src/problems/problemData';
 import type { RegularExerciseDisplay } from '../../../src/problems/regular/exerciseProblem';
+import { replaceJavaSource } from '../../helpers/javaEditor';
 import { getProgramTemplate } from '../../helpers/nodeProblems';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
@@ -61,7 +62,7 @@ const page = (): React.ReactNode => (
   <ChakraProvider>
     <StrictMode>
       <AuthContextProvider currentUserId="user-1">
-        <PracticePageOnClient />
+        <PracticePageOnClient availableFormats={['regular']} initialFormat="regular" />
       </AuthContextProvider>
     </StrictMode>
   </ChakraProvider>
@@ -284,7 +285,7 @@ test('a late practice Next response cannot replace the challenge page or its ans
     <ChakraProvider>
       <StrictMode>
         <AuthContextProvider currentUserId="user-1">
-          <ChallengePageOnClient initialFormat="regular" />
+          <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="regular" />
         </AuthContextProvider>
       </StrictMode>
     </ChakraProvider>
@@ -382,7 +383,19 @@ test('generated practice grades in the browser, sends practice mode payloads, an
     problemFormat: 'fillInBlank',
     generatesInBrowser: true,
   });
-  await user.click(editor);
+  const solution = 'class Main { public static void main(String[] args) { int x = 1; } }';
+  await replaceJavaSource(editor, solution);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解');
+  expect(transport.submitBlank).toHaveBeenCalledExactlyOnceWith({
+    courseId: 'test',
+    lectureId: navigation.lectureId,
+    learningMode: 'practice',
+    problemFormat: 'fillInBlank',
+    sessionId: 31,
+    code: solution,
+    status: 'correct',
+  });
   rendered.unmount();
 
   // When fillInBlank becomes unavailable while bugFix remains, the practice modal shows only bugFix and focuses it.

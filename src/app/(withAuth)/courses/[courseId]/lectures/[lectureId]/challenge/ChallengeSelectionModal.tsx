@@ -11,12 +11,12 @@ import {
   ModalOverlay,
   Text,
 } from '@/infrastructures/useClient/chakra';
-import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifest';
+import type { ExerciseFormat } from '@/problems/courses/manifest';
 
 import { ChallengeSelection, visibleExerciseFormats } from './ChallengeSelection';
 
 interface ChallengeSelectionModalProps {
-  formats?: readonly ExerciseFormat[];
+  formats: readonly ExerciseFormat[];
   title?: string;
   isOpen: boolean;
   isPending: boolean;
@@ -27,7 +27,7 @@ interface ChallengeSelectionModalProps {
 }
 
 export const ChallengeSelectionModal: React.FC<ChallengeSelectionModalProps> = ({
-  formats = exerciseFormats,
+  formats,
   title = 'チャレンジ形式を選択',
   isOpen,
   isPending,

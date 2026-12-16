@@ -29,15 +29,10 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import { mainEntriesById, sourcesById } from '@/problems/courses/mainEntries';
-import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifest';
+import type { ExerciseFormat } from '@/problems/courses/manifest';
 import { formatNames, type MainEntry } from '@/problems/courses/resolveCourses';
 import type { CourseId } from '@/problems/problemData';
-import {
-  courseIdToLectureIndexToProblemIds,
-  courseIdToName,
-  getLecture,
-  getLectureTitle,
-} from '@/problems/problemData';
+import { courseIdToLectureIndexToProblemIds, courseIdToName, getLectureTitle } from '@/problems/problemData';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/schema';
@@ -55,17 +50,13 @@ interface Props {
   problemSessions: (Pick<ProblemSession, 'problemId' | 'completedAt'> & {
     submissions: Pick<ProblemSubmission, 'isCorrect'>[];
   })[];
-  availablePracticeFormats?: readonly ExerciseFormat[];
-  availableChallengeFormats?: readonly ExerciseFormat[];
+  availablePracticeFormats: readonly ExerciseFormat[];
+  availableChallengeFormats: readonly ExerciseFormat[];
 }
 
 export const Lecture: React.FC<Props> = (props) => {
   const params = useParams<{ courseId: CourseId; lectureId: string }>();
-  const lecture = getLecture(params.courseId, params.lectureId);
-  const availablePracticeFormats =
-    props.availablePracticeFormats ?? exerciseFormats.filter((format) => (lecture?.practice[format].length ?? 0) > 0);
-  const availableChallengeFormats =
-    props.availableChallengeFormats ?? exerciseFormats.filter((format) => (lecture?.challenge[format].length ?? 0) > 0);
+  const { availablePracticeFormats, availableChallengeFormats } = props;
   const completedProblemIdSet = new Set(props.problemSessions.filter((s) => s.completedAt).map((s) => s.problemId));
 
   const lectureProblemIds = courseIdToLectureIndexToProblemIds[params.courseId][props.lectureIndex];

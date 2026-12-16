@@ -8,8 +8,6 @@ import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifes
 
 import { formatIcons } from '../formatIcons';
 
-export type ChallengeProblemFormat = ExerciseFormat;
-
 const choices: Record<ExerciseFormat, { title: string; description: string }> = {
   regular: { title: '通常問題', description: '盤面や変数の実行結果を作る問題です。' },
   fillInBlank: { title: '穴埋め問題', description: 'プログラムの空欄を埋める問題です。' },
@@ -17,18 +15,13 @@ const choices: Record<ExerciseFormat, { title: string; description: string }> = 
 };
 
 interface Props {
-  formats?: readonly ExerciseFormat[];
+  formats: readonly ExerciseFormat[];
   isPending: boolean;
   onSelect: (format: ExerciseFormat) => void | Promise<void>;
   firstChoiceRef?: Ref<HTMLButtonElement>;
 }
 
-export const ChallengeSelection: React.FC<Props> = ({
-  formats = exerciseFormats,
-  isPending,
-  onSelect,
-  firstChoiceRef,
-}) => {
+export const ChallengeSelection: React.FC<Props> = ({ formats, isPending, onSelect, firstChoiceRef }) => {
   const visible = visibleExerciseFormats(formats);
   return (
     <SimpleGrid columns={{ base: 1, md: Math.max(1, visible.length) }} gap={5}>

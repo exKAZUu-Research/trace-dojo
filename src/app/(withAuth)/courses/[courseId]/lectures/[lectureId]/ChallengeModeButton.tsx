@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
 import { Button, Text, VStack } from '@/infrastructures/useClient/chakra';
-import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifest';
+import type { ExerciseFormat } from '@/problems/courses/manifest';
 
 import { visibleExerciseFormats } from './challenge/ChallengeSelection';
 import { ChallengeSelectionModal } from './challenge/ChallengeSelectionModal';
@@ -12,14 +12,10 @@ import { ChallengeSelectionModal } from './challenge/ChallengeSelectionModal';
 interface ChallengeModeButtonProps {
   courseId: string;
   lectureId: string;
-  formats?: readonly ExerciseFormat[];
+  formats: readonly ExerciseFormat[];
 }
 
-export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({
-  courseId,
-  lectureId,
-  formats = exerciseFormats,
-}) => {
+export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ courseId, lectureId, formats }) => {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);

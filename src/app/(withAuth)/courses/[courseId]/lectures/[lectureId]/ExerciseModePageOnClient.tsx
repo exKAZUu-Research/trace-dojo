@@ -8,13 +8,13 @@ import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
 import { Center, Spinner, VStack } from '@/infrastructures/useClient/chakra';
 import { sourcesById } from '@/problems/courses/mainEntries';
-import { type ExerciseFormat, exerciseFormats, type ExerciseMode } from '@/problems/courses/manifest';
+import type { ExerciseFormat, ExerciseMode } from '@/problems/courses/manifest';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
 import { generateInBrowser } from '@/problems/generation/generateInBrowser';
 import { type Confirmation, requestExercise } from '@/problems/generation/offer';
-import { type CourseId, getLecture, type ProblemId } from '@/problems/problemData';
+import type { CourseId, ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay } from '@/problems/regular/exerciseProblem';
 import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
@@ -43,7 +43,7 @@ interface StatusMessage {
 export interface ExerciseModePageProps {
   mode: ExerciseMode;
   initialFormat?: ExerciseFormat;
-  availableFormats?: readonly ExerciseFormat[];
+  availableFormats: readonly ExerciseFormat[];
 }
 
 export const ExerciseModePageOnClient: React.FC<ExerciseModePageProps> = ({
@@ -59,15 +59,12 @@ export const ExerciseModePageOnClient: React.FC<ExerciseModePageProps> = ({
         <Spinner label="問題を準備しています" />
       </Center>
     );
-  const resolvedFormats = resolveAvailableFormats(mode, courseId, lectureId, availableFormats);
-  const resolvedInitialFormat =
-    initialFormat ?? (mode === 'practice' && resolvedFormats.length === 1 ? resolvedFormats[0] : undefined);
   return (
     <ExerciseAttempt
       key={JSON.stringify([mode, userId, courseId, lectureId])}
       mode={mode}
-      initialFormat={resolvedInitialFormat}
-      availableFormats={resolvedFormats}
+      initialFormat={initialFormat}
+      availableFormats={visibleExerciseFormats(availableFormats)}
       userId={userId}
       courseId={courseId}
       lectureId={lectureId}
@@ -707,20 +704,6 @@ async function detectStaleSession<T>(request: Promise<T>, isCurrent: () => boole
     if (isCurrent() && isChallengeSessionStale(error)) onStale();
     throw error;
   }
-}
-
-function resolveAvailableFormats(
-  mode: ExerciseMode,
-  courseId: string,
-  lectureId: string,
-  availableFormats: readonly ExerciseFormat[] | undefined
-): ExerciseFormat[] {
-  if (availableFormats) return visibleExerciseFormats(availableFormats);
-  if (mode === 'practice') {
-    const lecture = getLecture(courseId, lectureId);
-    return exerciseFormats.filter((item) => (lecture?.practice[item].length ?? 0) > 0);
-  }
-  return [...exerciseFormats];
 }
 
 // code-gauge-allow functionParameterCount -- Encapsulates the discriminated tRPC payload fields so practice and challenge branches stay type-checked.
