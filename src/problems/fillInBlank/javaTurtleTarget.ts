@@ -73,7 +73,8 @@ export function isMemberAccessPrefix(maskedDoc: string, pos: number): boolean {
 export function isRecoveredMemberDefinition(state: EditorState, node: SyntaxNode): boolean {
   if (node.name !== 'Definition' || node.parent?.name !== 'VariableDeclarator') return false;
   const declaration = node.parent.parent;
-  const previous = node.parent.prevSibling;
+  let previous = node.parent.prevSibling;
+  while (previous && /Comment/.test(previous.name)) previous = previous.prevSibling;
   if (
     declaration?.name !== 'LocalVariableDeclaration' ||
     !previous ||
@@ -208,7 +209,7 @@ function analyzeCallBoundary(
   if (
     span.name.length === 0 &&
     nextPos < source.length &&
-    isOwnedByTargetExpression(maskedDoc, tree, span.from, nextPos)
+    isOwnedByTargetExpression(maskedDoc, tree, span.from, nextPos, constructorCall)
   ) {
     return undefined;
   }
@@ -274,13 +275,14 @@ function isOwnedByTargetExpression(
   maskedDoc: string,
   tree: SyntaxTree | null,
   targetFrom: number,
-  nextPos: number
+  nextPos: number,
+  constructorCall: boolean
 ): boolean {
   if (!tree) return true;
   const anchorEnd = skipWhitespaceBackward(maskedDoc, targetFrom);
   const anchor = tree.resolveInner(anchorEnd, -1);
   const owner = anchor.parent;
-  if (!owner) return false;
+  if (!owner || !isCompleteTargetOwner(owner, constructorCall)) return false;
   for (let current: SyntaxNode | null = tree.resolveInner(nextPos, 1); current; current = current.parent) {
     if (current.type.isError) return false;
     if (current.from <= anchor.from) {
@@ -288,6 +290,12 @@ function isOwnedByTargetExpression(
     }
   }
   return false;
+}
+
+function isCompleteTargetOwner(owner: SyntaxNode, constructorCall: boolean): boolean {
+  if (!constructorCall) return owner.name === 'MethodInvocation' && Boolean(owner.getChild('ArgumentList'));
+  if (owner.name === 'ObjectCreationExpression') return Boolean(owner.getChild('ArgumentList'));
+  return owner.name === 'ArrayCreationExpression' && Boolean(owner.getChild('Dimension'));
 }
 
 function skipTrivia(source: string, start: number): { index: number; hasNewline: boolean } | undefined {

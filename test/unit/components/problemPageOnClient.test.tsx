@@ -771,6 +771,11 @@ test.each([
     expected: '亀.前に進む()\n亀.右を向く();\n亀.前に進む()',
   },
   {
+    input: '亀.前|\n/* 2 */ 亀.前|',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n/* 2 */ 亀.前に進む()',
+  },
+  {
     input: 'Turtle a = new Tu|(2, 3);\nTurtle b = new Tu|;',
     option: /^Turtle亀を作る$/,
     expected: 'Turtle a = new Turtle(2, 3);\nTurtle b = new Turtle();',
@@ -797,6 +802,12 @@ test.each([
     input: '亀.|\n  for (int i = 0; i < 4; i++) {}',
     option: /前に進む/,
     expected: '亀.前に進む()\n  for (int i = 0; i < 4; i++) {}',
+  },
+  { input: '亀.|\n亀.右を向く();', option: /前に進む/, expected: '亀.前に進む()\n亀.右を向く();' },
+  {
+    input: 'Turtle a = new |\nTurtle b = new Turtle();',
+    option: /^Turtle亀を作る$/,
+    expected: 'Turtle a = new Turtle()\nTurtle b = new Turtle();',
   },
   { input: '亀.前|\n  draw();', option: /前に進む/, expected: '亀.前に進む()\n  draw();' },
   { input: '亀.前|\n(亀).右を向く();', option: /前に進む/, expected: '亀.前に進む()\n(亀).右を向く();' },
