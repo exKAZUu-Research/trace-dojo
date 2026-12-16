@@ -22,6 +22,7 @@ import { procedure } from '../trpc';
 import {
   type ExerciseScope,
   findResumableSession,
+  getAvailableExerciseFormats,
   periodStart,
   resumableProblem,
   scopeConditions,
@@ -133,6 +134,7 @@ const regularSubmissionSchema = locationSchema
 const switchSchema = locationSchema
   .extend({ sessionId: z.number().int().positive(), learningMode: learningModeSchema })
   .strict();
+const availableFormatsSchema = locationSchema.extend({ learningMode: learningModeSchema }).strict();
 const endSchema = locationSchema
   .extend({
     sessionId: z.number().int().positive(),
@@ -146,6 +148,18 @@ const queues = new Map<string, Promise<unknown>>();
 const savingSubmissions = new Map<string, Promise<void>>();
 
 export const exerciseProcedures = {
+  availableExerciseFormats: procedure
+    .use(authorize)
+    .input(availableFormatsSchema)
+    .query(({ ctx, input }) => {
+      checkedLecture(input.courseId, input.lectureId);
+      return getAvailableExerciseFormats({
+        userId: ctx.session.superTokensUserId,
+        courseId: input.courseId,
+        lectureId: input.lectureId,
+        mode: input.learningMode,
+      });
+    }),
   startExercise: procedure
     .use(authorize)
     .input(startSchema)

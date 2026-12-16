@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({
+  availableFormats: vi.fn(),
   start: vi.fn(),
   next: vi.fn(),
   submit: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
+    availableExerciseFormats: { useQuery: () => ({ refetch: transport.availableFormats }) },
     submitExercise: { useMutation: () => ({ mutateAsync: transport.submitBlank }) },
     startExercise: { useMutation: () => ({ mutateAsync: transport.start }) },
     nextExercise: { useMutation: () => ({ mutateAsync: transport.next }) },
@@ -397,8 +399,9 @@ test('generated practice grades in the browser, sends practice mode payloads, an
   });
   rendered.unmount();
 
-  // When a practice format is withdrawn while browser generation is running, confirmation returns noProblems and removes it.
+  // When a practice format is withdrawn while browser generation is running, confirmation returns noProblems and refreshes choices.
   transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce({ status: 'noProblems' });
+  transport.availableFormats.mockResolvedValueOnce({ data: ['regular'] });
   generate.mockResolvedValueOnce({ ticket: 't'.repeat(64), predecessor: 0, seed: 's', problemId: 'p', snapshot: {} });
   const withdrawnDuringGeneration = render(
     <ChakraProvider>
@@ -412,16 +415,18 @@ test('generated practice grades in the browser, sends practice mode payloads, an
   await waitFor(() => expect(within(remainingDialog).getByRole('button', { name: /通常問題/ })).toHaveFocus());
   withdrawnDuringGeneration.unmount();
 
-  // When fillInBlank becomes unavailable while bugFix remains, the practice modal shows only bugFix and focuses it.
+  // When two formats are withdrawn together while bugFix remains, the practice modal refreshes to only bugFix and focuses it.
   transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
+  transport.availableFormats.mockResolvedValueOnce({ data: ['bugFix'] }).mockResolvedValueOnce({ data: [] });
   const fallback = render(
     <ChakraProvider>
       <AuthContextProvider currentUserId="user-1">
-        <PracticePageOnClient availableFormats={['fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
+        <PracticePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
       </AuthContextProvider>
     </ChakraProvider>
   );
   const dialog = await screen.findByRole('dialog', { name: '練習形式を選択' });
+  expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: /穴埋め問題/ })).not.toBeInTheDocument();
   const bugFixButton = within(dialog).getByRole('button', { name: /バグ修正/ });
   await waitFor(() => expect(bugFixButton).toHaveFocus());

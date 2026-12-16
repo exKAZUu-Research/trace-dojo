@@ -15,6 +15,7 @@ import {
 import { getProgramTemplate } from '../../helpers/nodeProblems';
 
 const transport = vi.hoisted(() => ({
+  availableFormats: vi.fn(),
   start: vi.fn(),
   next: vi.fn(),
   end: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
+    availableExerciseFormats: { useQuery: () => ({ refetch: transport.availableFormats }) },
     startExercise: { useMutation: () => ({ mutateAsync: transport.start }) },
     nextExercise: { useMutation: () => ({ mutateAsync: transport.next }) },
     endExercise: { useMutation: () => ({ mutateAsync: transport.end }) },
@@ -267,10 +269,14 @@ test('browser generation exhaustion stays inside the modal and the same format c
   await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
   expect(await screen.findByRole('textbox', { name: /Java/ })).toBeVisible();
   expect(transport.start).toHaveBeenCalledTimes(2);
+  expect(transport.availableFormats).not.toHaveBeenCalled();
 });
 
-test('server unavailability removes the rejected challenge choice or returns to the lecture when none remain', async () => {
+test('server unavailability reconciles the remaining challenge choices or returns to the lecture when none remain', async () => {
   transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce({ status: 'noProblems' });
+  transport.availableFormats
+    .mockResolvedValueOnce({ data: ['fillInBlank', 'bugFix'] })
+    .mockResolvedValueOnce({ data: [] });
   const first = renderPage('regular');
   const dialog = await screen.findByRole('dialog', { name: 'チャレンジ形式を選択' });
   expect(within(dialog).queryByRole('button', { name: /通常問題/ })).not.toBeInTheDocument();
@@ -278,20 +284,23 @@ test('server unavailability removes the rejected challenge choice or returns to 
   await waitFor(() => expect(blankButton).toHaveFocus());
   first.unmount();
 
+  // Cached multi-format props still return to the lecture when the server reports no remaining formats.
   render(
     <ChakraProvider>
       <AuthContextProvider currentUserId="user-1">
-        <ChallengePageOnClient availableFormats={['regular']} initialFormat="regular" />
+        <ChallengePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="regular" />
       </AuthContextProvider>
     </ChakraProvider>
   );
   await waitFor(() =>
     expect(navigation.replace).toHaveBeenCalledWith('/courses/test/lectures/8d692b48-8c19-4679-8d8f-3f27a051d44d')
   );
+  expect(screen.queryByRole('dialog', { name: 'チャレンジ形式を選択' })).not.toBeInTheDocument();
 });
 
 test('an empty regular format can recover by choosing fill-in-blank', async () => {
   transport.start.mockResolvedValueOnce({ status: 'noProblems' }).mockResolvedValueOnce(blankDisplay);
+  transport.availableFormats.mockResolvedValueOnce({ data: ['fillInBlank', 'bugFix'] });
   const user = userEvent.setup();
   renderPage('regular');
   expect(await screen.findByRole('status')).toHaveTextContent(/通常問題.*出題できません/);

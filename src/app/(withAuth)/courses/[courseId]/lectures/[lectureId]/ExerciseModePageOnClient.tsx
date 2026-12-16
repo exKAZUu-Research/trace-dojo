@@ -30,6 +30,7 @@ type Display = ExerciseDisplay | RegularExerciseDisplay;
 interface LoadOutcome {
   display: Display | { status: 'noProblems' };
   serverUnavailable: boolean;
+  availableFormats?: ExerciseFormat[];
 }
 interface ActiveSession {
   sessionId: number;
@@ -137,11 +138,11 @@ interface AttemptRefs {
   activeGenerationKey: React.RefObject<string | undefined>;
   activeRequestRef: React.RefObject<number>;
   activeSessionRef: React.RefObject<ActiveSession | undefined>;
-  visibleFormatsRef: React.RefObject<ExerciseFormat[]>;
+  visibleFormatsRef: React.RefObject<readonly ExerciseFormat[]>;
 }
 
 interface AttemptState {
-  visibleFormats: ExerciseFormat[];
+  visibleFormats: readonly ExerciseFormat[];
   exercise: Display | undefined;
   setExercise: (display: Display | undefined) => void;
   format: ExerciseFormat | undefined;
@@ -160,7 +161,7 @@ interface AttemptState {
 function useExerciseAttemptState(props: AttemptProps, lecturePath: string): AttemptState {
   const { mode, initialFormat, availableFormats } = props;
   const router = useRouter();
-  const [removedFormats, setRemovedFormats] = useImmer<ExerciseFormat[]>([]);
+  const [refreshedFormats, setRefreshedFormats] = useImmer<ExerciseFormat[] | undefined>(undefined);
   const [exercise, setExercise] = useImmer<Display | undefined>(undefined);
   const [format, setFormat] = useState<ExerciseFormat | undefined>(initialFormat);
   const [retryGeneration, setRetryGeneration] = useState(0);
@@ -168,7 +169,7 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
   const [isModalOpen, setIsModalOpen] = useState(!initialFormat && availableFormats.length > 0);
   const [isPending, setIsPending] = useState(false);
   const [isSessionStale, setIsSessionStale] = useState(false);
-  const visibleFormats = availableFormats.filter((item) => !removedFormats.includes(item));
+  const visibleFormats = refreshedFormats ?? availableFormats;
   const refs: AttemptRefs = {
     pendingRef: useRef(false),
     requestRef: useRef<{ key: string; promise: Promise<LoadOutcome> } | undefined>(undefined),
@@ -208,7 +209,7 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
     setMessage,
     setIsModalOpen,
     setIsPending,
-    setRemovedFormats,
+    setRefreshedFormats,
   });
 
   const select = (selected: ExerciseFormat): void => {
@@ -318,7 +319,7 @@ function useStartExerciseEffect({
   setMessage,
   setIsModalOpen,
   setIsPending,
-  setRemovedFormats,
+  setRefreshedFormats,
 }: {
   props: AttemptProps;
   format?: ExerciseFormat;
@@ -329,10 +330,14 @@ function useStartExerciseEffect({
   setMessage: (message: StatusMessage | undefined) => void;
   setIsModalOpen: (open: boolean) => void;
   setIsPending: (pending: boolean) => void;
-  setRemovedFormats: (updater: (draft: ExerciseFormat[]) => void) => void;
+  setRefreshedFormats: (formats: ExerciseFormat[]) => void;
 }): void {
   const router = useRouter();
   const { mutateAsync: start } = backendTrpcReact.startExercise.useMutation();
+  const { refetch: fetchAvailableFormats } = backendTrpcReact.availableExerciseFormats.useQuery(
+    { courseId, lectureId, learningMode: mode },
+    { enabled: false }
+  );
   const { activeGenerationKey, activeRequestRef, activeSessionRef, pendingRef, requestRef, visibleFormatsRef } = refs;
 
   useEffect(() => {
@@ -344,7 +349,12 @@ function useStartExerciseEffect({
     if (requestRef.current?.key !== key) {
       requestRef.current = {
         key,
-        promise: loadExercise(start, { courseId, lectureId, mode, format }, () => activeGenerationKey.current === key),
+        promise: loadExercise(
+          start,
+          fetchAvailableFormats,
+          { courseId, lectureId, mode, format },
+          () => activeGenerationKey.current === key
+        ),
       };
     }
     pendingRef.current = true;
@@ -364,7 +374,7 @@ function useStartExerciseEffect({
             setIsModalOpen(false);
           },
           redirectToLecture: () => router.replace(lecturePath),
-          removeFormat: (target) => appendUniqueFormat(setRemovedFormats, target),
+          setFormats: setRefreshedFormats,
           showSelection: (text) => {
             setMessage({ text, role: 'status' });
             setIsModalOpen(true);
@@ -393,6 +403,7 @@ function useStartExerciseEffect({
     activeRequestRef,
     activeSessionRef,
     courseId,
+    fetchAvailableFormats,
     format,
     lectureId,
     lecturePath,
@@ -405,7 +416,7 @@ function useStartExerciseEffect({
     setIsModalOpen,
     setIsPending,
     setMessage,
-    setRemovedFormats,
+    setRefreshedFormats,
     start,
     visibleFormatsRef,
   ]);
@@ -555,6 +566,7 @@ const ExerciseBody: React.FC<{
 
 async function loadExercise(
   start: ReturnType<typeof backendTrpcReact.startExercise.useMutation>['mutateAsync'],
+  fetchAvailableFormats: () => Promise<{ data?: ExerciseFormat[] }>,
   location: { courseId: string; lectureId: string; mode: ExerciseMode; format: ExerciseFormat },
   isCurrent: () => boolean
 ): Promise<LoadOutcome> {
@@ -574,16 +586,19 @@ async function loadExercise(
     generateInBrowser,
     isCurrent
   );
-  return { display, serverUnavailable };
+  if (!serverUnavailable || !isCurrent()) return { display, serverUnavailable };
+  return { display, serverUnavailable, availableFormats: await refreshAvailableFormats(fetchAvailableFormats) };
 }
 
-function appendUniqueFormat(
-  setRemovedFormats: (updater: (draft: ExerciseFormat[]) => void) => void,
-  target: ExerciseFormat
-): void {
-  setRemovedFormats((draft) => {
-    if (!draft.includes(target)) draft.push(target);
-  });
+async function refreshAvailableFormats(
+  fetchAvailableFormats: () => Promise<{ data?: ExerciseFormat[] }>
+): Promise<ExerciseFormat[] | undefined> {
+  try {
+    const result = await fetchAvailableFormats();
+    return result.data ? visibleExerciseFormats(result.data) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function applyLoadOutcome(
@@ -594,7 +609,7 @@ function applyLoadOutcome(
     currentFormats: readonly ExerciseFormat[];
     accept: (display: Display) => void;
     redirectToLecture: () => void;
-    removeFormat: (format: ExerciseFormat) => void;
+    setFormats: (formats: ExerciseFormat[]) => void;
     showSelection: (message: string) => void;
   }
 ): void {
@@ -603,20 +618,19 @@ function applyLoadOutcome(
     return;
   }
   if (outcome.serverUnavailable) {
-    const remaining = callbacks.currentFormats.filter((item) => item !== callbacks.format);
+    const remaining = outcome.availableFormats ?? callbacks.currentFormats.filter((item) => item !== callbacks.format);
     if (remaining.length === 0) {
       callbacks.redirectToLecture();
       return;
     }
-    callbacks.removeFormat(callbacks.format);
+    callbacks.setFormats(remaining);
+    callbacks.showSelection(
+      unavailableFormatMessage(callbacks.format, callbacks.mode, remaining.includes(callbacks.format), remaining.length)
+    );
+    return;
   }
   callbacks.showSelection(
-    unavailableFormatMessage(
-      callbacks.format,
-      callbacks.mode,
-      outcome.serverUnavailable,
-      callbacks.currentFormats.length
-    )
+    unavailableFormatMessage(callbacks.format, callbacks.mode, true, callbacks.currentFormats.length)
   );
 }
 
@@ -742,12 +756,12 @@ const modePayload = (mode: ExerciseMode): { learningMode: 'practice' } | Record<
 const unavailableFormatMessage = (
   format: ExerciseFormat,
   mode: ExerciseMode,
-  serverUnavailable: boolean,
+  canRetry: boolean,
   visibleCount: number
 ): string => {
   const label = format === 'regular' ? '通常問題' : format === 'bugFix' ? 'バグ修正' : '穴埋め問題';
   const verb = mode === 'practice' ? '練習' : '出題';
-  if (serverUnavailable) return `${label}は現在${verb}できません。別の形式を選んでください。`;
+  if (!canRetry) return `${label}は現在${verb}できません。別の形式を選んでください。`;
   return visibleCount <= 1
     ? `${label}は現在${verb}できません。もう一度お試しください。`
     : `${label}は現在${verb}できません。もう一度お試しいただくか、別の形式を選んでください。`;
