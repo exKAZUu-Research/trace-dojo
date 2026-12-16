@@ -15424,6 +15424,7 @@ test('handles inference, smart casts, overloads, and Java library returns with p
   const source = String.raw`import java.io.File
 fun pick(x: String) = "non-null:$x"
 fun pick(x: Any?) = "nullable:$x"
+fun <T> second(a: T, b: T) = b
 fun main() {
     val reader = File("lines.txt").also { it.writeText("hi\n") }.bufferedReader()
     var line = reader.readLine()
@@ -15460,10 +15461,13 @@ fun main() {
         println("comparator:npe")
     }
     println(listOf(System.lineSeparator().length, Charsets.UTF_8.name().lowercase(), StringBuilder().append("ab").length))
+    println(second(sortedSetOf(1L).first(), 5))
+    println(second(sortedSetOf(1.toByte()).first(), 5))
+    println(listOf(sortedSetOf(1L).first(), 0).contains(0L))
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({
     kind: 'executed',
-    stdout: 'non-null:hi\n2\npick:npe\nFIXED\nOK\n2\nnull\nlower:npe\n-1\ncomparator:npe\n[1, utf-8, 2]\n',
+    stdout: 'non-null:hi\n2\npick:npe\nFIXED\nOK\n2\nnull\nlower:npe\n-1\ncomparator:npe\n[1, utf-8, 2]\n5\n5\ntrue\n',
   });
 });
 

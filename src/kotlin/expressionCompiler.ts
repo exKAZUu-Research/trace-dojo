@@ -245,12 +245,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** Converts an expression's value to a type the checker accepted it for. */
   convertTo(compiled: Compiled, type: KType, _row: number): Eval {
     const target = resolved(type);
+    const targetRepr = reprOf(this.core, target);
     const literal = compiled.integerLiteral;
     if (literal && target.kind === 'class') {
       const kind = this.core.primitives.get(target.cls);
       if (kind && kind !== this.primitiveOf(compiled.type) && literalFits(literal, kind)) {
         const value = kind === 'Long' || kind === 'ULong' ? literal.value : Number(literal.value);
-        const constant = target.nullable ? box(kind, value) : value;
+        const constant = targetRepr === 'ref' ? box(kind, value) : value;
         // A block ending in the literal, as `{ println("side"); 5 }`, still runs its statements.
         const evaluate = compiled.eval;
         return (frame) => {
@@ -259,7 +260,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
         };
       }
     }
-    const targetRepr = reprOf(this.core, target);
     const base = this.checkedResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, targetRepr);
     return checkPlatformNotNull(base, compiled.type, target, targetRepr);
   }
