@@ -21,13 +21,17 @@ export interface TurtleTarget extends TargetSpan {
 
 export type TurtleVariablePredicate = (node: SyntaxNode, from: number, pos: number, name: string) => boolean;
 
-interface TargetContext {
+export interface ResolveTurtleTargetsOptions {
   state: EditorState;
-  source: string;
   maskedDoc: string;
   tree: SyntaxTree | null;
   constructorCall: boolean;
+  candidateLabels: readonly string[];
   isTurtleVariable: TurtleVariablePredicate;
+}
+
+interface TargetContext extends ResolveTurtleTargetsOptions {
+  source: string;
 }
 
 const identifierChar = /[\p{L}\p{N}\p{M}_$]/u;
@@ -107,21 +111,12 @@ export function locateTargetSpan(state: EditorState, range: SelectionRange): Tar
   return { from, to, filterTo, name, prefix: state.sliceDoc(from, filterTo) };
 }
 
-export function resolveTurtleTargets(
-  state: EditorState,
-  maskedDoc: string,
-  tree: SyntaxTree | null,
-  constructorCall: boolean,
-  isTurtleVariable: TurtleVariablePredicate
-): TurtleTarget[] | undefined {
+export function resolveTurtleTargets(options: ResolveTurtleTargetsOptions): TurtleTarget[] | undefined {
   const targetContext: TargetContext = {
-    state,
-    source: state.doc.toString(),
-    maskedDoc,
-    tree,
-    constructorCall,
-    isTurtleVariable,
+    ...options,
+    source: options.state.doc.toString(),
   };
+  const { state } = options;
   const mainTarget = resolveSingleTarget(targetContext, state.selection.main);
   if (!mainTarget) return undefined;
 
@@ -146,13 +141,13 @@ function hasOverlappingTargets(targets: TurtleTarget[]): boolean {
 }
 
 function resolveSingleTarget(targetContext: TargetContext, range: SelectionRange): TurtleTarget | undefined {
-  const { state, source, maskedDoc, tree, constructorCall } = targetContext;
+  const { state, source, tree } = targetContext;
   if (isNonCodePosition(state, tree, range.from)) return undefined;
   const span = locateTargetSpan(state, range);
   if (span.from !== range.from && isNonCodePosition(state, tree, span.from)) return undefined;
   if (!matchesTargetPrefix(targetContext, span.from, range.from)) return undefined;
 
-  const suffixResult = analyzeCallBoundary(source, maskedDoc, span, constructorCall);
+  const suffixResult = analyzeCallBoundary(targetContext, span);
   if (!suffixResult) return undefined;
   if (
     range.to > suffixResult.callEnd &&
@@ -174,11 +169,10 @@ function matchesTargetPrefix(targetContext: TargetContext, from: number, pos: nu
 }
 
 function analyzeCallBoundary(
-  source: string,
-  maskedDoc: string,
-  span: TargetSpan,
-  constructorCall: boolean
+  targetContext: TargetContext,
+  span: TargetSpan
 ): { suffix: string; callEnd: number } | undefined {
+  const { source, maskedDoc, constructorCall, candidateLabels } = targetContext;
   const afterName = skipTrivia(source, span.to);
   if (!afterName) return undefined;
   const { index: nextPos, hasNewline } = afterName;
@@ -193,7 +187,9 @@ function analyzeCallBoundary(
   }
   if (nextChar && /[\p{L}\p{N}_$【]/u.test(nextChar)) {
     if (!hasNewline) return undefined;
-    if (span.name.length === 0 && looksLikeWrappedCallName(source, nextPos, constructorCall)) return undefined;
+    if (span.name.length === 0 && looksLikeWrappedCallName(source, nextPos, constructorCall, candidateLabels)) {
+      return undefined;
+    }
     return { suffix: '()', callEnd: span.to };
   }
   if (nextChar && invalidPostCallOp.test(source.slice(nextPos))) return undefined;
@@ -246,10 +242,16 @@ function matchArrayDimensionsEnd(source: string, maskedDoc: string, start: numbe
   return end;
 }
 
-function looksLikeWrappedCallName(source: string, nameStart: number, constructorCall: boolean): boolean {
+function looksLikeWrappedCallName(
+  source: string,
+  nameStart: number,
+  constructorCall: boolean,
+  candidateLabels: readonly string[]
+): boolean {
   const rest = source.slice(nameStart);
   const name = leadingPlaceholder.exec(rest)?.[0] ?? identifier.exec(rest)![0];
   if (!name) return false;
+  if (!leadingPlaceholder.test(name) && !candidateLabels.some((label) => label.startsWith(name))) return false;
   const after = skipTrivia(source, nameStart + name.length);
   if (!after) return true;
   const follower = source[after.index];

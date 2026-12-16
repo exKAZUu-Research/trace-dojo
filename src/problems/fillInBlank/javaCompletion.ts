@@ -47,6 +47,7 @@ const methods: Completion[] = [
   info,
   apply: insertTurtleCall,
 }));
+const methodLabels = methods.map(({ label }) => label);
 const keywords: Completion[] = [
   'class',
   'public',
@@ -122,7 +123,16 @@ function constructorOptions(
   options: Completion[]
 ): Completion[] {
   const result = options.filter((option) => option.label !== turtleClass.label);
-  if (resolveTurtleTargets(state, maskedDoc, tree, true, hasTurtleVariable(state))) {
+  if (
+    resolveTurtleTargets({
+      state,
+      maskedDoc,
+      tree,
+      constructorCall: true,
+      candidateLabels: [turtleClass.label],
+      isTurtleVariable: hasTurtleVariable(state),
+    })
+  ) {
     result.unshift({ ...turtleClass, apply: insertTurtleCall });
   }
   return result;
@@ -134,7 +144,14 @@ function memberCompletion(
   tree: SyntaxTree | null,
   mainSpan: TargetSpan
 ): CompletionResult | null {
-  const targets = resolveTurtleTargets(state, maskedDoc, tree, false, hasTurtleVariable(state));
+  const targets = resolveTurtleTargets({
+    state,
+    maskedDoc,
+    tree,
+    constructorCall: false,
+    candidateLabels: methodLabels,
+    isTurtleVariable: hasTurtleVariable(state),
+  });
   return targets ? { from: mainSpan.from, to: mainSpan.filterTo, options: methods } : null;
 }
 
@@ -143,7 +160,15 @@ function insertTurtleCall(view: EditorView, completion: Completion): void {
   if (state.readOnly || isJavaComposing(state) || state.doc.length > 20_000) return;
   const maskedDoc = maskJavaNonCode(state.doc.toString());
   const tree = ensureSyntaxTree(state, state.doc.length, 20);
-  const targets = resolveTurtleTargets(state, maskedDoc, tree, completion.type === 'class', hasTurtleVariable(state));
+  const constructorCall = completion.type === 'class';
+  const targets = resolveTurtleTargets({
+    state,
+    maskedDoc,
+    tree,
+    constructorCall,
+    candidateLabels: constructorCall ? [turtleClass.label] : methodLabels,
+    isTurtleVariable: hasTurtleVariable(state),
+  });
   if (!targets) {
     closeCompletion(view);
     return;

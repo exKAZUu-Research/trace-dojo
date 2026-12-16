@@ -771,6 +771,12 @@ test.each([
   { input: 'new Tu| /* coords */ (2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle /* coords */ (2, 3);' },
   { input: 'new Tu| /* size */\n[3];', option: /^Turtle亀を作る$/, expected: 'new Turtle /* size */\n[3];' },
   { input: '亀.\n  前|();', option: /前に進む/, expected: '亀.\n  前に進む();' },
+  {
+    input: '亀.|\n  for (int i = 0; i < 4; i++) {}',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n  for (int i = 0; i < 4; i++) {}',
+  },
+  { input: '亀.|\n  draw();', option: /前に進む/, expected: '亀.前に進む()\n  draw();' },
   { input: '亀.前|\n(亀).右を向く();', option: /前に進む/, expected: '亀.前に進む()\n(亀).右を向く();' },
   { input: '亀.前|\n(x)++;', option: /前に進む/, expected: '亀.前に進む()\n(x)++;' },
   { input: 'new Tu|\n(x)++;', option: /^Turtle亀を作る$/, expected: 'new Turtle()\n(x)++;' },
