@@ -87,7 +87,10 @@ export class Frame implements TracedFrame {
   readonly locals: Slot[];
   /** Values in use that no variable holds, such as evaluated arguments while the next one is evaluated. */
   readonly temporaries: Value[] = [];
-  /** For a lambda's call, the frame that created the lambda, whose variables its steps also show. */
+  /**
+   * The enclosing frame (a lambda's or local declaration's creator, or the secondary constructor running a class's
+   * initializers), whose live variables this frame's steps also show.
+   */
   enclosing: Frame | undefined;
 
   constructor(
