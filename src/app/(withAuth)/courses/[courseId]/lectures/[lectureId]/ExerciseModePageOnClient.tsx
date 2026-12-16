@@ -6,7 +6,7 @@ import { useImmer } from 'use-immer';
 
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import { backendTrpcReact } from '@/infrastructures/trpcBackend/client';
-import { Button, Center, Heading, HStack, Spinner, Text, VStack } from '@/infrastructures/useClient/chakra';
+import { Center, Spinner, VStack } from '@/infrastructures/useClient/chakra';
 import { sourcesById } from '@/problems/courses/mainEntries';
 import type { ExerciseFormat, ExerciseMode } from '@/problems/courses/manifest';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
@@ -93,22 +93,20 @@ const ExerciseAttempt: React.FC<AttemptProps> = (props) => {
   const state = useExerciseAttemptState(props, lecturePath);
   const actions = useExerciseActions(props, state, () => router.push(lecturePath));
 
-  if (state.blockingNotice === 'staleSession') {
-    return (
+  if (state.blockingNotice) {
+    return state.blockingNotice === 'staleSession' ? (
       <ReloadNotice
         message="学習期間が切り替わったか、別の画面で問題が進みました。ページを再読み込みして続きから解いてください。"
         title="問題の進み具合が画面と一致しません"
       />
-    );
-  }
-  if (state.blockingNotice === 'refreshFailed') {
-    return (
-      <AvailabilityRefreshError
-        isPending={state.isPending}
-        onRetry={() => {
-          if (state.format) state.select(state.format);
-        }}
-        onBack={() => router.push(lecturePath)}
+    ) : (
+      <ReloadNotice
+        title="利用可能な形式を確認できませんでした"
+        message="選択できる形式の最新状態を取得できませんでした。再試行するか、授業回に戻ってください。"
+        actions={[
+          { label: '再試行', isDisabled: state.isPending, onClick: () => state.format && state.select(state.format) },
+          { label: '授業回に戻る', onClick: () => router.push(lecturePath) },
+        ]}
       />
     );
   }
@@ -154,6 +152,16 @@ interface AttemptRefs {
   activeRequestRef: React.RefObject<number>;
   activeSessionRef: React.RefObject<ActiveSession | undefined>;
   visibleFormatsRef: React.RefObject<readonly ExerciseFormat[]>;
+}
+
+interface AttemptSetters {
+  setExercise: (display: Display | undefined) => void;
+  setFormat: (format: ExerciseFormat | undefined) => void;
+  setMessage: (message: StatusMessage | undefined) => void;
+  setIsModalOpen: (open: boolean) => void;
+  setIsPending: (pending: boolean) => void;
+  setRefreshedFormats: (formats: ExerciseFormat[]) => void;
+  setBlockingNotice: (notice: BlockingNotice | undefined) => void;
 }
 
 interface AttemptState {
@@ -202,31 +210,17 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
     if (visibleFormats.length === 0 && !format && !exercise) router.replace(lecturePath);
   }, [exercise, format, lecturePath, router, visibleFormats.length]);
 
-  useSyncInitialFormat({
-    initialFormat,
-    format,
-    refs,
-    setIsPending,
-    setMessage,
-    setBlockingNotice,
+  const setters: AttemptSetters = {
     setExercise,
     setFormat,
-    setIsModalOpen,
-  });
-
-  useStartExerciseEffect({
-    props,
-    format,
-    retryGeneration,
-    lecturePath,
-    refs,
-    setExercise,
     setMessage,
     setIsModalOpen,
     setIsPending,
     setRefreshedFormats,
     setBlockingNotice,
-  });
+  };
+  useSyncInitialFormat(initialFormat, format, refs, setters);
+  useStartExerciseEffect(props, format, retryGeneration, lecturePath, refs, setters);
 
   const select = (selected: ExerciseFormat): void => {
     if (refs.pendingRef.current) return;
@@ -269,29 +263,15 @@ function useExerciseAttemptState(props: AttemptProps, lecturePath: string): Atte
   };
 }
 
-function useSyncInitialFormat({
-  initialFormat,
-  format,
-  refs,
-  setIsPending,
-  setMessage,
-  setBlockingNotice,
-  setExercise,
-  setFormat,
-  setIsModalOpen,
-}: {
-  initialFormat?: ExerciseFormat;
-  format?: ExerciseFormat;
-  refs: AttemptRefs;
-  setIsPending: (pending: boolean) => void;
-  setMessage: (message: StatusMessage | undefined) => void;
-  setBlockingNotice: (notice: BlockingNotice | undefined) => void;
-  setExercise: (display: Display | undefined) => void;
-  setFormat: (format: ExerciseFormat | undefined) => void;
-  setIsModalOpen: (open: boolean) => void;
-}): void {
+function useSyncInitialFormat(
+  initialFormat: ExerciseFormat | undefined,
+  format: ExerciseFormat | undefined,
+  refs: AttemptRefs,
+  setters: AttemptSetters
+): void {
   const previousRef = useRef(initialFormat);
   const { activeRequestRef, activeSessionRef, pendingRef, requestRef, visibleFormatsRef } = refs;
+  const { setBlockingNotice, setExercise, setFormat, setIsModalOpen, setIsPending, setMessage } = setters;
   useEffect(() => {
     if (initialFormat === previousRef.current) return;
     previousRef.current = initialFormat;
@@ -325,31 +305,14 @@ function useSyncInitialFormat({
 }
 
 // code-gauge-allow functionNcss -- Keeps the start-request deduplication, cancellation token, and cleanup together in one effect.
-function useStartExerciseEffect({
-  props: { mode, courseId, lectureId },
-  format,
-  retryGeneration,
-  lecturePath,
-  refs,
-  setExercise,
-  setMessage,
-  setIsModalOpen,
-  setIsPending,
-  setRefreshedFormats,
-  setBlockingNotice,
-}: {
-  props: AttemptProps;
-  format?: ExerciseFormat;
-  retryGeneration: number;
-  lecturePath: string;
-  refs: AttemptRefs;
-  setExercise: (display: Display | undefined) => void;
-  setMessage: (message: StatusMessage | undefined) => void;
-  setIsModalOpen: (open: boolean) => void;
-  setIsPending: (pending: boolean) => void;
-  setRefreshedFormats: (formats: ExerciseFormat[]) => void;
-  setBlockingNotice: (notice: BlockingNotice | undefined) => void;
-}): void {
+function useStartExerciseEffect(
+  { mode, courseId, lectureId }: AttemptProps,
+  format: ExerciseFormat | undefined,
+  retryGeneration: number,
+  lecturePath: string,
+  refs: AttemptRefs,
+  setters: AttemptSetters
+): void {
   const router = useRouter();
   const { mutateAsync: start } = backendTrpcReact.startExercise.useMutation();
   const { refetch: fetchAvailableFormats } = backendTrpcReact.availableExerciseFormats.useQuery(
@@ -357,6 +320,7 @@ function useStartExerciseEffect({
     { enabled: false }
   );
   const { activeGenerationKey, activeRequestRef, activeSessionRef, pendingRef, requestRef, visibleFormatsRef } = refs;
+  const { setBlockingNotice, setExercise, setIsModalOpen, setIsPending, setMessage, setRefreshedFormats } = setters;
 
   useEffect(() => {
     if (!format) return;
@@ -537,25 +501,6 @@ function useExerciseActions(props: AttemptProps, state: AttemptState, back: () =
   };
 }
 
-const AvailabilityRefreshError: React.FC<{ isPending: boolean; onRetry: () => void; onBack: () => void }> = ({
-  isPending,
-  onRetry,
-  onBack,
-}) => (
-  <VStack align="stretch" role="alert" spacing={4}>
-    <Heading size="md">利用可能な形式を確認できませんでした</Heading>
-    <Text>選択できる形式の最新状態を取得できませんでした。再試行するか、授業回に戻ってください。</Text>
-    <HStack spacing={3}>
-      <Button colorScheme="brand" isDisabled={isPending} onClick={onRetry}>
-        再試行
-      </Button>
-      <Button variant="outline" onClick={onBack}>
-        授業回に戻る
-      </Button>
-    </HStack>
-  </VStack>
-);
-
 const ExerciseBody: React.FC<{
   mode: ExerciseMode;
   userId: string;
@@ -629,17 +574,14 @@ async function loadExercise(
     isCurrent
   );
   if (!serverUnavailable || !isCurrent()) return { display, serverUnavailable };
-  return { display, serverUnavailable, availableFormats: await refreshAvailableFormats(fetchAvailableFormats) };
-}
-
-async function refreshAvailableFormats(fetchAvailableFormats: RefreshFormats): Promise<ExerciseFormat[] | undefined> {
   try {
     const result = await fetchAvailableFormats({ throwOnError: true });
-    if (result.isError || result.error || result.status === 'error' || !Array.isArray(result.data)) return undefined;
-    return visibleExerciseFormats(result.data);
+    if (!result.isError && !result.error && result.status !== 'error' && Array.isArray(result.data))
+      return { display, serverUnavailable, availableFormats: visibleExerciseFormats(result.data) };
   } catch {
-    return undefined;
+    return { display, serverUnavailable };
   }
+  return { display, serverUnavailable };
 }
 
 function applyLoadOutcome(
@@ -655,33 +597,13 @@ function applyLoadOutcome(
     failRefresh: () => void;
   }
 ): void {
-  if (!('status' in outcome.display)) {
-    callbacks.accept(outcome.display);
-    return;
-  }
-  if (outcome.serverUnavailable) {
-    if (!outcome.availableFormats) {
-      callbacks.failRefresh();
-      return;
-    }
-    if (outcome.availableFormats.length === 0) {
-      callbacks.redirectToLecture();
-      return;
-    }
-    callbacks.setFormats(outcome.availableFormats);
-    callbacks.showSelection(
-      unavailableFormatMessage(
-        callbacks.format,
-        callbacks.mode,
-        outcome.availableFormats.includes(callbacks.format),
-        outcome.availableFormats.length
-      )
-    );
-    return;
-  }
-  callbacks.showSelection(
-    unavailableFormatMessage(callbacks.format, callbacks.mode, true, callbacks.currentFormats.length)
-  );
+  if (!('status' in outcome.display)) return callbacks.accept(outcome.display);
+  const formats = outcome.serverUnavailable ? outcome.availableFormats : callbacks.currentFormats;
+  if (!formats) return callbacks.failRefresh();
+  if (outcome.serverUnavailable && formats.length === 0) return callbacks.redirectToLecture();
+  if (outcome.serverUnavailable) callbacks.setFormats([...formats]);
+  const canRetry = !outcome.serverUnavailable || formats.includes(callbacks.format);
+  callbacks.showSelection(unavailableFormatMessage(callbacks.format, callbacks.mode, canRetry, formats.length));
 }
 
 async function requestNextExercise({
