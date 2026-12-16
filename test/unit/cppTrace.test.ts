@@ -424,6 +424,88 @@ test.each([
 });
 
 test.each([
+  [
+    'unique_ptr in main',
+    '#include <memory>\nint main() { auto t = std::make_unique<Turtle>(); t->forward(); }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'shared_ptr in main',
+    '#include <memory>\nint main() { auto a = std::make_shared<Turtle>(); auto b = a; a->forward(); a.reset(); }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'unique_ptr array in main',
+    '#include <memory>\nint main() { auto a = std::make_unique<Turtle[]>(2); a[0].forward(); a[1].turnRight(); a[1].forward(); }',
+    [
+      { x: 0, y: 1, dir: 'N' },
+      { x: 1, y: 0, dir: 'E' },
+    ],
+  ],
+  [
+    'vector of unique_ptr',
+    '#include <memory>\n#include <vector>\nint main() { std::vector<std::unique_ptr<Turtle>> v; v.push_back(std::make_unique<Turtle>(1, 0)); v[0]->forward(); }',
+    [{ x: 1, y: 1 }],
+  ],
+  [
+    'static unique_ptr',
+    '#include <memory>\nstd::unique_ptr<Turtle> g;\nint main() { g = std::make_unique<Turtle>(); g->forward(); }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'std::any and std::function holding shared_ptr',
+    '#include <any>\n#include <functional>\n#include <memory>\nint main() { auto a = std::make_shared<Turtle>(1, 0); std::any box = a; a.reset(); std::any_cast<std::shared_ptr<Turtle>&>(box)->forward(); auto b = std::make_shared<Turtle>(2, 0); std::function<void()> fn = [b]() { b->forward(); }; b.reset(); fn(); }',
+    [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ],
+  ],
+  [
+    'member unique_ptr moved in user destructor',
+    '#include <memory>\nstruct Holder { std::unique_ptr<Turtle> t = std::make_unique<Turtle>(); ~Holder() { t->forward(); } };\nint main() { Holder h; }',
+    [{ x: 0, y: 1 }],
+  ],
+])('keeps smart-pointer-owned turtles in finalTurtles after main ends for %s', (_, program, turtles) => {
+  const expected = turtles.map((turtle) => ({ dir: 'N', color: '#', ...turtle }));
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: expected });
+  const recording = traceProgram('cpp', program, program);
+  expect(recording.finalTurtles).toEqual(expected);
+  expect(recording.traceItems.at(-1)?.turtles).toEqual(expected);
+});
+
+test.each([
+  [
+    'unique_ptr reset before main ends',
+    '#include <memory>\nint main() { auto t = std::make_unique<Turtle>(); t->forward(); t.reset(); }',
+  ],
+  [
+    'shared_ptr released before main ends',
+    '#include <memory>\nint main() { auto a = std::make_shared<Turtle>(); auto b = a; a.reset(); b.reset(); }',
+  ],
+  [
+    'smart pointer destroyed in inner scope before main ends',
+    '#include <memory>\nint main() { { auto t = std::make_unique<Turtle>(); t->forward(); } int done = 1; }',
+  ],
+  [
+    'unique_ptr reset inside user destructor after main ends',
+    '#include <memory>\nstruct D { std::unique_ptr<Turtle>* p; ~D() { p->reset(); } };\nint main() { auto t = std::make_unique<Turtle>(); D d{&t}; }',
+  ],
+  [
+    'shared_ptr reset inside user destructor after main ends',
+    '#include <memory>\nstruct D { std::shared_ptr<Turtle>* p; ~D() { p->reset(); } };\nint main() { auto t = std::make_shared<Turtle>(); D d{&t}; }',
+  ],
+  [
+    'custom deleter running explicit delete',
+    '#include <memory>\nstruct Del { void operator()(Turtle* p) const { delete p; } };\nint main() { std::unique_ptr<Turtle, Del> t(new Turtle()); t->forward(); }',
+  ],
+])('removes smart-pointer-owned turtles from finalTurtles for %s', (_, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: [] });
+  const recording = traceProgram('cpp', program, program);
+  expect(recording.finalTurtles).toEqual([]);
+  expect(recording.traceItems.at(-1)?.turtles).toEqual([]);
+});
+
+test.each([
   ['std::array<int, 256>', 'r[0]'],
   ['Row', 'r.cells[0]'],
 ])('meters the elements moved when std::remove_if compacts %s rows', (type, first) => {

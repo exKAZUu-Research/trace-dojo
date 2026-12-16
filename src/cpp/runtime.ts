@@ -207,11 +207,12 @@ export class Runtime implements TracedRuntime<Frame> {
   isStdioSynchronized = true;
   readonly world = new TurtleWorld();
   /**
-   * The turtles a program removed with their remove method or a delete expression, unlike those whose objects' lifetimes
-   * ended at the end of a scope or of the program.
+   * The turtles a program explicitly removed (via `remove()` or user code running during post-`main` teardown), unlike
+   * those whose objects' lifetimes ended automatically at the end of `main` or the program.
    */
   readonly removedTurtles = new Set<TurtleState>();
-  deleteDepth = 0;
+  private isTearingDown = false;
+  private endedMainFrame: Frame | undefined;
   readonly frames: Frame[] = [];
   private programDepth = 0;
   /** The coroutines whose frames are live, by the storage of their promises, which their handles' addresses point to. */
@@ -456,6 +457,19 @@ export class Runtime implements TracedRuntime<Frame> {
     const frame = this.frames.pop();
     if (!(frame?.fn && frame.fn.row < 0)) this.programDepth--;
     if (frame?.fn?.isAtomic) this.steps.completeAtomicCall();
+  }
+
+  beginTeardown(mainFrame?: Frame): void {
+    this.isTearingDown = true;
+    this.endedMainFrame = mainFrame;
+  }
+
+  /** Whether user code (such as a destructor or custom deleter) is running after `main` ended. */
+  isUserTeardown(): boolean {
+    return (
+      this.isTearingDown &&
+      this.frames.some((frame) => frame !== this.endedMainFrame && frame.fn !== undefined && frame.fn.row >= 0)
+    );
   }
 
   /** Removes the turtles that no variable, static storage, or reachable object reaches any more. */
