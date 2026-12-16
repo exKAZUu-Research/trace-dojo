@@ -501,6 +501,7 @@ export const EXCEPTIONS: [
   ['kotlin', 'ConcurrentModificationException', 'RuntimeException', 'java.util.ConcurrentModificationException'],
   ['kotlin', 'NotImplementedError', 'Error', 'kotlin.NotImplementedError'],
   ['kotlin', 'UninitializedPropertyAccessException', 'RuntimeException', 'kotlin.UninitializedPropertyAccessException'],
+  ['kotlin', 'NoWhenBranchMatchedException', 'RuntimeException', 'kotlin.NoWhenBranchMatchedException'],
   ['kotlin', 'AssertionError', 'Error', 'java.lang.AssertionError'],
   ['kotlin', 'StackOverflowError', 'Error', 'java.lang.StackOverflowError'],
   ['kotlin', 'OutOfMemoryError', 'Error', 'java.lang.OutOfMemoryError'],

@@ -15467,6 +15467,43 @@ fun main() {
   });
 });
 
+test('throws NoWhenBranchMatchedException for exhaustive when without else on null platform subjects', () => {
+  const source = String.raw`enum class E { A, B }
+sealed class S : Comparable<S> {
+    override fun compareTo(other: S) = 0
+    class X : S()
+}
+fun expectNoBranch(label: String, block: () -> Any?) {
+    try {
+        block()
+        println("$label:ok")
+    } catch (e: NoWhenBranchMatchedException) {
+        println("$label:noBranch")
+    }
+}
+fun main() {
+    val e = sortedSetOf(E.A).higher(E.A)
+    val s = sortedSetOf<S>(S.X()).higher(S.X())
+    val b = sortedSetOf(true).higher(true)
+    val i = sortedSetOf(1).higher(1)
+    expectNoBranch("enumInt") { when (e) { E.A -> 1; E.B -> 2 } }
+    expectNoBranch("enumStr") { when (e) { E.A -> "a"; E.B -> "b" }.length }
+    expectNoBranch("enumStmt") { when (e) { E.A -> println("a"); E.B -> println("b") } }
+    expectNoBranch("sealed") { when (s) { is S.X -> "x" } }
+    expectNoBranch("bool") { when (b) { true -> 1; false -> 2 } }
+    expectNoBranch("suspend") { sequence { when (e) { E.A -> yield(1); E.B -> yield(2) } }.toList() }
+    println(when (e) { E.A -> 1; E.B -> 2; null -> 3 })
+    println(when (e) { E.A -> 1; else -> 4 })
+    when (i) { 1 -> println("unexpected") }
+    println("done")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'enumInt:noBranch\nenumStr:noBranch\nenumStmt:noBranch\nsealed:noBranch\nbool:noBranch\nsuspend:noBranch\n3\n4\ndone\n',
+  });
+});
+
 test.each([
   [
     'explicitly nullable variable initialized from a platform return',

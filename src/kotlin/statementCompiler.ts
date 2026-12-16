@@ -35,7 +35,7 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import type { ClassBinding } from './compilerCore';
-import { discardResult, ifEval, tryEval, whenEval } from './controlEvaluation';
+import { discardResult, ifEval, throwNoWhenBranch, tryEval, whenEval } from './controlEvaluation';
 import { getPropertyValue, setPropertyValue } from './dispatch';
 import { type BoundPlace, type Place, type PlaceUse } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
@@ -1439,7 +1439,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       type,
       repr,
       inferredUnit: inferredUnit || undefined,
-      eval: ifEval(condition.compiled.eval, thenEval, elseEval),
+      eval: ifEval(condition.compiled.eval, thenEval, elseEval, expression.elseIsUnreachable),
     };
   }
 
@@ -1570,6 +1570,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
         ? discardResult(entry.body.eval)
         : convertRepr(this.convertTo(entry.body, type, row), reprOf(this.core, type), repr),
     }));
+    if (isExhaustive && !hasElse) compiledEntries.push({ tests: [], body: throwNoWhenBranch });
     return {
       type,
       repr,
@@ -1577,12 +1578,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       exhaustiveWhen: isExhaustive || undefined,
       // A non-null Boolean subject is consumed as a condition is.
       eval: whenEval(
-        subject &&
-          (isNonNullClass(subject.type, this.core.boolean) ||
-            (isPlatform(resolved(subject.type)) &&
-              this.isClass(subject.type, this.core.boolean) &&
-              !hasElse &&
-              !covered.cases.has('null')))
+        subject && isNonNullClass(subject.type, this.core.boolean)
           ? checkedBoolean(subject, subject.eval)
           : subject?.eval,
         subjectSlot,
