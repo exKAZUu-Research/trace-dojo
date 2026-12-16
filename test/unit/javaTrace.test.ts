@@ -916,3 +916,98 @@ class Main {
     entries: [['n', { kind: 'value', value: 2 }]],
   });
 });
+
+test('navigable map and set views trace their live in-range entries in view order without running user comparators', () => {
+  const program = `import java.util.*;
+class Main {
+  static int cmpCount = 0;
+  public static void main(String[] args) {
+    TreeMap<Integer, String> m = new TreeMap<>();
+    m.put(1, "a"); m.put(2, "b"); m.put(3, "c"); m.put(4, "d");
+    NavigableMap<Integer, String> sub = m.subMap(2, true, 4, false);
+    NavigableMap<Integer, String> desc = sub.descendingMap();
+    NavigableSet<Integer> keys = desc.navigableKeySet();
+    TreeSet<Integer> s = new TreeSet<>(List.of(10, 20, 30));
+    NavigableSet<Integer> sDesc = s.headSet(30, false).descendingSet();
+    m.put(2, "B");
+    TreeMap<Integer, String> rm = new TreeMap<>(Comparator.reverseOrder());
+    rm.put(1, "a"); rm.put(2, "b"); rm.put(3, "c"); rm.put(4, "d");
+    SortedMap<Integer, String> rHead = rm.headMap(2);
+    rm.put(5, "e");
+    TreeSet<Integer> counted = new TreeSet<>((a, b) -> { cmpCount++; return a - b; });
+    counted.add(1); counted.add(2); counted.add(3);
+    SortedSet<Integer> countedHead = counted.headSet(3);
+    counted.add(4);
+    List<SortedSet<Integer>> viewList = new ArrayList<>();
+    viewList.add(countedHead);
+    TreeMap<Integer, String> cm = new TreeMap<>((a, b) -> a - b);
+    cm.put(1, "a"); cm.put(2, "b"); cm.put(3, "c");
+    Set<Integer> cmKeys = cm.headMap(3, false).keySet();
+    NavigableSet<Integer> cmDescKeys = cm.headMap(3, false).descendingKeySet();
+    for (int k : cmKeys) {}
+    for (int k : cmDescKeys) {}
+    int x = 0;
+    x++;
+    System.out.println(desc + " " + sDesc + " " + cmpCount);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('{3=c, 2=B} [20, 10] 6\n');
+  expect(result.uncaughtException).toBeUndefined();
+  const refs = result.traceItems.at(-1)?.referenceVars;
+  expect(refs?.sub).toEqual({
+    kind: 'object',
+    entries: [
+      ['2', { kind: 'value', value: 'B' }],
+      ['3', { kind: 'value', value: 'c' }],
+    ],
+  });
+  expect(refs?.desc).toEqual({
+    kind: 'object',
+    entries: [
+      ['3', { kind: 'value', value: 'c' }],
+      ['2', { kind: 'value', value: 'B' }],
+    ],
+  });
+  expect(refs?.keys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 3 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+  expect(refs?.sDesc).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 20 }],
+      ['1', { kind: 'value', value: 10 }],
+    ],
+  });
+  expect(refs?.rHead).toEqual({
+    kind: 'object',
+    entries: [
+      ['5', { kind: 'value', value: 'e' }],
+      ['4', { kind: 'value', value: 'd' }],
+      ['3', { kind: 'value', value: 'c' }],
+    ],
+  });
+  expect(refs?.countedHead).toEqual({ kind: 'value', value: '[TreeSet]', verbatim: true });
+  expect(refs?.viewList).toEqual({
+    kind: 'array',
+    entries: [['0', { kind: 'value', value: '[TreeSet]', verbatim: true }]],
+  });
+  expect(refs?.cmKeys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+  expect(refs?.cmDescKeys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 2 }],
+      ['1', { kind: 'value', value: 1 }],
+    ],
+  });
+});
