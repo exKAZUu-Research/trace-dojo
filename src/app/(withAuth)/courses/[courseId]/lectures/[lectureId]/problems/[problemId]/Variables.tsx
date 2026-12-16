@@ -141,17 +141,14 @@ const appendReferenceRows = (
   const expanded = expandedPaths[path] ?? path === 'this';
   rows.push({ kind: 'reference', path, node, depth, expanded });
   if (!expanded) return;
-  for (const [key, child] of Object.entries(node.entries)) {
+  for (const [key, child] of node.entries) {
     appendReferenceRows(rows, childPath(path, node.kind, key), child, depth + 1, expandedPaths);
   }
 };
 
 const collectPaths = (path: string, node: DisplayNode): string[] => {
   if (node.kind === 'value') return [path];
-  return [
-    path,
-    ...Object.entries(node.entries).flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child)),
-  ];
+  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child))];
 };
 
 const childPath = (path: string, kind: 'object' | 'array', key: string): string =>
@@ -159,21 +156,19 @@ const childPath = (path: string, kind: 'object' | 'array', key: string): string 
 
 const formatSummary = (node: DisplayNode): string => {
   if (node.kind === 'value') return formatScalar(node);
-  const entries = Object.entries(node.entries);
-  if (entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
+  if (node.entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
   if (node.kind === 'array') return formatPreview(node);
-  return entries.map(([key, child]) => `${key}=${formatPreview(child)}`).join(', ');
+  return node.entries.map(([key, child]) => `${key}=${formatPreview(child)}`).join(', ');
 };
 
 const formatPreview = (node: DisplayNode, depth = 0): string => {
   if (node.kind === 'value') return formatScalar(node);
   if (depth >= 2) return node.kind === 'array' ? '[…]' : '{…}';
-  const entries = Object.entries(node.entries);
-  const preview = entries
+  const preview = node.entries
     .slice(0, 3)
     .map(([key, child]) => `${key}=${formatPreview(child, depth + 1)}`)
     .join(', ');
-  const suffix = entries.length > 3 ? ', …' : '';
+  const suffix = node.entries.length > 3 ? ', …' : '';
   return node.kind === 'array' ? `[${preview}${suffix}]` : `{${preview}${suffix}}`;
 };
 

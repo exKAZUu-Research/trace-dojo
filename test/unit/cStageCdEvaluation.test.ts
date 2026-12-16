@@ -150,7 +150,7 @@ int main(void) { struct S*s=malloc(sizeof(struct S)+4); strcpy(s->text,"abc"); r
   expect(trace.uncaughtException).toBeUndefined();
   expect(trace.traceItems.at(-1)?.referenceVars.s).toMatchObject({
     kind: 'object',
-    entries: { text: { kind: 'value', value: 'abc' } },
+    entries: expect.arrayContaining([['text', { kind: 'value', value: 'abc' }]]),
   });
 });
 
