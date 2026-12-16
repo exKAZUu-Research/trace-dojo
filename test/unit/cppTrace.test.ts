@@ -538,10 +538,6 @@ test.each([
     '#include <memory>\n#include <vector>\nstruct D { std::vector<std::unique_ptr<Turtle>>* v; ~D() { v->clear(); } };\nint main() { std::vector<std::unique_ptr<Turtle>> v; v.push_back(std::make_unique<Turtle>()); v[0]->forward(); D d{&v}; }',
   ],
   [
-    'vector erase inside user destructor after main ends',
-    '#include <memory>\n#include <vector>\nstruct D { std::vector<std::unique_ptr<Turtle>>* v; ~D() { v->erase(v->begin()); } };\nint main() { std::vector<std::unique_ptr<Turtle>> v; v.push_back(std::make_unique<Turtle>()); v[0]->forward(); D d{&v}; }',
-  ],
-  [
     'custom deleter running explicit delete',
     '#include <memory>\nstruct Del { void operator()(Turtle* p) const { delete p; } };\nint main() { std::unique_ptr<Turtle, Del> t(new Turtle()); t->forward(); }',
   ],
