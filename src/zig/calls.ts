@@ -1,9 +1,10 @@
 // code-gauge-allow-file fileNcss -- Call resolution, signature analysis, and instantiation share the same compiler state.
-import { LIMITS } from '../interpreter/limits';
+import { isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import { alignmentOperand, checkNoalias } from './admissibility';
 import { PANIC, panic } from './arith';
 import { isDiscardName } from './ast';
 import type { Expression, ExpressionOf, FunctionDeclaration, SourceFile, Span } from './ast';
+import { isInComptime } from './comptimeMemory';
 import { constantKey, unwrapResult } from './expressions';
 import { FunctionInstance } from './functions';
 import { isPublicStdMember } from './library/native';
@@ -126,6 +127,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
   private readonly instanceIds = new WeakMap<object, number>();
   private nextInstanceId = 1;
   private specializationDepth = 0;
+  private specializationOverflowed = false;
 
   protected abstract compileFunctionBody(compilation: FunctionCompilation): void;
   protected abstract atomicRow(fn: FunctionDeclaration): boolean;
@@ -848,8 +850,16 @@ export abstract class CallCompiler extends ReflectionCompiler {
     this.specializationDepth++;
     try {
       return this.instantiateFunction(ref, argTypes, span, args, options);
+    } catch (error) {
+      if (isHostStackOverflow(error)) {
+        if (this.specializationDepth > 1) this.specializationOverflowed = true;
+        else if (this.specializationOverflowed && !isInComptime())
+          return this.error(span, new CompileTimeCallDepthExceeded(span.row).message);
+      }
+      throw error;
     } finally {
       this.specializationDepth--;
+      if (this.specializationDepth === 0) this.specializationOverflowed = false;
     }
   }
 
