@@ -179,38 +179,43 @@ function displayNodeOf(value: Value, type: JavaType, seen: Set<unknown>): Displa
   return node;
 }
 
-function objectDisplayNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode | undefined {
+function objectDisplayNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode {
   const collection = collectionNodeOf(object, seen);
   if (collection) return collection;
-  if (navigableViews.has(object) || mapViewSources.has(object)) return undefined;
+  if (navigableViews.has(object) || mapViewSources.has(object)) {
+    return { kind: 'value', value: `[${object.cls.name}]`, verbatim: true };
+  }
   return { kind: 'object', entries: objectEntriesOf(object, seen) };
 }
 
 /** Lists and sets show as arrays of their elements, and maps as objects keyed by their keys. */
-// code-gauge-allow duplicateLines -- Mirrors src/kotlin/trace.ts collection display formatting for Java.
 function collectionNodeOf(object: JavaObject, seen: Set<unknown>): DisplayNode | undefined {
+  if (object.cls.name.endsWith('Itr')) return undefined;
   const view = mapViewSources.get(object);
-  const items =
-    object.elements ??
-    (view
-      ? traceEntriesOf(view.map)?.map(view.elementOf)
-      : !isMap(object)
-        ? traceEntriesOf(object)?.map((entry) => entry.key)
-        : undefined);
-  if (items && !object.cls.name.endsWith('Itr')) {
-    const entries: DisplayEntry[] = items.map((item, index) => [
-      String(index),
-      displayNodeOf(item, OBJECT, seen) ?? NULL_NODE,
-    ]);
-    return { kind: 'array', entries };
+  if (view) {
+    const raw = traceEntriesOf(object) ?? traceEntriesOf(view.map);
+    return raw ? arrayNodeOf(raw.map(view.elementOf), seen) : undefined;
   }
+  if (object.elements) return arrayNodeOf(object.elements, seen);
   const ordered = traceEntriesOf(object);
-  if (!ordered) return;
+  if (!ordered) return undefined;
+  if (!isMap(object))
+    return arrayNodeOf(
+      ordered.map((entry) => entry.key),
+      seen
+    );
   const entries = new Map<string, DisplayNode>();
   for (const entry of ordered) {
     entries.set(keyText(entry.key), displayNodeOf(entry.value, OBJECT, seen) ?? NULL_NODE);
   }
   return { kind: 'object', entries: [...entries] };
+}
+
+function arrayNodeOf(items: readonly Value[], seen: Set<unknown>): DisplayNode {
+  return {
+    kind: 'array',
+    entries: items.map((item, index) => [String(index), displayNodeOf(item, OBJECT, seen) ?? NULL_NODE]),
+  };
 }
 
 function isMap(object: JavaObject): boolean {

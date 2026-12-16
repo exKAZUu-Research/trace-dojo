@@ -938,6 +938,14 @@ class Main {
     counted.add(1); counted.add(2); counted.add(3);
     SortedSet<Integer> countedHead = counted.headSet(3);
     counted.add(4);
+    List<SortedSet<Integer>> viewList = new ArrayList<>();
+    viewList.add(countedHead);
+    TreeMap<Integer, String> cm = new TreeMap<>((a, b) -> a - b);
+    cm.put(1, "a"); cm.put(2, "b"); cm.put(3, "c");
+    Set<Integer> cmKeys = cm.headMap(3, false).keySet();
+    NavigableSet<Integer> cmDescKeys = cm.headMap(3, false).descendingKeySet();
+    for (int k : cmKeys) {}
+    for (int k : cmDescKeys) {}
     int x = 0;
     x++;
     System.out.println(desc + " " + sDesc + " " + cmpCount);
@@ -983,5 +991,23 @@ class Main {
       ['3', { kind: 'value', value: 'c' }],
     ],
   });
-  expect(refs?.countedHead).toBeUndefined();
+  expect(refs?.countedHead).toEqual({ kind: 'value', value: '[TreeSet]', verbatim: true });
+  expect(refs?.viewList).toEqual({
+    kind: 'array',
+    entries: [['0', { kind: 'value', value: '[TreeSet]', verbatim: true }]],
+  });
+  expect(refs?.cmKeys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+  expect(refs?.cmDescKeys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 2 }],
+      ['1', { kind: 'value', value: 1 }],
+    ],
+  });
 });
