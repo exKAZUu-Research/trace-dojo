@@ -2698,3 +2698,49 @@ int main() { ${body} }`;
     uncaughtException: expect.stringContaining('使えなくなったイテレータ'),
   });
 });
+
+test('keeps tracked ordered-container nodes bound to pre-assignment elements during copy assignment', () => {
+  const destructing = `#include <iostream>
+#include <set>
+struct Item {
+  int v;
+  ~Item() { std::cout << "~" << v << " "; }
+  bool operator<(const Item& o) const { return v < o.v; }
+};
+int main() {
+  std::set<Item> a, b;
+  a.insert(Item{1}); a.insert(Item{2}); a.insert(Item{3});
+  b.insert(Item{9});
+  for (const Item& x : a) std::cout << x.v << " ";
+  a = b;
+  std::cout << "| " << a.size();
+}`;
+  expect(executeProgram('cpp', destructing)).toMatchObject({
+    kind: 'executed',
+    stdout: '~1 ~2 ~3 ~9 1 2 3 ~1 ~3 | 1~9 ~9 ',
+    uncaughtException: undefined,
+  });
+
+  const assigning = `#include <iostream>
+#include <set>
+struct Item {
+  int v;
+  Item(int x) : v(x) {}
+  Item& operator=(const Item& o) { std::cout << v << "<-" << o.v << " "; v = o.v; return *this; }
+  bool operator<(const Item& o) const { return v < o.v; }
+};
+int main() {
+  std::set<Item> a, b;
+  a.insert(Item(10)); a.insert(Item(20));
+  for (int x : {2, 1, 3}) b.insert(Item(x));
+  for (const Item& x : a) std::cout << x.v << " ";
+  a = b;
+  std::cout << "| ";
+  for (const Item& x : a) std::cout << x.v << " ";
+}`;
+  expect(executeProgram('cpp', assigning)).toMatchObject({
+    kind: 'executed',
+    stdout: '10 20 10<-2 20<-3 | 1 2 3 ',
+    uncaughtException: undefined,
+  });
+});

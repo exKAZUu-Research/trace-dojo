@@ -24,9 +24,11 @@ export class OrderedTree {
   private root?: Node;
   private begin?: Node;
   private cachedSize = 0n;
+  // Keeps index-based lookups mapped to pre-assignment nodes while assignSubtree runs user copy/assign/destroy code.
+  private snapshot?: Node[];
 
   get length(): number {
-    return this.root?.size ?? 0;
+    return this.snapshot ? this.snapshot.length : (this.root?.size ?? 0);
   }
 
   get size(): bigint {
@@ -35,14 +37,16 @@ export class OrderedTree {
 
   get beginIndex(): number {
     if (!this.begin) return this.length;
+    if (this.snapshot) return this.snapshot.indexOf(this.begin);
     return indexOf(this.begin);
   }
 
   at(index: number): Value {
-    return this.nodeAt(index).value;
+    return this.snapshot ? this.snapshot[index].value : this.nodeAt(index).value;
   }
 
   findEqual(compare: (entry: Value) => -1 | 0 | 1): [number, boolean] {
+    if (this.snapshot) return findEqualInSnapshot(this.snapshot, compare);
     let current = this.root;
     let rank = 0;
     while (current) {
@@ -59,6 +63,7 @@ export class OrderedTree {
   }
 
   bound(goRight: (entry: Value) => boolean): number {
+    if (this.snapshot) return boundInSnapshot(this.snapshot, goRight);
     let current = this.root;
     let rank = 0;
     let result = this.length;
@@ -77,6 +82,7 @@ export class OrderedTree {
   }
 
   toArray(): Value[] {
+    if (this.snapshot) return this.snapshot.map((node) => node.value);
     const values: Value[] = [];
     const stack: Node[] = [];
     let current = this.root;
@@ -93,6 +99,10 @@ export class OrderedTree {
   }
 
   *values(): Iterable<Value> {
+    if (this.snapshot) {
+      for (const node of this.snapshot) yield node.value;
+      return;
+    }
     const stack: Node[] = [];
     let current = this.root;
     while (current || stack.length > 0) {
@@ -129,7 +139,8 @@ export class OrderedTree {
   }
 
   set(index: number, value: Value): void {
-    this.nodeAt(index).value = value;
+    if (this.snapshot) this.snapshot[index].value = value;
+    else this.nodeAt(index).value = value;
   }
 
   clear(): void {
@@ -146,12 +157,15 @@ export class OrderedTree {
     const existing: Node[] = [];
     inorder(this.root, existing);
     const previous = new Map(existing.map((node, index) => [node, index]));
+    const savedSnapshot = this.snapshot;
+    this.snapshot = existing;
     try {
       this.root = assignSubtree(this.cachedSize === 0n ? undefined : this.root, source.root, operations);
       this.begin = this.root;
       while (this.begin?.children[0]) this.begin = this.begin.children[0];
       this.cachedSize = source.cachedSize;
     } finally {
+      this.snapshot = savedSnapshot;
       recomputeSizes(this.root);
       const order: Node[] = [];
       inorder(this.root, order);
@@ -307,6 +321,30 @@ export class OrderedTree {
       if (substitute) substitute.parent = undefined;
     }
   }
+}
+
+function findEqualInSnapshot(nodes: readonly Node[], compare: (entry: Value) => -1 | 0 | 1): [number, boolean] {
+  let low = 0;
+  let high = nodes.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    const direction = compare(nodes[middle].value);
+    if (direction < 0) high = middle;
+    else if (direction > 0) low = middle + 1;
+    else return [middle, true];
+  }
+  return [low, false];
+}
+
+function boundInSnapshot(nodes: readonly Node[], goRight: (entry: Value) => boolean): number {
+  let low = 0;
+  let high = nodes.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (goRight(nodes[middle].value)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function assignSubtree(
