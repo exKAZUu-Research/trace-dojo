@@ -2692,11 +2692,22 @@ test.each([
     'list<Item> with destructor',
     'std::list<Item> c; c.emplace_back(1); auto it = c.begin(); c.erase(it); return it->value;',
   ],
+  [
+    'vector<int> stale iterator in std::distance',
+    'std::vector<int> c{1, 2, 3}; auto it = c.begin() + 1; c.push_back(4); return std::distance(c.begin(), it);',
+  ],
+  [
+    'deque<int> stale iterator in std::distance',
+    'std::deque<int> c{1, 2, 3}; auto it = c.begin() + 1; c.erase(c.begin() + 1); return std::distance(c.begin(), it);',
+  ],
 ])('rejects dereferencing an erased iterator in %s', (_label, body) => {
-  const program = `#include <list>
+  const program = `#include <deque>
+#include <iterator>
+#include <list>
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 struct Item {
   int value;
   Item(int v) : value(v) {}

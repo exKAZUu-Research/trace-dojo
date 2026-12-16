@@ -525,11 +525,6 @@ export class SequenceValue extends Store {
     publishSize: 'per-element' | 'all',
     destroy: ((frame: Frame, value: Value) => void) | undefined
   ): void {
-    if (!destroy) {
-      this.splice(from, count);
-      if (count > 0) frame.runtime.spend(count);
-      return;
-    }
     const removed = this.sliceItems(from, from + count);
     const nodes = removed.map((value, offset) => this.nodes?.detach(from + offset, value));
     const pending = this.pendingListDestructions;
@@ -540,7 +535,7 @@ export class SequenceValue extends Store {
         for (const [index, value] of removed.entries()) {
           frame.runtime.spend();
           if (publishSize === 'per-element') this.pendingListDestructions--;
-          destroy(frame, value);
+          destroy?.(frame, value);
           const node = nodes[index];
           if (node) node.invalidate();
         }

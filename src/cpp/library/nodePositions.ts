@@ -11,10 +11,6 @@ interface PositionHost {
   alive: boolean;
 }
 
-// Invalidated nodes use a permanently alive sentinel store so dereferencing them reports `invalidIterator`
-// rather than `deadVariable` even if their former container (e.g. a temporary `remove` list) has ended lifetime.
-const DEAD_HOST: PositionHost = { owner: new Box(undefined, false), alive: false };
-
 // Deterministic xorshift32 state so treap shapes never depend on wall clock or Math.random().
 let priorityState = 0x9e_37_79_b9;
 
@@ -56,7 +52,7 @@ export class NodePosition extends Ptr {
   }
 
   invalidate(): void {
-    this.host = DEAD_HOST;
+    if (this.host) this.host.alive = false;
   }
 
   cellLocation(create: () => Ptr): Ptr {
@@ -74,10 +70,12 @@ export class NodePosition extends Ptr {
 export class NodePositions {
   private root?: NodePosition;
   private readonly host: PositionHost;
+  private readonly deadHost: PositionHost;
   private end: NodePosition;
 
   constructor(private readonly owner: Store) {
     this.host = { owner, alive: true };
+    this.deadHost = { owner, alive: false };
     this.end = new NodePosition({ owner, alive: true }, 0, true);
   }
 
@@ -203,7 +201,7 @@ export class NodePositions {
       discarded.left = undefined;
       discarded.right = undefined;
       discarded.parent = undefined;
-      discarded.host = DEAD_HOST;
+      discarded.host = this.deadHost;
     }
     this.setRoot(buildPositionTreap(kept));
   }
@@ -238,7 +236,7 @@ export class NodePositions {
 
   private markDead(subtree: NodePosition): void {
     subtree.parent = undefined;
-    subtree.host = DEAD_HOST;
+    subtree.host = this.deadHost;
   }
 }
 

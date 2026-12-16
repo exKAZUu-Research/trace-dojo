@@ -447,19 +447,20 @@ export class OrderedValue extends MapValue {
 
   erase(frame: Frame, from: number, count: number, destroy: ElementOperations['destroy']): number {
     if (count === 0) return 0;
-    if (!destroy) return this.splice(from, count).length;
     const nodes = Array.from({ length: count }, (_, offset) =>
       this.nodes.detach(from + offset, this.tree.at(from + offset))
     );
     const removed = this.splice(from, count);
     try {
-      holdValues(frame, removed, () => {
-        for (const [index, value] of removed.entries()) {
-          destroy(frame, value);
-          const node = nodes[index];
-          if (node) node.invalidate();
-        }
-      });
+      if (destroy) {
+        holdValues(frame, removed, () => {
+          for (const [index, value] of removed.entries()) {
+            destroy(frame, value);
+            const node = nodes[index];
+            if (node) node.invalidate();
+          }
+        });
+      }
     } finally {
       for (const node of nodes) if (node) node.invalidate();
     }
