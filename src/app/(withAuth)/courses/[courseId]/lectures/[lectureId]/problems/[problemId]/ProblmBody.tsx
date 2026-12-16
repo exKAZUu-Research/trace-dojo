@@ -18,10 +18,14 @@ import { BoardEditor } from './BoardEditor';
 import { deriveRegularProblemView, RegularProblemPresentation } from './RegularProblemPresentation';
 import { ResultAlertDialog } from './ResultAlertDialog';
 
+export interface SubmissionOutcome {
+  hadEarlierMistake: boolean;
+}
+
 interface Props {
   problem: InstantiatedProblem;
   problemSession: ProblemSession;
-  createSubmissionUpdatingProblemSession: (isCorrect: boolean, isCompleted: boolean) => Promise<void>;
+  createSubmissionUpdatingProblemSession: (isCorrect: boolean, isCompleted: boolean) => Promise<SubmissionOutcome>;
   updateProblemSession: (problemType: string, traceItemIndex: number) => Promise<void>;
 }
 
@@ -91,13 +95,10 @@ export const ProblemBody: React.FC<Props> = (props) => {
             );
           }
         } else {
-          const [countResult] = await Promise.all([
-            fetchIncorrectSubmissionsCount(),
-            props.createSubmissionUpdatingProblemSession(true, true),
-          ]);
+          const { hadEarlierMistake } = await props.createSubmissionUpdatingProblemSession(true, true);
           openAlertDialog(
             '正解',
-            `${countResult.isSuccess && countResult.data === 0 ? '一発正解です！' : '正解です。'}この問題は完了です。問題一覧ページに戻りますので、次の問題に挑戦してください。`,
+            `${hadEarlierMistake ? '正解です。' : '一発正解です！'}この問題は完了です。問題一覧ページに戻りますので、次の問題に挑戦してください。`,
             () => {
               router.push(`/courses/${params.courseId}/lectures/${params.lectureId}`);
             }

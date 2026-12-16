@@ -15,7 +15,7 @@ vi.mock('../../../src/contexts/AuthContext', () => ({ useAuthContextSelector: ()
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
     countIncorrectSubmissions: {
-      useQuery: () => ({ refetch: async () => ({ data: count.value++, isSuccess: true }) }),
+      useQuery: () => ({ refetch: async () => ({ data: count.value++ }) }),
     },
   },
 }));
@@ -49,7 +49,7 @@ test.each(['executionResult', 'step'] as const)(
 test('keeps the normal three-wrong automatic fallback through the real editor', async () => {
   count.value = 0;
   const problem = await instantiateProblem('test3', 'normal-component');
-  const createSubmission = vi.fn(async () => {});
+  const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
   const updateSession = vi.fn(async () => {});
   const user = userEvent.setup();
   render(
@@ -94,7 +94,7 @@ test.each([
       <ProblemBody
         problem={problem}
         problemSession={{ id: 3, problemType: 'executionResult', traceItemIndex: 0 } as never}
-        createSubmissionUpdatingProblemSession={vi.fn(async () => {})}
+        createSubmissionUpdatingProblemSession={vi.fn(async () => ({ hadEarlierMistake: wrongAttempts > 0 }))}
         updateProblemSession={vi.fn(async () => {})}
       />
     </ChakraProvider>
@@ -123,7 +123,7 @@ test.each([
   'keeps normal correct step $traceItemIndex advance/completion through the real editor',
   async ({ traceItemIndex, typedValue, isCompleted, nextIndex }) => {
     const problem = await instantiateProblem('test3', 'normal-component');
-    const createSubmission = vi.fn(async () => {});
+    const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
     const updateSession = vi.fn(async () => {});
     const user = userEvent.setup();
     render(
@@ -192,7 +192,7 @@ test.each([
 test('resets the close guard so Escape and a later close each finish one intermediate alert', async () => {
   navigation.push.mockClear();
   const problem = await instantiateProblem('test3', 'normal-component');
-  const createSubmission = vi.fn(async () => {});
+  const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
   const updateSession = vi.fn(async () => {});
   const user = userEvent.setup();
   const rendered = render(
