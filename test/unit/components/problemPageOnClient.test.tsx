@@ -877,6 +877,7 @@ test.each([
   { input: '亀.前|();\n亀.右|;', option: /前に進む/ },
   { input: '亀.«前»();\n亀.«右»();', option: /前に進む/ },
   { input: '亀.前|();\n{ int 亀 = 1; 亀.前|; }', option: /前に進む/ },
+  { input: 'String s = new «Str»ing("x");', option: /^Turtle亀を作る$/ },
   { input: 'int[] a = new«      »[3];\n// x|', option: /^intJavaキーワード$/ },
   { input: '亀.【|1|2】();', option: /前に進む/ },
 ])('Turtle completion withholds suggestions when boundaries are unclear for $input', async ({ input, option }) => {

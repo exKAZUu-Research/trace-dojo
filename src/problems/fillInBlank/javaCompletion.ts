@@ -130,7 +130,15 @@ function createCompletionDocument(state: EditorState): CompletionDocument {
 
 function constructorOptions(doc: CompletionDocument, cache: ScopeCache, options: Completion[]): Completion[] {
   const result = options.filter((option) => option.label !== turtleClass.label);
-  if (resolveTargets(doc, true, cache)) result.unshift({ ...turtleClass, apply: insertTurtleCall });
+  const target = resolveTargets(doc, true, cache)?.[doc.state.selection.mainIndex];
+  if (
+    target &&
+    (doc.state.selection.main.empty ||
+      target.filterTo === target.from ||
+      turtleClass.label.toLowerCase().startsWith(target.prefix.toLowerCase()))
+  ) {
+    result.unshift({ ...turtleClass, apply: insertTurtleCall });
+  }
   return result;
 }
 
