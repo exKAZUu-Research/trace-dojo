@@ -2647,6 +2647,8 @@ void unused(int k) { switch (k) { case 0: S29 s; (void)s; case 1: break; } }
 int main() {
   S29* p = nullptr;
   std::rotate(p, p, p);
+  int x = 0;
+  (void)static_cast<S29*>(static_cast<void*>(&x));
   std::cout << (std::is_trivially_copyable_v<S29> && sizeof(D) > 0);
 }`;
   expect(executeProgram('cpp', arrayProgram)).toMatchObject({
@@ -2669,6 +2671,36 @@ int main() { std::cout << std::is_trivially_copyable_v<Outer>; }`;
     kind: 'executed',
     uncaughtException: undefined,
     stdout: '0',
+  });
+});
+
+test('classifies forward-declared std::stable_sort element types after their definition', () => {
+  const program = `#include <algorithm>
+#include <iostream>
+struct Item;
+bool less(const Item& a, const Item& b);
+void sortItems(Item* first, Item* last) { std::stable_sort(first, last, less); }
+struct Item {
+  int rank;
+  Item(int value) : rank(value) {}
+  virtual void tag() {}
+};
+Item* firstItem;
+bool less(const Item& a, const Item& b) {
+  std::cout << (&a == firstItem || &a == firstItem + 1 || &a == firstItem + 2)
+            << (&b == firstItem || &b == firstItem + 1 || &b == firstItem + 2);
+  return a.rank < b.rank;
+}
+int main() {
+  Item values[] = {3, 1, 2};
+  firstItem = values;
+  sortItems(values, values + 3);
+  std::cout << ":" << values[0].rank << values[1].rank << values[2].rank;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: undefined,
+    stdout: '110000:123',
   });
 });
 

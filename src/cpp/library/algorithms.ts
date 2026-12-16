@@ -371,11 +371,11 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       const type = unqualified(info.element);
       requireMoves(compiler(), type, args[0].row);
       const ops = elementOperations(compiler(), type, args[0].row);
-      const trivialAssignment = name === 'stable_sort' && hasTrivialCopyAssignment(type);
+      let trivialAssignment: boolean | undefined;
       return native(name, params(args), VOID, ([first, last], { frame }) => {
         const values = mutableRange(first, last, info, frame, ops, true);
         if (name === 'sort') introsort(values, less(frame));
-        else stableSort(values, less(frame), frame, ops, trivialAssignment);
+        else stableSort(values, less(frame), frame, ops, (trivialAssignment ??= hasTrivialCopyAssignment(type)));
         return;
       });
     });
