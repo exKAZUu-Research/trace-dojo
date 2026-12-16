@@ -11,7 +11,8 @@ import { courseIdToLectureIds } from '@/problems/problemData';
 import { CoursePageOnClient } from './pageOnClient';
 
 const CoursePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId }> = async ({ params, session }) => {
-  if (!(params.courseId in courseIdToLectureIds)) notFound();
+  if (!Object.hasOwn(courseIdToLectureIds, params.courseId) || !courseIdToLectureIds[params.courseId].some(Boolean))
+    notFound();
 
   const periodFilter = getLearningPeriodFilter();
   const currentUserProblemSessions = await db.query.problemSessions.findMany({

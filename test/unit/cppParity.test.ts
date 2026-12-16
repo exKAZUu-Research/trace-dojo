@@ -1900,14 +1900,177 @@ int main() {
 
 // Each `.out` file holds what a program built with Apple clang++ 21 (`-std=c++20`, libc++) printed, followed by the
 // line libc++abi wrote when an uncaught exception ended it, if one did.
-test.each(fs.readdirSync(FIXTURE_DIR).filter((name) => name.endsWith('.cpp')))(
-  '%s prints what clang++ prints',
-  (name) => {
-    const program = fs.readFileSync(path.join(FIXTURE_DIR, name), 'utf8');
-    const expected = fs.readFileSync(path.join(FIXTURE_DIR, name.replace(/\.cpp$/, '.out')), 'utf8');
-    const execution = executeProgram('cpp', program);
-    if (execution.kind !== 'executed') throw new Error(`${name} did not run: ${JSON.stringify(execution)}`);
-    const uncaught = execution.uncaughtException ? `[uncaught] ${execution.uncaughtException}\n` : '';
-    expect(execution.stdout + uncaught).toBe(expected);
+test.each(
+  fs
+    .readdirSync(FIXTURE_DIR)
+    .filter((name) => name.endsWith('.cpp'))
+    .map((name) => [name, path.join(FIXTURE_DIR, name)])
+)('%s prints what clang++ prints', (name, file) => {
+  const program = fs.readFileSync(file, 'utf8');
+  const expected = fs.readFileSync(file.replace(/\.cpp$/, '.out'), 'utf8');
+  const execution = executeProgram('cpp', program);
+  if (execution.kind !== 'executed') throw new Error(`${name} did not run: ${JSON.stringify(execution)}`);
+  const uncaught = execution.uncaughtException ? `[uncaught] ${execution.uncaughtException}\n` : '';
+  expect(execution.stdout + uncaught).toBe(expected);
+});
+
+test('rejects writing bytes that are not UTF-8 to a file', () => {
+  const program = `#include <fstream>
+int main() { std::ofstream o("w.txt"); o << "\\xE3\\x81"; }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'UTF-8 でないバイト列のファイルへの書き込みは、この採点環境では使えません。',
+  });
+});
+
+test('rejects opening a file that an ofstream wrote to before a flush', () => {
+  const program = `#include <fstream>
+int main() { std::ofstream out("a.txt"); out << "abc"; std::ifstream in("a.txt"); }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: 'flush や close の前に、書き込んだファイルを別に開くことは、この採点環境では使えません。',
+  });
+});
+
+test('reads a word into a character array as clang++ does', () => {
+  const program = `#include <iomanip>
+#include <iostream>
+
+int main() {
+  int n;
+  char name[16];
+  std::cin >> n >> name;
+  std::cout << n << " [" << name << "]" << std::endl;
+  char small[4];
+  std::cin >> small;
+  std::cout << "[" << small << "] " << std::cin.good() << std::endl;
+  char rest[16];
+  std::cin >> rest;
+  std::cout << "[" << rest << "]" << std::endl;
+  unsigned char u[8];
+  std::cin >> std::setw(3) >> u;
+  std::cout << "[" << u << "]" << std::endl;
+  char last[8] = "x";
+  std::cin >> last;
+  std::cout << "[" << last << "] " << std::cin.fail() << std::endl;
+}`;
+  expect(executeProgram('cpp', program, { stdin: '42 alice\nabcdefg wxyz' })).toMatchObject({
+    kind: 'executed',
+    stdout: '42 [alice]\n[abc] 1\n[defg]\n[wx]\n[yz] 0\n',
+  });
+});
+
+test('reads the rest of standard input through std::cin.rdbuf() and std::istreambuf_iterator', () => {
+  const program = `#include <iostream>
+#include <iterator>
+#include <sstream>
+#include <string>
+int main() {
+  int n;
+  std::cin >> n;
+  std::string line;
+  std::getline(std::cin, line);
+  std::string middle((std::istreambuf_iterator<char>(std::cin)), std::istreambuf_iterator<char>());
+  std::ostringstream rest;
+  rest << std::cin.rdbuf();
+  std::cout << n << "|" << line << "|" << middle << "|" << rest.str() << "|" << std::cin.rdstate() << rest.rdstate();
+}`;
+  expect(executeProgram('cpp', program, { stdin: '42 head\nsecond line\nlast' })).toMatchObject({
+    kind: 'executed',
+    stdout: '42| head|second line\nlast||04',
+  });
+  const copied = `#include <iostream>
+#include <sstream>
+int main() {
+  std::stringstream all;
+  all << std::cin.rdbuf();
+  std::cout << all.str().size() << "[" << all.str() << "]" << std::cin.rdstate();
+}`;
+  expect(executeProgram('cpp', copied, { stdin: 'a b\nc\n' })).toMatchObject({
+    kind: 'executed',
+    stdout: '6[a b\nc\n]0',
+  });
+});
+
+test('reads a counted list in a loop whose condition compares and then reads', () => {
+  const program = `#include <iostream>
+int main() {
+  int n, x, sum = 0, i = 0;
+  std::cin >> n;
+  while (i < n && std::cin >> x) {
+    sum += x;
+    i++;
+  }
+  std::cout << sum << "\\n";
+}`;
+  expect(executeProgram('cpp', program, { stdin: '2 5 6 7\n' })).toMatchObject({ kind: 'executed', stdout: '11\n' });
+});
+
+test('evaluates a const initialized by a lambda that reads input when the program runs', () => {
+  const program = `#include <iostream>
+int main() {
+  const int n = [] { int v = 0; std::cin >> v; return v; }();
+  int arr[n];
+  std::cout << n << " " << sizeof(arr) / sizeof(arr[0]) << "\\n";
+}`;
+  expect(executeProgram('cpp', program, { stdin: '5\n' })).toMatchObject({ kind: 'executed', stdout: '5 5\n' });
+});
+
+test('reads and writes the files of the run with fstream', () => {
+  const program = `#include <fstream>
+#include <iostream>
+#include <string>
+int main() {
+  std::ifstream in("scores.txt");
+  std::string name;
+  int score, total = 0;
+  while (in >> name >> score) total += score;
+  std::ofstream out("total.txt");
+  out << "total " << total << "\\n";
+  std::ofstream log("log.txt", std::ios::app);
+  log << total << "\\n";
+  std::cout << std::ifstream("missing.txt").is_open();
+}`;
+  const execution = executeProgram('cpp', program, {
+    files: { 'scores.txt': 'alice 90\nbob 75\n', 'log.txt': 'old\n' },
+  });
+  expect(execution).toMatchObject({
+    kind: 'executed',
+    stdout: '0',
+    finalFiles: { 'log.txt': 'old\n165\n', 'scores.txt': 'alice 90\nbob 75\n', 'total.txt': 'total 165\n' },
+  });
+});
+
+test.each(['set', 'multiset'])(
+  'destroys std::%s elements read through an iterator across iterator, key, and range erase',
+  (kind) => {
+    const program = `#include <iostream>
+#include <memory>
+#include <set>
+struct N { int v; ~N() { std::cout << "~" << v; } };
+struct C { bool operator()(const N& a, const N& b) const { return a.v < b.v; } };
+int main() {
+  std::${kind}<N, C> a;
+  a.insert(N{1});
+  std::cout << "|";
+  int x = a.begin()->v;
+  a.erase(a.begin());
+  std::cout << "|" << x << a.size() << "|";
+  std::${kind}<std::shared_ptr<int>> b;
+  b.insert(std::make_shared<int>(2));
+  auto cur = *b.begin();
+  b.erase(cur);
+  std::cout << *cur << b.size() << "|";
+  b.insert(std::make_shared<int>(3));
+  b.insert(std::make_shared<int>(4));
+  auto first = *b.begin();
+  b.erase(b.begin(), b.end());
+  std::cout << *first << b.size();
+}`;
+    expect(executeProgram('cpp', program)).toMatchObject({
+      kind: 'executed',
+      stdout: '~1|~1|10|20|30',
+      uncaughtException: undefined,
+    });
   }
 );

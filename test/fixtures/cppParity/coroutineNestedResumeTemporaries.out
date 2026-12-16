@@ -1,0 +1,12 @@
+step a
+~a
+between
+main
+hello b
+~b
+done
+~c
+step d
+~d
+end
+exit

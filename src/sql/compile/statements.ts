@@ -22,6 +22,7 @@ import { SqlRuntimeError, unsupported } from '../errors';
 import type { ColumnSchema, ForeignKey, KeyConstraint, Row, Table, TableSchema } from '../storage';
 import type { SqlType } from '../types';
 import type { SqlValue } from '../values';
+import type { ClauseTable } from './clauseTrace';
 import { truthOf } from './conditions';
 import { checkNotNull, checkRowKeys, conflictingRows, enforceConstraints, type Modification } from './constraints';
 import {
@@ -38,6 +39,8 @@ import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } f
 export interface QueryResult extends Relation {
   /** Whether the query's `ORDER BY` fixes the order of its rows. */
   ordered: boolean;
+  /** The tables that the clauses of the query's SELECT left, when the run traces it. */
+  clauses?: ClauseTable[];
 }
 
 /** Runs one statement against the run's database, returning the rows of a query. */
@@ -45,8 +48,9 @@ export interface QueryResult extends Relation {
 export function executeStatement(statement: Statement, run: RunContext): QueryResult | undefined {
   switch (statement.kind) {
     case 'query': {
-      const relation = compileQuery(statement.query, undefined, run).evaluate(undefined);
-      return { ...relation, ordered: statement.query.orderBy.length > 0 };
+      const { clauseTrace } = run;
+      const relation = compileQuery(statement.query, undefined, run, undefined, clauseTrace).evaluate(undefined);
+      return { ...relation, ordered: statement.query.orderBy.length > 0, clauses: clauseTrace };
     }
     case 'insert': {
       const returning = returningOf(statement, undefined, run);
