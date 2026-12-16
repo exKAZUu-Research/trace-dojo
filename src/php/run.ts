@@ -111,8 +111,7 @@ function report(runtime: Runtime, error: unknown, inShutdown = false): ReportOut
     const trace = traceText(exhaustion.record ? [exhaustion.record] : []);
     restoreStack(runtime);
     const message = `Fatal error: ${exhaustion.message} in ${SCRIPT_PATH} on line ${(exhaustion.row ?? 0) + 1}\nStack trace:\n${trace}`;
-    displayUncaught(runtime, `\n${message}\n`);
-    return { kind: 'failure', failure: dec(message) };
+    return displayUncaught(runtime, `\n${message}\n`) ?? { kind: 'failure', failure: dec(message) };
   }
   if (error instanceof FatalError) {
     const records = error.calls as CallRecord[];
@@ -120,19 +119,38 @@ function report(runtime: Runtime, error: unknown, inShutdown = false): ReportOut
     restoreStack(runtime);
     const file = error.row < 0 ? 'Unknown' : SCRIPT_PATH;
     const message = `Fatal error: ${error.message ? `${error.message} in ${file} on line ${error.row + 1}${error.withTrace ? `\nStack trace:\n${trace}` : ''}` : ''}`;
-    if (error.message) displayUncaught(runtime, `\n${message}\n`);
+    if (error.message) {
+      const rejected = displayUncaught(runtime, `\n${message}\n`);
+      if (rejected) return rejected;
+    }
     return { kind: 'failure', failure: dec(message) };
   }
   throw error;
 }
 
 /**
- * Prints the message of an error that ends the program, draining open output buffers raw first so fatal reporting
- * never re-enters learner output handlers.
+ * Prints the message of an error that ends the program through any active output buffers. When a chunked handler fails
+ * while displaying it, drains the remaining buffers raw and prints directly so reporting cannot re-enter that handler.
  */
-function displayUncaught(runtime: Runtime, text: string): void {
-  drainOutputBuffers(runtime);
-  runtime.displayError(text, false);
+function displayUncaught(runtime: Runtime, text: string): ReportOutcome | undefined {
+  try {
+    runtime.displayError(text);
+    return undefined;
+  } catch (error) {
+    restoreStack(runtime);
+    if (error instanceof UnsupportedFeatureError) {
+      rejectedRuns.add(runtime);
+      return { kind: 'failure', failure: error.message };
+    }
+    if (error instanceof PhpThrow || error instanceof ExitSignal) return undefined;
+    if (error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error)) {
+      const hadText = runtime.outputBuffers.some((buffer) => buffer.data.endsWith(text));
+      drainOutputBuffers(runtime);
+      if (!hadText) runtime.displayError(text, false);
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 function invokeExceptionHandler(runtime: Runtime, object: PhpObject, inShutdown: boolean): ReportOutcome {
@@ -185,7 +203,10 @@ function printUncaught(runtime: Runtime, object: PhpObject): ReportOutcome {
       const text = throwableText(object);
       const message = `Fatal error: Uncaught ${text}\n  thrown in ${throwableLocation(object)}`;
       recordFatalError(`Uncaught ${text}\n  thrown`, Number(readThrowableSlot(object, 'line') ?? 1n) - 1);
-      if ((runtime.errorReporting & E_ERROR) !== 0n) displayUncaught(runtime, `\n${message}\n`);
+      if ((runtime.errorReporting & E_ERROR) !== 0n) {
+        const rejected = displayUncaught(runtime, `\n${message}\n`);
+        if (rejected) return rejected;
+      }
       return { kind: 'failure', failure: dec(message) };
     } catch (error) {
       if (!(error instanceof PhpThrow)) return report(runtime, error);
@@ -197,23 +218,22 @@ function printUncaught(runtime: Runtime, object: PhpObject): ReportOutcome {
 
 /**
  * Ends the run as PHP's request shutdown does: shutdown functions, destructors, then closing the output buffers. A
- * rejection of an unsupported feature or stack/memory exhaustion ends the run without running further learner
- * callbacks, draining any buffered output raw.
+ * rejection of an unsupported feature ends the run without running further learner callbacks, draining any buffered
+ * output raw.
  */
 function shutDownRequest(runtime: Runtime): string | undefined {
-  const shutdownFailure = rejectedRuns.has(runtime) || runtime.exhausted ? undefined : callShutdownFunctions(runtime);
-  if (rejectedRuns.has(runtime) || runtime.exhausted) {
+  const shutdownFailure = rejectedRuns.has(runtime) ? undefined : callShutdownFunctions(runtime);
+  if (rejectedRuns.has(runtime)) {
     drainOutputBuffers(runtime);
     return shutdownFailure;
   }
   const failure = shutdown(runtime) ?? shutdownFailure;
-  let handlerException: PhpThrow | undefined;
   try {
-    handlerException = endAllBuffers(runtime);
+    const handlerException = endAllBuffers(runtime);
+    return failure ?? (handlerException && dec(`Uncaught ${throwableText(handlerException.object)}`));
   } catch (error) {
     return failure ?? report(runtime, error, true).failure;
   }
-  return failure ?? (handlerException && dec(`Uncaught ${throwableText(handlerException.object)}`));
 }
 
 function drainOutputBuffers(runtime: Runtime): void {
