@@ -1,15 +1,22 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
-import { commentTokens, findSyntaxErrors, loadParser, parseSource } from '../interpreter/treeSitter';
+import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { STARRED_TARGET_ERROR, unparenthesizedAssignmentError } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
+import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
 import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError, isHostStackOverflow } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
+import { lambdaOperandError } from './lambdaPositions';
+import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
+import { numberSyntaxError } from './numberLiterals';
+import { parameterSyntaxError } from './parameterSyntax';
 import { ProgramConverter } from './programConverter';
 import { currentRuntime, runningProgram } from './runtimeContext';
+import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
@@ -66,17 +73,14 @@ function parseModule(
   }
 ): Module {
   const source = library ? original : normalizeIdentifiers(original);
-  const { lines, limitError } = library ? { lines: [], limitError: undefined } : logicalLines(source);
-  const indentationError = library ? undefined : findIndentationError(source, lines, limitError);
-  if (indentationError) {
-    const first = findFirstSyntaxError(source, lines, syntaxErrorsOf, indentationError);
-    throw new CompileError(first ?? [indentationError.diagnostic]);
-  }
+  const scanned = library ? { lines: [] } : logicalLines(source);
+  if (!library) checkPythonIndentation(source, futureFeatures, scanned);
+  const prefixErrors = (text: string): SourceDiagnostic[] => syntaxErrorsOf(text, futureFeatures);
   try {
     return parseSourceModule(source, trace, { library, namesInLocals, futureFeatures, allowsTopLevelAwait, optimize });
   } catch (error) {
     if (!library && error instanceof CompileError) {
-      const first = findFirstSyntaxError(source, lines, syntaxErrorsOf);
+      const first = findFirstSyntaxError(source, scanned.lines, prefixErrors);
       if (first) throw new CompileError(first);
     }
     // CPython parses up to thousands of nested levels, which converting and checking here recurse through.
@@ -84,6 +88,26 @@ function parseModule(
     const row = withPythonTree(source, (root) => deepestNode(root).row);
     throw new CompileError([{ row, message: deepNestingError().message }]);
   }
+}
+
+export class PythonIndentationError extends CompileError {}
+
+export function checkPythonIndentation(
+  source: string,
+  futureFeatures: readonly string[],
+  scanned = logicalLines(source)
+): void {
+  const indentationError = findIndentationError(source, scanned.lines, scanned.lexicalError);
+  if (!indentationError) return;
+  const first = findFirstSyntaxError(
+    source,
+    scanned.lines,
+    (text) => syntaxErrorsOf(text, futureFeatures),
+    indentationError
+  );
+  if (first) throw new CompileError(first);
+  const ErrorClass = indentationError.kind === 'IndentationError' ? PythonIndentationError : CompileError;
+  throw new ErrorClass([indentationError.diagnostic]);
 }
 
 function parseSourceModule(
@@ -122,7 +146,12 @@ function parseSourceModule(
     },
     // Past the deepest nesting CPython's parser and compiler accept, which a long chain such as `a.b.c...` reaches,
     // converting would only take long before the host's stack ran out.
-    { maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000, tooDeepMessage: deepNestingError().message }
+    {
+      locateErrors: (root, errors) =>
+        errors.length === 0 ? errors : earlierGrammarError(root, locateStarredTargetError(root, errors)),
+      maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
+      tooDeepMessage: deepNestingError().message,
+    }
   );
 }
 
@@ -212,8 +241,91 @@ function normalizeIdentifiers(source: string): string {
   }
 }
 
-function syntaxErrorsOf(text: string): SourceDiagnostic[] {
-  return findSyntaxErrors(parser, text, MISSING_TOKEN_NAMES);
+function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
+  return withPythonTree(text, (root) => {
+    const errors = locateStarredTargetError(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
+    const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
+    if (converted) return converted;
+    return earlierGrammarError(root, errors);
+  });
+}
+
+function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const first = firstGrammarSyntaxError(root);
+  if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
+    return [{ row: first.node.startPosition.row, message: first.message }];
+  return errors;
+}
+
+function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  const index = diagnosticIndex(errors[0]);
+  for (const node of root.descendantsOfType('pattern_list')) {
+    const comma = node.lastChild;
+    if (node.startIndex !== index && comma?.startIndex !== index) continue;
+    if (node.firstNamedChild?.type === 'list_splat_pattern' && comma?.isMissing && comma.type === ',')
+      return [sourceDiagnostic(node.startPosition.row, node.startIndex, STARRED_TARGET_ERROR)];
+  }
+  return errors;
+}
+
+function firstGrammarSyntaxError(root: Node): { node: Node; message: string } | undefined {
+  let first: { node: Node; message: string } | undefined;
+  for (const node of root.descendantsOfType([
+    ...Object.keys(expressionSyntaxChecks),
+    'argument_list',
+    'generator_expression',
+    'parameters',
+    'lambda_parameters',
+  ])) {
+    const problem = grammarSyntaxError(node);
+    if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
+  }
+  return first;
+}
+
+function convertedGrammarError(
+  root: Node,
+  text: string,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  try {
+    new ProgramConverter(text, undefined, false, false, futureFeatures).convert(root);
+  } catch (error) {
+    if (error instanceof GrammarError) return error.diagnostics;
+    if (!(error instanceof CompileError) && !isHostStackOverflow(error)) throw error;
+  }
+  return undefined;
+}
+
+const expressionSyntaxChecks: Record<string, ((node: Node) => string | undefined) | undefined> = {
+  integer: (node) => numberSyntaxError(node.text),
+  float: (node) => numberSyntaxError(node.text),
+  lambda: lambdaOperandError,
+  dictionary: dictionarySyntaxError,
+  named_expression: unparenthesizedAssignmentError,
+  string: (node) => stringPrefixError(stringPrefix(node)),
+};
+
+function grammarSyntaxError(node: Node): { node: Node; message: string } | undefined {
+  const check = expressionSyntaxChecks[node.type];
+  if (check) {
+    const message = check(node);
+    return message ? { node, message } : undefined;
+  }
+  if (node.type.endsWith('parameters')) return parameterSyntaxError(node);
+  if (node.type === 'generator_expression' && node.parent?.childForFieldName('arguments')?.id !== node.id)
+    return undefined;
+  const message = argumentContainerError(node);
+  if (message) return { node, message };
+  if (node.type !== 'argument_list') return undefined;
+  const nodes = namedChildren(node);
+  const order = new ArgumentOrder();
+  for (const argument of nodes) {
+    const problem = order.accept(argument, nodes.length);
+    if (problem) return { node: argument, message: problem };
+  }
+  return undefined;
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

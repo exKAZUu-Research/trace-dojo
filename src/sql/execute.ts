@@ -1,7 +1,7 @@
-import type { Parser } from '@willbooster/web-tree-sitter';
 import seedrandom from 'seedrandom';
 
 import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import type { LanguageParser } from '../interpreter/treeSitter';
 import type { Statement } from './ast';
 import type { ClauseTable, SqlClause } from './compile/clauseTrace';
 import type { RunContext } from './compile/scope';
@@ -126,7 +126,7 @@ export async function createSqlInterpreter(dialect: SqlDialect): Promise<SqlInte
 
 type ParsedPart = { statements: Statement[] } | { error: SqlError };
 
-function parsePart(parser: Parser, dialect: SqlDialect, source: string, part: SqlPart): ParsedPart {
+function parsePart(parser: LanguageParser, dialect: SqlDialect, source: string, part: SqlPart): ParsedPart {
   try {
     return { statements: parseSql(parser, dialect, source) };
   } catch (error) {
@@ -140,7 +140,7 @@ function parsePart(parser: Parser, dialect: SqlDialect, source: string, part: Sq
 // code-gauge-allow functionCognitiveComplexity -- The setup and the query share the handling of each result kind and the error reporting.
 // code-gauge-allow functionNcss -- The setup and the query share the handling of each result kind and the error reporting.
 function run(
-  parser: Parser,
+  parser: LanguageParser,
   dialect: SqlDialect,
   setup: string,
   query: string,

@@ -5,7 +5,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { byteArray } from './bytes';
 import { type CompiledProgram, type CompileOptions, Compiler } from './compiler';
-import { type CppException, CppRuntimeError, ProgramAbort, ProgramExit } from './errors';
+import { type CppException, CppRuntimeError, isHostStackOverflow, ProgramAbort, ProgramExit } from './errors';
 import { Library } from './library/registry';
 import { cStringStore, readCString } from './library/support';
 import { invoke } from './objectCompiler';
@@ -66,7 +66,7 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   } catch (error) {
     uncaughtException = describeFailure(error);
     // std::exit destroys the objects with static storage duration too.
-    if (error instanceof ProgramExit) uncaughtException = exitWithStatics(runtime);
+    if (error instanceof ProgramExit && !error.skipsStatics) uncaughtException = exitWithStatics(runtime);
   }
   runtime.flushOutput();
   return programRunOf(
@@ -76,7 +76,6 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   );
 }
 
-/** Initializes the globals and runs main in the startup frame. */
 function runStartup(runtime: Runtime, program: CompiledProgram): void {
   runtime.globals = program.createGlobals(runtime);
   const startup = runtime.pushFrame(undefined, undefined, undefined, undefined);
@@ -119,8 +118,7 @@ function describeFailure(error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
   if (error instanceof ProgramAbort || error instanceof CppRuntimeError || error instanceof CRuntimeError)
     return error.message;
-  if (error instanceof RangeError && /call stack/i.test(error.message))
-    return new CppRuntimeError('stackOverflow').message;
+  if (isHostStackOverflow(error)) return new CppRuntimeError('stackOverflow').message;
   throw error;
 }
 
