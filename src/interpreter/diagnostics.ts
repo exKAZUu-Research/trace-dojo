@@ -16,9 +16,6 @@ export function diagnosticIndex(diagnostic: SourceDiagnostic): number | undefine
   return sourceIndices.get(diagnostic);
 }
 
-/** Diagnostic reported when source nesting exceeds what the parser or compiler can handle on the host stack. */
-export const NESTING_TOO_DEEP = '括弧やブロックなどの入れ子が深すぎます。';
-
 /** Rejects a program before it runs. */
 export class CompileError extends Error {
   constructor(readonly diagnostics: SourceDiagnostic[]) {

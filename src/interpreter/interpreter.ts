@@ -1,5 +1,5 @@
 import type { TraceItem, TraceItemVariable, TurtleTrace } from '../problems/trace';
-import { CompileError, NESTING_TOO_DEEP, type SourceDiagnostic } from './diagnostics';
+import { CompileError, type SourceDiagnostic } from './diagnostics';
 import { ExecutionLimitError, isHostStackOverflow } from './limits';
 import type { ProgramInput, ProgramIO, ProgramOutput } from './programIo';
 import { atomicAnnotationsOf, removeAnnotations, type TraceAnnotation, type TraceOptions } from './traceAnnotations';
@@ -18,6 +18,8 @@ export type ProgramExecution =
   | { kind: 'limitExceeded'; limit: ExecutionLimitError['limit'] }
   | ({ kind: 'executed' } & ProgramRun);
 
+const COMPILE_STACK_OVERFLOW = '入れ子や再帰が深すぎて、コンパイルできません。';
+
 /**
  * Compiles a learner's program and runs it, reporting a compile error or an exceeded limit from either phase as how
  * the program ended.
@@ -32,7 +34,7 @@ export function executeCompiled<Compiled>(
       compiled = compile();
     } catch (error) {
       if (isHostStackOverflow(error)) {
-        return { kind: 'compileError', diagnostics: [{ row: 0, message: NESTING_TOO_DEEP }] };
+        return { kind: 'compileError', diagnostics: [{ row: 0, message: COMPILE_STACK_OVERFLOW }] };
       }
       throw error;
     }

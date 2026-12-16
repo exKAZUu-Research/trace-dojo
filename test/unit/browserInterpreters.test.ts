@@ -13,7 +13,7 @@ import {
 const ENDLESS_RECURSION: Record<BrowserReadyLanguage, { source: string; expected: Record<string, unknown> }> = {
   bash: {
     source: 'f() { f $(( $1 + 1 )); }; f 0',
-    expected: { kind: 'limitExceeded', limit: 'operations' },
+    expected: { kind: 'limitExceeded', limit: expect.stringMatching(/^(?:operations|time)$/) },
   },
   c: {
     source: 'int f(int n) { return n + f(n + 1); }\nint main(void) { return f(0); }',

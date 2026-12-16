@@ -127,22 +127,12 @@ function report(runtime: Runtime, error: unknown, inShutdown = false): ReportOut
 }
 
 /**
- * Prints the message of an error that ends the program. When the output buffers cannot take it, as when a full buffer
- * exhausted the memory limit, it goes past them, since the run is already ending with this error.
+ * Prints the message of an error that ends the program, draining open output buffers raw first so fatal reporting
+ * never re-enters learner output handlers.
  */
 function displayUncaught(runtime: Runtime, text: string): void {
-  try {
-    runtime.displayError(text);
-  } catch (error) {
-    // `outputControl` already disabled the interrupted handler and passed `text` downstream before rethrowing.
-    if (error instanceof PhpThrow || error instanceof ExitSignal) return;
-    if (!(error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error))) {
-      throw error;
-    }
-    if (isHostStackOverflow(error)) runtime.exhausted = true;
-    restoreStack(runtime);
-    runtime.echo(text, false);
-  }
+  drainOutputBuffers(runtime);
+  runtime.displayError(text, false);
 }
 
 function invokeExceptionHandler(runtime: Runtime, object: PhpObject, inShutdown: boolean): ReportOutcome {
@@ -207,12 +197,13 @@ function printUncaught(runtime: Runtime, object: PhpObject): ReportOutcome {
 
 /**
  * Ends the run as PHP's request shutdown does: shutdown functions, destructors, then closing the output buffers. A
- * rejection of an unsupported feature ends the run outside PHP, so PHP's shutdown does not run after it.
+ * rejection of an unsupported feature or stack/memory exhaustion ends the run without running further learner
+ * callbacks, draining any buffered output raw.
  */
 function shutDownRequest(runtime: Runtime): string | undefined {
-  const shutdownFailure = rejectedRuns.has(runtime) ? undefined : callShutdownFunctions(runtime);
-  if (rejectedRuns.has(runtime)) {
-    for (const buffer of runtime.outputBuffers.splice(0)) runtime.echo(buffer.data);
+  const shutdownFailure = rejectedRuns.has(runtime) || runtime.exhausted ? undefined : callShutdownFunctions(runtime);
+  if (rejectedRuns.has(runtime) || runtime.exhausted) {
+    drainOutputBuffers(runtime);
     return shutdownFailure;
   }
   const failure = shutdown(runtime) ?? shutdownFailure;
@@ -223,6 +214,10 @@ function shutDownRequest(runtime: Runtime): string | undefined {
     return failure ?? report(runtime, error, true).failure;
   }
   return failure ?? (handlerException && dec(`Uncaught ${throwableText(handlerException.object)}`));
+}
+
+function drainOutputBuffers(runtime: Runtime): void {
+  for (const buffer of runtime.outputBuffers.splice(0)) runtime.echo(buffer.data, false);
 }
 
 /**

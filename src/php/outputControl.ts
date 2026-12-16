@@ -1,7 +1,6 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
-import { isHostStackOverflow } from '../interpreter/limits';
 import { callValue, consumeInvokedResult } from './callables';
-import { activeFunctionName, HostStackExhaustion } from './calls';
+import { activeFunctionName } from './calls';
 import { deprecated, notice } from './errors';
 import { toStr } from './operators';
 import { ExitSignal, FatalError, PhpThrow, type Runtime, setOutputBuffering } from './runtime';
@@ -161,17 +160,16 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
   try {
     result = runHandler(runtime, buffer, context.op);
     if (result.stillOpen) buffer.flags |= HANDLER_STARTED;
-  } catch (error) {
-    disableBuffer(buffer, error);
-    throw error;
   } finally {
     runtime.runningOutputBuffer = undefined;
   }
   context.output = result.output;
   if (!result.stillOpen) return result.status;
   if (result.status === 'failure') {
+    buffer.flags |= HANDLER_DISABLED;
     context.output = buffer.data;
-    disableBuffer(buffer);
+    buffer.data = '';
+    buffer.allocated = 0;
   } else {
     if (result.status === 'no-data') context.input = '';
     buffer.data = '';
@@ -179,14 +177,6 @@ function handlerOp(runtime: Runtime, buffer: OutputBuffer, context: Context): St
   }
   context.op = originalOp;
   return result.status;
-}
-
-function disableBuffer(buffer: OutputBuffer, error?: unknown): void {
-  const fatal = error instanceof FatalError || error instanceof HostStackExhaustion || isHostStackOverflow(error);
-  if (error !== undefined && !fatal) return;
-  buffer.flags |= HANDLER_DISABLED;
-  buffer.data = '';
-  buffer.allocated = 0;
 }
 
 /** Runs a buffer's handler on its contents; `stillOpen` is false when the handler closed its own buffer. */

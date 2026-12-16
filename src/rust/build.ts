@@ -1,5 +1,6 @@
-import { CompileError, NESTING_TOO_DEEP } from '../interpreter/diagnostics';
+import { CompileError } from '../interpreter/diagnostics';
 import { ExecutionBudget, ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
+import { NESTING_TOO_DEEP } from '../interpreter/treeSitter';
 import { boundAssocType } from './assocTypes';
 import type { Item } from './ast';
 import { Checker } from './checker';

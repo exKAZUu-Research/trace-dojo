@@ -1,11 +1,11 @@
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
-import { ExecutionBudget, isHostStackOverflow } from '../interpreter/limits';
+import { ExecutionBudget } from '../interpreter/limits';
 import { misplacedAtomicMessage } from '../interpreter/traceAnnotations';
 import { panic } from './arith';
 import type { FunctionDeclaration, SourceFile, Span } from './ast';
 import { checkSource } from './astCheck';
 import { BufferMemorySpace } from './bufferMemory';
-import { duringComptime, isInComptime } from './comptimeMemory';
+import { duringComptime } from './comptimeMemory';
 import { FunctionInstance } from './functions';
 import { withMemoryAccounting } from './memoryAccounting';
 import { MemoryFault } from './memoryFault';
@@ -225,23 +225,17 @@ class Compiler extends StatementCompiler {
     try {
       return duringComptime(run);
     } catch (error) {
-      return this.reportComptimeError(span, error);
+      if (error instanceof MemoryFault) return this.error(span, 'undefined のポインタは参照できません。');
+      if (error instanceof UnavailableOperation) return this.error(span, error.message);
+      if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded)
+        return this.error({ ...span, row: error.row ?? span.row }, error.message);
+      if (error instanceof ZigPanic) {
+        if (error.text === 'unable to resolve comptime value')
+          return this.error(span, 'コンパイルのときに値が決まりません（実行時に決まる値を使っています）。');
+        return this.error(span, `コンパイルのときの計算が失敗しました: ${error.text}`);
+      }
+      throw error;
     }
-  }
-
-  private reportComptimeError(span: Span, error: unknown): never {
-    if (error instanceof MemoryFault) return this.error(span, 'undefined のポインタは参照できません。');
-    if (error instanceof UnavailableOperation) return this.error(span, error.message);
-    if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded)
-      return this.error({ ...span, row: error.row ?? span.row }, error.message);
-    if (isHostStackOverflow(error) && !isInComptime())
-      return this.error(span, new CompileTimeCallDepthExceeded(span.row).message);
-    if (error instanceof ZigPanic) {
-      if (error.text === 'unable to resolve comptime value')
-        return this.error(span, 'コンパイルのときに値が決まりません（実行時に決まる値を使っています）。');
-      return this.error(span, `コンパイルのときの計算が失敗しました: ${error.text}`);
-    }
-    throw error;
   }
 
   protected declVisited(decl: Decl): void {

@@ -9,7 +9,7 @@ import {
 
 import { readWasm } from '#interpreterWasm';
 
-import { CompileError, NESTING_TOO_DEEP, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
 
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
@@ -161,6 +161,8 @@ export function commentTokens(parser: LanguageParser, source: string): { index: 
 
 /** Converting, compiling, and running recurse into nested constructs, so deeper nesting would exhaust the stack. */
 export const MAX_NESTING_DEPTH = 300;
+
+export const NESTING_TOO_DEEP = '括弧やブロックなどの入れ子が深すぎます。';
 
 export function assertNestingDepth(
   root: Node,
