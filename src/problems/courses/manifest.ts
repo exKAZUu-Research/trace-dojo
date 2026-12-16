@@ -1,5 +1,6 @@
 import type { ChallengeFormat, GenerationRules } from '../generation/types';
 
+export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
 export type ExerciseMode = 'practice' | 'challenge';
 export type ConfiguredLectureIds = Record<string, readonly (string | undefined)[]>;
@@ -27,7 +28,7 @@ export interface LectureManifest<Key extends string = string> {
   title?: string;
   problems: Record<Key, Problem>;
   main: readonly MainItem<NoInfer<Key>>[];
-  practice?: readonly NoInfer<Key>[];
+  practice?: Selection<NoInfer<Key>>;
   challenge?: Selection<NoInfer<Key>>;
 }
 

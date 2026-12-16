@@ -28,7 +28,7 @@ export interface ResolvedLecture {
   id?: string;
   title: string;
   main: string[];
-  practice: string[];
+  practice: Candidates;
   challenge: Candidates;
 }
 
@@ -62,8 +62,21 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
       if (practiceIds.has(source.sourceId)) throw new Error(`Reserved practice source: ${source.sourceId}`);
       return source;
     };
-    const practice = (lecture.practice ?? []).map((key) => lookup(key).sourceId);
-    for (const id of practice) practiceIds.add(id);
+    const select = (selection: Partial<Record<ExerciseFormat, readonly string[]>> | undefined): Candidates => {
+      const candidates = (format: ExerciseFormat): string[] =>
+        (selection?.[format] ?? []).map((key) => {
+          const source = lookup(key);
+          if (format !== 'regular') generationRulesFor(source, format, lecture.id);
+          return source.sourceId;
+        });
+      return {
+        regular: candidates('regular'),
+        fillInBlank: candidates('fillInBlank'),
+        bugFix: candidates('bugFix'),
+      };
+    };
+    const practice = select(lecture.practice);
+    for (const id of Object.values(practice).flat()) practiceIds.add(id);
     const main = lecture.main.map((item) => {
       const source = lookup(item.key);
       const entry = resolveMain(course, lecture, source, item);
@@ -76,12 +89,6 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
 
       return entry.id;
     });
-    const candidates = (format: ExerciseFormat): string[] =>
-      (lecture.challenge?.[format] ?? []).map((key) => {
-        const source = lookup(key);
-        if (format !== 'regular') generationRulesFor(source, format, lecture.id);
-        return source.sourceId;
-      });
     const ordinal = `第${index + 1}回`;
     return {
       index,
@@ -89,11 +96,7 @@ export function resolveCourses(courses: readonly CourseManifest[]): Catalog {
       title: lecture.title ? `${ordinal} ${lecture.title}` : ordinal,
       main,
       practice,
-      challenge: {
-        regular: candidates('regular'),
-        fillInBlank: candidates('fillInBlank'),
-        bugFix: candidates('bugFix'),
-      },
+      challenge: select(lecture.challenge),
     };
   }
 }

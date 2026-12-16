@@ -7,7 +7,5 @@ export function getExerciseCandidates(
   mode: ExerciseMode,
   format: ExerciseFormat
 ): string[] {
-  const lecture = getLecture(courseId, lectureId);
-  if (!lecture) return [];
-  return mode === 'practice' ? lecture.practice : lecture.challenge[format];
+  return getLecture(courseId, lectureId)?.[mode][format] ?? [];
 }
