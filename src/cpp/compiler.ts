@@ -1,6 +1,6 @@
 import { CRuntimeError } from '../c/errors';
 import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import { isBaseAccessible, isMemberAccessible } from './access';
 import { byteAt } from './bytes';
@@ -16,7 +16,7 @@ import {
 import { classLocation, convertArithmetic, implicitConversion } from './conversions';
 import { CoroutineCompiler, isCoroutineCode } from './coroutineCompiler';
 import { enumeratorEntity } from './enums';
-import { CppException, CppRuntimeError, isHostStackOverflow, NarrowingConversionError } from './errors';
+import { CppException, CppRuntimeError, NarrowingConversionError } from './errors';
 import {
   constantExpr,
   type Expr,

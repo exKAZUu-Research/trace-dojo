@@ -1,11 +1,11 @@
 import { CRuntimeError } from '../c/errors';
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { ExecutionLimitError } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { byteArray } from './bytes';
 import { type CompiledProgram, type CompileOptions, Compiler } from './compiler';
-import { type CppException, CppRuntimeError, isHostStackOverflow, ProgramAbort, ProgramExit } from './errors';
+import { type CppException, CppRuntimeError, ProgramAbort, ProgramExit } from './errors';
 import { Library } from './library/registry';
 import { cStringStore, readCString } from './library/support';
 import { invoke } from './objectCompiler';
