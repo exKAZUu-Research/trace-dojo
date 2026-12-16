@@ -375,6 +375,7 @@ class FileNode {
   storedLength = 0;
   /** Lazily decoded UTF-8 text of `bytes[0..byteLength]`, cleared when bytes change. */
   cachedText: string | undefined = '';
+  dirtySpan: [number, number, number, number] | undefined;
   /** Last verified UTF-16-to-UTF-8 offset pair in `bytes`, cleared on any write outside it. */
   textCursor: { charOffset: number; byteOffset: number } | undefined;
   rejectPendingByteWrite?: () => never;
@@ -747,14 +748,9 @@ export class VirtualFileSystem {
     if (!existing && mode.create === 'never') throw new FileSystemError('ENOENT', path);
     const node = existing ?? new FileNode();
     node.rejectPendingByteWrite?.();
+    const { bytes, byteLength, storedLength, cachedText, dirtySpan, rejectInvalidUtf8 } = node;
     const saved = mode.truncate
-      ? {
-          bytes: node.bytes,
-          byteLength: node.byteLength,
-          storedLength: node.storedLength,
-          cachedText: node.cachedText,
-          rejectInvalidUtf8: node.rejectInvalidUtf8,
-        }
+      ? { bytes, byteLength, storedLength, cachedText, dirtySpan, rejectInvalidUtf8 }
       : undefined;
     parent.children.set(name, node);
     if (mode.truncate) {
@@ -765,6 +761,7 @@ export class VirtualFileSystem {
         byteLength: 0,
         storedLength: 0,
         cachedText: '',
+        dirtySpan: undefined,
         textCursor: undefined,
         rejectInvalidUtf8: undefined,
       });
@@ -826,9 +823,9 @@ export class VirtualFileSystem {
     if (text === '') return;
     if (position === node.storedLength) {
       const wellFormed = text.isWellFormed() ? text : text.toWellFormed();
-      const previousText = node.cachedText;
+      const { cachedText, dirtySpan } = node;
       this.writeBytesAt(node, node.byteLength, UTF8_ENCODER.encode(wellFormed));
-      if (previousText !== undefined) node.cachedText = `${previousText}${wellFormed}`;
+      if (cachedText !== undefined) Object.assign(node, { cachedText: `${cachedText}${wellFormed}`, dirtySpan });
       return;
     }
     if (position + text.length <= node.storedLength && this.overwriteSameWidthText(node, position, text)) return;
@@ -852,7 +849,11 @@ export class VirtualFileSystem {
     this.budget.spend(Math.ceil((startByte - base.byteOffset + encoded.length + 1) / 64));
     this.commitStoredLength(node, node.storedLength, text.length);
     node.bytes.set(encoded, startByte);
-    node.cachedText = undefined;
+    if (node.cachedText !== undefined) {
+      const span = (node.dirtySpan ??= [position, position + text.length, startByte, endByte]);
+      if (position < span[0]) [span[0], span[2]] = [position, startByte];
+      if (position + text.length > span[1]) [span[1], span[3]] = [position + text.length, endByte];
+    }
     node.textCursor = { charOffset: position, byteOffset: startByte };
     return true;
   }
@@ -873,6 +874,7 @@ export class VirtualFileSystem {
     node.byteLength = encoded.length;
     node.storedLength = wellFormed.length;
     node.cachedText = wellFormed;
+    node.dirtySpan = undefined;
     node.textCursor = undefined;
   }
 
@@ -920,7 +922,8 @@ export class VirtualFileSystem {
       node.byteLength = newLength;
       node.storedLength = nextNodeStoredLength;
       node.cachedText = decoded;
-      node.textCursor = undefined;
+      node.dirtySpan = undefined;
+      if (overwrites) node.textCursor = undefined;
     } catch (error) {
       if (overwritten) initial.set(overwritten, position);
       throw error;
@@ -943,21 +946,25 @@ export class VirtualFileSystem {
   private decodeNodeText(node: FileNode): string {
     if (node.rejectInvalidUtf8) {
       this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
-      let content: string;
       try {
-        content = STRICT_UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
+        node.cachedText = STRICT_UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
       } catch (error) {
         if (error instanceof TypeError) node.rejectInvalidUtf8();
         throw error;
       }
       this.dirtyUtf8Files.delete(node);
       node.rejectInvalidUtf8 = undefined;
-      node.cachedText = content;
-      return content;
+      return node.cachedText;
     }
     if (node.cachedText === undefined) {
       this.budget.spend(Math.ceil((node.byteLength + 1) / 64));
       node.cachedText = UTF8_DECODER.decode(node.bytes.subarray(0, node.byteLength));
+    } else if (node.dirtySpan) {
+      const [cs, ce, bs, be] = node.dirtySpan;
+      this.budget.spend(Math.ceil((be - bs + 1) / 64));
+      const patch = UTF8_DECODER.decode(node.bytes.subarray(bs, be));
+      node.cachedText = `${node.cachedText.slice(0, cs)}${patch}${node.cachedText.slice(ce)}`;
+      node.dirtySpan = undefined;
     }
     return node.cachedText;
   }
