@@ -1,4 +1,4 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import type {
   BlockDef,
   Body,
@@ -2063,8 +2063,7 @@ function* invokeUser(
  * error becomes one only after unwinding some calls, since building it needs stack.
  */
 function hostStackOverflow(error: unknown, depth: number): unknown {
-  const isOverflow =
-    error === STACK_OVERFLOW || (error instanceof RangeError && error.message.startsWith('Maximum call stack'));
+  const isOverflow = error === STACK_OVERFLOW || isHostStackOverflow(error);
   if (!isOverflow) return error;
   overflowDepth ??= depth;
   if (depth > overflowDepth - 32) return STACK_OVERFLOW;

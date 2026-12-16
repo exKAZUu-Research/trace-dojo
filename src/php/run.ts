@@ -1,10 +1,18 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { bootstrap } from './bootstrap';
 import { dec } from './bytes';
 import { callValue, consumeInvokedResult } from './callables';
-import { asInternal, type CallRecord, HostStackExhaustion, invoke, resetCallStack } from './calls';
+import {
+  asInternal,
+  type CallRecord,
+  HostStackExhaustion,
+  invoke,
+  recordHostStackExhaustion,
+  resetCallStack,
+} from './calls';
 import {
   E_DEPRECATED,
   E_ERROR,
@@ -98,10 +106,11 @@ function report(runtime: Runtime, error: unknown, inShutdown = false): ReportOut
     restoreStack(runtime);
     return invokeExceptionHandler(runtime, error.object, inShutdown);
   }
-  if (error instanceof HostStackExhaustion) {
-    const trace = traceText(error.record ? [error.record] : []);
+  if (error instanceof HostStackExhaustion || isHostStackOverflow(error)) {
+    const exhaustion = error instanceof HostStackExhaustion ? error : recordHostStackExhaustion(runtime);
+    const trace = traceText(exhaustion.record ? [exhaustion.record] : []);
     restoreStack(runtime);
-    const message = `Fatal error: ${error.message} in ${SCRIPT_PATH} on line ${(error.row ?? 0) + 1}\nStack trace:\n${trace}`;
+    const message = `Fatal error: ${exhaustion.message} in ${SCRIPT_PATH} on line ${(exhaustion.row ?? 0) + 1}\nStack trace:\n${trace}`;
     displayUncaught(runtime, `\n${message}\n`);
     return { kind: 'failure', failure: dec(message) };
   }

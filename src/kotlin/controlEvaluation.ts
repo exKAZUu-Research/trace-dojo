@@ -1,3 +1,4 @@
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { Eval } from './compilerBase';
 import { type Frame, KotlinThrow, ProgramExit, ReturnSignal, UNASSIGNED } from './runtime';
 import { type KObject, UNIT, type Value } from './values';
@@ -57,7 +58,7 @@ function evaluateTryBody(frame: Frame, body: Eval, catches: CatchClause[]): Valu
 /** The exception a `catch` sees: a Kotlin exception, or the host's stack overflow as `StackOverflowError`. */
 function throwableOf(frame: Frame, error: unknown): KObject | undefined {
   if (error instanceof KotlinThrow) return error.value;
-  if (error instanceof RangeError && /call stack/i.test(error.message)) {
+  if (isHostStackOverflow(error)) {
     return frame.runtime.exceptions.create(frame, 'java.lang.StackOverflowError', undefined);
   }
   return undefined;

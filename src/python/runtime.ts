@@ -765,10 +765,10 @@ class ProgramCodeInDisplayError extends Error {}
  * can hold).
  */
 export function hostRefusal(error: unknown, deepNesting = false): PyError | UnsupportedFeatureError | undefined {
-  if (!(error instanceof RangeError)) return undefined;
   if (isHostStackOverflow(error)) {
     return deepNesting ? deepNestingError() : pyError('RecursionError', 'maximum recursion depth exceeded');
   }
+  if (!(error instanceof RangeError)) return undefined;
   return withoutCharge(() => pyError('MemoryError'));
 }
 
