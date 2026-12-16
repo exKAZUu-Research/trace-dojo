@@ -1,8 +1,6 @@
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
-import { challengeBases } from '../../src/problems/catalog/java/definitions';
+import { mainEntriesById, sourcesById } from '../../src/problems/courses/mainEntries';
 import { type InstantiatedProblem, instantiateTemplate } from '../../src/problems/instantiateTemplate';
-import { practiceIdToDefinition } from '../../src/problems/practice/definitions';
-import { getProblemProgram } from '../../src/problems/problemData';
 import type { ProblemRunner } from '../../src/problems/problemRunner';
 
 /** Runs programs in this process as the interpreter worker runs them in a browser. */
@@ -20,10 +18,7 @@ export async function instantiateProblem(problemId: string, variableSeed: string
 }
 
 export function getProgramTemplate(problemId: string): string {
-  const template =
-    getProblemProgram(problemId) ??
-    (Object.hasOwn(practiceIdToDefinition, problemId) ? practiceIdToDefinition[problemId].program : undefined) ??
-    challengeBases.find(({ id }) => id === problemId)?.java;
+  const template = mainEntriesById.get(problemId)?.program ?? sourcesById.get(problemId)?.program;
   if (!template) throw new Error(`Unknown problem: ${problemId}`);
   return template;
 }

@@ -17,15 +17,26 @@ import {
 const infrastructure = vi.hoisted(() => ({
   isAdmin: false,
   userId: 'user-1',
+  courseId: 'test',
+  lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
+  admit: vi.fn(),
+  problemId: 'test3',
   save: vi.fn(),
   start: vi.fn(),
 }));
+vi.mock('../../../src/problems/courses/registeredCourses', async (original) => {
+  const { manifestSessionCourse } = await import('../../helpers/manifestSessionCourse');
+  const { bindCourses } = await original<typeof Registry>();
+  return {
+    bindCourses: (config: Parameters<typeof bindCourses>[0]) => [...bindCourses(config), manifestSessionCourse],
+  };
+});
 vi.mock('next/navigation', () => ({
   notFound: vi.fn(),
   useParams: () => ({
-    courseId: 'test',
-    lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
-    problemId: 'test3',
+    courseId: infrastructure.courseId,
+    lectureId: infrastructure.lectureId,
+    problemId: infrastructure.problemId,
   }),
   useRouter: () => ({ push: vi.fn() }),
 }));
@@ -43,14 +54,33 @@ vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
     submitRegularExercise: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     switchRegularExerciseToStep: { useMutation: () => ({ mutateAsync: vi.fn() }) },
     countIncorrectSubmissions: { useQuery: () => ({ refetch: vi.fn() }) },
+    admitGeneratedProblem: { useMutation: () => ({ mutateAsync: infrastructure.admit }) },
     createProblemSubmission: { useMutation: () => ({ mutateAsync: vi.fn() }) },
-    updateProblemSession: { useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn() }) },
+    createFillInBlankSubmission: {
+      useMutation: ({ onError }: { onError: (error: unknown) => void }) => ({
+        mutateAsync: async (input: unknown) => {
+          try {
+            return await infrastructure.save(input);
+          } catch (error) {
+            onError(error);
+            throw error;
+          }
+        },
+      }),
+    },
+    updateProblemSession: {
+      useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn().mockResolvedValue({ elapsedMilliseconds: 10 }) }),
+    },
   },
 }));
 vi.mock('../../../src/problems/browserProblemRunner', async () => {
   const { nodeRunner } = await import('../../helpers/nodeProblems');
   return { getBrowserProblemRunner: () => nodeRunner };
 });
+vi.mock(import('../../../src/problems/generation/generateInBrowser'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  generateMainInBrowser: vi.fn(),
+}));
 vi.mock(import('../../../src/problems/fillInBlank/grade'), async (importOriginal) => {
   const original = await importOriginal();
   return { ...original, gradeFillInBlankCode: vi.fn(original.gradeFillInBlankCode) };
@@ -58,12 +88,13 @@ vi.mock(import('../../../src/problems/fillInBlank/grade'), async (importOriginal
 
 import { ChallengePageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/pageOnClient';
 import { ProblemPageOnClient } from '../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/pageOnClient';
-import { challengeBases } from '../../../src/problems/catalog/java/definitions';
-import { selectorsFor } from '../../../src/problems/courses/generationPolicies';
+import type * as Registry from '../../../src/problems/courses/registeredCourses';
 import { gradeFillInBlankCode } from '../../../src/problems/fillInBlank/grade';
-import { generateJavaExercise } from '../../../src/problems/generation/languages/java/generate';
-import { getProblemProgram } from '../../../src/problems/problemData';
+import { generateMainInBrowser } from '../../../src/problems/generation/generateInBrowser';
+import { instantiateGeneratedChallenge, instantiateMainExercise } from '../../../src/problems/generation/instantiate';
+import { getMainEntry } from '../../../src/problems/problemData';
 import { instantiateProblem } from '../../helpers/blankProblem';
+import { manifestSessionCourse } from '../../helpers/manifestSessionCourse';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
 const grade = vi.mocked(gradeFillInBlankCode);
@@ -71,7 +102,10 @@ const grade = vi.mocked(gradeFillInBlankCode);
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  infrastructure.courseId = 'test';
+  infrastructure.lectureId = '8d692b48-8c19-4679-8d8f-3f27a051d44d';
   infrastructure.isAdmin = false;
+  infrastructure.problemId = 'test3';
   infrastructure.userId = 'user-1';
   grade.mockReset();
   infrastructure.save.mockReset();
@@ -107,12 +141,13 @@ const renderOrdinaryPage = async (problemType: 'executionResult' | 'step'): Prom
         initialProblemSession={
           {
             id: 10,
+            problemId: 'test3',
             problemType,
             problemVariablesSeed: 'normal-component',
             traceItemIndex: problemType === 'step' ? 1 : 0,
           } as never
         }
-        programTemplate={getProblemProgram('test3')!}
+        mainEntry={getMainEntry('test', infrastructure.lectureId, 'test3')!}
         userId="user-1"
       />
     </ChakraProvider>
@@ -120,6 +155,144 @@ const renderOrdinaryPage = async (problemType: 'executionResult' | 'step'): Prom
   await waitForProblemPreparation();
   return rendered;
 };
+
+test('an unadmitted Java exercise reopens with its session seed after the authored seed changes', async () => {
+  infrastructure.courseId = manifestSessionCourse.id;
+  infrastructure.lectureId = 'movement';
+  infrastructure.problemId = 'drawingFixture-corner-fillInBlank';
+  const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, infrastructure.problemId)!;
+  const seed = 'opened-before-authoring-change';
+  const input = {
+    kind: 'main' as const,
+    language: entry.language,
+    programTemplate: entry.program,
+    seed,
+    selectors: entry.selectors,
+    format: 'fillInBlank' as const,
+  };
+  const original = instantiateMainExercise(input)!;
+  const laterSeed = Array.from({ length: 32 }, (_, i) => String(i)).find(
+    (seed) => instantiateMainExercise({ ...input, seed })?.displayProgram !== original.displayProgram
+  );
+  expect(laterSeed).toBeDefined();
+  vi.mocked(generateMainInBrowser)
+    .mockRejectedValueOnce(new Error('Worker unavailable'))
+    .mockImplementation((request) => Promise.resolve(instantiateMainExercise(request)));
+  infrastructure.admit.mockImplementation(({ snapshot }) => Promise.resolve(snapshot));
+  const session = {
+    id: 51,
+    problemId: entry.id,
+    problemType: 'fillInBlank',
+    problemVariablesSeed: seed,
+  } as never;
+  const open = (authoredSeed: string): ReturnType<typeof render> =>
+    render(
+      <ChakraProvider>
+        <ProblemPageOnClient
+          initialProblemSession={session}
+          mainEntry={{ ...entry, seed: authoredSeed }}
+          userId="user-1"
+        />
+      </ChakraProvider>
+    );
+  const first = open(seed);
+  await screen.findByRole('button', { name: 'ページを再読み込み' });
+  first.unmount();
+  open(laterSeed!);
+  const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
+  expectJavaSource(editor, original.displayProgram);
+});
+
+const incorrectRepair = 'class Main { public static void main(String[] args) {} }';
+
+test('a resumed repair restores submitted code and grades against the admitted target', async () => {
+  vi.mocked(generateMainInBrowser).mockClear();
+  const { entry } = renderRepair(incorrectRepair);
+  const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
+  expectJavaSource(editor, incorrectRepair);
+  await replaceJavaSource(editor, entry.program.trim());
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(infrastructure.save).toHaveBeenCalledWith(
+    expect.objectContaining({ sessionId: 52, problemId: entry.id, problemFormat: 'bugFix', isCorrect: true })
+  );
+  expect(generateMainInBrowser).not.toHaveBeenCalled();
+});
+
+test('a repair completed in another tab prompts a reload', async () => {
+  renderRepair(incorrectRepair);
+  await screen.findByRole('textbox', { name: 'Javaコード' });
+  infrastructure.save.mockRejectedValueOnce({ data: { code: 'CONFLICT' } });
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('button', { name: 'ページを再読み込み' })).toBeVisible();
+});
+
+test('a submitted repair does not mask a newer submission from another device', async () => {
+  const { view } = renderRepair();
+  await replaceJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), incorrectRepair);
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+  view.unmount();
+  const newer = incorrectRepair + ' // revised';
+  renderRepair(newer);
+  expectJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), newer);
+});
+
+test('reset after an incorrect repair survives reopening the session with the submitted code', async () => {
+  const user = userEvent.setup();
+  const { view } = renderRepair();
+  const editor = await screen.findByRole('textbox', { name: 'Javaコード' });
+  const starter = readRenderedJavaSource(editor);
+  await replaceJavaSource(editor, incorrectRepair);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+  expect(infrastructure.save).toHaveBeenCalledWith(
+    expect.objectContaining({ code: incorrectRepair, isCorrect: false })
+  );
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', { name: 'リセット' }));
+  await user.click(await screen.findByRole('button', { name: 'リセットする' }));
+  await waitFor(() => expectJavaSource(editor, starter));
+  view.unmount();
+  renderRepair(incorrectRepair);
+  expectJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), starter);
+});
+
+function renderRepair(lastSubmittedCode?: string): {
+  view: ReturnType<typeof render>;
+  entry: NonNullable<ReturnType<typeof getMainEntry>>;
+} {
+  infrastructure.courseId = manifestSessionCourse.id;
+  infrastructure.lectureId = 'movement';
+  infrastructure.problemId = 'drawingFixture-corner-bugFix';
+  const entry = getMainEntry(infrastructure.courseId, infrastructure.lectureId, infrastructure.problemId)!;
+  const snapshot = instantiateMainExercise({
+    kind: 'main',
+    language: entry.language,
+    programTemplate: entry.program,
+    seed: entry.seed!,
+    selectors: entry.selectors,
+    format: 'bugFix',
+  })!;
+  const session = {
+    id: 52,
+    problemId: entry.id,
+    problemType: entry.format,
+    problemVariablesSeed: entry.seed,
+    generatedProblem: JSON.stringify(snapshot),
+  } as never;
+  const view = render(
+    <ChakraProvider>
+      <ProblemPageOnClient
+        initialProblemSession={session}
+        mainEntry={entry}
+        lastSubmittedCode={lastSubmittedCode}
+        userId="user-1"
+      />
+    </ChakraProvider>
+  );
+  return { view, entry };
+}
 
 const renderBlankChallenge = async (
   problemId: 'fillInBlank1' | 'fillInBlank2' = 'fillInBlank2',
@@ -533,20 +706,48 @@ test('compiler feedback becomes historical on edit and undo never restores compi
   expect(infrastructure.save).toHaveBeenCalledTimes(1);
 });
 
-test('Japanese Turtle completion inserts literal source, supports undo, and never grades', async () => {
-  const user = userEvent.setup();
+test.each([
+  { input: '亀.前|', option: /前に進む/, expected: '亀.前に進む()' },
+  { input: 'if (亀.前|) {}', option: /前に進めるか/, expected: 'if (亀.前に進めるか()) {}' },
+  { input: '亀.前|\n亀.右を向く();', option: /前に進む/, expected: '亀.前に進む()\n亀.右を向く();' },
+  { input: '亀.前|();', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.|();', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.前|に進む();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
+  { input: 'Turtle[] ts = new Tu|[3];', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
+  { input: 'new Tu|;', option: /^Turtle亀を作る$/, expected: 'new Turtle();' },
+  { input: 'new Tu|(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
+  { input: 'new /* start */ Tu| (2, 3);', option: /^Turtle亀を作る$/, expected: 'new /* start */ Turtle (2, 3);' },
+])(
+  'Turtle call completion inserts exact source and undoes in one step for $input',
+  async ({ input, option, expected }) => {
+    const user = userEvent.setup();
+    await renderBlankChallenge();
+    const editor = await screen.findByRole('textbox', { name: /Java/ });
+    const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); ';
+    const original = prefix + input.replace('|', '');
+    await replaceJavaSource(editor, original);
+    const after = input.length - input.indexOf('|') - 1;
+    if (after) await user.keyboard(`{ArrowLeft>${after}}`);
+    await user.keyboard('{Control>} {/Control}');
+    await user.click(await screen.findByRole('option', { name: option }));
+    expect(readRenderedJavaSource(editor)).toBe(prefix + expected);
+    await user.click(screen.getByRole('button', { name: '元に戻す' }));
+    expect(readRenderedJavaSource(editor)).toBe(original);
+    expect(grade).not.toHaveBeenCalled();
+  }
+);
+
+test('Turtle completion cannot insert a second name before a spaced identifier', async () => {
   await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
-  const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); 亀.前';
-  await replaceJavaSource(editor, prefix);
-  await user.keyboard('{Control>} {/Control}');
-  const option = await screen.findByRole('option', { name: /前に進む/ });
-  await user.click(option);
-  expect(readRenderedJavaSource(editor)).toContain('亀.前に進む(');
-  expect(readRenderedJavaSource(editor)).not.toMatch(/&|<span/);
-  await user.click(screen.getByRole('button', { name: '元に戻す' }));
-  expect(readRenderedJavaSource(editor)).toBe(prefix);
-  expect(grade).not.toHaveBeenCalled();
+  const source = 'class Main { void draw(Turtle t) { t. 前に進む();';
+  await replaceJavaSource(editor, source);
+  const view = EditorView.findFromDOM(editor)!;
+  view.dispatch({ selection: { anchor: source.indexOf(' 前') } });
+  fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
+  expect(completionStatus(view.state)).toBe('pending');
+  await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
+  expect(screen.queryByRole('option', { name: /前に進む/ })).not.toBeInTheDocument();
 });
 
 test('Turtle member completion follows a return keyword', async () => {
@@ -1111,13 +1312,7 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   '%s editor restores a draft saved while the shown program kept blanks at the ends of its rows',
   async (format) => {
     const id = 'challengeI7ValueSnapshot';
-    const base = challengeBases.find((base) => base.id === id)!;
-    const problem = generateJavaExercise({
-      source: base.java,
-      selectors: selectorsFor(base.courseId, base.lectureIndex),
-      format,
-      seed: 'draft',
-    });
+    const problem = instantiateGeneratedChallenge(id, 'draft', format);
     expect(problem).toBeDefined();
     if (!problem) throw new Error('Missing draft exercise');
     infrastructure.start.mockResolvedValue({

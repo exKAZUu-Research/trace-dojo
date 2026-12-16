@@ -69,7 +69,7 @@ const page = (): React.ReactNode => (
 beforeEach(() => {
   vi.resetAllMocks();
   navigation.courseId = 'test';
-  navigation.lectureId = courseIdToLectureIds.test[0];
+  navigation.lectureId = courseIdToLectureIds.test[0]!;
 });
 
 test('starts regular practice with the shared header first and opens syntax hints by keyboard without submitting', async () => {
@@ -132,7 +132,7 @@ test('edits a real practice answer and retains the incorrect draft through feedb
 
 test('confirms step conversion and submits an independently correct first answer through practice transport', async () => {
   navigation.courseId = 'tuBeginner2';
-  navigation.lectureId = courseIdToLectureIds.tuBeginner2[5];
+  navigation.lectureId = courseIdToLectureIds.tuBeginner2[5]!;
   const initial = {
     ...display,
     problemId: 'practiceEasyV1Beginner2L6OverloadDispatchV1',
@@ -247,7 +247,7 @@ test('ignores a deferred previous-location response after navigation', async () 
   const rendered = render(page());
   await waitFor(() => expect(transport.start).toHaveBeenCalledTimes(1));
   navigation.courseId = 'tuBeginner1';
-  navigation.lectureId = courseIdToLectureIds.tuBeginner1[0];
+  navigation.lectureId = courseIdToLectureIds.tuBeginner1[0]!;
   rendered.rerender(page());
   expect(await screen.findByRole('heading', { level: 1, name: '進んで向きを変える 1' })).toBeVisible();
   await act(async () => resolveOld(display));
