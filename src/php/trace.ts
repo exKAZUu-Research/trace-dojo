@@ -19,8 +19,7 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
     variablesOf: (frame) => variablesOf(runtime, frame, true),
     stateVariables,
     ignoreStateVariable: (value, otherValue) =>
-      value === DISPLAY_ONLY_ARRAY ||
-      (otherValue === DISPLAY_ONLY_ARRAY && (Array.isArray(value) || isComparableArrayNode(value))),
+      value === DISPLAY_ONLY_ARRAY || (otherValue === DISPLAY_ONLY_ARRAY && Array.isArray(value)),
     run: (keepFinalVars) =>
       runProgram(runtime, parsed, (frame) => keepFinalVars(variablesOf(runtime, frame, false).vars)),
   });
@@ -28,10 +27,6 @@ export function tracePhpProgram(program: string, trace: TraceOptions, input?: Pr
 
 const arraySnapshots = new WeakMap<DisplayNode, unknown>();
 const DISPLAY_ONLY_ARRAY = Symbol('display-only array');
-
-function isComparableArrayNode(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && arraySnapshots.get(value as DisplayNode) === value;
-}
 
 function stateVariables({ vars, referenceVars }: TraceVariables): Record<string, unknown> {
   const snapshots = Object.entries(referenceVars)
@@ -160,10 +155,10 @@ function primitiveArraySnapshot(array: PhpArray): PrimitiveArraySnapshot {
   const collectScalar = isList && array.size < MAX_SCALAR_EXPANSION;
   const scalarItems: Scalar[] | undefined = collectScalar ? [] : undefined;
   const entries: DisplayEntry[] = [];
+  const rawKeys = packed ? undefined : fillMapPrimitives(array, isList, scalarItems, entries);
   if (packed) fillPackedPrimitives(packed, scalarItems, entries);
-  else fillMapPrimitives(array, isList, scalarItems, entries);
   const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-  if (!collectScalar) arraySnapshots.set(node, node);
+  if (!collectScalar) arraySnapshots.set(node, rawKeys ? [node, rawKeys] : [node]);
   const snapshot: PrimitiveArraySnapshot = {
     version: array.mutationVersion,
     scalar: scalarItems ? (scalarItems as Scalar) : NOT_SCALAR,
@@ -191,7 +186,7 @@ function fillMapPrimitives(
   isList: boolean,
   scalarItems: Scalar[] | undefined,
   entries: DisplayEntry[]
-): void {
+): Key[] {
   const keys: Key[] = [];
   const nodes: DisplayNode[] = [];
   for (const [key, slot] of array.map.entries()) {
@@ -204,6 +199,7 @@ function fillMapPrimitives(
   }
   const labels = arrayKeyLabels(keys, isList);
   for (const [index, node] of nodes.entries()) entries.push([labels[index], node]);
+  return keys;
 }
 
 function primitiveScalar(value: Value): Scalar {
@@ -300,7 +296,10 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
       const labels = arrayKeyLabels(keys, isList);
       const entries: DisplayEntry[] = children.map((child, index) => [labels[index], child]);
       const node: DisplayNode = { kind: isList ? 'array' : 'object', entries };
-      arraySnapshots.set(node, node);
+      arraySnapshots.set(
+        node,
+        keys.map((key, index) => [key, arraySnapshots.get(children[index]) ?? children[index]])
+      );
       return node;
     }
     return { kind: 'object', entries: objectEntries(value, seen, budget) };
@@ -354,9 +353,10 @@ function escapeBinaryKey(bytes: string): string {
   let result = '';
   for (const chunk of utf8Chars(bytes)) {
     const code = chunk.codePointAt(0)!;
-    result += chunk.length === 1 && code >= 0x80 ? `\\x${code.toString(16).padStart(2, '0')}` : dec(chunk);
+    if (chunk.length === 1 && code >= 0x80) result += `\\x${code.toString(16).padStart(2, '0')}`;
+    else result += chunk === '\\' || chunk === '"' ? `\\${chunk}` : dec(chunk);
   }
-  return result;
+  return `b"${result}"`;
 }
 
 function keyLabel(key: Key, isList: boolean): string {
