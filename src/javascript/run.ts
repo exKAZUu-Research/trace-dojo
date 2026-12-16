@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { inspect, uncaughtErrorHeadline } from './inspect';
@@ -66,9 +67,4 @@ function describeUncaught(runtime: Runtime, error: unknown): string {
     if (formattingError instanceof JsThrow || isHostStackOverflow(formattingError)) return 'Error';
     throw formattingError;
   }
-}
-
-/** The host's stack can run out before the call depth limit when each call nests many statements. */
-function isHostStackOverflow(error: unknown): boolean {
-  return error instanceof RangeError && /call stack/i.test(error.message);
 }
