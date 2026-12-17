@@ -179,6 +179,7 @@ const formatScalar = (
   typeof value === 'string' && !verbatim ? JSON.stringify(value) : formatLiteral(value, programmingLanguageId);
 
 const formatLiteral = (value: TraceScalar, programmingLanguageId: BrowserReadyLanguage): string => {
+  if (programmingLanguageId === 'go' && value === null) return 'nil';
   if (programmingLanguageId !== 'python') return String(value);
   if (value === null) return 'None';
   if (typeof value === 'boolean') return value ? 'True' : 'False';

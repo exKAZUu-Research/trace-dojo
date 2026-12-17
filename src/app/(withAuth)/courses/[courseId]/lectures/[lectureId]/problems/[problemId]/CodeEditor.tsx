@@ -60,8 +60,14 @@ const javaEditor: EditorSupport = {
 export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
   if (props.language === 'python') return <PythonEditor {...props} />;
+  if (props.language === 'go') return <GoEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
+
+const GoEditor = lazy(async () => {
+  const { goEditor } = await import('@/problems/fillInBlank/goEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={goEditor} /> };
+});
 
 const PythonEditor = lazy(async () => {
   const { pythonEditor } = await import('@/problems/fillInBlank/pythonEditor');
