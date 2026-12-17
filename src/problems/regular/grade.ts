@@ -11,7 +11,7 @@ export interface RegularGradingResult {
 }
 
 const assignmentHint = (programmingLanguageId: BrowserReadyLanguage): string =>
-  `変数を更新する代入演算子（${programmingLanguageId === 'python' ? '=, +=' : '=, +=, ++'}）などがなければ、計算が行われても変数の値は更新されません。代入されない限り、変数の値が変わらないことに注意してください`;
+  `変数を更新する代入演算子（${['python', 'ruby'].includes(programmingLanguageId) ? '=, +=' : '=, +=, ++'}）などがなければ、計算が行われても変数の値は更新されません。代入されない限り、変数の値が変わらないことに注意してください`;
 const REMAINDER_HINT =
   '「%」は剰余算の演算子です。%の右側の数値で左側の数値を割った数の余りです。左右の数値が整数であれば、商も余りも整数になります。例えば、「1 % 7」は1を7で割った余りの数になるので1、「0 % 7」は0、「2 % 7」は2、「7 % 7」は0、「10 % 7」は3になります。';
 

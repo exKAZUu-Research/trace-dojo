@@ -29,6 +29,10 @@ async function generateTemplate(
     const { generatePythonExercise } = await import('./languages/python/generate');
     return generatePythonExercise(input);
   }
+  if (language === 'ruby') {
+    const { generateRubyExercise } = await import('./languages/ruby/generate');
+    return generateRubyExercise(input);
+  }
   if (language === 'javascript') {
     const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
     return generateJavaScriptExercise(input);

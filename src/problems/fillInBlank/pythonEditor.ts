@@ -9,6 +9,7 @@ import { pythonLanguage as language } from '@codemirror/lang-python';
 import { indentUnit, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 
+import { placeholderCheck } from './placeholders';
 import { turtleMethodHints } from './turtleMethodHints';
 
 const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
@@ -48,15 +49,10 @@ const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
 export const pythonEditor = {
   // A line indented otherwise than by the problems' four spaces does not run.
   extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
-  hasIncompletePlaceholders: (source: string): boolean => {
-    if (!source.includes('【')) return false;
-    const tree = language.parser.parse(source);
-    return [...source.matchAll(/【[1-9]\d*】/g)].some(
-      ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
-    );
-  },
+  hasIncompletePlaceholders: placeholderCheck(language),
 };
 
+// code-gauge-allow duplicateLines -- Each language completes its own spelling of constructing a turtle and calling its methods.
 function complete(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;
   const prefix = context.matchBefore(/[\p{L}\d_]*/u);
