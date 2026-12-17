@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonElif1: {
-    title: '三歩進んで右、あとは後退',
+    title: 'elif文を使おう(1)',
     program: `t = Turtle(3, 2)
 for i in range(<5-8>):
     if i < 3:
@@ -14,7 +14,7 @@ for i in range(<5-8>):
         t.後に戻る()`,
   },
   pythonElif2: {
-    title: '四つの動きを繰り返す',
+    title: 'elif文を使おう(2)',
     program: `t = Turtle(6, 1)
 for i in range(<5-8>):
     if i % 4 == 0:
@@ -27,7 +27,7 @@ for i in range(<5-8>):
         t.前に進む()`,
   },
   pythonElif3: {
-    title: '曲がる回が二度ある',
+    title: 'elif文を使おう(3)',
     program: `t = Turtle(<4-7>, 5)
 for i in range(7):
     if i < 2:
@@ -40,7 +40,7 @@ for i in range(7):
         t.前に進む()`,
   },
   pythonElif4: {
-    title: '五回で一巡りする動き',
+    title: 'elif文を使おう(4)',
     program: `t = Turtle(<1-4>, 4)
 for i in range(<6-8>):
     if i % 5 == 0:
@@ -53,7 +53,7 @@ for i in range(<6-8>):
         t.左を向く()`,
   },
   pythonElif5: {
-    title: '左へ折れて右へ戻す',
+    title: 'elif文を使おう(5)',
     program: `t = Turtle(<4-7>, 0)
 for i in range(<7-9>):
     if i % 5 == 2:
@@ -64,7 +64,7 @@ for i in range(<7-9>):
         t.前に進む()`,
   },
   pythonMatch1: {
-    title: '番号ごとの動き',
+    title: 'match文を使おう(1)',
     program: `t = Turtle(3, 5)
 for i in range(<5-8>):
     match i:
@@ -76,7 +76,7 @@ for i in range(<5-8>):
             t.前に進む()`,
   },
   pythonMatch2: {
-    title: '三で割った余りで選ぶ',
+    title: 'match文を使おう(2)',
     program: `t = Turtle(2, 2)
 for i in range(<5-8>):
     match i % 3:
@@ -88,7 +88,7 @@ for i in range(<5-8>):
             t.後に戻る()`,
   },
   pythonMatch3: {
-    title: 'まとめて書いた番号',
+    title: 'match文を使おう(3)',
     program: `t = Turtle(<2-5>, 4)
 for i in range(<6-8>):
     match i:
@@ -102,7 +102,7 @@ for i in range(<6-8>):
             t.左を向く()`,
   },
   pythonMatch4: {
-    title: '残りはすべて後退',
+    title: 'match文を使おう(4)',
     program: `t = Turtle(<2-5>, 4)
 for i in range(<7-9>):
     match i % 5:
@@ -116,7 +116,7 @@ for i in range(<7-9>):
             t.後に戻る()`,
   },
   pythonMatch5: {
-    title: '六回周期の道順',
+    title: 'match文を使おう(5)',
     program: `t = Turtle(<1-4>, 5)
 for i in range(<9-11>):
     match i % 6:

@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonBreak1: {
-    title: '右の壁まで進む',
+    title: 'break文を使おう(1)',
     program: `t = Turtle(1, <2-5>)
 t.右を向く()
 while True:
@@ -12,7 +12,7 @@ while True:
     t.前に進む()`,
   },
   pythonBreak2: {
-    title: '壁に当たるまでの階段',
+    title: 'break文を使おう(2)',
     program: `t = Turtle(<3-5>, <2-5>)
 while True:
     if not t.前に進めるか():
@@ -26,7 +26,7 @@ while True:
     t.右を向く()`,
   },
   pythonBreak3: {
-    title: '四つの壁を左回り',
+    title: 'break文を使おう(3)',
     program: `t = Turtle(<1-3>, <1-3>)
 for i in range(4):
     while True:
@@ -36,7 +36,7 @@ for i in range(4):
     t.左を向く()`,
   },
   pythonBreak4: {
-    title: '三つの壁を右回り',
+    title: 'break文を使おう(4)',
     program: `t = Turtle(<2-4>, <2-4>)
 for i in range(3):
     while True:
@@ -46,7 +46,7 @@ for i in range(3):
     t.右を向く()`,
   },
   pythonBreak5: {
-    title: '壁に当たれば早めに終わる',
+    title: 'break文を使おう(5)',
     program: `t = Turtle(<2-4>, <4-6>)
 for i in range(3):
     for j in range(5):
@@ -60,7 +60,7 @@ for i in range(3):
     t.左を向く()`,
   },
   pythonContinue1: {
-    title: '三回目だけ休む',
+    title: 'continue文を使おう(1)',
     program: `t = Turtle(<3-6>, 1)
 for i in range(<4-6>):
     if i == 2:
@@ -68,7 +68,7 @@ for i in range(<4-6>):
     t.前に進む()`,
   },
   pythonContinue2: {
-    title: '曲がる回は進まない',
+    title: 'continue文を使おう(2)',
     program: `t = Turtle(<2-4>, <3-6>)
 for i in range(<5-8>):
     if i % 3 == 1:
@@ -77,7 +77,7 @@ for i in range(<5-8>):
     t.前に進む()`,
   },
   pythonContinue3: {
-    title: '途中の番号から始まる二周目',
+    title: 'continue文を使おう(3)',
     program: `t = Turtle(<4-7>, 0)
 for i in range(2):
     for j in range(i * 3, 8):
@@ -91,7 +91,7 @@ for i in range(2):
     t.右を向く()`,
   },
   pythonContinue4: {
-    title: '奇数の回は左を向くだけ',
+    title: 'continue文を使おう(4)',
     program: `t = Turtle(<1-4>, 2)
 for i in range(3):
     for j in range(i, 6):
@@ -103,7 +103,7 @@ for i in range(3):
     t.右を向く()`,
   },
   pythonContinue5: {
-    title: '二種類の曲がる回',
+    title: 'continue文を使おう(5)',
     program: `t = Turtle(<2-5>, 3)
 for i in range(3):
     for j in range(i, 5):
@@ -130,7 +130,7 @@ t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6BreakFirst: {
-    title: '戻る前に打ち切る',
+    title: '動く前の break',
     program: `t = Turtle(<2-6>, 5)
 for i in range(5):
     if i == 2:
@@ -142,7 +142,7 @@ t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6BreakLast: {
-    title: '戻った後で打ち切る',
+    title: '動いた後の break',
     program: `t = Turtle(<1-5>, 5)
 for i in range(4):
     t.後に戻る()
@@ -178,7 +178,7 @@ t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6LastOneSkipped: {
-    title: '最後の一回は動かない',
+    title: '減らしてから continue',
     program: `t = Turtle(<1-5>, 5)
 remaining = 3
 while remaining > 0:
@@ -191,7 +191,7 @@ t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6SkipAndQuit: {
-    title: '初回を飛ばし四回目で終える',
+    title: 'continue と break を一つのループに',
     program: `t = Turtle(<2-6>, 1)
 for i in range(6):
     if i == 0:
@@ -204,7 +204,7 @@ t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6TurnAtWall: {
-    title: '右の壁で左へ曲がる',
+    title: '壁の手前で抜けるループ',
     program: `t = Turtle(<2-6>, 2)
 t.右を向く()
 for i in range(5):
@@ -217,7 +217,7 @@ t.左を向く()`,
     generation: generation.jumps,
   },
   pythonChallengeI6InnerSkip: {
-    title: '同じ番号の回は休む',
+    title: '内側で同じ番号を飛ばす',
     program: `t = Turtle(<1-5>, 4)
 for i in range(2):
     for j in range(3):

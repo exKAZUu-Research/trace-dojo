@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonList1: {
-    title: '歩数のリスト',
+    title: 'リストを使おう(1)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()
@@ -15,7 +15,7 @@ for i in range(len(steps)):
     t.左を向く()`,
   },
   pythonList2: {
-    title: '大きく回り込むリスト',
+    title: 'リストを使おう(2)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()
@@ -27,7 +27,7 @@ for i in range(len(steps)):
     t.左を向く()`,
   },
   pythonList3: {
-    title: '番号のリストで動かす',
+    title: 'リストを使おう(3)',
     program: `t = Turtle(<2-5>, 1)
 commands = [0, 2, 0, 0, 1, 0]
 for i in range(len(commands)):
@@ -40,7 +40,7 @@ for i in range(len(commands)):
             t.左を向く()`,
   },
   pythonList4: {
-    title: '命令を順に取り出す',
+    title: 'リストを使おう(4)',
     program: `t = Turtle(<0-3>, 2)
 commands = [1, 0, 2, 0, 0]
 for command in commands:
@@ -53,7 +53,7 @@ for command in commands:
             t.左を向く()`,
   },
   pythonList5: {
-    title: '歩幅が増える命令',
+    title: 'リストを使おう(5)',
     program: `t = Turtle(<0-4>, 0)
 commands = [0, 3, 0, 1, 0, 2, 0]
 steps = 1
@@ -70,7 +70,7 @@ for command in commands:
             steps += 1`,
   },
   pythonString1: {
-    title: '一文字ずつの命令',
+    title: '文字列を使おう(1)',
     program: `t = Turtle(<3-6>, 1)
 s = "flffrf"
 for i in range(len(s)):
@@ -83,7 +83,7 @@ for i in range(len(s)):
             t.左を向く()`,
   },
   pythonString2: {
-    title: '後退の混じる命令',
+    title: '文字列を使おう(2)',
     program: `t = Turtle(<1-4>, 3)
 s = "rffblf"
 for i in range(len(s)):
@@ -98,7 +98,7 @@ for i in range(len(s)):
             t.後に戻る()`,
   },
   pythonString3: {
-    title: '文字を順に取り出す',
+    title: '文字列を使おう(3)',
     program: `t = Turtle(<0-3>, 2)
 s = "frffl"
 for ch in s:
@@ -111,7 +111,7 @@ for ch in s:
             t.左を向く()`,
   },
   pythonString4: {
-    title: '単語の命令',
+    title: '文字列を使おう(4)',
     program: `def parse(t, command):
     if command == "go":
         t.前に進む()
@@ -125,7 +125,7 @@ for command in commands:
     parse(t, command)`,
   },
   pythonString5: {
-    title: '歩数を増やす単語',
+    title: '文字列を使おう(5)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()

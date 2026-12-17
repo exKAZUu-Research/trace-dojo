@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonSquare1: {
-    title: '右下から囲む四角',
+    title: '図形を描こう(1)',
     program: `亀 = Turtle(<0-5>, <0-5>)
 亀.右を向く()
 亀.前に進む()
@@ -13,7 +13,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonSquare2: {
-    title: '右下へ回り込む四角',
+    title: '図形を描こう(2)',
     program: `亀 = Turtle(<2-5>, <2-6>)
 亀.右を向く()
 亀.前に進む()
@@ -23,7 +23,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonSquare3: {
-    title: '出発点に帰る四角',
+    title: '図形を描こう(3)',
     program: `亀 = Turtle(<1-4>, <2-5>)
 亀.右を向く()
 亀.前に進む()
@@ -35,7 +35,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonSquare4: {
-    title: '横長の長方形',
+    title: '図形を描こう(4)',
     program: `亀 = Turtle(<0-4>, <1-5>)
 亀.右を向く()
 亀.前に進む()
@@ -51,21 +51,21 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonVariable: {
-    title: '変数で決める高さ',
+    title: '変数を使おう(1)',
     program: `y = <1-6>
 亀 = Turtle(<1-6>, y)
 亀.右を向く()
 亀.後に戻る()`,
   },
   pythonVariable2: {
-    title: '二つ増やした横位置',
+    title: '変数を使おう(2)',
     program: `b = <1-4>
 b = b + 2
 亀 = Turtle(b, <1-5>)
 亀.後に戻る()`,
   },
   pythonVariable3: {
-    title: '減らした高さから横位置へ',
+    title: '変数を使おう(3)',
     program: `y = <2-6>
 y = y - 1
 x = y + 2
@@ -74,7 +74,7 @@ x = y + 2
 亀.前に進む()`,
   },
   pythonVariable4: {
-    title: '二倍にしてから引く',
+    title: '変数を使おう(4)',
     program: `a = <1-4>
 a = a * 2
 b = a - 1
@@ -83,7 +83,7 @@ b = a - 1
 亀.前に進む()`,
   },
   pythonVariable5: {
-    title: '足して掛けて割る',
+    title: '変数を使おう(5)',
     program: `x = <2-6>
 x += 3
 y = x * 2
@@ -93,7 +93,7 @@ y //= 4
 亀.前に進む()`,
   },
   pythonVariable6: {
-    title: 'つながっていく三つの値',
+    title: '変数を使おう(6)',
     program: `p = <1-4>
 q = p + 2
 r = q * 2 - 5
@@ -102,7 +102,7 @@ r = q * 2 - 5
 亀.前に進む()`,
   },
   pythonVariable7: {
-    title: '平均から作る横位置',
+    title: '変数を使おう(7)',
     program: `x = <1-3>
 y = (x * 3) - <1-4>
 z = (x + y) // 2
@@ -112,7 +112,7 @@ x = z + 1
 亀.前に進む()`,
   },
   pythonVariable8: {
-    title: '余りに収める高さ',
+    title: '変数を使おう(8)',
     program: `x = <1-3>
 y = (x * 4) + <1-5>
 z = (y * 2) - x
@@ -122,7 +122,7 @@ y = (y + z) % 6
 亀.後に戻る()`,
   },
   pythonVariable9: {
-    title: '二度使う余り',
+    title: '変数を使おう(9)',
     program: `x = <1-4>
 y = (x * 3) + 2
 z = (y * 2) - (x * 4)
@@ -133,7 +133,7 @@ y = (x + y) % 6
 亀.前に進む()`,
   },
   pythonVariable10: {
-    title: '四つの値を追いかける',
+    title: '変数を使おう(10)',
     program: `x = <1-4>
 y = (x * 4) - 1
 z = y + (x * 2)

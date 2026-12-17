@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonMakeClass1: {
-    title: '速さを変えられる亀',
+    title: 'クラスを作ろう(1)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<1-4>, <0-3>)
@@ -19,7 +19,7 @@ kame.speed = 2
 kame.move_forward()`,
   },
   pythonMakeClass2: {
-    title: '左上へ斜めに進む亀',
+    title: 'クラスを作ろう(2)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<4-7>, <0-2>)
@@ -38,7 +38,7 @@ kame.speed = 1
 kame.move_diagonally()`,
   },
   pythonMakeClass3: {
-    title: '大きさの変わる四角',
+    title: 'クラスを作ろう(3)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<5-7>, <0-3>)
@@ -57,7 +57,7 @@ kame.size = 2
 kame.draw_square()`,
   },
   pythonMakeClass4: {
-    title: '二匹を持つクラス',
+    title: 'クラスを作ろう(4)',
     program: `class MyTurtle:
     def __init__(self):
         self.fast = Turtle(<0-2>, 6)
@@ -81,7 +81,7 @@ kame.turn_left()
 kame.move()`,
   },
   pythonMakeClass5: {
-    title: '命令の文字列を覚える亀',
+    title: 'クラスを作ろう(5)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<4-7>, <0-3>)
@@ -103,7 +103,7 @@ kame.operation = "FFRFFL"
 kame.operate()`,
   },
   pythonMakeClass6: {
-    title: 'だんだん疲れる亀',
+    title: 'クラスを作ろう(6)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<4-7>, <0-3>)
@@ -128,7 +128,7 @@ kame.move_forward()
 kame.move_forward()`,
   },
   pythonInit1: {
-    title: '出発点を渡して作る',
+    title: 'コンストラクタ(1)',
     program: `class MyTurtle:
     def __init__(self, x, y, speed):
         self.t = Turtle(x, y)
@@ -144,7 +144,7 @@ kame.speed = 1
 kame.move_backward()`,
   },
   pythonInit2: {
-    title: '命令を渡して作る',
+    title: 'コンストラクタ(2)',
     program: `class MyTurtle:
     def __init__(self, x, y, operation):
         self.t = Turtle(x, y)
@@ -166,7 +166,7 @@ kame = MyTurtle(<4-7>, <0-3>, "FLFRFFB")
 kame.operate()`,
   },
   pythonInit3: {
-    title: 'だんだん速くなる亀',
+    title: 'コンストラクタ(3)',
     program: `class MyTurtle:
     def __init__(self, speed):
         self.t = Turtle(<3-6>, 3)
@@ -191,7 +191,7 @@ kame.move_forward()
 kame.turn_right()`,
   },
   pythonInit4: {
-    title: '亀を乗り換える操縦者',
+    title: 'コンストラクタ(4)',
     program: `class TurtleMover:
     def __init__(self, t):
         self.t = t
@@ -213,7 +213,7 @@ mover.t = t2  # 参照されなくなった亀は、盤面から消えること�
 mover.move_square(3)`,
   },
   pythonChallengeII2LimitedRetreat: {
-    title: '戻れる回数は二回まで',
+    title: '上限のある後退',
     program: `class Budget:
     def __init__(self, amount):
         self.t = Turtle(<3-6>, <3-5>)
@@ -234,7 +234,7 @@ b.t.前に進む()`,
     generation: generation.objects,
   },
   pythonChallengeII2ReadyToGo: {
-    title: '作られた時点で一歩進む',
+    title: 'コンストラクタの中で動く亀',
     program: `class Compass:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -254,7 +254,7 @@ c.advance()`,
     generation: generation.objects,
   },
   pythonChallengeII2SeparateCounts: {
-    title: '三回目で曲がる亀',
+    title: '亀ごとに数える回数',
     program: `class Counter:
     def __init__(self, x):
         self.t = Turtle(x, 5)

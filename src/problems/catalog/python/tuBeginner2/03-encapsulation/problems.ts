@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonEncapsulation: {
-    title: 'メソッドで速さを変える',
+    title: 'カプセル化',
     program: `class MyTurtle:
     def __init__(self):
         self._t = Turtle(<1-4>, 0)
@@ -22,7 +22,7 @@ kame.change_speed(<2-5>)
 kame.move_forward()`,
   },
   pythonWithoutEncapsulation: {
-    title: '亀を渡して四角を描く',
+    title: 'カプセル化なし(1)',
     program: `def draw_square(t, size):
     for i in range(4):
         for j in range(size - 1):
@@ -34,7 +34,7 @@ draw_square(t, 3)
 draw_square(t, 2)`,
   },
   pythonWithEncapsulation: {
-    title: '四角を描く専用の亀',
+    title: 'カプセル化あり(1)',
     program: `class SquareTurtle:
     def __init__(self):
         self._t = Turtle(<2-5>, <3-6>)
@@ -50,7 +50,7 @@ kame.draw(2)
 kame.draw(3)`,
   },
   pythonWithoutEncapsulation2: {
-    title: '亀を渡して角を描く',
+    title: 'カプセル化なし(2)',
     program: `def draw_line(t, speed):
     for i in range(speed):
         t.前に進む()
@@ -64,7 +64,7 @@ t = Turtle(<4-7>, <0-3>)
 draw_curve(t, 3)`,
   },
   pythonWithEncapsulation2: {
-    title: '内側だけで使うメソッド',
+    title: 'カプセル化あり(2)',
     program: `class CurveTurtle:
     def __init__(self):
         self._t = Turtle(<0-3>, <4-7>)
@@ -83,7 +83,7 @@ kame = CurveTurtle()
 kame.draw(2)`,
   },
   pythonWithEncapsulation3: {
-    title: '速さを読み取って次の亀へ',
+    title: 'カプセル化あり(3)',
     program: `class MyTurtle:
     def __init__(self, x, y, speed):
         self._t = Turtle(x, y)
@@ -105,7 +105,7 @@ kame = MyTurtle(1, 1, kame.speed + 2)
 kame.move_forward()`,
   },
   pythonWithEncapsulation4: {
-    title: '範囲に収まる速さ',
+    title: 'カプセル化あり(4)',
     program: `class MyTurtle:
     def __init__(self, x, y, speed):
         self._t = Turtle(x, y)
@@ -142,7 +142,7 @@ kame.speed = 50
 kame.move_forward()`,
   },
   pythonWithEncapsulation5: {
-    title: '符号が変わると振り返る',
+    title: 'カプセル化あり(5)',
     program: `class MyTurtle:
     def __init__(self, x, y, speed):
         self._t = Turtle(x, y)
@@ -167,7 +167,7 @@ kame.change_speed(-5)
 kame.move_forward()`,
   },
   pythonWithEncapsulation6: {
-    title: '瞬間移動する亀',
+    title: 'カプセル化あり(6)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self._t = Turtle(x, y)
@@ -187,7 +187,7 @@ kame.move_forward()
 kame.teleport(3, 2)`,
   },
   pythonWithEncapsulation7: {
-    title: '知らない文字は無視する',
+    title: 'カプセル化あり(7)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self._t = Turtle(x, y)
@@ -261,7 +261,7 @@ w.spend(1)`,
     generation: generation.modifiers,
   },
   pythonChallengeII3FlipDirection: {
-    title: '曲がる向きを反転させる',
+    title: '設定を反転させるメソッド',
     program: `class Switch:
     def __init__(self):
         self._t = Turtle(<2-5>, <2-4>)
@@ -371,7 +371,7 @@ p.mark()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3NarrowOrWide: {
-    title: '縦長のときだけ曲がる',
+    title: '縦横の大きさで選ぶ動き',
     program: `class Frame:
     def __init__(self):
         self._t = Turtle(<3-6>, <2-4>)

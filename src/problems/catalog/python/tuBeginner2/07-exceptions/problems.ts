@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonException1: {
-    title: '壁に着いたら左へ逃げる',
+    title: '例外(1)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<1-7>, 0)
@@ -23,7 +23,7 @@ except Exception:
     m.t.前に進む()`,
   },
   pythonException2: {
-    title: '種類の違う例外は捕まらない',
+    title: '例外(2)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<1-5>, 0)
@@ -43,7 +43,7 @@ except ZeroDivisionError:
     m.t.前に進む()`,
   },
   pythonException3: {
-    title: '右の壁で上へ逃げる',
+    title: '例外(3)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(0, <1-6>)
@@ -65,7 +65,7 @@ except Exception:
     m.t.右を向く()`,
   },
   pythonException4: {
-    title: '捕まえてもう一度投げる',
+    title: '例外(4)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<2-7>, 0)
@@ -89,7 +89,7 @@ except Exception:
     m.t.左を向く()`,
   },
   pythonException5: {
-    title: '最後まで投げ続ける',
+    title: '例外(5)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<2-7>, 0)
@@ -114,7 +114,7 @@ except RuntimeError:
     raise  # 捕まえた例外をもう一度発生させる。`,
   },
   pythonCustomException1: {
-    title: '自分で決めた名前の例外',
+    title: '独自に定義した例外(1)',
     program: `class OutOfBoardError(Exception):
     pass
 
@@ -137,7 +137,7 @@ m.draw_line()
 m.draw_line()`,
   },
   pythonCustomException2: {
-    title: '呼び出した側で受け止める',
+    title: '独自に定義した例外(2)',
     program: `class OutOfBoardError(Exception):
     pass
 
@@ -161,7 +161,7 @@ except OutOfBoardError:
     m.t.前に進む()`,
   },
   pythonCustomException3: {
-    title: '塗られたマスか盤の外か',
+    title: '独自に定義した例外(3)',
     program: `class OutOfBoardError(Exception):
     pass
 
@@ -192,7 +192,7 @@ except ColoredError:
     m.t.右を向く()`,
   },
   pythonCustomException4: {
-    title: '左の壁で止まる四角',
+    title: '独自に定義した例外(4)',
     program: `class OutOfBoardError(Exception):
     pass
 
@@ -222,7 +222,7 @@ except Exception:
     m.t.右を向く()`,
   },
   pythonCustomException5: {
-    title: '大きくなる四角と二つの例外',
+    title: '独自に定義した例外(5)',
     program: `class OutOfBoardError(Exception):
     pass
 
@@ -255,7 +255,7 @@ for n in range(3):
         m.t.前に進む()`,
   },
   pythonChallengeII7RejectedRetreat: {
-    title: '零歩の後退は断られる',
+    title: '引数を確かめて投げる例外',
     program: `def retreat(t, count):
     if count <= 0:
         raise ValueError()
@@ -275,7 +275,7 @@ t.前に進む()`,
     generation: generation.exceptions,
   },
   pythonChallengeII7StoppedPartway: {
-    title: '一歩下がってから失敗',
+    title: '関数の途中で起きる例外',
     program: `def risky(t, count):
     t.後に戻る()
     if count == 3:
@@ -386,7 +386,7 @@ t.左を向く()`,
     generation: generation.exceptions,
   },
   pythonChallengeII7OutOfStock: {
-    title: '在庫が切れるまで進む',
+    title: '在庫切れの例外',
     program: `class NoStockError(Exception):
     pass
 
@@ -427,7 +427,7 @@ t.右を向く()`,
     generation: generation.exceptions,
   },
   pythonChallengeII7LeaveLoop: {
-    title: '三歩下がったところで終わり',
+    title: '繰り返しを止める独自の例外',
     program: `class ArrivedError(Exception):
     pass
 

@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonModule1: {
-    title: 'math モジュールで決める長さ',
+    title: 'モジュール(1)',
     program: `# 標準モジュール math を読み込む。
 import math
 
@@ -27,7 +27,7 @@ fast = FastTurtle()
 fast.draw_line()`,
   },
   pythonModule2: {
-    title: '取り込んだ gcd で繰り返す',
+    title: 'モジュール(2)',
     program: `# math モジュールから、最大公約数を返す関数 gcd だけを取り込む。
 from math import gcd
 
@@ -56,7 +56,7 @@ kame = BoldLineTurtle()
 kame.draw()`,
   },
   pythonModule3: {
-    title: '自分の gcd と math の gcd',
+    title: 'モジュール(3)',
     program: `import math
 
 # math.gcd とは別の、自分で定義した関数。
@@ -85,7 +85,7 @@ long_line = LongLineTurtle(<4-7>, 1)
 long_line.draw(math.gcd(6, 2))`,
   },
   pythonDefaultArgument1: {
-    title: '歩数を省くと三歩',
+    title: '引数の渡し方(1)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<3-7>, <1-4>)
@@ -104,7 +104,7 @@ kame = CurveTurtle()
 kame.draw_curve()`,
   },
   pythonVariableArguments1: {
-    title: '合図をいくつでも渡す',
+    title: '引数の渡し方(2)',
     program: `class MyTurtle:
     def __init__(self):
         self._t = Turtle(<2-6>, <0-3>)
@@ -124,7 +124,7 @@ kame.operate()
 kame.operate("up", "up")`,
   },
   pythonDefaultArgument2: {
-    title: '二つでも三つでも最大値',
+    title: '引数の渡し方(3)',
     program: `def largest(a, b, c=0):
     if a >= b and a >= c:
         return a
@@ -152,7 +152,7 @@ kame.draw_line(largest(1, 2, 2))
 kame.t.左を向く()`,
   },
   pythonDefaultArgument3: {
-    title: '縦だけでも縦横でも動く',
+    title: '引数の渡し方(4)',
     program: `class MyTurtle:
     def __init__(self):
         self._t = Turtle(<2-4>, <2-4>)
@@ -183,7 +183,7 @@ kame.move(2, 1)
 kame.move(1)`,
   },
   pythonOverrideDefault1: {
-    title: '省いたときの歩数が違う',
+    title: 'デフォルト引数とオーバーライド(1)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -210,7 +210,7 @@ for turtle in turtles:
     turtle.draw_line()`,
   },
   pythonOverrideDefault2: {
-    title: '渡した歩数と省いた歩数',
+    title: 'デフォルト引数とオーバーライド(2)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -237,7 +237,7 @@ for turtle in turtles:
     turtle.draw_line()`,
   },
   pythonOverrideDefault3: {
-    title: '歩数を二倍にして親へ渡す',
+    title: 'デフォルト引数とオーバーライド(3)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)

@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonInheritance1: {
-    title: '線を描く力を受け継ぐ',
+    title: '継承(1)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<3-6>, <1-4>)
@@ -22,7 +22,7 @@ kame = CurveTurtle()
 kame.draw_curve()`,
   },
   pythonInheritance2: {
-    title: '親の __init__ に任せる',
+    title: '継承(2)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -45,7 +45,7 @@ kame = StepTurtle(<2-7>)
 kame.draw_step()`,
   },
   pythonInheritance3: {
-    title: '計算した出発点を親へ渡す',
+    title: '継承(3)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -68,7 +68,7 @@ kame.draw_curve()
 kame.draw_line()`,
   },
   pythonInheritance4: {
-    title: '孫のクラスが描く四角',
+    title: '継承(4)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<3-6>, <1-4>)
@@ -93,7 +93,7 @@ kame = SquareTurtle()
 kame.draw_square()`,
   },
   pythonOverride1: {
-    title: '長さだけを変える子',
+    title: 'オーバーライド(1)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<1-5>, <0-3>)
@@ -113,7 +113,7 @@ kame = FastTurtle()
 kame.draw_line()`,
   },
   pythonOverride2: {
-    title: '親の長さに足し引きする',
+    title: 'オーバーライド(2)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<2-6>, <0-2>)
@@ -139,7 +139,7 @@ kame = ShortTurtle()
 kame.draw_line()`,
   },
   pythonOverride3: {
-    title: '二度描いて角にする',
+    title: 'オーバーライド(3)',
     program: `class MyTurtle:
     def __init__(self):
         self.t = Turtle(<3-7>, <0-4>)
@@ -167,7 +167,7 @@ kame = CurveTurtle()
 kame.draw()`,
   },
   pythonPolymorphism1: {
-    title: '同じ呼び出しで違う長さ',
+    title: 'ポリモルフィズム(1)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -191,7 +191,7 @@ for turtle in turtles:
     turtle.draw_line()`,
   },
   pythonPolymorphism2: {
-    title: '同じ呼び出しで違う形',
+    title: 'ポリモルフィズム(2)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -226,7 +226,7 @@ for turtle in turtles:
     turtle.draw()`,
   },
   pythonPolymorphism3: {
-    title: '三種類の亀に同じ合図',
+    title: 'ポリモルフィズム(3)',
     program: `class MyTurtle:
     def __init__(self, x, y):
         self.t = Turtle(x, y)
@@ -287,7 +287,7 @@ b.act()`,
     generation: generation.modifiers,
   },
   pythonChallengeII5SwappedOrder: {
-    title: '進んでから曲がる子',
+    title: '動きの順番を変えた子',
     program: `class Base:
     def __init__(self, x):
         self.t = Turtle(x, 2)
@@ -310,7 +310,7 @@ a.act()`,
     generation: generation.modifiers,
   },
   pythonChallengeII5StepBackAfter: {
-    title: '親の動きに一歩付け足す',
+    title: '親の動きの後に足す処理',
     program: `class Base:
     def __init__(self):
         self.t = Turtle(<3-6>, 2)

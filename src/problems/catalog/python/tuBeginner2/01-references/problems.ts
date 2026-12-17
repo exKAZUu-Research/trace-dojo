@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonMultiObject1: {
-    title: '二匹の亀を別々に動かす',
+    title: '複数のオブジェクトを使おう(1)',
     program: `t1 = Turtle(<1-4>, 4)
 t2 = Turtle(5, <0-3>)
 t1.左を向く()
@@ -12,7 +12,7 @@ t2.前に進む()
 t2.左を向く()`,
   },
   pythonMultiObject2: {
-    title: '後から加わる二匹目',
+    title: '複数のオブジェクトを使おう(2)',
     program: `t1 = Turtle(<3-6>, 1)
 t1.左を向く()
 t1.前に進む()
@@ -22,7 +22,7 @@ t2.右を向く()
 t2.前に進む()`,
   },
   pythonMultiObject3: {
-    title: '三匹がそれぞれの道を行く',
+    title: '複数のオブジェクトを使おう(3)',
     program: `t1 = Turtle(<0-3>, 1)
 t2 = Turtle(<3-6>, 5)
 t3 = Turtle(6, 2)
@@ -40,7 +40,7 @@ t3.左を向く()
 t3.後に戻る()`,
   },
   pythonMultiObject4: {
-    title: '上下から同じ合図で動く',
+    title: '複数のオブジェクトを使おう(4)',
     program: `t1 = Turtle(<1-4>, 0)
 t2 = Turtle(<2-5>, 6)
 
@@ -58,7 +58,7 @@ for i in range(5):
         t2.左を向く()`,
   },
   pythonMultiObject5: {
-    title: '仲間の亀にぶつかるまで',
+    title: '複数のオブジェクトを使おう(5)',
     program: `t1 = Turtle(4, 2)
 t2 = Turtle(4, 4)
 t3 = Turtle(<0-3>, 3)
@@ -71,7 +71,7 @@ while t1.前に進めるか():
     t1.左を向く()`,
   },
   pythonMultiObject6: {
-    title: 'リストに並べた三匹',
+    title: '複数のオブジェクトを使おう(6)',
     program: `def N歩後に戻る(t, n):  # atomic
     for i in range(n):
         t.後に戻る()
@@ -85,7 +85,7 @@ for i in range(<2-4>):
         N歩後に戻る(turtles[j], j)`,
   },
   pythonGarbageCollection1: {
-    title: '名前を失った一匹目',
+    title: 'ガベージコレクション(1)',
     program: `t1 = Turtle(<3-6>, 4)
 t1.左を向く()
 t1.前に進む()
@@ -96,7 +96,7 @@ t1 = t2
 t1.前に進む()`,
   },
   pythonGarbageCollection2: {
-    title: '三つの名前が一匹に集まる',
+    title: 'ガベージコレクション(2)',
     program: `t1 = Turtle(<0-3>, 5)
 t2 = Turtle(3, 3)
 t3 = Turtle(<4-7>, 1)
@@ -115,7 +115,7 @@ t2.前に進む()
 t3.前に進む()`,
   },
   pythonGarbageCollection3: {
-    title: 'リストの要素を新しい亀に',
+    title: 'ガベージコレクション(3)',
     program: `def N回前に進む(t, n):  # atomic
     for i in range(n):
         t.前に進む()
@@ -146,7 +146,7 @@ for i in range(len(turtles)):
     N回前に進む(turtles[i], 3)`,
   },
   pythonGarbageCollection4: {
-    title: '先頭から一匹ずつ消える列',
+    title: 'ガベージコレクション(4)',
     program: `turtles = []
 for i in range(5):
     turtles.append(Turtle(i + <0-2>, <5-7>))
@@ -160,7 +160,7 @@ for i in range(4):
         t.後に戻る()`,
   },
   pythonGarbageCollection5: {
-    title: '線だけを残す関数',
+    title: 'ガベージコレクション(5)',
     program: `def 線を描く(x, y, turns, length):
     t = Turtle(x, y)
     for i in range(turns):
@@ -174,7 +174,7 @@ for i in range(4):
 t = Turtle(<0-3>, 3)`,
   },
   pythonGarbageCollection6: {
-    title: '線を集めて四角を二つ',
+    title: 'ガベージコレクション(6)',
     program: `def 線を描く(x, y, turns, length):
     t = Turtle(x, y)
     for i in range(turns):
@@ -275,7 +275,7 @@ second.右を向く()`,
     generation: generation.arrays,
   },
   pythonChallengeII1WaitForRoom: {
-    title: 'どいてもらってから進む',
+    title: '前の亀が空けるマス',
     program: `row = <1-5>
 walker = Turtle(1, row)
 walker.右を向く()

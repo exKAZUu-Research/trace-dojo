@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonStraight: {
-    title: '右を向いて四歩',
+    title: '線を描こう(1)',
     program: `亀 = Turtle(<0-3>, <0-4>)
 亀.右を向く()
 亀.前に進む()
@@ -12,7 +12,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonStraight2: {
-    title: '右を向いて五歩',
+    title: '線を描こう(2)',
     program: `亀 = Turtle(<0-2>, <0-4>)
 亀.右を向く()
 亀.前に進む()
@@ -22,7 +22,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonStepBack: {
-    title: '進みすぎて一歩戻る',
+    title: '線を描こう(3)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
@@ -30,7 +30,7 @@ export const problems = {
 亀.後に戻る()`,
   },
   pythonStepBack2: {
-    title: '三歩進んで二歩下がる',
+    title: '線を描こう(4)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
@@ -39,14 +39,14 @@ export const problems = {
 亀.後に戻る()`,
   },
   pythonTurnRight: {
-    title: '右へ向かう道',
+    title: '線を描こう(5)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
 亀.前に進む()`,
   },
   pythonTurnRight2: {
-    title: '低い位置で曲がる道',
+    title: '線を描こう(6)',
     program: `亀 = Turtle(<0-3>, <0-3>)
 亀.前に進む()
 亀.右を向く()
@@ -56,7 +56,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonTurnLeftAndRight: {
-    title: '二歩目で上へ',
+    title: '線を描こう(7)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
@@ -65,7 +65,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonTurnLeftAndRight2: {
-    title: '二段目の曲がり角',
+    title: '線を描こう(8)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
@@ -75,7 +75,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonTurnLeftAndRight3: {
-    title: '背の高い階段',
+    title: '線を描こう(9)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
@@ -86,7 +86,7 @@ export const problems = {
 亀.前に進む()`,
   },
   pythonTurnLeftAndRight4: {
-    title: '長い横道の先',
+    title: '線を描こう(10)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.右を向く()
@@ -99,7 +99,7 @@ export const problems = {
 亀.後に戻る()`,
   },
   pythonChallengeI1LowBranch: {
-    title: '低い枝に寄り道',
+    title: '道順をたどろう(1)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.右を向く()
@@ -114,7 +114,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1BackwardStairs: {
-    title: '後ろ向きに上る段差',
+    title: '道順をたどろう(2)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.左を向く()
@@ -129,7 +129,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1TallGate: {
-    title: '背の高い門をくぐる',
+    title: '道順をたどろう(3)',
     program: `亀 = Turtle(<0-4>, <0-3>)
 亀.前に進む()
 亀.前に進む()
@@ -149,7 +149,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1SideBump: {
-    title: '途中で出っぱる道',
+    title: '道順をたどろう(4)',
     program: `亀 = Turtle(<0-3>, <0-6>)
 亀.右を向く()
 亀.前に進む()
@@ -165,7 +165,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1CrossSign: {
-    title: '十字路を描く',
+    title: '道順をたどろう(5)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.右を向く()
 亀.前に進む()
@@ -184,7 +184,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1HookTip: {
-    title: '先が曲がった釣り針',
+    title: '道順をたどろう(6)',
     program: `亀 = Turtle(<0-4>, <0-4>)
 亀.前に進む()
 亀.前に進む()
@@ -200,7 +200,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1StairPause: {
-    title: '段の途中で引き返す',
+    title: '道順をたどろう(7)',
     program: `亀 = Turtle(<0-4>, <0-5>)
 亀.右を向く()
 亀.前に進む()
@@ -216,7 +216,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1FoldedPath: {
-    title: '折りたたまれた道',
+    title: '道順をたどろう(8)',
     program: `亀 = Turtle(<0-4>, <0-5>)
 亀.右を向く()
 亀.前に進む()
@@ -236,7 +236,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1BothSides: {
-    title: '左右に伸びる枝',
+    title: '道順をたどろう(9)',
     program: `亀 = Turtle(<0-4>, <0-6>)
 亀.右を向く()
 亀.前に進む()
@@ -252,7 +252,7 @@ export const problems = {
     generation: generation.basics,
   },
   pythonChallengeI1InwardBackward: {
-    title: '後ろ歩きで内側へ',
+    title: '道順をたどろう(10)',
     program: `亀 = Turtle(<0-5>, <0-4>)
 亀.前に進む()
 亀.前に進む()

@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonStaticMethod1: {
-    title: '作らずに呼べるメソッド',
+    title: '静的メソッド(1)',
     program: `class Controller:
     @staticmethod
     def move_back_two_steps(t):
@@ -16,7 +16,7 @@ t2 = Turtle(<1-4>, 3)
 Controller.move_back_two_steps(t2)`,
   },
   pythonStaticMethod2: {
-    title: '二匹に同じ曲がり方を',
+    title: '静的メソッド(2)',
     program: `class Controller:
     @staticmethod
     def turn_and_move(t):
@@ -30,7 +30,7 @@ Controller.turn_and_move(t2)
 t2.前に進む()`,
   },
   pythonStaticMethod3: {
-    title: '三匹が描くかぎ形',
+    title: '静的メソッド(3)',
     program: `class Controller:
     @staticmethod
     def draw_hook(t):
@@ -46,7 +46,7 @@ Controller.draw_hook(t2)
 Controller.draw_hook(t3)`,
   },
   pythonStaticMethod4: {
-    title: '三つの大きさの四角',
+    title: '静的メソッド(4)',
     program: `class Controller:
     @staticmethod
     def draw_square(t, size):
@@ -67,7 +67,7 @@ Controller.draw_square(t2, 3)
 Controller.draw_square(t3, 2)`,
   },
   pythonClassVariable1: {
-    title: '全員の歩数を数える',
+    title: 'クラス変数(1)',
     program: `class Controller:
     step_count = 0
 
@@ -86,7 +86,7 @@ Controller.turn_and_move(t2)
 count = Controller.step_count`,
   },
   pythonClassVariable2: {
-    title: '設定を変えると全員が変わる',
+    title: 'クラス変数(2)',
     program: `class Settings:
     speed = 1
 
@@ -106,7 +106,7 @@ t1.move_forward()
 t2.move_forward()`,
   },
   pythonClassVariable3: {
-    title: '線と四角で共有する長さ',
+    title: 'クラス変数(3)',
     program: `class Settings:
     speed = 2
 
@@ -136,7 +136,7 @@ Settings.speed = 3
 t1.draw_line()`,
   },
   pythonClassVariable4: {
-    title: '線を引くたびに伸びる長さ',
+    title: 'クラス変数(4)',
     program: `class Settings:
     speed = 2
 
@@ -167,7 +167,7 @@ Settings.speed = 1
 t1.draw_line()`,
   },
   pythonClassVariable5: {
-    title: '追い風がやむとき',
+    title: 'クラス変数(5)',
     program: `class Settings:
     additional_speed = 1
 
@@ -198,7 +198,7 @@ t1.move_forward()
 t2.move_forward()`,
   },
   pythonClassVariable6: {
-    title: '自分の速さと共通の速さ',
+    title: 'クラス変数(6)',
     program: `class Settings:
     additional_speed = 0
 
@@ -221,7 +221,7 @@ t1.move_forward()
 t2.move_forward()`,
   },
   pythonChallengeII4CountOfCreated: {
-    title: '一匹だけの間は曲がる',
+    title: '作った数で変わる動き',
     program: `class Shared:
     total = 0
 
@@ -338,7 +338,7 @@ Utility.cross(b, a)`,
     generation: generation.modifiers,
   },
   pythonChallengeII4FlippedByOther: {
-    title: '相手が変えた向きで曲がる',
+    title: '相手が変えた共有の設定',
     program: `class Shared:
     left = True
 

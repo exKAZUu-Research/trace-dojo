@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonFunction1: {
-    title: '三歩と二歩の関数',
+    title: '関数を使おう(1)',
     program: `def 三歩前に進む(t):
     t.前に進む()
     t.前に進む()
@@ -19,7 +19,7 @@ t.左を向く()
 二歩前に進む(t)`,
   },
   pythonFunction2: {
-    title: '後ろを向いて歩く',
+    title: '関数を使おう(2)',
     program: `def 後ろを向く(t):
     t.左を向く()
     t.左を向く()
@@ -34,7 +34,7 @@ t = Turtle(<2-5>, 4)
 t.右を向く()`,
   },
   pythonFunction3: {
-    title: '歩数を渡す',
+    title: '関数を使おう(3)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()
@@ -45,7 +45,7 @@ t.右を向く()
 N歩前に進む(t, <3-5>)`,
   },
   pythonFunction4: {
-    title: '関数から関数を呼ぶ',
+    title: '関数を使おう(4)',
     program: `def 二歩後に戻る(t):
     t.後に戻る()
     t.後に戻る()
@@ -60,7 +60,7 @@ t.左を向く()
 二歩後に戻る(t)`,
   },
   pythonFunction5: {
-    title: '同じ形を二つ描く',
+    title: '関数を使おう(5)',
     program: `def コの字を描く(t):
     for i in range(3):
         t.前に進む()
@@ -73,7 +73,7 @@ t.前に進む()
 コの字を描く(t)`,
   },
   pythonReturn1: {
-    title: '三を足して返す',
+    title: 'return文を使おう(1)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()
@@ -86,7 +86,7 @@ x = 三を足す(<1-3>)
 N歩前に進む(t, x)`,
   },
   pythonReturn2: {
-    title: '半分にして返す',
+    title: 'return文を使おう(2)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()
@@ -102,7 +102,7 @@ x = 半分にする(x + 7)
 N歩前に進む(t, x)`,
   },
   pythonReturn3: {
-    title: '戻り値をそのまま渡す',
+    title: 'return文を使おう(3)',
     program: `def N歩前に進む(t, n):
     for i in range(n):
         t.前に進む()
@@ -116,7 +116,7 @@ t.左を向く()
 N歩前に進む(t, 差を求める(4, 1))`,
   },
   pythonReturn4: {
-    title: '三の倍数の回だけ',
+    title: 'return文を使おう(4)',
     program: `def 二歩前に進む(t):
     t.前に進む()
     t.前に進む()
@@ -134,7 +134,7 @@ for i in range(<3-5>):
         二歩前に進む(t)`,
   },
   pythonReturn5: {
-    title: '大きさを比べて曲がる',
+    title: 'return文を使おう(5)',
     program: `def 二歩前に進む(t):
     t.前に進む()
     t.前に進む()
@@ -170,7 +170,7 @@ t.右を向く()`,
     generation: generation.methods,
   },
   pythonChallengeI7CornerTwice: {
-    title: '二度呼ばれる曲がり角',
+    title: '二度呼ばれる関数',
     program: `def corner(t):
     t.左を向く()
     t.前に進む()

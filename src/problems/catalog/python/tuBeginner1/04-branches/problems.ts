@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonDoubleLoop1: {
-    title: '同じ長さの二辺',
+    title: '二重ループ(1)',
     program: `t = Turtle(<0-4>, <0-4>)
 for i in range(2):
     for j in range(3):
@@ -11,7 +11,7 @@ for i in range(2):
     t.右を向く()`,
   },
   pythonDoubleLoop2: {
-    title: '左へ出てから上へ',
+    title: '二重ループ(2)',
     program: `t = Turtle(<3-7>, <0-4>)
 t.左を向く()
 for i in range(2):
@@ -20,7 +20,7 @@ for i in range(2):
     t.右を向く()`,
   },
   pythonDoubleLoop3: {
-    title: '一歩ずつ短くなる辺',
+    title: '二重ループ(3)',
     program: `t = Turtle(<3-7>, <0-3>)
 for i in range(4, 1, -1):
     for j in range(i):
@@ -28,7 +28,7 @@ for i in range(4, 1, -1):
     t.左を向く()`,
   },
   pythonDoubleLoop4: {
-    title: '内側の while で数える',
+    title: '二重ループ(4)',
     program: `t = Turtle(<3-7>, <0-3>)
 for i in range(3):
     j = i
@@ -38,7 +38,7 @@ for i in range(3):
     t.左を向く()`,
   },
   pythonDoubleLoop5: {
-    title: '幅の広がる階段',
+    title: '二重ループ(5)',
     program: `t = Turtle(6, 0)
 for i in range(<2-4>):
     for j in range(<1-3>):
@@ -49,7 +49,7 @@ for i in range(<2-4>):
     t.右を向く()`,
   },
   pythonIf1: {
-    title: '四歩ごとに左へ',
+    title: 'if文を使おう(1)',
     program: `t = Turtle(<4-7>, <0-3>)
 for i in range(<7-9>):
     t.前に進む()
@@ -57,7 +57,7 @@ for i in range(<7-9>):
         t.左を向く()`,
   },
   pythonIf2: {
-    title: '最初の一歩で曲がる',
+    title: 'if文を使おう(2)',
     program: `t = Turtle(<3-5>, <4-6>)
 t.右を向く()
 for i in range(<6-8>):
@@ -66,7 +66,7 @@ for i in range(<6-8>):
         t.右を向く()`,
   },
   pythonIf3: {
-    title: '向きを選んでから進む',
+    title: 'if文を使おう(3)',
     program: `t = Turtle(<3-7>, <0-3>)
 for i in range(<4-6>):
     if i % 2 == 0:
@@ -76,7 +76,7 @@ for i in range(<4-6>):
     t.前に進む()`,
   },
   pythonIf4: {
-    title: '三回に一度だけ左',
+    title: 'if文を使おう(4)',
     program: `t = Turtle(<2-5>, <2-5>)
 for i in range(<4-6>):
     t.前に進む()
@@ -86,7 +86,7 @@ for i in range(<4-6>):
         t.右を向く()`,
   },
   pythonIf5: {
-    title: '内側の番号で曲がる',
+    title: 'if文を使おう(5)',
     program: `t = Turtle(6, <0-4>)
 for i in range(<2-4>):
     for j in range(3):
@@ -107,7 +107,7 @@ for i in range(2):
     generation: generation.branches,
   },
   pythonChallengeI4IdleFirstPass: {
-    title: '一周目は動かない',
+    title: '範囲が空になる内側ループ',
     program: `t = Turtle(<1-5>, <2-6>)
 for i in range(2):
     for j in range(i):
@@ -134,7 +134,7 @@ t.前に進む()`,
     generation: generation.branches,
   },
   pythonChallengeI4MiddleTurn: {
-    title: '真ん中の回で曲がる',
+    title: '内側の番号による分岐',
     program: `t = Turtle(<1-5>, <1-5>)
 for i in range(2):
     for j in range(3):

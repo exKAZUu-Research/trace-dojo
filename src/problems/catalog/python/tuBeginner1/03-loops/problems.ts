@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonWhile1: {
-    title: '残りがなくなるまで',
+    title: 'while文を使おう(1)',
     program: `亀 = Turtle(<1-5>, 1)
 残り = <3-6>
 while 残り > 0:
@@ -11,7 +11,7 @@ while 残り > 0:
     残り -= 1`,
   },
   pythonWhile2: {
-    title: '後ろ歩きの繰り返し',
+    title: 'while文を使おう(2)',
     program: `亀 = Turtle(<2-5>, 6)
 i = <0-2>
 while i < <4-6>:
@@ -19,7 +19,7 @@ while i < <4-6>:
     i += 1`,
   },
   pythonWhile3: {
-    title: '向きを変えてから進む',
+    title: 'while文を使おう(3)',
     program: `亀 = Turtle(<0-5>, <1-5>)
 i = 0
 while i < 2:
@@ -28,7 +28,7 @@ while i < 2:
     亀.前に進む()`,
   },
   pythonWhile4: {
-    title: '二歩ずつ門を描く',
+    title: 'while文を使おう(4)',
     program: `亀 = Turtle(<1-4>, <1-4>)
 i = 5
 while i > 2:
@@ -38,7 +38,7 @@ while i > 2:
     i -= 1`,
   },
   pythonWhile5: {
-    title: '左上へのびる階段',
+    title: 'while文を使おう(5)',
     program: `亀 = Turtle(<4-7>, <0-3>)
 i = 0
 while i < 2:
@@ -49,26 +49,26 @@ while i < 2:
     i += 1`,
   },
   pythonFor1: {
-    title: '決まった回数だけ進む',
+    title: 'for文を使おう(1)',
     program: `亀 = Turtle(<1-6>, <0-2>)
 for i in range(<4-6>):
     亀.前に進む()`,
   },
   pythonFor2: {
-    title: '始まりと終わりのある range',
+    title: 'for文を使おう(2)',
     program: `亀 = Turtle(<1-4>, 5)
 for i in range(<0-2>, <4-6>):
     亀.後に戻る()`,
   },
   pythonFor3: {
-    title: '後ろへ進んで左へ曲がる',
+    title: 'for文を使おう(3)',
     program: `亀 = Turtle(<1-5>, <1-5>)
 for i in range(2):
     亀.後に戻る()
     亀.左を向く()`,
   },
   pythonFor4: {
-    title: '曲がり終えたら一歩戻る',
+    title: 'for文を使おう(4)',
     program: `亀 = Turtle(<2-5>, <1-4>)
 for i in range(1, 3):
     亀.前に進む()
@@ -77,7 +77,7 @@ for i in range(1, 3):
 亀.右を向く()`,
   },
   pythonFor5: {
-    title: '合計を割って出発',
+    title: 'for文を使おう(5)',
     program: `total = 0
 for i in range(1, <4-7>):
     total += i
@@ -87,7 +87,7 @@ total //= 3
 亀.前に進む()`,
   },
   pythonFor6: {
-    title: '減っていく番号で計算',
+    title: 'for文を使おう(6)',
     program: `a = <1-6>
 b = <48-54>
 for i in range(<3-5>, 0, -1):
@@ -100,7 +100,7 @@ b //= 3
 亀.前に進む()`,
   },
   pythonFor7: {
-    title: '合計が決める二つ目のループ',
+    title: 'for文を使おう(7)',
     program: `亀 = Turtle(<2-5>, <0-4>)
 total = 0
 for i in range(1, <5-7>):
@@ -113,7 +113,7 @@ for j in range(total // 3):
     亀.左を向く()`,
   },
   pythonChallengeI3CountdownAdvance: {
-    title: '戻りすぎた分を取り戻す',
+    title: '数え下ろす range',
     program: `t = Turtle(<2-6>, <3-7>)
 t.後に戻る()
 t.後に戻る()
@@ -136,7 +136,7 @@ t.左を向く()`,
     generation: generation.loops,
   },
   pythonChallengeI3SpendTwo: {
-    title: '一つだけ残る予算',
+    title: '二ずつ使う予算',
     program: `t = Turtle(<2-6>, <0-4>)
 budget = 7
 while budget > 1:
@@ -195,7 +195,7 @@ t.前に進む()`,
     generation: generation.loops,
   },
   pythonChallengeI3DecreaseFirst: {
-    title: '減らしてから曲がる',
+    title: '先に減らす while',
     program: `t = Turtle(<1-5>, <1-5>)
 remaining = 2
 while remaining > 0:

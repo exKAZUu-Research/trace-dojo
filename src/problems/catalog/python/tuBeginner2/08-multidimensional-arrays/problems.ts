@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   pythonNestedList1: {
-    title: '命令と回数の組',
+    title: '二次元リスト(1)',
     program: `commands = [[0, 3], [2, 1], [0, 3], [1, 3], [0, 2]]
 t = Turtle(<3-7>, <0-2>)
 for i in range(len(commands)):
@@ -20,7 +20,7 @@ for i in range(len(commands)):
                 t.左を向く()`,
   },
   pythonNestedList2: {
-    title: '回数のいらない命令もある',
+    title: '二次元リスト(2)',
     program: `commands = [[0, 2], [1], [0, 3], [2], [0, 2]]
 t = Turtle(<0-3>, <0-2>)
 for i in range(len(commands)):
@@ -35,7 +35,7 @@ for i in range(len(commands)):
             t.左を向く()`,
   },
   pythonNestedList3: {
-    title: '言葉で書いた命令の表',
+    title: '二次元リスト(3)',
     program: `def move_turtle(t, command):
     match command[0]:
         case "forward":
@@ -59,7 +59,7 @@ for i in range(len(commands)):
     move_turtle(t, commands[i])`,
   },
   pythonNestedList4: {
-    title: '亀を置く命令から始まる表',
+    title: '二次元リスト(4)',
     program: `commands = [
     ["put", <3-6>, <0-2>],
     ["forward", 2],
@@ -84,7 +84,7 @@ for i in range(len(commands)):
             t.左を向く()`,
   },
   pythonNestedList5: {
-    title: '途中で置き直される亀',
+    title: '二次元リスト(5)',
     program: `commands = [
     ["put", <3-7>, 4],
     ["left"],
@@ -112,7 +112,7 @@ for i in range(len(commands)):
             t.左を向く()`,
   },
   pythonNestedList6: {
-    title: '三匹に別々の命令の列',
+    title: '二次元リスト(6)',
     program: `commands = [
     ["F", "F", "F"],
     ["F", "F", "L", "F", "F"],
@@ -134,7 +134,7 @@ for n in range(len(commands)):
                 turtles[n].左を向く()`,
   },
   pythonTripleNestedList1: {
-    title: '出発点も命令も一つの表に',
+    title: '三次元リスト(1)',
     program: `data = [
     [[<4-7>, <0-3>], [2, 1], [0, 4]],
     [[1, 4], [1, 1], [0, 3]],
@@ -156,7 +156,7 @@ for i in range(len(data)):
                     turtles[i].左を向く()`,
   },
   pythonTripleNestedList2: {
-    title: '三匹分の命令と回数',
+    title: '三次元リスト(2)',
     program: `data = [
     [[<3-7>, <0-2>], ["left", 1], ["forward", 2]],
     [[1, 4], ["forward", 2], ["right", 3], ["forward", 1]],
@@ -180,7 +180,7 @@ for i in range(len(data)):
                     turtles[i].左を向く()`,
   },
   pythonTripleNestedList3: {
-    title: '出発点と命令の列の組',
+    title: '三次元リスト(3)',
     program: `data = [
     [[<2-7>, <0-2>], ["F", "L", "F", "F"]],
     [[2, 4], ["R", "F", "R", "F"]],
@@ -199,7 +199,7 @@ for i in range(len(data)):
                 turtles[i].左を向く()`,
   },
   pythonTripleNestedList4: {
-    title: '四匹分の命令の表',
+    title: '三次元リスト(4)',
     program: `data = [
     [[4, 1], ["F", "R", "F", "F"]],
     [[3, 4], ["L", "F", "L", "F"]],
