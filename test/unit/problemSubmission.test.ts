@@ -74,6 +74,15 @@ test('saves completion and its submission together, and rejects the previous per
   );
 });
 
+test('reports whether the session had a mistake before the submission being saved', async () => {
+  const session = createSession();
+  const wrong = { ...submissionFor(session.id), isCorrect: false, isCompleted: false };
+  await expect(caller.createProblemSubmission(wrong)).resolves.toEqual({ hadEarlierMistake: false });
+  await expect(caller.createProblemSubmission(submissionFor(session.id))).resolves.toEqual({ hadEarlierMistake: true });
+  const other = createSession();
+  await expect(caller.createProblemSubmission(submissionFor(other.id))).resolves.toEqual({ hadEarlierMistake: false });
+});
+
 test('rolls back completion and elapsed time when saving the submission fails', async () => {
   const session = createSession();
   database.exec(

@@ -410,7 +410,7 @@ function report(
   });
 }
 
-function traceCompletion(page: EntryPage, problemType = 'executionResult'): Promise<void> {
+function traceCompletion(page: EntryPage, problemType = 'executionResult'): Promise<unknown> {
   return caller.createProblemSubmission({
     sessionId: page.initialProblemSession.id,
     problemType,

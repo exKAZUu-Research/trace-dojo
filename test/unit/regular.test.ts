@@ -24,6 +24,7 @@ interface GradingInput {
   answerTurtles: TurtleTrace[];
   answerVariables: Record<string, string>;
   initialVariables: Record<string, string>;
+  programmingLanguageId: 'java';
   sourceLine?: string;
 }
 
@@ -35,6 +36,7 @@ const answerFor = (traceItem = finalTraceItem): GradingInput => ({
   answerTurtles: traceItem.turtles,
   answerVariables: {},
   initialVariables: {},
+  programmingLanguageId: 'java',
   sourceLine: undefined,
 });
 

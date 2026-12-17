@@ -4,7 +4,7 @@ import { problemIdToProgram } from '../../src/problems/problemData';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
 /** Problems that show how an uncaught exception stops a program. */
-const problemsEndingWithException = new Set(['exception2', 'exception5']);
+const problemsEndingWithException = new Set(['exception2', 'exception5', 'pythonException2', 'pythonException5']);
 
 test.each(Object.keys(problemIdToProgram))('Trace the program of %s', async (problemId) => {
   for (let i = 0; i < 100; i++) {

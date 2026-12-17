@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
@@ -97,7 +97,7 @@ export const backendRouter = router({
     )
     .mutation(({ ctx, input }) => {
       const receivedAt = new Date();
-      db.transaction((tx) => {
+      const hadEarlierMistake = db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
         const entry = sessionEntry(session);
         if (
@@ -107,6 +107,11 @@ export const backendRouter = router({
         )
           throw new TRPCError({ code: 'BAD_REQUEST' });
 
+        const mistake = tx
+          .select({ id: problemSubmissions.id })
+          .from(problemSubmissions)
+          .where(and(eq(problemSubmissions.sessionId, session.id), eq(problemSubmissions.isCorrect, false)))
+          .get();
         const updatedSession = tx
           .update(problemSessions)
           .set({
@@ -126,8 +131,10 @@ export const backendRouter = router({
             elapsedMilliseconds: updatedSession.elapsedMilliseconds,
           })
           .run();
+        return mistake !== undefined;
       });
       revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
+      return { hadEarlierMistake };
     }),
 
   createFillInBlankSubmission: procedure
