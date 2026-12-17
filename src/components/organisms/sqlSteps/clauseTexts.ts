@@ -16,25 +16,25 @@ const CLAUSE_TEXTS: Record<SqlClause, ClauseTexts> = {
     label: 'FROM',
     description: 'FROM 句の JOIN が、条件に合う行どうしをつなぎます。',
     choosing: 'つながる行を、それぞれの表から 1 行ずつ押しましょう。つないだ行は下の表に入ります。',
-    writing: 'つなぐ表と、つなぐ条件を選びましょう。',
+    writing: '問題文の答えに必要な表と、つなぐ条件を選びましょう。',
   },
   where: {
     label: 'WHERE',
     description: 'WHERE 句が、条件に合う行だけを残します。',
     choosing: '条件に合わない行の「取り除く」を押しましょう。',
-    writing: '残す行の条件を作りましょう。',
+    writing: '問題文が求める行だけが残るように、条件を作りましょう。',
   },
   groupBy: {
     label: 'GROUP BY',
-    description: '選んだ列の値が同じ行が、1 つのグループ（同じ色）になります。',
-    choosing: 'どの列でグループにまとめますか？ 列を押して選びましょう。',
-    writing: 'どの列でグループにまとめますか？ 列を押して選びましょう。',
+    description: 'GROUP BY 句が、列の値が同じ行を 1 つのグループ（同じ色）にまとめます。',
+    choosing: 'この SQL は、どの列でグループにまとめますか？ 正しい列をすべて選びましょう。',
+    writing: '問題文の答えを出すには、どの列でグループにまとめますか？ 正しい列をすべて選びましょう。',
   },
   having: {
     label: 'HAVING',
     description: 'HAVING 句が、条件に合うグループだけを残します。',
     choosing: '条件に合わないグループの「取り除く」を押しましょう。',
-    writing: '残すグループの条件を作りましょう。',
+    writing: '問題文が求めるグループだけが残るように、条件を作りましょう。',
   },
   select: {
     label: 'SELECT',
@@ -52,13 +52,13 @@ const CLAUSE_TEXTS: Record<SqlClause, ClauseTexts> = {
     label: 'ORDER BY',
     description: 'ORDER BY 句が、行を並べ替えます。',
     choosing: '先頭にくる行から順に押しましょう。',
-    writing: '並べ替えの基準にする列と、順番を選びましょう。',
+    writing: '問題文の順番になるように、基準にする列と並べ方を選びましょう。',
   },
   limit: {
     label: 'LIMIT',
     description: 'LIMIT と OFFSET が、取り出す行の数を絞ります。',
     choosing: '取り出されない行の「取り除く」を押しましょう。',
-    writing: '取り出す行の数を入力しましょう。',
+    writing: '問題文が求める行だけを取り出すように、行の数を入力しましょう。',
   },
 };
 

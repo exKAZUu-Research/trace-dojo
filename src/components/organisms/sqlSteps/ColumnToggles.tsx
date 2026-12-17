@@ -27,7 +27,7 @@ export const ColumnToggles: React.FC<Props> = ({ sources, selected, onChange }) 
       py={2}
     >
       <Text fontSize="sm" fontWeight="bold" id={labelId} mb={2}>
-        グループにまとめる列（いくつでも選べます）
+        グループにまとめる列（複数のこともあります）
       </Text>
       <HStack flexWrap="wrap" spacing={2}>
         {columnIdsOf(sources).map((column) => {
