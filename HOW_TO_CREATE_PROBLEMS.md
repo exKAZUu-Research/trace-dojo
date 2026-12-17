@@ -29,6 +29,20 @@ The Python courses in `src/problems/catalog/python/` give the Java university co
 - Avoid values of type `float`: learners would have to enter `2.0` as `2`.
 - Vary the final board of every ordinary and challenge problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty, and make every choice run the same lines, so that no draw skips what the problem teaches.
 
+## Ruby problems
+
+The Ruby courses in `src/problems/catalog/ruby/` give the Java university courses' lectures Ruby counterparts with the same learning content and a similar number of trace steps, and `src/problems/publicProblemSets.ts` lists them under 「公開問題」. Prefix every key with `ruby`. Where Ruby has no counterpart of a Java construct, teach the nearest Ruby one in its place: `times`, `upto` and `step` for `for`, `elsif` and `case`/`when` for `else if` and `switch`, `next` for `continue`, modules and default, keyword and variable-length arguments for packages and overloading. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the Ruby generator reads `for` as a `times`, `upto`, `downto`, `step` or `each` call with a block, `switch` as `case`, `continue` as `next`, and `variableDeclaration` as an assignment to a plain name.
+
+- Give a lecture no more ordinary or challenge problems than its Java counterpart, and do not add problems only to match its count: give every Java learning item (the title before its number) at least two ordinary problems, and every lecture at least five challenge sources, because the challenge mode draws from them at random.
+- Never put two problems in one lecture that differ only in their numbers, in the order of their statements, or in the directions the turtle turns. Each problem must practise something that no other problem of its lecture does.
+- Title an ordinary problem with the topic it practises and its number in the lecture (e.g. `timesを使おう(1)`), a challenge source with the concept it exercises, and a movement-lecture challenge `道順をたどろう(n)`. A title must not state the turtle's steps, turns, the shape it draws, or where it stops.
+- Vary the final board of every problem with `<min-max>` placeholders that replace existing start positions, counts, arguments and initial values, without adding statements. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `rubyTuBeginner1`, and at most 1/2 in its movement lecture and in `rubyTuBeginner2`. Every choice must run the same lines.
+- Use only black turtles, never put two turtles on one cell, and use `Integer` values without dividing a negative number. Keep `nil`, symbols, ranges and hashes out of variables that the step mode shows.
+- Put `# atomic` on the line of `def`, from `def` to the end of the parameter list.
+- Do not let a placeholder decide whether a call records any step: Ruby records a step only when a variable or a turtle changes, and a call that changes nothing shows as a step on its own line, so such a draw runs other lines.
+
+`test/unit/rubyCourses.test.ts` checks these counts, the absence of problems that differ only in their numbers, every choice of the placeholders, and the generated challenges.
+
 ## Generated exercises
 
 In `problems.ts`, add `generation` to each source published as a blank or a repair. Give every generated format you offer a nonempty list of rules. A regular-only source may omit `generation`. For example, this source asks the learner to fill in an arithmetic operator or repair a logical operator.
