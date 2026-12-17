@@ -48,14 +48,9 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solved
         </Heading>
         {isWorking ? (
           <>
-            <VStack align="stretch" spacing={1}>
-              <Text fontSize="lg" fontWeight="bold">
-                {texts[instruction]}
-              </Text>
-              <Text color="gray.600" fontSize="sm">
-                {texts.description}
-              </Text>
-            </VStack>
+            <Text fontSize="lg" fontWeight="bold">
+              {texts[instruction]}
+            </Text>
             {children}
             {mistake && (
               <Alert status="error">
@@ -66,7 +61,7 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solved
           </>
         ) : (
           <>
-            <Text>{texts.description}この句の後の表は、次のとおりです。</Text>
+            <Text>この句の後の表は、次のとおりです。</Text>
             <StepTableView table={viewed.after} />
             {current && (
               <Button alignSelf="flex-start" size="sm" onClick={() => view(currentIndex)}>
