@@ -4,36 +4,31 @@ import { SqlTable } from '@/components/molecules/SqlTable';
 import { Alert, AlertIcon, Button, Heading, HStack, Icon, Text, VStack } from '@/infrastructures/useClient/chakra';
 import type { StepTable } from '@/problems/sql/steps/columns';
 import type { SqlStepPlan } from '@/problems/sql/steps/plan';
-import type { SqlProblem } from '@/problems/sql/types';
 
-import { CHOICE_TEXTS, clauseTextsOf, stepLabelsOf } from './clauseTexts';
+import { clauseTextsOf } from './clauseTexts';
 import type { StepProgress } from './useStepProgress';
 
 interface Props {
   plan: SqlStepPlan;
   progress: StepProgress;
-  kind: SqlProblem['kind'];
-  /** Shown once every step is finished, unless the last step itself says so. */
-  solvedMessage?: string;
+  instruction: 'choosing' | 'writing';
+  /** Shown once every step is finished. */
+  solvedMessage: string;
   /** The SQL, with the clause of the viewed step framed. */
   sql: React.ReactNode;
   /** What learners work with in the current step. */
   children: React.ReactNode;
 }
 
-/**
- * The steps of a problem, the SQL, and the viewed step: the work of the current one, or the table of a finished one. The
- * choice of the table stays as learners answered it.
- */
-export const StepFrame: React.FC<Props> = ({ plan, progress, kind, solvedMessage, sql, children }) => {
-  const { currentIndex, viewedIndex, mistake, view } = progress;
-  const labels = stepLabelsOf(plan, kind);
-  const viewed = plan.steps.at(viewedIndex);
-  const isSolved = currentIndex === labels.length;
+/** The steps of a problem, the SQL, and the viewed step: the work of the current one, or the table of a finished one. */
+export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solvedMessage, sql, children }) => {
+  const { current, currentIndex, viewedIndex, mistake, view } = progress;
+  const viewed = plan.steps[viewedIndex];
+  const texts = clauseTextsOf(viewed);
   const isWorking = viewedIndex === currentIndex;
   return (
     <VStack align="stretch" spacing={5}>
-      <StepNavigation labels={labels} progress={progress} />
+      <StepNavigation plan={plan} progress={progress} />
       {sql}
       {currentIndex > 0 && isWorking && !mistake && (
         <Alert status="success">
@@ -41,7 +36,7 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, kind, solvedMessage
           正解です。次のステップに進みましょう。
         </Alert>
       )}
-      {isSolved && solvedMessage && (
+      {!current && (
         <Alert status="success">
           <AlertIcon />
           {solvedMessage}
@@ -49,16 +44,16 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, kind, solvedMessage
       )}
       <VStack align="stretch" spacing={4}>
         <Heading as="h3" size="sm">
-          ステップ {viewedIndex + 1}：{labels[viewedIndex]}
+          ステップ {viewedIndex + 1}：{texts.label}
         </Heading>
-        {isWorking || !viewed ? (
+        {isWorking ? (
           <>
             <VStack align="stretch" spacing={1}>
               <Text fontSize="lg" fontWeight="bold">
-                {viewed ? clauseTextsOf(viewed)[kind === 'writeSql' ? 'writing' : 'choosing'] : CHOICE_TEXTS.choosing}
+                {texts[instruction]}
               </Text>
               <Text color="gray.600" fontSize="sm">
-                {(viewed ? clauseTextsOf(viewed) : CHOICE_TEXTS).description}
+                {texts.description}
               </Text>
             </VStack>
             {children}
@@ -71,9 +66,9 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, kind, solvedMessage
           </>
         ) : (
           <>
-            <Text>{clauseTextsOf(viewed).description}この句の後の表は、次のとおりです。</Text>
+            <Text>{texts.description}この句の後の表は、次のとおりです。</Text>
             <StepTableView table={viewed.after} />
-            {!isSolved && (
+            {current && (
               <Button alignSelf="flex-start" size="sm" onClick={() => view(currentIndex)}>
                 今のステップに戻る
               </Button>
@@ -85,10 +80,10 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, kind, solvedMessage
   );
 };
 
-const StepNavigation: React.FC<{ labels: readonly string[]; progress: StepProgress }> = ({ labels, progress }) => (
+const StepNavigation: React.FC<Pick<Props, 'plan' | 'progress'>> = ({ plan, progress }) => (
   <HStack as="nav" aria-label="ステップ" flexWrap="wrap" spacing={2}>
-    {labels.map((label, index) => (
-      <HStack key={label} spacing={2}>
+    {plan.steps.map((step, index) => (
+      <HStack key={step.clause} spacing={2}>
         {index > 0 && <Text color="gray.400">→</Text>}
         <Button
           aria-current={index === progress.viewedIndex ? 'step' : undefined}
@@ -102,7 +97,7 @@ const StepNavigation: React.FC<{ labels: readonly string[]; progress: StepProgre
           variant="outline"
           onClick={() => progress.view(index)}
         >
-          {index + 1}. {label}
+          {index + 1}. {clauseTextsOf(step).label}
         </Button>
       </HStack>
     ))}
