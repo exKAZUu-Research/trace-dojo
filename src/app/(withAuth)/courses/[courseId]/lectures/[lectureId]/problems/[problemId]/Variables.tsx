@@ -133,7 +133,9 @@ const appendReferenceRows = (
     return;
   }
 
-  const expanded = expandedPaths[path] ?? path === (programmingLanguageId === 'python' ? 'self' : 'this');
+  const expanded =
+    expandedPaths[path] ??
+    path === (programmingLanguageId === 'python' || programmingLanguageId === 'zig' ? 'self' : 'this');
   rows.push({ kind: 'reference', path, node, depth, expanded });
   if (!expanded) return;
   for (const [key, child] of Object.entries(node.entries)) {

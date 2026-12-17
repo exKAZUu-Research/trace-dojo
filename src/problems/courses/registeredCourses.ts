@@ -4,6 +4,8 @@ import { bindTuBeginner2 } from '../catalog/java/tuBeginner2/manifest';
 import { bindJavascriptBasics } from '../catalog/javascript/basics/manifest';
 import { bindPythonTuBeginner1 } from '../catalog/python/tuBeginner1/manifest';
 import { bindPythonTuBeginner2 } from '../catalog/python/tuBeginner2/manifest';
+import { bindZigTuBeginner1 } from '../catalog/zig/tuBeginner1/manifest';
+import { bindZigTuBeginner2 } from '../catalog/zig/tuBeginner2/manifest';
 import type { ConfiguredLectureIds } from './manifest';
 
 const binders = [
@@ -13,6 +15,8 @@ const binders = [
   bindJavascriptBasics,
   bindPythonTuBeginner1,
   bindPythonTuBeginner2,
+  bindZigTuBeginner1,
+  bindZigTuBeginner2,
 ];
 type Course = ReturnType<(typeof binders)[number]>;
 export type CourseId = Course['id'];
