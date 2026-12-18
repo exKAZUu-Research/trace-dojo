@@ -2,7 +2,7 @@
 import type { Decimal } from 'decimal.js';
 
 import { SqlRuntimeError } from './errors';
-import type { SqlType } from './types';
+import { roundToScale, type SqlType } from './types';
 import {
   arithmetic,
   checkTextLength,
@@ -144,27 +144,13 @@ function textArgument(value: Exclude<SqlValue, null>): string {
   return textOf(value);
 }
 
-/**
- * More places than any value of the runtime has digits on either side of the point, so that rounding to more leaves
- * the value as it is and rounding to fewer gives 0, without overflowing decimal.js.
- */
-const MAX_ROUNDING_PLACES = 1000;
-
-function roundNumber(value: SqlNumber, requestedPlaces: number): SqlNumber {
-  const places = Math.min(Math.max(requestedPlaces, -MAX_ROUNDING_PLACES), MAX_ROUNDING_PLACES);
+function roundNumber(value: SqlNumber, places: number): SqlNumber {
   if (typeof value === 'bigint') {
     if (places >= 0) return value;
-    return BigInt(roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP).toFixed(0));
+    return BigInt(roundToScale(toDecimal(value), places).toFixed(0));
   }
-  const rounded = roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP);
+  const rounded = roundToScale(toDecimal(value), places);
   return typeof value === 'number' ? rounded.toNumber() : rounded;
-}
-
-/** Rounds to `places` digits after the point, which may be negative to round to tens, hundreds, and so on. */
-function roundDecimal(value: SqlDecimal, places: number, rounding: Decimal.Rounding): SqlDecimal {
-  if (places >= 0) return value.toDecimalPlaces(places, rounding);
-  const unit = new SqlDecimal(10).pow(-places);
-  return value.dividedBy(unit).toDecimalPlaces(0, rounding).times(unit);
 }
 
 function substring(text: string, start: number, length: number | undefined): string {

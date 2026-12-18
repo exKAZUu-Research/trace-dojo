@@ -525,20 +525,30 @@ function oracleCast(argument: Node, c: SyntaxConverter): { operand: Expression; 
   const words: string[] = [];
   const typeStart = inner.peek()?.startIndex ?? argument.endIndex;
   while (inner.peek()?.type === 'identifier') words.push(inner.next().text.toUpperCase());
-  const typeArguments: number[] = [];
   const group = inner.acceptType('token_group');
-  if (group) {
-    for (const child of namedChildren(group)) {
-      // A unit may follow a length, as in `VARCHAR2(10 CHAR)`, which joins the name's words as `typeName` reads it.
-      if (child.type === 'identifier' && typeArguments.length > 0) words.push(child.text.toUpperCase());
-      else if (child.type === 'numeric_literal') typeArguments.push(typeArgument(child));
-      else throw unexpected(child);
-    }
-  }
+  const typeArguments = group ? castTypeArguments(group, words) : [];
   inner.expectEnd();
   if (words.length === 0) throw unexpected(argument);
   return {
     operand,
     type: { name: words.join(' '), arguments: typeArguments, start: typeStart, end: argument.endIndex },
   };
+}
+
+/** The numbers in the parentheses of Oracle's CAST type, adding the unit after a length to `words`. */
+function castTypeArguments(group: Node, words: string[]): number[] {
+  const typeArguments: number[] = [];
+  let negative = false;
+  for (const child of group.children) {
+    if (child.type === '(' || child.type === ')' || child.type === ',') continue;
+    // A scale may be negative, as in `NUMBER(5, -2)`, which rounds to hundreds.
+    if (child.type === '-' && !negative) negative = true;
+    // A unit may follow a length, as in `VARCHAR2(10 CHAR)`, which joins the name's words as `typeName` reads it.
+    else if (child.type === 'identifier' && typeArguments.length > 0 && !negative) words.push(child.text.toUpperCase());
+    else if (child.type === 'numeric_literal') {
+      typeArguments.push(negative ? -typeArgument(child) : typeArgument(child));
+      negative = false;
+    } else throw unexpected(child);
+  }
+  return typeArguments;
 }

@@ -109,8 +109,15 @@ export function decimalType(name: string, precision?: number, scale = 0): SqlTyp
   };
 }
 
+/**
+ * More digits than any value of the runtime has on either side of the point, so that rounding to more leaves the value
+ * as it is and rounding to fewer gives 0, without overflowing decimal.js.
+ */
+const MAX_SCALE = 1000;
+
 /** Rounds half away from zero to `scale` digits after the point; a negative scale rounds to tens, hundreds, and so on. */
-export function roundToScale(value: SqlDecimal, scale: number): SqlDecimal {
+export function roundToScale(value: SqlDecimal, requestedScale: number): SqlDecimal {
+  const scale = Math.min(Math.max(requestedScale, -MAX_SCALE), MAX_SCALE);
   if (scale >= 0) return value.toDecimalPlaces(scale, SqlDecimal.ROUND_HALF_UP);
   const unit = new SqlDecimal(10).pow(-scale);
   return value.dividedBy(unit).toDecimalPlaces(0, SqlDecimal.ROUND_HALF_UP).times(unit);
