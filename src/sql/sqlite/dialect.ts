@@ -55,7 +55,8 @@ export function sqliteDialect(): SqlDialect {
       distinctOrderBy: 'any',
       usingColumnsFirst: false,
       scalarSubqueryRows: 'first',
-      compareMixed: (left, right) => rank(left) - rank(right),
+      compareMixed: (left, right) =>
+        typeof left === 'string' || typeof right === 'string' ? rank(left) - rank(right) : undefined,
       comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
       castType: sqliteCastType,
       arithmeticResult,
@@ -208,7 +209,7 @@ function isNegativeNumber(expression: Expression): boolean {
   );
 }
 
-/** SQLite orders numbers before text. */
+/** SQLite orders numbers, among them truth values, before text. */
 function rank(value: Exclude<SqlValue, null>): number {
   return typeof value === 'string' ? 2 : 1;
 }
