@@ -6,9 +6,9 @@ import { numberOfText, sqliteText } from './values';
 
 /**
  * SQLite's date and time functions, which read text or a number (a Julian day, or a Unix time by a first modifier
- * `'unixepoch'`), apply modifiers such as `'+1 month'` and `'start of month'`, and give text. Times are UTC,
- * as the runtime has no time zone; an unknown time or modifier gives null, as in SQLite, and the modifiers that SQLite
- * knows but the runtime does not model are rejected.
+ * `'unixepoch'`), apply the modifiers `'±N unit'`, `'start of day'`, `'start of month'`, `'start of year'` and
+ * `'weekday N'`, and give text. Times are UTC, as the runtime has no time zone; an unknown time or modifier gives null,
+ * as in SQLite, and the other modifiers that SQLite knows are rejected.
  */
 export const sqliteDateFunctions = {
   DATE: dateFunction(0, (time) => formatTime('%Y-%m-%d', time)),
@@ -131,10 +131,7 @@ function applyModifier(time: number, modifier: string): number | undefined {
     case 'start of year': {
       return Date.UTC(date.getUTCFullYear(), 0, 1);
     }
-    // 'ceiling' lets a day that adding months puts past the month's end run into the next month, as addMonths does.
-    case 'ceiling': {
-      return time;
-    }
+    case 'ceiling':
     case 'localtime':
     case 'utc':
     case 'floor':
