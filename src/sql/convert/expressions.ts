@@ -14,10 +14,10 @@ import type {
   Span,
   TypeName,
 } from '../ast';
-import { parseNumericLiteral } from '../values';
+import { parseNumericLiteral, type SqlNumber } from '../values';
 import type { SyntaxConverter } from './converter';
 import { SqlSyntaxError } from './syntaxError';
-import { flattenChildren, isWord, namedChildren, spanOf, TokenCursor, unexpected } from './tokens';
+import { flattenChildren, isWord, namedChildren, spanOf, TokenCursor, typeArgument, unexpected } from './tokens';
 
 /** Keywords that read as column names in some grammars but call a function without parentheses. */
 const NILADIC_FUNCTIONS = new Set(['CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'LOCALTIMESTAMP']);
@@ -48,7 +48,7 @@ export function convertExpression(node: Node, c: SyntaxConverter): Expression {
   const span = spanOf(node);
   switch (node.type) {
     case 'numeric_literal': {
-      return { kind: 'literal', value: parseNumericLiteral(node.text), ...span };
+      return { kind: 'literal', value: numericLiteral(node), ...span };
     }
     case 'string_literal': {
       return { kind: 'literal', value: c.stringLiteral(node), ...span };
@@ -124,6 +124,12 @@ export function convertExpression(node: Node, c: SyntaxConverter): Expression {
       throw unexpected(node);
     }
   }
+}
+
+function numericLiteral(node: Node): SqlNumber {
+  const value = parseNumericLiteral(node.text);
+  if (value === undefined) throw unexpected(node);
+  return value;
 }
 
 function typedLiteral(node: Node, c: SyntaxConverter): Expression {
@@ -525,7 +531,7 @@ function oracleCast(argument: Node, c: SyntaxConverter): { operand: Expression; 
     for (const child of namedChildren(group)) {
       // A unit may follow a length, as in `VARCHAR2(10 CHAR)`, which joins the name's words as `typeName` reads it.
       if (child.type === 'identifier' && typeArguments.length > 0) words.push(child.text.toUpperCase());
-      else if (child.type === 'numeric_literal') typeArguments.push(Number(child.text));
+      else if (child.type === 'numeric_literal') typeArguments.push(typeArgument(child));
       else throw unexpected(child);
     }
   }

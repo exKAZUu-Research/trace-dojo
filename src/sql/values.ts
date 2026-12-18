@@ -41,11 +41,16 @@ export function finiteFloat(value: number): number {
   return value;
 }
 
-/** Reads a numeric literal the way SQL types it: an integer, an exact decimal, or (with an exponent) an approximate number. */
-export function parseNumericLiteral(text: string): SqlNumber {
+/**
+ * Reads a numeric literal the way SQL types it: an integer, an exact decimal, or (with an exponent) an approximate
+ * number; `undefined` for a form the runtime does not read, such as Oracle's `1.5f`, or a float too large for a double.
+ */
+export function parseNumericLiteral(text: string): SqlNumber | undefined {
   if (/^\d+$/.test(text)) return BigInt(text);
-  if (/e/i.test(text)) return Number(text);
-  return new SqlDecimal(text);
+  if (/^(\d+\.?\d*|\.\d+)$/.test(text)) return new SqlDecimal(text);
+  if (!/^(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(text)) return undefined;
+  const float = Number(text);
+  return Number.isFinite(float) ? float : undefined;
 }
 
 /** Converts text to a number for arithmetic and comparison with numbers, rejecting text that is no number. */
