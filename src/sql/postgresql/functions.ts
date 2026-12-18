@@ -12,6 +12,7 @@ import { arithmetic, compareNonNull, SqlDecimal, type SqlNumber, type SqlValue, 
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
 import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
+import { SERIES_BOUND } from './series';
 import { codePoints, integerOf, numberOf, postgresqlText } from './values';
 
 /** The standard functions as PostgreSQL computes them, with PostgreSQL's own functions. */
@@ -131,6 +132,10 @@ export const postgresqlFunctions: SqlFunctions = {
   [CURRENT_VALUE]: strict(2, 2, ([key, name], context) =>
     context.currentValue(postgresqlText(key), postgresqlText(name))
   ),
+  [SERIES_BOUND]: strict(1, 1, ([value]) => {
+    if (typeof value === 'bigint' || value instanceof SqlDecimal) return value;
+    throw unsupported('整数と numeric 以外の generate_series');
+  }),
   GREATEST: extremumOfArguments(1),
   LEAST: extremumOfArguments(-1),
   AVG: aggregate(1, 1, (context) => {

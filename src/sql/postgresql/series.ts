@@ -5,10 +5,13 @@ import { spanOf, unexpected } from '../convert/tokens';
 import { SqlDecimal, type SqlValue } from '../values';
 
 const SERIES_NAME = 'generate_series';
+/** The internal function that passes an argument of the series on only when it is an exact number or NULL. */
+export const SERIES_BOUND = 'GENERATE_SERIES_BOUND';
 
 /**
  * `generate_series(start, stop[, step])` in `FROM`, as the recursive query that counts from `start` toward `stop`.
- * Dates and timestamps are refused: their first row would stay a date where PostgreSQL gives a timestamp.
+ * Arguments other than exact numbers are refused when they are read: PostgreSQL has no series of dates without an
+ * interval step, nor of text or floating-point numbers, and a series of timestamps would need timestamp arithmetic.
  */
 export function generateSeriesSource(node: SyntaxNode, c: SyntaxConverter): TableSource | undefined {
   const nameNode = node.childForFieldName('name');
@@ -17,15 +20,17 @@ export function generateSeriesSource(node: SyntaxNode, c: SyntaxConverter): Tabl
   if (argumentNodes.length < 2 || argumentNodes.length > 3) throw unexpected(node);
   const span = spanOf(node);
   const build = new SeriesBuilder(span);
-  const [start, stop, step = build.literal(1n)] = argumentNodes.map((argument) => c.expression(argument)) as [
-    Expression,
-    Expression,
-    Expression | undefined,
-  ];
-  if ([start, stop, step].some((argument) => isDateTimeLike(argument))) throw unexpected(node);
-  if (step.kind === 'literal' && isZero(step.value)) {
+  const [startArgument, stopArgument, stepArgument = build.literal(1n)] = argumentNodes.map((argument) =>
+    c.expression(argument)
+  ) as [Expression, Expression, Expression | undefined];
+  if (stepArgument.kind === 'literal' && isZero(stepArgument.value)) {
     throw new SqlSyntaxError('generate_series の刻みに 0 は使えません。', span);
   }
+  const [start, stop, step] = [startArgument, stopArgument, stepArgument].map((argument) => build.bound(argument)) as [
+    Expression,
+    Expression,
+    Expression,
+  ];
   const value = build.column();
   const next = build.binary('+', value, step);
   // The sign of the step, which decides the direction, is read as whether one step moves `start` up or down.
@@ -60,10 +65,6 @@ function isZero(value: SqlValue): boolean {
   return value === 0n || (value instanceof SqlDecimal && value.isZero());
 }
 
-function isDateTimeLike(expression: Expression): boolean {
-  return expression.kind === 'cast' || (expression.kind === 'literal' && expression.type !== undefined);
-}
-
 /**
  * The name of the series' column when an alias without a column list follows the call: PostgreSQL names the only
  * column of a function returning single values after the alias, which the common converter reads after this hook.
@@ -89,6 +90,20 @@ class SeriesBuilder {
 
   literal(value: bigint): Expression {
     return { kind: 'literal', value, ...this.span };
+  }
+
+  bound(argument: Expression): Expression {
+    return {
+      kind: 'function',
+      name: SERIES_BOUND,
+      nameSpan: this.span,
+      arguments: [argument],
+      star: false,
+      distinct: false,
+      filter: undefined,
+      over: undefined,
+      ...this.span,
+    };
   }
 
   binary(
