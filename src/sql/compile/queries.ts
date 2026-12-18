@@ -877,6 +877,7 @@ function computeWindows(frames: readonly Frame[], calls: readonly WindowCall[], 
       }
       const ordering = { keys: keyed.map(({ keys }) => keys[0] ?? null), descending: call.orderBy[0]?.descending };
       for (const [index, frame] of sorted.entries()) {
+        run.budget.spend();
         const peers = { peerStart: peerStarts[index], peerEnd: peerEnds[index], peerGroup: peerGroups[index] };
         const [frameStart, frameEnd] = frameBounds(call.specification, index, ordering, peers);
         const value = call.evaluate(sorted, index, frameStart, frameEnd, peers);
