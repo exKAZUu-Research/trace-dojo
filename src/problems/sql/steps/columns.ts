@@ -11,10 +11,10 @@ export interface SqlSource {
 export type ColumnId = `${string}.${string}`;
 
 /**
- * What a step makes: a clause of a SELECT, or a part of an UPDATE or a DELETE, whose `WHERE` picks the rows (`targets`)
- * that `SET` changes or `DELETE` removes.
+ * What a step makes: a clause of a SELECT; a part of an UPDATE or a DELETE, whose `WHERE` picks the rows (`targets`)
+ * that `SET` changes or `DELETE` removes; or a part of two SELECTs that `UNION`, `INTERSECT` or `EXCEPT` combines.
  */
-export type SqlStepClause = SqlClause | 'targets' | 'set' | 'delete';
+export type SqlStepClause = SqlClause | 'targets' | 'set' | 'delete' | 'firstSelect' | 'secondSelect' | 'setOperation';
 
 export interface StepRow extends SqlClauseRow {
   /** Whether the `WHERE` of an UPDATE or a DELETE picked the row. */

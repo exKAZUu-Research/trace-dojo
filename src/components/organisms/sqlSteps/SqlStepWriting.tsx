@@ -17,6 +17,7 @@ import {
 import { executeSqlInBrowser } from '@/problems/sql/executeSqlInBrowser';
 import type { SqlGrade } from '@/problems/sql/run';
 import {
+  assembleCompound,
   assembledSources,
   assembleModification,
   assembleSql,
@@ -24,8 +25,10 @@ import {
   emptyAssembly,
   type SqlLine,
   stepQuery,
+  stepSources,
 } from '@/problems/sql/steps/assembly';
 import type { SqlStepClause } from '@/problems/sql/steps/columns';
+import { isCompoundPlan, SET_OPERATORS, type SetOperator } from '@/problems/sql/steps/compound';
 import { modificationKindOf } from '@/problems/sql/steps/modification';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
@@ -34,10 +37,12 @@ import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
 import type { SqlTableContents } from '@/sql/execute';
 
 import { AssignmentsEditor } from './AssignmentsEditor';
+import { ChoiceSelect } from './ChoiceSelect';
 import { clauseTextsOf } from './clauseTexts';
 import { ColumnToggles } from './ColumnToggles';
 import { ConditionsEditor } from './ConditionsEditor';
 import { JoinsEditor } from './JoinsEditor';
+import { QueryEditor } from './QueryEditor';
 import { SelectItemsPicker } from './SelectItemsPicker';
 import { SortKeysEditor } from './SortKeysEditor';
 import { StepFrame, StepTableView } from './StepFrame';
@@ -48,6 +53,13 @@ const MISTAKES: Record<SqlGrade['verdict'], string | undefined> = {
   incorrect: '不正解です。この句の後の表が、問題文の求めるものと違います。部品の組み合わせを見直しましょう。',
   incorrectOnHidden:
     '不正解です。この表では合っていますが、数値を変えたほかの表では違う結果になりました。見えている値だけに合わせた条件になっていないか、確かめましょう。',
+};
+
+const SET_OPERATOR_LABELS: Record<SetOperator, string> = {
+  UNION: 'UNION 合わせる（重複は 1 行に）',
+  'UNION ALL': 'UNION ALL 合わせる（重複も残す）',
+  INTERSECT: 'INTERSECT 両方にある行',
+  EXCEPT: 'EXCEPT 1つ目にだけある行',
 };
 
 interface Props {
@@ -70,11 +82,14 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
   const { current, currentIndex, viewedIndex, submit } = progress;
   const clauses = plan.steps.slice(0, currentIndex + 1).map(({ clause }) => clause);
   const modification = modificationKindOf(plan.steps);
-  const lines = modification
-    ? assembleModification(modification, assembly, initialTables)
-    : assembleSql(assembly, clauses, initialTables);
-  const query = stepQuery(lines, (current ?? plan.steps[viewedIndex]).clause, assembly.base);
-  const sources = assembledSources(assembly, initialTables);
+  const lines = isCompoundPlan(plan.steps)
+    ? assembleCompound(assembly, initialTables)
+    : modification
+      ? assembleModification(modification, assembly, initialTables)
+      : assembleSql(assembly, clauses, initialTables);
+  const { clause } = current ?? plan.steps[viewedIndex];
+  const query = stepQuery(lines, clause, assembly.base);
+  const sources = stepSources(assembly, clause, initialTables);
 
   const grade = async (step: SqlStep): Promise<void> => {
     if (grading || query === undefined) return;
@@ -199,6 +214,26 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
     case 'set': {
       return <AssignmentsEditor assignments={assembly.set} sources={sources} onChange={(set) => onChange({ set })} />;
     }
+    case 'firstSelect': {
+      return <QueryEditor query={assembly} tables={initialTables} onChange={onChange} />;
+    }
+    case 'secondSelect': {
+      return <QueryEditor query={assembly.second} tables={initialTables} onChange={(second) => onChange({ second })} />;
+    }
+    case 'setOperation': {
+      return (
+        <HStack>
+          <ChoiceSelect
+            label="組み合わせ方"
+            labels={SET_OPERATOR_LABELS}
+            options={SET_OPERATORS}
+            placeholder="組み合わせ方を選ぶ"
+            value={assembly.setOperator}
+            onChange={(setOperator) => onChange({ setOperator })}
+          />
+        </HStack>
+      );
+    }
     case 'distinct':
     case 'delete': {
       // `planSteps` gives no steps to writing problems with DISTINCT, and DELETE has no parts besides its WHERE.
@@ -255,7 +290,7 @@ interface AssembledSqlProps {
   framed: SqlStepClause;
 }
 
-const HEADS: ReadonlySet<SqlStepClause> = new Set(['select', 'set', 'delete']);
+const HEADS: ReadonlySet<SqlStepClause> = new Set(['select', 'set', 'delete', 'secondSelect', 'setOperation']);
 
 const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, clauses, framed }) => (
   <Box

@@ -50,7 +50,10 @@ function stepTableKey(table: StepTable): string {
       );
     }
     case 'select':
-    case 'distinct': {
+    case 'distinct':
+    case 'firstSelect':
+    case 'secondSelect':
+    case 'setOperation': {
       return cellsKey(
         rows.map(({ cells }) => cells),
         { columns: table.columns.map(() => '') }

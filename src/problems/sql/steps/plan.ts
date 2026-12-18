@@ -23,6 +23,8 @@ export interface SqlStep {
   after: StepTable;
   /** The table that the clause leaves on each dataset. */
   expected: StepTable[];
+  /** For a SELECT that another is combined with, the table that it reads and the columns that it takes. */
+  query?: Pick<SqlStepPlan, 'sources' | 'selected'>;
 }
 
 /** How learners solve a problem one part at a time, in the order SQL evaluates the parts. */
@@ -113,7 +115,7 @@ function readParts(
 }
 
 /** Reads the tables of a `FROM` clause, unless it reads a view, a query or a table twice. */
-function parseSources(clause: string, tables: readonly SqlTableContents[]): SqlSource[] | undefined {
+export function parseSources(clause: string, tables: readonly SqlTableContents[]): SqlSource[] | undefined {
   if (clause.includes(',') || clause.includes('(')) return undefined;
   const sources = [
     ...clause.matchAll(

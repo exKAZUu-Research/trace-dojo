@@ -4,7 +4,9 @@ interface Props<T extends string> {
   label: string;
   options: readonly T[];
   labels: Readonly<Record<T, string>>;
-  value: T;
+  value: T | undefined;
+  /** Shown while no option is picked. */
+  placeholder?: string;
   onChange: (value: T) => void;
 }
 
@@ -14,15 +16,20 @@ export const ChoiceSelect = <T extends string>({
   options,
   labels,
   value,
+  placeholder,
   onChange,
 }: Props<T>): React.ReactElement => (
   <Select
     aria-label={label}
     bg="white"
+    placeholder={value === undefined ? placeholder : undefined}
     size="sm"
-    value={value}
+    value={value ?? ''}
     w="auto"
-    onChange={(event) => onChange(options.find((option) => option === event.target.value) ?? value)}
+    onChange={(event) => {
+      const option = options.find((candidate) => candidate === event.target.value);
+      if (option) onChange(option);
+    }}
   >
     {options.map((option) => (
       <option key={option} value={option}>

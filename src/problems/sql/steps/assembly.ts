@@ -1,5 +1,6 @@
 import type { SqlCell, SqlTableContents } from '../../../sql/execute';
 import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause } from './columns';
+import type { SetOperator } from './compound';
 import { type SqlModification, targetsQuery } from './modification';
 import { itemSql, type SelectItem } from './selectItems';
 
@@ -53,6 +54,9 @@ export interface Assembly {
   limit: string;
   offset: string;
   set: Assignment[];
+  /** The second of two SELECTs that `setOperator` combines; the first is `base` and `select`. */
+  second: { base: string; select: SelectItem[] };
+  setOperator?: SetOperator;
 }
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -70,6 +74,7 @@ export function emptyAssembly(base: string): Assembly {
     limit: '',
     offset: '',
     set: [emptyAssignment()],
+    second: { base, select: [] },
   };
 }
 
@@ -156,12 +161,37 @@ export function assembleModification(
   ];
 }
 
+/** Writes two SELECTs of a table each and the set operation that combines them. */
+export function assembleCompound(assembly: Assembly, tables: readonly SqlTableContents[]): SqlLine[] {
+  const querySql = ({ base, select }: Assembly['second']): string | undefined => {
+    const sources = tables.filter(({ name }) => name === base).map((table) => sourceOf(table));
+    const items = select.map((item) => itemSql(item, sources));
+    return items.length > 0 ? `SELECT ${items.join(', ')} FROM ${base}` : undefined;
+  };
+  return [
+    { clause: 'firstSelect', sql: querySql(assembly), placeholder: `SELECT … FROM ${assembly.base}` },
+    { clause: 'setOperation', sql: assembly.setOperator },
+    { clause: 'secondSelect', sql: querySql(assembly.second), placeholder: `SELECT … FROM ${assembly.second.base}` },
+  ];
+}
+
+/** The tables that the SQL of a step reads, which name its columns. */
+export function stepSources(
+  assembly: Assembly,
+  clause: SqlStepClause,
+  tables: readonly SqlTableContents[]
+): SqlSource[] {
+  if (clause !== 'secondSelect') return assembledSources(assembly, tables);
+  return tables.filter(({ name }) => name === assembly.second.base).map((table) => sourceOf(table));
+}
+
 /**
  * The SQL that gives the table of a step: the assembled SQL, except that the `WHERE` of an UPDATE or a DELETE runs in a
- * SELECT, before learners make the rest of the statement.
+ * SELECT, before learners make the rest of the statement, and that each SELECT of a set operation runs on its own.
  */
 export function stepQuery(lines: readonly SqlLine[], clause: SqlStepClause, base: string): string | undefined {
-  const used = clause === 'targets' ? lines.filter((line) => line.clause === 'targets') : lines;
+  const alone = clause === 'targets' || clause === 'firstSelect' || clause === 'secondSelect';
+  const used = alone ? lines.filter((line) => line.clause === clause) : lines;
   if (used.some(({ sql }) => sql === undefined)) return undefined;
   const sql = used.map((line) => line.sql).join('\n');
   return clause === 'targets' ? targetsQuery(base, sql) : `${sql};`;

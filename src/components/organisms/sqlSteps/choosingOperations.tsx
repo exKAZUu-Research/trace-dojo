@@ -53,8 +53,13 @@ export const ChoosingOperation: React.FC<OperationProps> = (props) => {
     case 'groupBy': {
       return <RowGrouping {...props} />;
     }
-    case 'select': {
+    case 'select':
+    case 'firstSelect':
+    case 'secondSelect': {
       return <ColumnSelection {...props} />;
+    }
+    case 'setOperation': {
+      return <RowCombining {...props} />;
     }
     case 'orderBy': {
       return <RowOrdering {...props} />;
@@ -263,7 +268,8 @@ const RowGrouping: React.FC<OperationProps> = ({ step, plan: { sources }, onSubm
   );
 };
 
-const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, selected }, onSubmit }) => {
+const ColumnSelection: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
+  const { sources, selected } = step.query ?? plan;
   const [items, setItems] = useImmer<SelectItem[]>([]);
   const [typed, setTyped] = useImmer<Record<string, string>>({});
   const rows = selectRows(step, items);
@@ -333,6 +339,46 @@ const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, sele
       <Button alignSelf="flex-start" colorScheme="brand" isDisabled={items.length === 0} onClick={submit}>
         提出
       </Button>
+    </>
+  );
+};
+
+/** Learners add to the result the rows of the two SELECTs that the set operation keeps. */
+const RowCombining: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
+  const [added, setAdded] = useImmer<[number, number][]>([]);
+  const operands = plan.steps.filter(({ query }) => query).map(({ after }) => after);
+  const table: StepTable = {
+    clause: step.clause,
+    columns: step.after.columns,
+    rows: added.map(([operand, row]) => ({ cells: operands[operand].rows[row].cells })),
+  };
+  return (
+    <>
+      <SimpleGrid columns={{ base: 1, lg: 2 }} gap={4}>
+        {operands.map(({ columns, rows }, operand) => (
+          <VStack key={operand} align="stretch" spacing={1}>
+            <Text fontSize="sm">{operand === 0 ? '1つ目' : '2つ目'}の SELECT の結果</Text>
+            <SqlTable
+              columns={columns}
+              rowButton={(row) => {
+                const index = added.findIndex(([other, otherRow]) => other === operand && otherRow === row);
+                return {
+                  label: index === -1 ? '加える' : '加えた',
+                  isPressed: index !== -1,
+                  onPress: () =>
+                    setAdded(index === -1 ? [...added, [operand, row]] : added.filter((_, other) => other !== index)),
+                };
+              }}
+              rows={rows.map(({ cells }) => cells)}
+            />
+          </VStack>
+        ))}
+      </SimpleGrid>
+      <Heading as="h4" size="xs">
+        組み合わせた表
+      </Heading>
+      <StepTableView table={table} />
+      <SubmitButton step={step} table={table} onSubmit={onSubmit} />
     </>
   );
 };

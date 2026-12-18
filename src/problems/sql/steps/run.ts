@@ -3,6 +3,7 @@ import { executedOf, type ExecuteSql, setupsOf, type SqlDataset, type SqlGrade }
 import type { SqlProblem } from '../types';
 import { sourceOf, type SqlSource, type SqlStepClause, type StepTable, stepTableOf } from './columns';
 import { stepTablesMatch } from './compare';
+import { combinedOf, isCompound, parseCompound } from './compound';
 import {
   assignedColumnsOf,
   isModification,
@@ -11,7 +12,8 @@ import {
   targetsOf,
   targetsQuery,
 } from './modification';
-import { planSteps, type SqlStep, type SqlStepPlan, type SqlStepsAbsence } from './plan';
+import { parseSources, planSteps, type SqlStep, type SqlStepPlan, type SqlStepsAbsence } from './plan';
+import { parseSelectItems } from './selectItems';
 
 /** How the SQL that learners assembled up to a step ended on one dataset. */
 export type SqlStepAttempt = { kind: 'executed'; table: StepTable } | Exclude<SqlExecution, { kind: 'executed' }>;
@@ -28,6 +30,7 @@ export async function prepareSteps(
   const executed = executions.map((execution) => executedOf(problem, problem.answer, execution));
   const { initialTables } = datasets[0];
   if (isModification(problem.answer)) return planModification(execute, problem, initialTables, executed);
+  if (isCompound(problem.answer)) return planCompound(execute, problem, initialTables, executed);
   if (!executed[0].result && onlyAdds(initialTables, executed[0].tables)) return 'noTables';
   return planSteps(
     problem,
@@ -111,6 +114,52 @@ async function planModification(
   };
 }
 
+/**
+ * Plans the steps of two SELECTs that a set operation combines: each SELECT, and then the set operation. Each SELECT
+ * runs on its own, as the run of the whole SQL records no clauses, and only one that takes columns of one table makes a
+ * step that learners can take.
+ */
+async function planCompound(
+  execute: ExecuteSql,
+  problem: SqlProblem,
+  initialTables: readonly SqlTableContents[],
+  executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
+): Promise<SqlStepPlan | SqlStepsAbsence> {
+  const compound = parseCompound(problem.answer);
+  if (!compound) return 'unsupported';
+  const steps: SqlStep[] = [];
+  for (const [index, { start, end }] of compound.queries.entries()) {
+    const query = `${problem.answer.slice(start, end)};`;
+    const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
+    const traces = executions.map((execution) => executedOf(problem, query, execution).clauses ?? []);
+    const [from, select] = traces[0];
+    if (traces[0].length !== 2 || from.clause !== 'from' || select.clause !== 'select') return 'unsupported';
+    const sources = parseSources(query.slice(from.start, from.end), initialTables);
+    const selected =
+      sources?.length === 1 ? parseSelectItems(query.slice(select.start, select.end), sources) : undefined;
+    if (!sources || !selected) return 'unsupported';
+    const clause: SqlStepClause = index === 0 ? 'firstSelect' : 'secondSelect';
+    const expected = traces.map((trace) => ({ ...stepTableOf(trace[1], sources), clause }));
+    const before = stepTableOf(from, sources);
+    steps.push({ clause, start, end, before, after: expected[0], expected, query: { sources, selected } });
+  }
+  const results = executed.map((execution) => combinedOf(execution));
+  steps.push({
+    clause: 'setOperation',
+    ...compound.operator,
+    before: steps[1].after,
+    after: results[0],
+    expected: results,
+  });
+  return {
+    sources: steps.flatMap(({ query }) => query?.sources ?? []),
+    steps,
+    selected: [],
+    hiddenSortKeys: [],
+    assigned: [],
+  };
+}
+
 /** Whether SQL left each of the tables as it was but for the rows it added, as `CREATE TABLE` and `INSERT` do. */
 function onlyAdds(before: readonly SqlTableContents[], after: readonly SqlTableContents[]): boolean {
   return before.every((table) => {
@@ -129,7 +178,10 @@ function stepAttemptOf(execution: SqlExecution, clause: SqlStepClause, sources: 
   if (clause === 'set' || clause === 'delete') {
     return { kind: 'executed', table: modifiedOf(execution, clause, sources) };
   }
-  const table = execution.clauses?.find((candidate) => candidate.clause === clause);
-  if (!table) throw new Error(`The assembled SQL has no ${clause} clause.`);
-  return { kind: 'executed', table: stepTableOf(table, sources) };
+  if (clause === 'setOperation') return { kind: 'executed', table: combinedOf(execution) };
+  // Each SELECT of a set operation runs on its own up to its step.
+  const traced = clause === 'firstSelect' || clause === 'secondSelect' ? 'select' : clause;
+  const table = execution.clauses?.find((candidate) => candidate.clause === traced);
+  if (!table) throw new Error(`The assembled SQL has no ${traced} clause.`);
+  return { kind: 'executed', table: { ...stepTableOf(table, sources), clause } };
 }

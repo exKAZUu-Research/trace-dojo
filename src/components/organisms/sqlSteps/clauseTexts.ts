@@ -65,6 +65,21 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
     choosing: '削除される行の「取り除く」を押しましょう。',
     writing: '選ばれた行が削除されます。削除した後の表を確かめて、提出しましょう。',
   },
+  firstSelect: {
+    label: 'SELECT（1つ目）',
+    choosing: '1つ目の SELECT が取り出す列を、SELECT 句の順に押しましょう。',
+    writing: '1つ目の SELECT で、問題文の答えに使う表と列を選びましょう。',
+  },
+  secondSelect: {
+    label: 'SELECT（2つ目）',
+    choosing: '2つ目の SELECT が取り出す列を、SELECT 句の順に押しましょう。',
+    writing: '2つ目の SELECT で、組み合わせる表と列を選びましょう。',
+  },
+  setOperation: {
+    label: '集合演算',
+    choosing: 'この SQL は、2つの結果をどう組み合わせますか？ 結果に入る行を、すべて「加える」で加えましょう。',
+    writing: '問題文の答えになるように、2つの結果の組み合わせ方を選びましょう。',
+  },
 };
 
 export function clauseTextsOf({ clause }: Pick<SqlStep, 'clause'>): ClauseTexts {
