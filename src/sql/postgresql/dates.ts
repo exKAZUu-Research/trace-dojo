@@ -2,6 +2,7 @@
 import { type DateArithmetic, standardDateArithmetic } from '../dates';
 import { SqlRuntimeError, unsupported } from '../errors';
 import type { SqlFunctions } from '../functions';
+import type { SqlType } from '../types';
 import { SqlDecimal, type SqlValue } from '../values';
 import { integerOf, postgresqlText, strict } from './values';
 
@@ -234,9 +235,13 @@ function fieldName(value: Exclude<SqlValue, null>): string {
   return postgresqlText(value).trim().toLowerCase();
 }
 
-/** Whether a value is a date rather than a timestamp, by the form of its text. */
-function isDateValue(value: Exclude<SqlValue, null>): boolean {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+/**
+ * The kind of the source of `EXTRACT` or `DATE_PART`, which PostgreSQL resolves by its type: a source of no date type,
+ * such as an untyped `'2024-05-01'`, matches no single function there.
+ */
+function dateKindOf(kind: SqlType['kind'] | undefined, name: string): 'date' | 'timestamp' {
+  if (kind === 'date' || kind === 'timestamp') return kind;
+  throw new SqlRuntimeError(`${name} には DATE か TIMESTAMP の値を渡してください。`);
 }
 
 /** `NOW()` and `CURRENT_TIMESTAMP`: a `timestamp with time zone` in the session's zone, UTC, which shows as `+00`. */
@@ -244,11 +249,12 @@ const currentTimestamp = strict(0, 0, (_args, context) => `${context.now}+00`, '
 
 /** PostgreSQL's functions of dates and timestamps. */
 export const postgresqlDateFunctions: SqlFunctions = {
-  EXTRACT: strict(2, 2, ([field, value]) => {
-    const result = fieldOf(fieldName(field), readDateTime(value), isDateValue(value));
-    return new SqlDecimal(result);
+  EXTRACT: strict(2, 2, ([field, value], _context, kinds) => {
+    const isDate = dateKindOf(kinds[1], 'EXTRACT') === 'date';
+    return new SqlDecimal(fieldOf(fieldName(field), readDateTime(value), isDate));
   }),
-  DATE_PART: strict(2, 2, ([field, value]) => {
+  DATE_PART: strict(2, 2, ([field, value], _context, kinds) => {
+    dateKindOf(kinds[1], 'DATE_PART');
     return fieldOf(fieldName(field), readDateTime(value), false);
   }),
   NOW: currentTimestamp,
