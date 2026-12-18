@@ -1,6 +1,6 @@
 import seedrandom from 'seedrandom';
 
-import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { ExecutionBudget, ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import type { LanguageParser } from '../interpreter/treeSitter';
 import type { Statement } from './ast';
 import type { ClauseTable, SqlClause } from './compile/clauseTrace';
@@ -111,6 +111,7 @@ export interface SqlInterpreter {
 }
 
 const DEFAULT_NOW = '2025-01-01 12:00:00';
+const RUN_STACK_OVERFLOW = '入れ子や再帰が深すぎて、実行できません。';
 /** Seeds the random functions of dialects alike in every run, so that a run's result never varies. */
 const RANDOM_SEED = 'trace-dojo-sql';
 
@@ -180,6 +181,10 @@ function run(
         if (database.cellCount() > LIMITS.maxSlots) throw new ExecutionLimitError('storage');
       } catch (error) {
         if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', part, limit: error.limit };
+        // A browser worker's host stack may end before any limit of the runtime, as other interpreters' entries allow for.
+        if (isHostStackOverflow(error)) {
+          return { kind: 'error', error: errorAt(part, source, index + 1, statement.start, RUN_STACK_OVERFLOW) };
+        }
         if (!(error instanceof SqlRuntimeError)) throw error;
         const at = error.span?.start ?? statement.start;
         return { kind: 'error', error: errorAt(part, source, index + 1, at, error.message) };
