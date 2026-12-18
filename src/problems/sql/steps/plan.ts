@@ -23,8 +23,16 @@ export interface SqlStep {
   after: StepTable;
   /** The table that the clause leaves on each dataset. */
   expected: StepTable[];
-  /** For a SELECT that another is combined with, the table that it reads and the columns that it takes. */
-  query?: Pick<SqlStepPlan, 'sources' | 'selected'>;
+  /** `with` for a clause of the query that `WITH` names, which comes before those of the SELECT that reads it. */
+  part?: 'with';
+  /** For SQL of several queries, the query that the step belongs to. */
+  query?: StepQuery;
+}
+
+/** The tables and the columns of one of the queries of SQL. */
+export interface StepQuery extends Pick<SqlStepPlan, 'sources' | 'selected' | 'hiddenSortKeys'> {
+  /** The tables that the query can read, when they are not only those before the SQL. */
+  tables?: SqlTableContents[];
 }
 
 /** How learners solve a problem one part at a time, in the order SQL evaluates the parts. */
@@ -38,6 +46,8 @@ export interface SqlStepPlan {
   hiddenSortKeys: ColumnId[];
   /** The columns that the model answer's `SET` changes. */
   assigned: ColumnId[];
+  /** The name and the columns of the query that the model answer's `WITH` names. */
+  named?: { name: string; columns: string[] };
 }
 
 /**
@@ -48,7 +58,7 @@ export interface SqlStepPlan {
 export type SqlStepsAbsence = 'noTables' | 'oneStep' | 'unsupported';
 
 /** With one step, learners would answer the problem itself over again. */
-const MIN_STEPS = 2;
+export const MIN_STEPS = 2;
 
 /**
  * A window function's partitions and order would make steps of their own, so its single `SELECT` step does not make the
@@ -60,7 +70,8 @@ const WINDOW_FUNCTION = /\bOVER\s*\(/i;
 export function planSteps(
   problem: SqlProblem,
   initialTables: readonly SqlTableContents[],
-  traces: readonly (SqlClauseTable[] | undefined)[]
+  traces: readonly (SqlClauseTable[] | undefined)[],
+  minSteps = MIN_STEPS
 ): SqlStepPlan | SqlStepsAbsence {
   const { answer } = problem;
   const [shown] = traces;
@@ -71,7 +82,7 @@ export function planSteps(
   const sources = parseSources(answer.slice(from.start, from.end), initialTables);
   if (!sources) return 'unsupported';
   const clauses = shown.filter(({ clause }) => clause !== 'from' || sources.length > 1);
-  if (clauses.length < MIN_STEPS) return WINDOW_FUNCTION.test(answer) ? 'unsupported' : 'oneStep';
+  if (clauses.length < minSteps) return WINDOW_FUNCTION.test(answer) ? 'unsupported' : 'oneStep';
   const parts = readParts(problem, shown, sources);
   if (!parts) return 'unsupported';
   const { selected, hiddenSortKeys } = parts;

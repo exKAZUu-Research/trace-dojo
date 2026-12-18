@@ -2,6 +2,7 @@ import type { SqlCell, SqlTableContents } from '../../../sql/execute';
 import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause } from './columns';
 import type { SetOperator } from './compound';
 import { type SqlModification, targetsQuery } from './modification';
+import type { SqlStep } from './plan';
 import { itemSql, type SelectItem } from './selectItems';
 
 export const OPERATORS = ['=', '<>', '>', '>=', '<', '<=', 'BETWEEN', 'IN', 'LIKE', 'IS NULL', 'IS NOT NULL'] as const;
@@ -92,9 +93,11 @@ export function assembledSources({ base, joins }: Assembly, tables: readonly Sql
   );
 }
 
-/** A line of the assembled SQL; `undefined` text stands for a clause that still lacks a part, shown as `placeholder`. */
-export interface SqlLine {
-  clause: SqlStepClause;
+/**
+ * A line of the assembled SQL: a clause, or text that learners do not make. `undefined` text stands for a clause that
+ * still lacks a part, shown as `placeholder`.
+ */
+export interface SqlLine extends Partial<Pick<SqlStep, 'clause' | 'part'>> {
   sql: string | undefined;
   placeholder?: string;
 }
@@ -187,11 +190,21 @@ export function stepSources(
 
 /**
  * The SQL that gives the table of a step: the assembled SQL, except that the `WHERE` of an UPDATE or a DELETE runs in a
- * SELECT, before learners make the rest of the statement, and that each SELECT of a set operation runs on its own.
+ * SELECT, before learners make the rest of the statement, and that each SELECT of a set operation and the query that
+ * `WITH` names run on their own.
  */
-export function stepQuery(lines: readonly SqlLine[], clause: SqlStepClause, base: string): string | undefined {
+export function stepQuery(
+  lines: readonly SqlLine[],
+  { clause, part }: Pick<SqlStep, 'clause' | 'part'>,
+  base: string
+): string | undefined {
   const alone = clause === 'targets' || clause === 'firstSelect' || clause === 'secondSelect';
-  const used = alone ? lines.filter((line) => line.clause === clause) : lines;
+  const used =
+    part === 'with'
+      ? lines.filter((line) => line.part === 'with')
+      : alone
+        ? lines.filter((line) => line.clause === clause)
+        : lines;
   if (used.some(({ sql }) => sql === undefined)) return undefined;
   const sql = used.map((line) => line.sql).join('\n');
   return clause === 'targets' ? targetsQuery(base, sql) : `${sql};`;

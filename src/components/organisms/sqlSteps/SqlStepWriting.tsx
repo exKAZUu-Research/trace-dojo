@@ -32,6 +32,7 @@ import { isCompoundPlan, SET_OPERATORS, type SetOperator } from '@/problems/sql/
 import { modificationKindOf } from '@/problems/sql/steps/modification';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
+import { withHeader } from '@/problems/sql/steps/withQuery';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
 import type { SqlTableContents } from '@/sql/execute';
@@ -72,24 +73,26 @@ interface Props {
 /** Step mode of a problem that asks for SQL: learners put parts in each clause, which write the SQL. */
 export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, onSolved }) => {
   const progress = useStepProgress(plan, onSolved);
-  const readsOneTable = plan.sources.length === 1;
-  const [assembly, setAssembly] = useImmer(() =>
+  const tablesOf = (part: SqlStep['part']): readonly SqlTableContents[] =>
+    plan.steps.find((step) => step.part === part)?.query?.tables ?? initialTables;
+  const startOf = (part: SqlStep['part']): Assembly => {
+    const { sources } = plan.steps.find((step) => step.part === part)?.query ?? plan;
     // The table to start from is part of the answer when the SQL joins tables.
-    emptyAssembly(readsOneTable ? plan.sources[0].table : initialTables[0].name)
-  );
+    return emptyAssembly(sources.length === 1 ? sources[0].table : tablesOf(part)[0].name);
+  };
+  const [assembly, setAssembly] = useImmer(() => startOf(undefined));
+  const [namedAssembly, setNamedAssembly] = useImmer(() => startOf('with'));
   const [grading, setGrading] = useState(false);
 
   const { current, currentIndex, viewedIndex, submit } = progress;
-  const clauses = plan.steps.slice(0, currentIndex + 1).map(({ clause }) => clause);
-  const modification = modificationKindOf(plan.steps);
-  const lines = isCompoundPlan(plan.steps)
-    ? assembleCompound(assembly, initialTables)
-    : modification
-      ? assembleModification(modification, assembly, initialTables)
-      : assembleSql(assembly, clauses, initialTables);
-  const { clause } = current ?? plan.steps[viewedIndex];
-  const query = stepQuery(lines, clause, assembly.base);
-  const sources = stepSources(assembly, clause, initialTables);
+  const reached = plan.steps.slice(0, currentIndex + 1);
+  const clausesOf = (part: SqlStep['part']): SqlStepClause[] =>
+    reached.filter((step) => step.part === part).map(({ clause }) => clause);
+  const lines = assembleLines(plan, { main: assembly, named: namedAssembly }, clausesOf, tablesOf);
+  const step = current ?? plan.steps[viewedIndex];
+  const partAssembly = step.part === 'with' ? namedAssembly : assembly;
+  const query = stepQuery(lines, step, partAssembly.base);
+  const sources = stepSources(partAssembly, step.clause, tablesOf(step.part));
 
   const grade = async (step: SqlStep): Promise<void> => {
     if (grading || query === undefined) return;
@@ -107,17 +110,19 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
       plan={plan}
       progress={progress}
       solvedMessage="正解です！SQL が完成しました。上の SQL が、あなたの組み立てた答えです。"
-      sql={<AssembledSql clauses={clauses} framed={plan.steps[viewedIndex].clause} lines={lines} />}
+      sql={<AssembledSql framed={plan.steps[viewedIndex]} lines={lines} reached={reached} />}
     >
       {current && (
         // Parts that change while they are graded would pass or fail unseen.
         <Box as="fieldset" display="contents" disabled={grading}>
           <PartsEditor
-            assembly={assembly}
-            initialTables={initialTables}
-            isGrouped={clauses.includes('groupBy')}
+            assembly={partAssembly}
+            initialTables={tablesOf(current.part)}
+            isGrouped={clausesOf(current.part).includes('groupBy')}
             step={current}
-            onChange={(parts) => setAssembly((draft) => Object.assign(draft, parts))}
+            onChange={(parts) =>
+              (current.part === 'with' ? setNamedAssembly : setAssembly)((draft) => Object.assign(draft, parts))
+            }
           />
           <Heading as="h4" size="xs">
             この句の後の表
@@ -137,6 +142,32 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     </StepFrame>
   );
 };
+
+/** The lines of the SQL that learners assemble, of whichever form the model answer has. */
+function assembleLines(
+  plan: SqlStepPlan,
+  { main, named }: { main: Assembly; named: Assembly },
+  clausesOf: (part: SqlStep['part']) => SqlStepClause[],
+  tablesOf: (part: SqlStep['part']) => readonly SqlTableContents[]
+): SqlLine[] {
+  const modification = modificationKindOf(plan.steps);
+  if (isCompoundPlan(plan.steps)) return assembleCompound(main, tablesOf(undefined));
+  if (modification) return assembleModification(modification, main, tablesOf(undefined));
+  const mainClauses = clausesOf(undefined);
+  if (!plan.named) return assembleSql(main, mainClauses, tablesOf(undefined));
+  // The tables of the SELECT are not learners' choice yet while they make the query that it reads.
+  const lines: SqlLine[] =
+    mainClauses.length > 0
+      ? assembleSql(main, mainClauses, tablesOf(undefined))
+      : [{ clause: 'select', sql: undefined, placeholder: 'SELECT …' }];
+  return [
+    // Learners make the query, not its name or the names of its columns, which the SELECT after it reads.
+    { sql: withHeader(plan.named.name, plan.named.columns) },
+    ...assembleSql(named, clausesOf('with'), tablesOf('with')).map((line): SqlLine => ({ ...line, part: 'with' })),
+    { sql: ')' },
+    ...lines,
+  ];
+}
 
 interface PartsEditorProps {
   step: SqlStep;
@@ -285,14 +316,14 @@ const Preview: React.FC<PreviewProps> = ({ problem, step, query, sources }) => {
 
 interface AssembledSqlProps {
   lines: readonly SqlLine[];
-  /** The clauses that learners reached; the first line of a statement is not theirs before its step. */
-  clauses: readonly SqlStepClause[];
-  framed: SqlStepClause;
+  /** The steps that learners reached; the first line of a statement is not theirs before its step. */
+  reached: readonly SqlStep[];
+  framed: SqlStep;
 }
 
 const HEADS: ReadonlySet<SqlStepClause> = new Set(['select', 'set', 'delete', 'secondSelect', 'setOperation']);
 
-const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, clauses, framed }) => (
+const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, reached, framed }) => (
   <Box
     bg="gray.50"
     borderColor="gray.200"
@@ -306,17 +337,23 @@ const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, clauses, framed }) =
     py={3}
     whiteSpace="pre-wrap"
   >
-    {lines.map(({ clause, sql, placeholder }, index) => (
+    {lines.map(({ clause, part, sql, placeholder }, index) => (
       <Box
-        key={clause}
-        borderColor={clause === framed ? 'red.500' : 'transparent'}
+        // oxlint-disable-next-line react/no-array-index-key -- Lines have no identity of their own, and their order is fixed.
+        key={index}
+        borderColor={clause === framed.clause && part === framed.part ? 'red.500' : 'transparent'}
         borderRadius="sm"
         borderWidth={2}
-        color={HEADS.has(clause) && !clauses.includes(clause) ? 'gray.400' : undefined}
+        color={
+          clause && HEADS.has(clause) && !reached.some((step) => step.clause === clause && step.part === part)
+            ? 'gray.400'
+            : undefined
+        }
+        ml={part === 'with' ? 4 : undefined}
         px={1}
         w="fit-content"
       >
-        {sql ?? placeholder ?? `${clauseTextsOf({ clause }).label} …`}
+        {sql ?? placeholder ?? (clause && `${clauseTextsOf({ clause }).label} …`)}
         {index === lines.length - 1 && ';'}
       </Box>
     ))}

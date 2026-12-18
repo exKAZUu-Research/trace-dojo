@@ -82,6 +82,7 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
   },
 };
 
-export function clauseTextsOf({ clause }: Pick<SqlStep, 'clause'>): ClauseTexts {
-  return CLAUSE_TEXTS[clause];
+export function clauseTextsOf({ clause, part }: Pick<SqlStep, 'clause' | 'part'>): ClauseTexts {
+  const texts = CLAUSE_TEXTS[clause];
+  return part === 'with' ? { ...texts, label: `${texts.label}（WITH）` } : texts;
 }

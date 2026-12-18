@@ -78,7 +78,7 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solved
 const StepNavigation: React.FC<Pick<Props, 'plan' | 'progress'>> = ({ plan, progress }) => (
   <HStack as="nav" aria-label="ステップ" flexWrap="wrap" spacing={2}>
     {plan.steps.map((step, index) => (
-      <HStack key={step.clause} spacing={2}>
+      <HStack key={index} spacing={2}>
         {index > 0 && <Text color="gray.400">→</Text>}
         <Button
           aria-current={index === progress.viewedIndex ? 'step' : undefined}

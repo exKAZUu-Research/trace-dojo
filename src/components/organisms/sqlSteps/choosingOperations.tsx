@@ -32,8 +32,15 @@ interface OperationProps {
 const WRONG_TABLE = '不正解です。この句の後の表と違います。SQL の赤い枠の部分をもう一度読んで、直しましょう。';
 
 /** What learners do to the table before a clause to make the table after it. */
-export const ChoosingOperation: React.FC<OperationProps> = (props) => {
-  switch (props.step.clause) {
+export const ChoosingOperation: React.FC<OperationProps> = ({ step, plan, initialTables, onSubmit }) => {
+  // A step of SQL of several queries works with the tables, the columns and the other steps of its own query.
+  const props: OperationProps = {
+    step,
+    plan: step.query ? { ...plan, ...step.query, steps: plan.steps.filter(({ part }) => part === step.part) } : plan,
+    initialTables: step.query?.tables ?? initialTables,
+    onSubmit,
+  };
+  switch (step.clause) {
     case 'from': {
       return <RowJoining {...props} />;
     }
@@ -268,8 +275,7 @@ const RowGrouping: React.FC<OperationProps> = ({ step, plan: { sources }, onSubm
   );
 };
 
-const ColumnSelection: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
-  const { sources, selected } = step.query ?? plan;
+const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, selected }, onSubmit }) => {
   const [items, setItems] = useImmer<SelectItem[]>([]);
   const [typed, setTyped] = useImmer<Record<string, string>>({});
   const rows = selectRows(step, items);
@@ -346,7 +352,9 @@ const ColumnSelection: React.FC<OperationProps> = ({ step, plan, onSubmit }) => 
 /** Learners add to the result the rows of the two SELECTs that the set operation keeps. */
 const RowCombining: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
   const [added, setAdded] = useImmer<[number, number][]>([]);
-  const operands = plan.steps.filter(({ query }) => query).map(({ after }) => after);
+  const operands = plan.steps
+    .filter(({ clause }) => clause === 'firstSelect' || clause === 'secondSelect')
+    .map(({ after }) => after);
   const table: StepTable = {
     clause: step.clause,
     columns: step.after.columns,

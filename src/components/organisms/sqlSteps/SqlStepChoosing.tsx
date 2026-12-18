@@ -28,7 +28,7 @@ export const SqlStepChoosing: React.FC<Props> = ({ problem, plan, initialTables,
     >
       {progress.current && (
         <ChoosingOperation
-          key={progress.current.clause}
+          key={progress.currentIndex}
           initialTables={initialTables}
           plan={plan}
           step={progress.current}
