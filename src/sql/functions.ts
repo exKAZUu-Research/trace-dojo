@@ -2,10 +2,12 @@
 import type { Decimal } from 'decimal.js';
 
 import { SqlRuntimeError } from './errors';
-import type { SqlType } from './types';
+import { roundToScale, type SqlType } from './types';
 import {
   arithmetic,
+  checkTextLength,
   compareNonNull,
+  finiteFloat,
   isNumber,
   negate,
   numberFromText,
@@ -145,17 +147,10 @@ function textArgument(value: Exclude<SqlValue, null>): string {
 function roundNumber(value: SqlNumber, places: number): SqlNumber {
   if (typeof value === 'bigint') {
     if (places >= 0) return value;
-    return BigInt(roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP).toFixed(0));
+    return BigInt(roundToScale(toDecimal(value), places).toFixed(0));
   }
-  const rounded = roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP);
+  const rounded = roundToScale(toDecimal(value), places);
   return typeof value === 'number' ? rounded.toNumber() : rounded;
-}
-
-/** Rounds to `places` digits after the point, which may be negative to round to tens, hundreds, and so on. */
-function roundDecimal(value: SqlDecimal, places: number, rounding: Decimal.Rounding): SqlDecimal {
-  if (places >= 0) return value.toDecimalPlaces(places, rounding);
-  const unit = new SqlDecimal(10).pow(-places);
-  return value.dividedBy(unit).toDecimalPlaces(0, rounding).times(unit);
 }
 
 function substring(text: string, start: number, length: number | undefined): string {
@@ -183,7 +178,7 @@ function mathFunction(apply: (value: number) => number): ScalarFunction {
   return strict(1, 1, ([value]) => {
     const result = apply(toFloat(numberArgument(value)));
     if (Number.isNaN(result)) throw new SqlRuntimeError('数学関数の引数が範囲の外です。');
-    return result;
+    return finiteFloat(result);
   });
 }
 
@@ -253,7 +248,7 @@ export const standardFunctions: SqlFunctions = {
   POWER: strict(2, 2, ([base, exponent]) => {
     const result = toFloat(numberArgument(base)) ** toFloat(numberArgument(exponent));
     if (Number.isNaN(result)) throw new SqlRuntimeError('POWER の引数が範囲の外です。');
-    return result;
+    return finiteFloat(result);
   }),
   SQRT: mathFunction(Math.sqrt),
   EXP: mathFunction(Math.exp),
@@ -273,11 +268,13 @@ export const standardFunctions: SqlFunctions = {
   LTRIM: trimFunction('leading'),
   RTRIM: trimFunction('trailing'),
   REPLACE: strict(3, 3, ([value, from, to]) => {
+    const text = textArgument(value);
+    const pattern = textArgument(from);
+    if (pattern === '') return text;
     const replacement = textArgument(to);
+    checkTextLength(text.length + (text.split(pattern).length - 1) * (replacement.length - pattern.length));
     // A function keeps `$&` and `$$` in the replacement as written, as the databases do.
-    return textArgument(from) === ''
-      ? textArgument(value)
-      : textArgument(value).replaceAll(textArgument(from), () => replacement);
+    return text.replaceAll(pattern, () => replacement);
   }),
   CONCAT: {
     kind: 'scalar',
@@ -437,7 +434,9 @@ export const standardFunctions: SqlFunctions = {
     evaluate: (row) => {
       const value = row.argument(1, row.index);
       if (value === null) return null;
-      const position = row.frameStart + integerArgument(value) - 1;
+      const nth = integerArgument(value);
+      if (nth <= 0) throw new SqlRuntimeError('NTH_VALUE の 2 番目の引数は 1 以上にしてください。');
+      const position = row.frameStart + nth - 1;
       return position < row.frameEnd ? row.argument(0, position) : null;
     },
   },

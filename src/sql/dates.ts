@@ -1,4 +1,4 @@
-import { unsupported } from './errors';
+import { SqlRuntimeError, unsupported } from './errors';
 import { dateType, type SqlType, type TypedOperand } from './types';
 import type { SqlValue } from './values';
 
@@ -29,6 +29,9 @@ export const standardDateArithmetic: DateArithmetic = (operator, left, right) =>
 };
 
 const MILLISECONDS_PER_DAY = 86_400_000;
+/** The days since 1970-01-01 of the first and last dates that the four databases' DATE holds, years 1 to 9999. */
+const FIRST_DAY = Date.parse('0001-01-01') / MILLISECONDS_PER_DAY;
+const LAST_DAY = Date.parse('9999-12-31') / MILLISECONDS_PER_DAY;
 const DATE_TYPE = dateType('DATE');
 
 /** The day of a date, or of text of no fixed type that reads as one, as PostgreSQL reads a quoted literal beside a date. */
@@ -52,5 +55,6 @@ function dayNumber(value: Exclude<SqlValue, null>): number {
 }
 
 function dateOfDay(day: number): string {
+  if (!(day >= FIRST_DAY && day <= LAST_DAY)) throw new SqlRuntimeError('日付が範囲の外です。');
   return new Date(day * MILLISECONDS_PER_DAY).toISOString().slice(0, 10);
 }

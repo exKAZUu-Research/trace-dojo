@@ -2,6 +2,8 @@ import type { TypeName } from './ast';
 import { SqlRuntimeError } from './errors';
 import {
   booleanFromText,
+  checkTextLength,
+  finiteFloat,
   isNumber,
   numberFromText,
   SqlDecimal,
@@ -108,15 +110,22 @@ export function decimalType(name: string, precision?: number, scale = 0): SqlTyp
   };
 }
 
+/**
+ * More digits than any value of the runtime has on either side of the point, so that rounding to more leaves the value
+ * as it is and rounding to fewer gives 0, without overflowing decimal.js.
+ */
+const MAX_SCALE = 1000;
+
 /** Rounds half away from zero to `scale` digits after the point; a negative scale rounds to tens, hundreds, and so on. */
-export function roundToScale(value: SqlDecimal, scale: number): SqlDecimal {
+export function roundToScale(value: SqlDecimal, requestedScale: number): SqlDecimal {
+  const scale = Math.min(Math.max(requestedScale, -MAX_SCALE), MAX_SCALE);
   if (scale >= 0) return value.toDecimalPlaces(scale, SqlDecimal.ROUND_HALF_UP);
   const unit = new SqlDecimal(10).pow(-scale);
   return value.dividedBy(unit).toDecimalPlaces(0, SqlDecimal.ROUND_HALF_UP).times(unit);
 }
 
 export function floatType(name: string): SqlType {
-  return { name, kind: 'float', coerce: (value) => toFloat(numberOf(value, name)) };
+  return { name, kind: 'float', coerce: (value) => finiteFloat(toFloat(numberOf(value, name))) };
 }
 
 export function textType(name: string, length: number | undefined, fixed: boolean): SqlType {
@@ -127,7 +136,12 @@ export function textType(name: string, length: number | undefined, fixed: boolea
       const text = textOf(value);
       const characters = [...text];
       if (length === undefined || characters.length === length) return text;
-      if (characters.length < length) return fixed ? text.padEnd(text.length + length - characters.length) : text;
+      if (characters.length < length) {
+        if (!fixed) return text;
+        const padded = text.length + length - characters.length;
+        checkTextLength(padded);
+        return text.padEnd(padded);
+      }
       // The standard drops trailing spaces that do not fit, and rejects any other character that does not.
       if (characters.slice(length).every((character) => character === ' ')) return characters.slice(0, length).join('');
       throw new SqlRuntimeError(`「${text}」は ${name}(${length}) に入りきりません。`);

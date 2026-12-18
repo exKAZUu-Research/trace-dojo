@@ -143,3 +143,10 @@ export function unexpected(node: Node): SqlSyntaxError {
   const text = node.text.length > 30 ? `${node.text.slice(0, 30)}…` : node.text;
   return new SqlSyntaxError(`「${text}」は、この採点環境では使えません。`, spanOf(node));
 }
+
+/** The number of a type's argument, such as the length of `VARCHAR(10)`, which must be a whole number. */
+export function typeArgument(node: Node): number {
+  if (!/^\d+$/.test(node.text))
+    throw new SqlSyntaxError(`型の引数「${node.text}」には整数を書いてください。`, spanOf(node));
+  return Number(node.text);
+}

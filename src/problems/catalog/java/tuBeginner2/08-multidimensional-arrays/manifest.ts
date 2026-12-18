@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const multidimensionalArrays = defineLecture({
     publishedRegular('threeDimensionalArray3'),
     publishedRegular('threeDimensionalArray4'),
   ],
-  practice: [
-    'practiceEasyV1Beginner2L8CellReadV1',
-    'practiceEasyV1Beginner2L8CellReadV2',
-    'practiceEasyV1Beginner2L8CellReadV3',
-    'practiceEasyV1Beginner2L8CellUpdateV1',
-    'practiceEasyV1Beginner2L8CellUpdateV2',
-    'practiceEasyV1Beginner2L8CellUpdateV3',
-    'practiceEasyV1Beginner2L8LayerReadV1',
-    'practiceEasyV1Beginner2L8LayerReadV2',
-    'practiceEasyV1Beginner2L8LayerReadV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner2L8CellReadV1',
+      'practiceEasyV1Beginner2L8CellReadV2',
+      'practiceEasyV1Beginner2L8CellReadV3',
+      'practiceEasyV1Beginner2L8CellUpdateV1',
+      'practiceEasyV1Beginner2L8CellUpdateV2',
+      'practiceEasyV1Beginner2L8CellUpdateV3',
+      'practiceEasyV1Beginner2L8LayerReadV1',
+      'practiceEasyV1Beginner2L8LayerReadV2',
+      'practiceEasyV1Beginner2L8LayerReadV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

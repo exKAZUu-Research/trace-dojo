@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js';
 
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { SqlRuntimeError } from './errors';
 
 /**
@@ -34,11 +35,22 @@ export function toFloat(value: SqlNumber): number {
   return typeof value === 'number' ? value : Number(typeof value === 'bigint' ? value : value.toNumber());
 }
 
-/** Reads a numeric literal the way SQL types it: an integer, an exact decimal, or (with an exponent) an approximate number. */
-export function parseNumericLiteral(text: string): SqlNumber {
+/** Rejects a float that overflowed, as the databases do, so that no infinity or NaN that follows from it is a value. */
+export function finiteFloat(value: number): number {
+  if (!Number.isFinite(value)) throw new SqlRuntimeError('数値が大きすぎて扱えません。');
+  return value;
+}
+
+/**
+ * Reads a numeric literal the way SQL types it: an integer, an exact decimal, or (with an exponent) an approximate
+ * number; `undefined` for a form the runtime does not read, such as Oracle's `1.5f`, or a float too large for a double.
+ */
+export function parseNumericLiteral(text: string): SqlNumber | undefined {
   if (/^\d+$/.test(text)) return BigInt(text);
-  if (/e/i.test(text)) return Number(text);
-  return new SqlDecimal(text);
+  if (/^(\d+\.?\d*|\.\d+)$/.test(text)) return new SqlDecimal(text);
+  if (!/^(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(text)) return undefined;
+  const float = Number(text);
+  return Number.isFinite(float) ? float : undefined;
 }
 
 /** Converts text to a number for arithmetic and comparison with numbers, rejecting text that is no number. */
@@ -46,7 +58,7 @@ export function numberFromText(text: string): SqlNumber {
   const trimmed = text.trim();
   if (/^[+-]?\d+$/.test(trimmed)) return BigInt(trimmed);
   if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(trimmed)) return new SqlDecimal(trimmed);
-  if (/^[+-]?(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(trimmed)) return Number(trimmed);
+  if (/^[+-]?(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(trimmed)) return finiteFloat(Number(trimmed));
   throw new SqlRuntimeError(`「${text}」を数に変換できません。`);
 }
 
@@ -88,19 +100,19 @@ export function arithmetic(
     if ((operator === '/' || operator === '%') && b === 0) throw divisionByZero();
     switch (operator) {
       case '+': {
-        return a + b;
+        return finiteFloat(a + b);
       }
       case '-': {
-        return a - b;
+        return finiteFloat(a - b);
       }
       case '*': {
-        return a * b;
+        return finiteFloat(a * b);
       }
       case '/': {
-        return a / b;
+        return finiteFloat(a / b);
       }
       case '%': {
-        return a % b;
+        return finiteFloat(a % b);
       }
     }
   }
@@ -207,6 +219,16 @@ export function valueKey(value: SqlValue): string {
   // Numbers of different types that are equal share a key, as comparison converts them.
   if (typeof value === 'number') return Number.isFinite(value) ? `d${new SqlDecimal(value).toString()}` : `f${value}`;
   return `d${toDecimal(value).toString()}`;
+}
+
+/** Stops a run whose text outgrows {@link LIMITS.maxStringLength}, before the host runs out of memory. */
+export function boundedText<T extends SqlValue>(value: T): T {
+  if (typeof value === 'string') checkTextLength(value.length);
+  return value;
+}
+
+export function checkTextLength(length: number): void {
+  if (length > LIMITS.maxStringLength) throw new ExecutionLimitError('storage');
 }
 
 /** The text of a value as SQL converts it to a string. */

@@ -1,0 +1,162 @@
+{
+  "case": "dialect/mysql/cast-char.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20), price DECIMAL(6, 2));\nINSERT INTO items VALUES (1, 'pen', 120.50);\nINSERT INTO items VALUES (2, 'notebook', 80.00);\n",
+  "queries": [
+    {
+      "name": "長さを書かない CHAR への CAST",
+      "sql": "SELECT id, CAST(id AS CHAR) AS i, CAST(name AS CHAR) AS n, CAST(price AS CHAR) AS p FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "i",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "n",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "p",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "text",
+              "value": "120.50"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "notebook"
+            },
+            {
+              "type": "text",
+              "value": "80.00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "長さを書いた CHAR への CAST",
+      "sql": "SELECT CAST('notebook' AS CHAR(4)) AS cut, CONCAT(CAST('a  ' AS CHAR(5)), '|') AS spaces;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "cut",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "spaces",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "note"
+            },
+            {
+              "type": "text",
+              "value": "a  |"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "真偽値と文字列の比較",
+      "sql": "SELECT (1 > 0) = 'abc' AS a, (1 > 0) = '1x' AS b, (1 < 0) = '' AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "b",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "STR_TO_DATE の時刻",
+      "sql": "SELECT STR_TO_DATE('2024-01-01 25:00', '%Y-%m-%d %H:%i') AS bad_hour, STR_TO_DATE('2024-01-01 23:05', '%Y-%m-%d %H:%i') AS ok;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "bad_hour",
+            "type": "DATETIME"
+          },
+          {
+            "name": "ok",
+            "type": "DATETIME"
+          }
+        ],
+        "rows": [
+          [
+            null,
+            {
+              "type": "datetime",
+              "value": "2024-01-01 23:05:00"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

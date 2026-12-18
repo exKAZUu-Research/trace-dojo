@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const arrays = defineLecture({
     publishedRegular('string4'),
     publishedRegular('string5'),
   ],
-  practice: [
-    'practiceEasyV1Beginner1L8ReadCellV1',
-    'practiceEasyV1Beginner1L8ReadCellV2',
-    'practiceEasyV1Beginner1L8ReadCellV3',
-    'practiceEasyV1Beginner1L8ReplaceCellV1',
-    'practiceEasyV1Beginner1L8ReplaceCellV2',
-    'practiceEasyV1Beginner1L8ReplaceCellV3',
-    'practiceEasyV1Beginner1L8StringLengthV1',
-    'practiceEasyV1Beginner1L8StringLengthV2',
-    'practiceEasyV1Beginner1L8StringLengthV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner1L8ReadCellV1',
+      'practiceEasyV1Beginner1L8ReadCellV2',
+      'practiceEasyV1Beginner1L8ReadCellV3',
+      'practiceEasyV1Beginner1L8ReplaceCellV1',
+      'practiceEasyV1Beginner1L8ReplaceCellV2',
+      'practiceEasyV1Beginner1L8ReplaceCellV3',
+      'practiceEasyV1Beginner1L8StringLengthV1',
+      'practiceEasyV1Beginner1L8StringLengthV2',
+      'practiceEasyV1Beginner1L8StringLengthV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

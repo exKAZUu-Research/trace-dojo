@@ -13,6 +13,7 @@ import type {
   Identifier,
   InsertStatement,
   ObjectName,
+  Query,
   Statement,
   StatementGroup,
   TableConstraint,
@@ -32,7 +33,7 @@ import {
   type ExpressionContext,
   rejectUnsupportedColumn,
 } from './expressions';
-import { compileQuery, selectList } from './queries';
+import { compileQuery, selectList, viewRun } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
 
 /** What a statement that returns rows gave. */
@@ -50,7 +51,7 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     case 'query': {
       const { clauseTrace } = run;
       const relation = compileQuery(statement.query, undefined, run, undefined, clauseTrace).evaluate(undefined);
-      return { ...relation, ordered: statement.query.orderBy.length > 0, clauses: clauseTrace };
+      return { ...relation, ordered: isOrdered(statement.query), clauses: clauseTrace };
     }
     case 'insert': {
       const returning = returningOf(statement, undefined, run);
@@ -112,6 +113,11 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     }
   }
   return undefined;
+}
+
+/** Whether the query's `ORDER BY`, or that of the parenthesized query it consists of, fixes the order of its rows. */
+function isOrdered(query: Query): boolean {
+  return query.orderBy.length > 0 || (query.body.kind === 'nested' && isOrdered(query.body.query));
 }
 
 function executeGroup(group: StatementGroup, run: RunContext): void {
@@ -813,7 +819,11 @@ function createView(statement: CreateViewStatement, run: RunContext): void {
   const key = objectKey(run, statement.name);
   if (!(statement.orReplace && run.database.view(key))) assertNameFree(run, key, statement.name);
   // Compiling now reports a missing table or column when the view is defined, as databases do.
-  const compiled = compileQuery(statement.query, undefined, run);
+  const compiled = compileQuery(
+    statement.query,
+    undefined,
+    viewRun(run, key, statement.name.parts.at(-1) as Identifier)
+  );
   if (statement.columns && statement.columns.length !== compiled.columns.length) {
     throw new SqlRuntimeError('ビューの列の名前の数が、問い合わせの列の数と合いません。', statement);
   }

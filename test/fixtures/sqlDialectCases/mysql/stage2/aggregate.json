@@ -1,0 +1,407 @@
+{
+  "case": "stage2/aggregate.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), item VARCHAR(10), qty INTEGER, price DECIMAL(6, 2));\nINSERT INTO sales VALUES (1, 'A', 'pen', 3, 1.50);\nINSERT INTO sales VALUES (2, 'A', 'Pen', 1, 1.50);\nINSERT INTO sales VALUES (3, 'B', 'note', 2, 2.25);\nINSERT INTO sales VALUES (4, 'B', 'cup', NULL, 3.00);\nINSERT INTO sales VALUES (5, 'C', 'pen', 2, NULL);\nCREATE TABLE empty_sales (id INTEGER PRIMARY KEY, qty INTEGER, price DECIMAL(6, 2));\n",
+  "queries": [
+    {
+      "name": "COUNT(*) と COUNT(列)",
+      "sql": "SELECT COUNT(*) AS all_rows, COUNT(qty) AS qty_rows, COUNT(price) AS price_rows FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "all_rows",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "qty_rows",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "price_rows",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COUNT(DISTINCT)",
+      "sql": "SELECT COUNT(DISTINCT shop) AS shops, COUNT(DISTINCT item) AS items FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shops",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "items",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUM",
+      "sql": "SELECT SUM(qty) AS q, SUM(price) AS p FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "q",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "p",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "8"
+            },
+            {
+              "type": "decimal",
+              "value": "8.25"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AVG（整数の列）",
+      "sql": "SELECT AVG(qty) AS a FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2.0000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AVG（小数の列）",
+      "sql": "SELECT AVG(price) AS a FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2.062500"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AVG と SUM / COUNT",
+      "sql": "SELECT AVG(qty) AS a, SUM(qty) / COUNT(*) AS b, SUM(qty) / COUNT(qty) AS c FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "b",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "c",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2.0000"
+            },
+            {
+              "type": "decimal",
+              "value": "1.6000"
+            },
+            {
+              "type": "decimal",
+              "value": "2.0000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "MIN と MAX（数）",
+      "sql": "SELECT MIN(qty) AS mn, MAX(qty) AS mx, MIN(price) AS pmn, MAX(price) AS pmx FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "mn",
+            "type": "LONG"
+          },
+          {
+            "name": "mx",
+            "type": "LONG"
+          },
+          {
+            "name": "pmn",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "pmx",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "1.50"
+            },
+            {
+              "type": "decimal",
+              "value": "3.00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "MIN と MAX（文字列）",
+      "sql": "SELECT MIN(item) AS mn, MAX(item) AS mx FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "mn",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "mx",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空の表の集計",
+      "sql": "SELECT COUNT(*) AS c, COUNT(qty) AS cq, SUM(qty) AS s, AVG(qty) AS a, MIN(price) AS mn, MAX(price) AS mx FROM empty_sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "cq",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "s",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "mn",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "mx",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "すべて NULL の集計",
+      "sql": "SELECT COUNT(qty) AS c, SUM(qty) AS s, AVG(qty) AS a FROM sales WHERE qty IS NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "s",
+            "type": "NEWDECIMAL"
+          },
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "式の集計",
+      "sql": "SELECT SUM(qty * price) AS amount FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "amount",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "10.50"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUM(DISTINCT)",
+      "sql": "SELECT SUM(DISTINCT qty) AS s FROM sales;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "6"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "集計と列を並べる（GROUP BY なし）",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_MIX_OF_GROUP_FUNC_AND_FIELDS",
+        "message": "In aggregated query without GROUP BY, expression #1 of SELECT list contains nonaggregated column 'sqlref.sales.shop'; this is incompatible with sql_mode=only_full_group_by"
+      }
+    },
+    {
+      "name": "集計関数を WHERE で使う",
+      "sql": "SELECT id FROM sales WHERE qty > AVG(qty);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_INVALID_GROUP_FUNC_USE",
+        "message": "Invalid use of group function"
+      }
+    },
+    {
+      "name": "集計関数の入れ子",
+      "sql": "SELECT MAX(COUNT(*)) AS m FROM sales GROUP BY shop;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_INVALID_GROUP_FUNC_USE",
+        "message": "Invalid use of group function"
+      }
+    }
+  ]
+}

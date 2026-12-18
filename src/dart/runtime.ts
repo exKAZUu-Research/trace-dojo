@@ -249,6 +249,12 @@ export class Runtime implements TracedRuntime<Frame> {
   private overflowing = false;
 
   exit(frame: Frame): void {
+    if (this.frames.at(-1) !== frame) {
+      const index = this.frames.lastIndexOf(frame);
+      if (index === -1) throw new Error('The frames got out of order');
+      // Unwind any inner frames whose own `finally` overflowed the host stack before popping them.
+      this.frames.length = index + 1;
+    }
     if (this.onMainExit) {
       const isEntry = this.suspendedEntry ? frame === this.suspendedEntry : this.frames.length === 1;
       if (isEntry && frame.isSuspended) {
@@ -257,8 +263,7 @@ export class Runtime implements TracedRuntime<Frame> {
         this.finishMain(frame);
       }
     }
-    const top = this.frames.pop();
-    if (top !== frame) throw new Error('The frames got out of order');
+    this.frames.pop();
     if (frame.info.isAtomic) this.steps.completeAtomicCall();
   }
 

@@ -1,0 +1,402 @@
+{
+  "case": "dialect/postgresql/column-names.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20), price DECIMAL(6, 2), held DATE);\nINSERT INTO items VALUES (1, 'pen', 120.50, '2024-01-31');\nINSERT INTO items VALUES (2, 'Note', NULL, '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "型の変換",
+      "sql": "SELECT price::integer, CAST(price AS INTEGER), '12'::integer, CAST('7' AS TEXT), CAST(id AS NUMERIC(5, 1)) FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "price",
+            "type": "int4"
+          },
+          {
+            "name": "price",
+            "type": "int4"
+          },
+          {
+            "name": "int4",
+            "type": "int4"
+          },
+          {
+            "name": "text",
+            "type": "text"
+          },
+          {
+            "name": "id",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "121"
+            },
+            {
+              "type": "integer",
+              "value": "121"
+            },
+            {
+              "type": "integer",
+              "value": "12"
+            },
+            {
+              "type": "text",
+              "value": "7"
+            },
+            {
+              "type": "decimal",
+              "value": "1.0"
+            }
+          ],
+          [
+            null,
+            null,
+            {
+              "type": "integer",
+              "value": "12"
+            },
+            {
+              "type": "text",
+              "value": "7"
+            },
+            {
+              "type": "decimal",
+              "value": "2.0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CASE",
+      "sql": "SELECT CASE WHEN price > 100 THEN 'high' ELSE 'low' END, CASE WHEN price > 100 THEN 'x' ELSE name END FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "case",
+            "type": "text"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "high"
+            },
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "low"
+            },
+            {
+              "type": "text",
+              "value": "Note"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "定数",
+      "sql": "SELECT TRUE, DATE '2024-01-01', 1 + 2, -id, 'a' FROM items WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "?column?",
+            "type": "bool"
+          },
+          {
+            "name": "date",
+            "type": "date"
+          },
+          {
+            "name": "?column?",
+            "type": "int4"
+          },
+          {
+            "name": "?column?",
+            "type": "int4"
+          },
+          {
+            "name": "?column?",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "date",
+              "value": "2024-01-01"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "-1"
+            },
+            {
+              "type": "text",
+              "value": "a"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "キーワードで引数を区切る関数",
+      "sql": "SELECT TRIM(BOTH 'x' FROM name), TRIM(LEADING FROM name), SUBSTRING(name FROM 1 FOR 2), POSITION('e' IN name), EXTRACT(YEAR FROM held) FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "btrim",
+            "type": "text"
+          },
+          {
+            "name": "ltrim",
+            "type": "text"
+          },
+          {
+            "name": "substring",
+            "type": "text"
+          },
+          {
+            "name": "position",
+            "type": "int4"
+          },
+          {
+            "name": "extract",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "text",
+              "value": "pe"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "2024"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Note"
+            },
+            {
+              "type": "text",
+              "value": "Note"
+            },
+            {
+              "type": "text",
+              "value": "No"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "2024"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "関数と副問い合わせ",
+      "sql": "SELECT COALESCE(price, 0), NULLIF(id, 1), UPPER(name), (SELECT MAX(price) FROM items), EXISTS (SELECT 1 FROM items), COUNT(*) OVER () FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "coalesce",
+            "type": "numeric"
+          },
+          {
+            "name": "nullif",
+            "type": "int4"
+          },
+          {
+            "name": "upper",
+            "type": "text"
+          },
+          {
+            "name": "max",
+            "type": "numeric"
+          },
+          {
+            "name": "exists",
+            "type": "bool"
+          },
+          {
+            "name": "count",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "120.50"
+            },
+            null,
+            {
+              "type": "text",
+              "value": "PEN"
+            },
+            {
+              "type": "decimal",
+              "value": "120.50"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "NOTE"
+            },
+            {
+              "type": "decimal",
+              "value": "120.50"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "演算子",
+      "sql": "SELECT name || 'x', price IS NULL, name LIKE 'p%', name ~ '^p', id IN (1, 2) FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "?column?",
+            "type": "text"
+          },
+          {
+            "name": "?column?",
+            "type": "bool"
+          },
+          {
+            "name": "?column?",
+            "type": "bool"
+          },
+          {
+            "name": "?column?",
+            "type": "bool"
+          },
+          {
+            "name": "?column?",
+            "type": "bool"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "penx"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Notex"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
