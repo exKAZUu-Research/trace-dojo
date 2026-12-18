@@ -11,8 +11,6 @@ import {
 import { arithmetic, compareNonNull, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
-import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
-import { SERIES_BOUND, SERIES_STEP } from './series';
 import { codePoints, integerOf, numberOf, postgresqlText } from './values';
 
 /**
@@ -43,7 +41,6 @@ const TEXT_RESULTS = new Set([
   'REGEXP_REPLACE',
   'REGEXP_SUBSTR',
   'STRING_AGG',
-  'TO_CHAR',
 ]);
 
 /** The standard functions as PostgreSQL computes them, with PostgreSQL's own functions. */
@@ -159,18 +156,6 @@ export const postgresqlFunctions: SqlFunctions = withTextResults({
     return matches[nth - 1]?.[0] ?? null;
   }),
   SIMILAR_TO_ESCAPE: strict(1, 1, ([pattern]) => similarToRegex(postgresqlText(pattern))),
-  [NEXT_VALUE]: strict(2, 2, ([key, name], context) =>
-    readSequence(postgresqlText(name), () => context.nextValue(postgresqlText(key), postgresqlText(name)))
-  ),
-  [CURRENT_VALUE]: strict(2, 2, ([key, name], context) =>
-    readSequence(postgresqlText(name), () => context.currentValue(postgresqlText(key), postgresqlText(name)))
-  ),
-  [SERIES_BOUND]: strict(1, 1, ([value]) => seriesNumber(value)),
-  [SERIES_STEP]: strict(1, 1, ([value]) => {
-    const step = seriesNumber(value);
-    if (toDecimal(step).isZero()) throw new SqlRuntimeError('generate_series の刻みに 0 は使えません。');
-    return step;
-  }),
   GREATEST: extremumOfArguments(1),
   LEAST: extremumOfArguments(-1),
   SUM: numericAggregate('SUM'),
@@ -239,11 +224,6 @@ function withTextResults(functions: SqlFunctions): SqlFunctions {
   );
 }
 
-function seriesNumber(value: Exclude<SqlValue, null>): bigint | SqlDecimal {
-  if (typeof value === 'bigint' || value instanceof SqlDecimal) return value;
-  throw unsupported('整数と numeric 以外の generate_series');
-}
-
 /** The standard aggregate `name`, refusing values other than numbers as {@link aggregatedNumber} does. */
 function numericAggregate(name: string): AggregateFunction {
   const definition = standardFunctions[name];
@@ -264,8 +244,7 @@ function numericAggregate(name: string): AggregateFunction {
 }
 
 /**
- * A value that `SUM` or `AVG` adds up: PostgreSQL has neither of text or dates, and those of intervals are not
- * supported here.
+ * A value that `SUM` or `AVG` adds up: PostgreSQL has neither of text or dates.
  */
 function aggregatedNumber(name: string, value: SqlValue): SqlNumber {
   if (isNumber(value)) return value;
@@ -417,26 +396,6 @@ function booleanAggregate(all: boolean): AggregateFunction {
       result: () => result,
     };
   });
-}
-
-/**
- * Reads a sequence, refusing as unsupported a missing one named as PostgreSQL names the sequence of a `SERIAL` column
- * (`<table>_<column>_seq`), since this runtime numbers such a column without a sequence.
- */
-function readSequence(name: string, read: () => bigint): bigint {
-  try {
-    return read();
-  } catch (error) {
-    // The shared storage reports a missing sequence only by this message.
-    if (
-      name.endsWith('_seq') &&
-      error instanceof SqlRuntimeError &&
-      error.message === `シーケンス「${name}」がありません。`
-    ) {
-      throw unsupported('SERIAL 列が作るシーケンス');
-    }
-    throw error;
-  }
 }
 
 function strict(

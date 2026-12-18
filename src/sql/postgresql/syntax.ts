@@ -3,21 +3,45 @@ import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
 import { SqlSyntaxError } from '../convert/syntaxError';
 import { flattenChildren, spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import type { SqlSyntax } from '../dialect';
-import { createSequence, CURRENT_VALUE, NEXT_VALUE, sequenceArguments } from './sequences';
-import { generateSeriesSource } from './series';
+
+/**
+ * PostgreSQL's sequences, `generate_series`, intervals and date formatting, which beginners' problems do not use and
+ * which would each need a model of their own: refused, as are `CREATE SEQUENCE` and `INTERVAL` literals.
+ */
+const REFUSED_FUNCTIONS: ReadonlySet<string> = new Set([
+  'NEXTVAL',
+  'CURRVAL',
+  'SETVAL',
+  'GENERATE_SERIES',
+  'AGE',
+  'DATE_TRUNC',
+  'TO_CHAR',
+  'TO_DATE',
+  'TO_TIMESTAMP',
+]);
 
 /** How PostgreSQL writes what the common converter reads otherwise, or not at all. */
 export const postgresqlSyntax: Partial<SqlSyntax> = {
-  statements: { create_sequence_statement: createSequence },
+  statements: { create_sequence_statement: (node) => refused(node) },
   expressions: {
     cast_expression: castOperator,
     binary_expression: binaryExpression,
     function_call: specialFunctionCall,
     typed_literal: typedLiteral,
   },
-  tableSources: { function_call: generateSeriesSource },
+  tableSources: {
+    function_call: (node) => (REFUSED_FUNCTIONS.has(functionName(node) ?? '') ? refused(node) : undefined),
+  },
   queryClauses: { limit_clause: limitClause },
 };
+
+function functionName(node: SyntaxNode): string | undefined {
+  return (node.childForFieldName('name') ?? node.childForFieldName('function'))?.text.toUpperCase();
+}
+
+function refused(node: SyntaxNode): never {
+  throw unexpected(node);
+}
 
 /** `value::type`, PostgreSQL's spelling of `CAST(value AS type)`. */
 function castOperator(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
@@ -145,7 +169,8 @@ function call(name: string, args: Expression[], span: Span): FunctionCall {
 // code-gauge-allow functionNcss -- One case per call whose arguments keywords separate.
 function specialFunctionCall(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
   const nameNode = node.childForFieldName('name') ?? node.childForFieldName('function');
-  const name = nameNode?.text.toUpperCase();
+  const name = functionName(node);
+  if (name !== undefined && REFUSED_FUNCTIONS.has(name)) refused(node);
   const argumentList = node.namedChildren.find((child) => child.type === 'argument_list');
   if (!nameNode || !argumentList || !name) return undefined;
   const items = flattenChildren(argumentList).slice(1, -1);
@@ -154,7 +179,6 @@ function specialFunctionCall(node: SyntaxNode, c: SyntaxConverter): Expression |
     ...call(callName, args, span),
     nameSpan: spanOf(nameNode),
   });
-  if (name === NEXT_VALUE || name === CURRENT_VALUE) return named(name, sequenceArguments(argumentList, items, c));
   if (!items.some((item) => !item.isNamed && item.type !== ',') && name !== 'POSITION') {
     // PostgreSQL's grammar turns `TRIM(text[, chars])` into `btrim` too, which names the result column.
     return name === 'TRIM'
@@ -224,31 +248,16 @@ function positionCall(
   return named('POSITION', [c.expression(rightNode), c.expression(leftNode)]);
 }
 
-const INTERVAL_UNITS: ReadonlySet<string> = new Set(['YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND']);
-
-/**
- * `INTERVAL '1 day'` and `INTERVAL '1' DAY`, besides the `DATE` and `TIMESTAMP` literals of the standard. A unit after
- * the text applies to a whole number in it; other uses of a unit there are refused.
- */
-function typedLiteral(node: SyntaxNode, c: SyntaxConverter): Expression | undefined {
+/** `INTERVAL '1 day'`, refused as intervals are; the standard's `DATE` and `TIMESTAMP` literals stay. */
+function typedLiteral(node: SyntaxNode): Expression | undefined {
   const value = node.namedChildren.find((child) => child.type === 'string_literal');
-  if (!value) return undefined;
-  const typeText = node.text
-    .slice(0, value.startIndex - node.startIndex)
-    .trim()
-    .toUpperCase();
-  if (typeText !== 'INTERVAL') return undefined;
-  const span = spanOf(node);
-  const text = c.stringLiteral(value);
-  const fields = node.namedChildren.find((child) => child.type === 'interval_fields');
-  const unit = fields?.text.trim().toUpperCase();
-  if (fields && unit && (!INTERVAL_UNITS.has(unit) || !/^\s*[+-]?\d+\s*$/.test(text))) throw unexpected(fields);
-  return {
-    kind: 'literal',
-    value: unit === undefined ? text : `${text.trim()} ${unit.toLowerCase()}`,
-    type: { name: 'INTERVAL', arguments: [], ...span },
-    ...span,
-  };
+  const typeText =
+    value &&
+    node.text
+      .slice(0, value.startIndex - node.startIndex)
+      .trim()
+      .toUpperCase();
+  return typeText === 'INTERVAL' ? refused(node) : undefined;
 }
 
 /** `LIMIT count` and `LIMIT ALL`, which PostgreSQL writes besides the standard's `FETCH FIRST`. */

@@ -2,7 +2,7 @@ import type { TypeName } from '../ast';
 import { SqlRuntimeError, unsupported } from '../errors';
 import { booleanType, decimalType, floatType, type SqlType, standardColumnType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
-import { INTERVAL_KIND, intervalText, parseDate, parseInterval, parseTimestamp } from './dates';
+import { parseDate, parseTimestamp } from './dates';
 import { codePoints, postgresqlText } from './values';
 
 const INTEGER_BITS: Readonly<Record<string, number>> = {
@@ -66,9 +66,6 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
     case 'TIMESTAMP':
     case 'TIMESTAMP WITHOUT TIME ZONE': {
       return type.arguments.length === 0 ? dateTimeType(type.name, 'timestamp', parseTimestamp) : undefined;
-    }
-    case 'INTERVAL': {
-      return type.arguments.length === 0 ? intervalType(type.name) : undefined;
     }
     case 'DECIMAL':
     case 'NUMERIC':
@@ -186,19 +183,6 @@ function dateTimeType(name: string, kind: 'date' | 'timestamp', parse: (text: st
       const parsed = typeof value === 'string' ? parse(value) : undefined;
       if (parsed === undefined) throw invalidInput(value, name);
       return parsed;
-    },
-  };
-}
-
-function intervalType(name: string): SqlType {
-  return {
-    name,
-    kind: INTERVAL_KIND,
-    coerce: (value) => {
-      if (typeof value === 'string' && /\.\d{7}/.test(value)) throw unsupported('マイクロ秒より細かい秒');
-      const parsed = typeof value === 'string' ? parseInterval(value) : undefined;
-      if (!parsed) throw invalidInput(value, name);
-      return intervalText(parsed);
     },
   };
 }
