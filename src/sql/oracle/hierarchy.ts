@@ -141,10 +141,6 @@ export function orderSiblingsBy(node: SyntaxNode, query: Query, c: SyntaxConvert
   } while (cursor.acceptKeyword(','));
   cursor.expectEnd();
   hierarchy.siblings = terms;
-  const span = spanOf(node);
-  query.orderBy = [
-    { expression: column(SIBLING_ORDER, undefined, span), descending: false, nullsFirst: undefined, ...span },
-  ];
   return true;
 }
 
