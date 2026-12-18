@@ -5,7 +5,10 @@ import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
 export const NEXT_VALUE = 'NEXTVAL';
 export const CURRENT_VALUE = 'CURRVAL';
 
-/** `CREATE SEQUENCE name [START [WITH] n] [INCREMENT [BY] n]`, whose options the grammar reads as words. */
+/**
+ * `CREATE SEQUENCE name [START [WITH] n] [INCREMENT [BY] n]`, whose options the grammar reads as words. Without `START`,
+ * a descending sequence starts at its default `MAXVALUE`, -1.
+ */
 export function createSequence(node: SyntaxNode, c: SyntaxConverter): CreateSequenceStatement {
   const cursor = TokenCursor.of(node);
   cursor.expectKeyword('CREATE', 'SEQUENCE');
@@ -26,6 +29,9 @@ export function createSequence(node: SyntaxNode, c: SyntaxConverter): CreateSequ
     } else {
       throw unexpected(cursor.next());
     }
+  }
+  if (statement.first === undefined && statement.increment !== undefined && statement.increment < 0n) {
+    statement.first = -1n;
   }
   return statement;
 }
