@@ -1,5 +1,5 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
-import { SqlRuntimeError } from '../errors';
+import { SqlRuntimeError, unsupported } from '../errors';
 import {
   type AggregateFunction,
   type FunctionContext,
@@ -105,6 +105,9 @@ function instr(text: string, search: string, position: number, occurrence: numbe
   return found === undefined ? 0n : BigInt(found + 1);
 }
 
+/** The longest text a function builds from a length it is given, beyond which a typo would exhaust the browser's memory. */
+const MAX_TEXT_LENGTH = 10_000_000;
+
 /** `LPAD` and `RPAD`, which cut text longer than the length. */
 function pad(side: 'left' | 'right'): ScalarFunction {
   return strict(2, 3, ([value, length, filler]) => {
@@ -112,6 +115,7 @@ function pad(side: 'left' | 'right'): ScalarFunction {
     if (width < 1) return null;
     const characters = [...textArgument(value)];
     if (characters.length >= width) return characters.slice(0, width).join('');
+    if (width > MAX_TEXT_LENGTH) throw unsupported(`${MAX_TEXT_LENGTH.toLocaleString('en-US')} 文字を超える文字列`);
     const fill = [...(filler === undefined ? ' ' : textArgument(filler))];
     const padding = Array.from({ length: width - characters.length }, (_, index) => fill[index % fill.length]).join('');
     return side === 'left' ? padding + characters.join('') : characters.join('') + padding;
