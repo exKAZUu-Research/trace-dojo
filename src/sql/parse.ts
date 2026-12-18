@@ -59,10 +59,14 @@ function missingTokenName(missing: Node): string | undefined {
   return MISSING_TOKEN_NAMES.get(missing.type);
 }
 
+const CONDITION_KEYWORDS = new Set(['WHERE', 'HAVING', 'WHEN']);
+
 function isCondition(expression: Node): boolean {
   const { parent } = expression;
   if (!parent) return false;
   if (parent.childForFieldName('condition')?.equals(expression)) return true;
+  // The Oracle grammar's WHERE, HAVING and WHEN clauses have no `condition` field.
+  if (CONDITION_KEYWORDS.has(expression.previousSibling?.type.toUpperCase() ?? '')) return true;
   const operator = parent.childForFieldName('operator')?.type.toUpperCase();
   return operator === 'AND' || operator === 'OR' || operator === 'NOT';
 }
