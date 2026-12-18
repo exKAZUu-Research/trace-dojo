@@ -166,16 +166,14 @@ function textType(name: string, length: number | undefined, fixed: boolean, use:
     coerce: (value) => {
       const characters = codePoints(postgresqlText(value));
       if (length === undefined) return characters.join('');
-      if (characters.length > length) {
-        if (use === 'store' && characters.slice(length).some((character) => character !== ' ')) {
-          throw new SqlRuntimeError(`「${characters.join('')}」は ${typeText} に入りきりません。`);
-        }
-        return characters.slice(0, length).join('');
+      if (use === 'store' && characters.slice(length).some((character) => character !== ' ')) {
+        throw new SqlRuntimeError(`「${characters.join('')}」は ${typeText} に入りきりません。`);
       }
-      if (fixed && (characters.length < length || characters.at(-1) === ' ')) {
+      const kept = characters.slice(0, length);
+      if (fixed && (kept.length < length || kept.at(-1) === ' ')) {
         throw unsupported(`${typeText} で末尾が空白になる値`);
       }
-      return characters.join('');
+      return kept.join('');
     },
   };
 }
