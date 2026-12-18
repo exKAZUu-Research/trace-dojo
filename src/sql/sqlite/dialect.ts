@@ -10,7 +10,7 @@ import { SqlRuntimeError, unsupported } from '../errors';
 import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, isNumber, type SqlValue, toFloat } from '../values';
 import { SCALAR_MAX, SCALAR_MIN, sqliteFunctions } from './functions';
-import { type Affinity, affinityOf, sqliteColumnType } from './types';
+import { type Affinity, affinityOf, sqliteColumnType, withAffinity } from './types';
 import { integralReal, numberOf, numberOfText, numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 
 /**
@@ -59,15 +59,7 @@ export function sqliteDialect(): SqlDialect {
       comparisonOperands: (left, right) => [withAffinityOf(right, left), withAffinityOf(left, right)],
       castType: sqliteCastType,
       arithmeticResult,
-      autoIncrement: (column, primaryKey) => {
-        const integerKey = column.type?.name === 'INTEGER' && primaryKey;
-        const keyword = column.constraints.find((constraint) => constraint.kind === 'autoIncrement');
-        if (keyword && !integerKey) {
-          throw new SqlRuntimeError('AUTOINCREMENT は、INTEGER PRIMARY KEY の列にだけ付けられます。', keyword.span);
-        }
-        if (!integerKey) return;
-        return { next: keyword ? 'afterLargest' : 'afterCurrentLargest', numbers: (value) => value === null };
-      },
+      autoIncrement,
       recursionNeedsKeyword: false,
       primaryKeyAllowsNull: true,
       foreignKeys: 'none',
@@ -75,6 +67,29 @@ export function sqliteDialect(): SqlDialect {
       endOutsideTransaction: 'error',
     },
   });
+}
+
+/**
+ * An `INTEGER PRIMARY KEY` column, which is the table's rowid: it numbers a row given NULL, and holds only integers.
+ * `AUTOINCREMENT` is allowed only on such a column.
+ */
+const autoIncrement: SqlSemantics['autoIncrement'] = (column, primaryKey) => {
+  const integerKey = column.type?.name === 'INTEGER' && primaryKey;
+  const keyword = column.constraints.find((constraint) => constraint.kind === 'autoIncrement');
+  if (keyword && !integerKey) {
+    throw new SqlRuntimeError('AUTOINCREMENT は、INTEGER PRIMARY KEY の列にだけ付けられます。', keyword.span);
+  }
+  if (!integerKey) return;
+  return { next: keyword ? 'afterLargest' : 'afterCurrentLargest', numbers: rowidNumbers };
+};
+
+/** Whether the rowid numbers a row given `value`, rejecting a value that is no integer. An UPDATE does not come here. */
+function rowidNumbers(value: SqlValue): boolean {
+  if (value === null) return true;
+  if (typeof withAffinity('integer', value) !== 'bigint') {
+    throw new SqlRuntimeError('INTEGER PRIMARY KEY の列には、整数しか入れられません。');
+  }
+  return false;
 }
 
 function asciiLowerCase(text: string): string {

@@ -36,7 +36,8 @@ export function affinityOf(name: string): Affinity {
   return 'numeric';
 }
 
-function withAffinity(affinity: Affinity, value: Exclude<SqlValue, null>): SqlValue {
+/** A value converted to an affinity as storing it into a column converts it. */
+export function withAffinity(affinity: Affinity, value: Exclude<SqlValue, null>): SqlValue {
   const plain = typeof value === 'boolean' ? (value ? 1n : 0n) : value;
   switch (affinity) {
     case 'text': {
