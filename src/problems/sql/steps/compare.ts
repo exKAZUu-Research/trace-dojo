@@ -28,8 +28,18 @@ function stepTableKey(table: StepTable): string {
   const rows = keptRows(table);
   switch (table.clause) {
     case 'from':
-    case 'where': {
+    case 'where':
+    case 'set':
+    case 'delete': {
       return cellsKey(...sourceRows(table, rows));
+    }
+    case 'targets': {
+      return cellsKey(
+        ...sourceRows(
+          table,
+          rows.filter(({ targeted }) => targeted)
+        )
+      );
     }
     case 'groupBy':
     case 'having': {

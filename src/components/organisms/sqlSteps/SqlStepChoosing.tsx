@@ -1,4 +1,5 @@
 import { SqlSource } from '@/components/molecules/SqlSource';
+import { modificationKindOf } from '@/problems/sql/steps/modification';
 import type { SqlStepPlan } from '@/problems/sql/steps/plan';
 import type { SqlChoiceProblem } from '@/problems/sql/types';
 import type { SqlTableContents } from '@/sql/execute';
@@ -22,7 +23,7 @@ export const SqlStepChoosing: React.FC<Props> = ({ problem, plan, initialTables,
       instruction="choosing"
       plan={plan}
       progress={progress}
-      solvedMessage="正解です！すべてのステップが終わりました。最後の表が、SQL の返す表です。"
+      solvedMessage={`正解です！すべてのステップが終わりました。最後の表が、${modificationKindOf(plan.steps) ? 'SQL を実行した後の表' : 'SQL の返す表'}です。`}
       sql={<SqlSource frame={plan.steps[progress.viewedIndex]} sql={problem.answer} />}
     >
       {progress.current && (

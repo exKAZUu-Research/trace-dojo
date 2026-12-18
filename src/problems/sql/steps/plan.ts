@@ -1,4 +1,4 @@
-import type { SqlClause, SqlClauseTable, SqlTableContents } from '../../../sql/execute';
+import type { SqlClauseTable, SqlTableContents } from '../../../sql/execute';
 import type { SqlProblem } from '../types';
 import {
   type ColumnId,
@@ -6,15 +6,16 @@ import {
   columnSql,
   parseColumn,
   type SqlSource,
+  type SqlStepClause,
   type StepTable,
   stepTableOf,
 } from './columns';
 import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
-/** A clause of the model answer whose table learners make. */
+/** A part of the model answer whose table learners make. */
 export interface SqlStep {
-  clause: SqlClause;
-  /** Where the clause lies in the model answer. */
+  clause: SqlStepClause;
+  /** Where the part lies in the model answer. */
   start: number;
   end: number;
   /** The table before the clause and the one it leaves, on the dataset that learners see. */
@@ -24,15 +25,17 @@ export interface SqlStep {
   expected: StepTable[];
 }
 
-/** How learners solve a problem one clause at a time, in the order SQL evaluates the clauses. */
+/** How learners solve a problem one part at a time, in the order SQL evaluates the parts. */
 export interface SqlStepPlan {
-  /** The tables that the model answer reads. */
+  /** The tables that the model answer reads or changes. */
   sources: SqlSource[];
   steps: SqlStep[];
   /** The columns that the model answer's `SELECT` takes. */
   selected: SelectItem[];
   /** The columns that `ORDER BY` orders rows by although `SELECT` does not take them. */
   hiddenSortKeys: ColumnId[];
+  /** The columns that the model answer's `SET` changes. */
+  assigned: ColumnId[];
 }
 
 /**
@@ -86,7 +89,7 @@ export function planSteps(
       },
     ];
   });
-  return { sources, steps, selected, hiddenSortKeys };
+  return { sources, steps, selected, hiddenSortKeys, assigned: [] };
 }
 
 /** Reads the parts of the model answer that learners make, or returns `undefined` when the parts offered cannot make one. */

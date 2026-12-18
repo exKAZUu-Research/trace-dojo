@@ -15,10 +15,11 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import type { SqlRowsDifferences } from '@/problems/sql/differences';
+import type { StepRow } from '@/problems/sql/steps/columns';
 import type { SqlRows } from '@/sql/compare';
-import type { SqlCell, SqlClauseRow } from '@/sql/execute';
+import type { SqlCell } from '@/sql/execute';
 
-type RowMark = Omit<SqlClauseRow, 'cells'>;
+type RowMark = Omit<StepRow, 'cells'>;
 
 /** The backgrounds that tell apart the groups of `GROUP BY`, in turn. */
 const GROUP_COLORS = ['blue.50', 'orange.50', 'green.50', 'purple.50', 'yellow.50', 'pink.50'];
@@ -35,7 +36,7 @@ interface Props extends SqlRows {
   name?: string;
   /** Where the table differs from the one it should equal, which is marked. */
   differences?: SqlRowsDifferences;
-  /** For each row, the group it belongs to and whether a clause dropped it, which are shown. */
+  /** For each row, the group it belongs to and whether a clause dropped or picked it, which are shown. */
   marks?: readonly RowMark[];
   /** Makes rows pressable, each with a button in front for keyboards. */
   rowButton?: (rowIndex: number) => RowButton;
@@ -72,7 +73,7 @@ export const SqlTable: React.FC<Props> = ({ name, columns, rows, differences, ma
                   fontFamily="mono"
                   isNumeric={isNumber(cell)}
                 >
-                  {renderCell?.(rowIndex, columnIndex) ?? <Cell cell={cell} />}
+                  {renderCell?.(rowIndex, columnIndex) ?? <SqlCellValue cell={cell} />}
                 </Td>
               ))}
             </Row>
@@ -127,7 +128,7 @@ const Row: React.FC<RowProps> = ({ mark, button, children }) => {
   );
 };
 
-const Cell: React.FC<{ cell: SqlCell }> = ({ cell }) =>
+export const SqlCellValue: React.FC<{ cell: SqlCell }> = ({ cell }) =>
   cell === null ? (
     <Box as="span" color="gray.500" fontStyle="italic">
       NULL
@@ -138,7 +139,11 @@ const Cell: React.FC<{ cell: SqlCell }> = ({ cell }) =>
 
 function rowStyleOf(mark: RowMark | undefined): TableRowProps {
   return {
-    bg: mark?.group === undefined ? undefined : GROUP_COLORS[mark.group % GROUP_COLORS.length],
+    bg: mark?.targeted
+      ? 'yellow.100'
+      : mark?.group === undefined
+        ? undefined
+        : GROUP_COLORS[mark.group % GROUP_COLORS.length],
     ...(mark?.removed && { color: 'gray.400', textDecoration: 'line-through' }),
   };
 }

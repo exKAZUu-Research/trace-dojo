@@ -1,5 +1,5 @@
+import type { SqlStepClause } from '@/problems/sql/steps/columns';
 import type { SqlStep } from '@/problems/sql/steps/plan';
-import type { SqlClause } from '@/sql/execute';
 
 interface ClauseTexts {
   label: string;
@@ -9,7 +9,7 @@ interface ClauseTexts {
   writing: string;
 }
 
-const CLAUSE_TEXTS: Record<SqlClause, ClauseTexts> = {
+const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
   from: {
     label: 'FROM',
     choosing: 'つながる行を、それぞれの表から 1 行ずつ押しましょう。',
@@ -49,6 +49,21 @@ const CLAUSE_TEXTS: Record<SqlClause, ClauseTexts> = {
     label: 'LIMIT',
     choosing: '取り出されない行の「取り除く」を押しましょう。',
     writing: '問題文が求める行だけを取り出すように、行の数を入力しましょう。',
+  },
+  targets: {
+    label: 'WHERE',
+    choosing: 'WHERE 句の条件に合う行はどれですか？ 正しい行をすべて選びましょう。',
+    writing: '問題文が求める行だけが選ばれるように、条件を作りましょう。',
+  },
+  set: {
+    label: 'SET',
+    choosing: '選ばれた行は、SET 句でどの値になりますか？ 新しい値を入力しましょう。',
+    writing: '選ばれた行が問題文のとおりになるように、書き換える列と値を選びましょう。',
+  },
+  delete: {
+    label: 'DELETE',
+    choosing: '削除される行の「取り除く」を押しましょう。',
+    writing: '選ばれた行が削除されます。削除した後の表を確かめて、提出しましょう。',
   },
 };
 

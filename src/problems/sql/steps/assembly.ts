@@ -1,5 +1,6 @@
-import type { SqlCell, SqlClause, SqlTableContents } from '../../../sql/execute';
-import { type ColumnId, columnSql, sourceOf, type SqlSource } from './columns';
+import type { SqlCell, SqlTableContents } from '../../../sql/execute';
+import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause } from './columns';
+import { type SqlModification, targetsQuery } from './modification';
 import { itemSql, type SelectItem } from './selectItems';
 
 export const OPERATORS = ['=', '<>', '>', '>=', '<', '<=', 'BETWEEN', 'IN', 'LIKE', 'IS NULL', 'IS NOT NULL'] as const;
@@ -24,6 +25,17 @@ export interface Join {
   right?: ColumnId;
 }
 
+export const ARITHMETIC = ['+', '-', '*', '/'] as const;
+export type Arithmetic = (typeof ARITHMETIC)[number];
+
+/** A column that `SET` gives a new value: the typed value, or one computed from a column and it. */
+export interface Assignment {
+  column?: ColumnId;
+  operand?: ColumnId;
+  operator: Arithmetic;
+  value: string;
+}
+
 export interface SortKey {
   item?: SelectItem;
   descending: boolean;
@@ -40,6 +52,7 @@ export interface Assembly {
   orderBy: SortKey[];
   limit: string;
   offset: string;
+  set: Assignment[];
 }
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -56,11 +69,16 @@ export function emptyAssembly(base: string): Assembly {
     orderBy: [{ descending: false }],
     limit: '',
     offset: '',
+    set: [emptyAssignment()],
   };
 }
 
 export function emptyCondition(): Condition {
   return { operator: '=', values: ['', ''] };
+}
+
+export function emptyAssignment(): Assignment {
+  return { operator: '+', value: '' };
 }
 
 export function assembledSources({ base, joins }: Assembly, tables: readonly SqlTableContents[]): SqlSource[] {
@@ -69,10 +87,11 @@ export function assembledSources({ base, joins }: Assembly, tables: readonly Sql
   );
 }
 
-/** A line of the assembled SQL; `undefined` text stands for a clause that still lacks a part. */
+/** A line of the assembled SQL; `undefined` text stands for a clause that still lacks a part, shown as `placeholder`. */
 export interface SqlLine {
-  clause: SqlClause;
+  clause: SqlStepClause;
   sql: string | undefined;
+  placeholder?: string;
 }
 
 /**
@@ -81,13 +100,13 @@ export interface SqlLine {
  */
 export function assembleSql(
   assembly: Assembly,
-  clauses: readonly SqlClause[],
+  clauses: readonly SqlStepClause[],
   tables: readonly SqlTableContents[]
 ): SqlLine[] {
   const sources = assembledSources(assembly, tables);
   const columns = (ids: readonly ColumnId[]): string => ids.map((id) => columnSql(id, sources)).join(', ');
   const isNumeric = (item: SelectItem): boolean => isNumericItem(item, tables);
-  const has = (clause: SqlClause): boolean => clauses.includes(clause);
+  const has = (clause: SqlStepClause): boolean => clauses.includes(clause);
 
   const lines: SqlLine[] = [
     { clause: 'select', sql: `SELECT ${has('groupBy') ? columns(assembly.groupBy) : '*'}` },
@@ -114,6 +133,38 @@ export function assembleSql(
   if (has('orderBy')) lines.push({ clause: 'orderBy', sql: orderBySql(assembly.orderBy, sources) });
   if (has('limit')) lines.push({ clause: 'limit', sql: limitSql(assembly) });
   return lines;
+}
+
+/** Writes an UPDATE or a DELETE of the table that learners start from. */
+export function assembleModification(
+  kind: SqlModification['kind'],
+  assembly: Assembly,
+  tables: readonly SqlTableContents[]
+): SqlLine[] {
+  const sources = assembledSources(assembly, tables);
+  const head = kind === 'set' ? `UPDATE ${assembly.base} SET` : `DELETE FROM ${assembly.base}`;
+  return [
+    {
+      clause: kind,
+      sql: kind === 'set' ? assignmentsSql(assembly, sources, tables) : head,
+      placeholder: `${head} …`,
+    },
+    {
+      clause: 'targets',
+      sql: conditionsSql('WHERE', assembly.where, sources, (item) => isNumericItem(item, tables)),
+    },
+  ];
+}
+
+/**
+ * The SQL that gives the table of a step: the assembled SQL, except that the `WHERE` of an UPDATE or a DELETE runs in a
+ * SELECT, before learners make the rest of the statement.
+ */
+export function stepQuery(lines: readonly SqlLine[], clause: SqlStepClause, base: string): string | undefined {
+  const used = clause === 'targets' ? lines.filter((line) => line.clause === 'targets') : lines;
+  if (used.some(({ sql }) => sql === undefined)) return undefined;
+  const sql = used.map((line) => line.sql).join('\n');
+  return clause === 'targets' ? targetsQuery(base, sql) : `${sql};`;
 }
 
 function fromSql({ base, joins }: Assembly, sources: readonly SqlSource[]): string | undefined {
@@ -172,6 +223,20 @@ function literalSql(typed: string, numeric: boolean): string | undefined {
     return NUMBER.test(number) ? number : undefined;
   }
   return text ? `'${text.replaceAll("'", "''")}'` : undefined;
+}
+
+function assignmentsSql(
+  { base, set }: Assembly,
+  sources: readonly SqlSource[],
+  tables: readonly SqlTableContents[]
+): string | undefined {
+  const written = set.map(({ column, operand, operator, value }) => {
+    if (!column) return;
+    const literal = literalSql(value, operand !== undefined || isNumericItem({ kind: 'column', column }, tables));
+    const computed = operand ? `${columnSql(operand, sources)} ${operator} ${literal}` : literal;
+    return literal && `${columnSql(column, sources)} = ${computed}`;
+  });
+  return written.includes(undefined) ? undefined : `UPDATE ${base} SET ${written.join(', ')}`;
 }
 
 function orderBySql(keys: readonly SortKey[], sources: readonly SqlSource[]): string | undefined {

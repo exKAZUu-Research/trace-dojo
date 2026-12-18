@@ -18,17 +18,22 @@ import { executeSqlInBrowser } from '@/problems/sql/executeSqlInBrowser';
 import type { SqlGrade } from '@/problems/sql/run';
 import {
   assembledSources,
+  assembleModification,
   assembleSql,
   type Assembly,
   emptyAssembly,
   type SqlLine,
+  stepQuery,
 } from '@/problems/sql/steps/assembly';
+import type { SqlStepClause } from '@/problems/sql/steps/columns';
+import { modificationKindOf } from '@/problems/sql/steps/modification';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
-import type { SqlClause, SqlTableContents } from '@/sql/execute';
+import type { SqlTableContents } from '@/sql/execute';
 
+import { AssignmentsEditor } from './AssignmentsEditor';
 import { clauseTextsOf } from './clauseTexts';
 import { ColumnToggles } from './ColumnToggles';
 import { ConditionsEditor } from './ConditionsEditor';
@@ -64,8 +69,11 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
 
   const { current, currentIndex, viewedIndex, submit } = progress;
   const clauses = plan.steps.slice(0, currentIndex + 1).map(({ clause }) => clause);
-  const lines = assembleSql(assembly, clauses, initialTables);
-  const query = lines.some(({ sql }) => sql === undefined) ? undefined : `${lines.map(({ sql }) => sql).join('\n')};`;
+  const modification = modificationKindOf(plan.steps);
+  const lines = modification
+    ? assembleModification(modification, assembly, initialTables)
+    : assembleSql(assembly, clauses, initialTables);
+  const query = stepQuery(lines, (current ?? plan.steps[viewedIndex]).clause, assembly.base);
   const sources = assembledSources(assembly, initialTables);
 
   const grade = async (step: SqlStep): Promise<void> => {
@@ -135,7 +143,8 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
     case 'from': {
       return <JoinsEditor assembly={assembly} tables={initialTables} onChange={onChange} />;
     }
-    case 'where': {
+    case 'where':
+    case 'targets': {
       return (
         <ConditionsEditor
           aggregates={false}
@@ -187,8 +196,12 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
         </HStack>
       );
     }
-    case 'distinct': {
-      // `planSteps` gives no steps to writing problems with DISTINCT.
+    case 'set': {
+      return <AssignmentsEditor assignments={assembly.set} sources={sources} onChange={(set) => onChange({ set })} />;
+    }
+    case 'distinct':
+    case 'delete': {
+      // `planSteps` gives no steps to writing problems with DISTINCT, and DELETE has no parts besides its WHERE.
       return;
     }
   }
@@ -237,10 +250,12 @@ const Preview: React.FC<PreviewProps> = ({ problem, step, query, sources }) => {
 
 interface AssembledSqlProps {
   lines: readonly SqlLine[];
-  /** The clauses that learners reached; the SELECT clause is not theirs before its step. */
-  clauses: readonly SqlClause[];
-  framed: SqlClause;
+  /** The clauses that learners reached; the first line of a statement is not theirs before its step. */
+  clauses: readonly SqlStepClause[];
+  framed: SqlStepClause;
 }
+
+const HEADS: ReadonlySet<SqlStepClause> = new Set(['select', 'set', 'delete']);
 
 const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, clauses, framed }) => (
   <Box
@@ -256,17 +271,17 @@ const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, clauses, framed }) =
     py={3}
     whiteSpace="pre-wrap"
   >
-    {lines.map(({ clause, sql }, index) => (
+    {lines.map(({ clause, sql, placeholder }, index) => (
       <Box
         key={clause}
         borderColor={clause === framed ? 'red.500' : 'transparent'}
         borderRadius="sm"
         borderWidth={2}
-        color={clause === 'select' && !clauses.includes('select') ? 'gray.400' : undefined}
+        color={HEADS.has(clause) && !clauses.includes(clause) ? 'gray.400' : undefined}
         px={1}
         w="fit-content"
       >
-        {sql ?? `${clauseTextsOf({ clause }).label} …`}
+        {sql ?? placeholder ?? `${clauseTextsOf({ clause }).label} …`}
         {index === lines.length - 1 && ';'}
       </Box>
     ))}

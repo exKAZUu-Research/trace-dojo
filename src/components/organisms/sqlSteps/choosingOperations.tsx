@@ -1,8 +1,8 @@
 import { useImmer } from 'use-immer';
 
-import { SqlTable } from '@/components/molecules/SqlTable';
+import { SqlCellValue, SqlTable } from '@/components/molecules/SqlTable';
 import { Button, Heading, HStack, Input, SimpleGrid, Text, VStack } from '@/infrastructures/useClient/chakra';
-import { type ColumnId, columnSql, type StepTable } from '@/problems/sql/steps/columns';
+import { type ColumnId, columnSql, type StepRow, type StepTable } from '@/problems/sql/steps/columns';
 import { keptRows, stepTablesMatch } from '@/problems/sql/steps/compare';
 import {
   groupRows,
@@ -40,8 +40,15 @@ export const ChoosingOperation: React.FC<OperationProps> = (props) => {
     case 'where':
     case 'having':
     case 'distinct':
-    case 'limit': {
+    case 'limit':
+    case 'delete': {
       return <RowRemoval {...props} />;
+    }
+    case 'targets': {
+      return <RowTargeting {...props} />;
+    }
+    case 'set': {
+      return <ValueRewriting {...props} />;
     }
     case 'groupBy': {
       return <RowGrouping {...props} />;
@@ -127,14 +134,47 @@ const RowJoining: React.FC<OperationProps> = ({ step, plan: { sources }, initial
 };
 
 const RowRemoval: React.FC<OperationProps> = ({ step, onSubmit }) => {
-  const [removed, setRemoved] = useImmer<number[]>([]);
   const rows = keptRows(step.before);
-  // HAVING drops whole groups, which are told apart by their number, and the other clauses drop rows.
-  const targetOf = (row: number): number => (step.clause === 'having' ? (rows[row].group ?? 0) : row);
+  return (
+    <RowToggling
+      labels={['取り除く', '戻す']}
+      mark={{ removed: true }}
+      rows={rows}
+      step={step}
+      // HAVING drops whole groups, which are told apart by their number, and the other clauses drop rows.
+      targetOf={(row) => (step.clause === 'having' ? (rows[row].group ?? 0) : row)}
+      onSubmit={onSubmit}
+    />
+  );
+};
+
+const RowTargeting: React.FC<OperationProps> = ({ step, onSubmit }) => (
+  <RowToggling
+    labels={['選ぶ', '選んだ']}
+    mark={{ targeted: true }}
+    rows={step.before.rows}
+    step={step}
+    targetOf={(row) => row}
+    onSubmit={onSubmit}
+  />
+);
+
+interface RowTogglingProps extends Pick<OperationProps, 'step' | 'onSubmit'> {
+  rows: StepRow[];
+  /** What pressing a row marks it with. */
+  mark: Pick<StepRow, 'removed' | 'targeted'>;
+  /** The labels of a row's button before and after it is pressed. */
+  labels: [string, string];
+  /** What pressing a row toggles: the row, or a group that it belongs to. */
+  targetOf: (row: number) => number;
+}
+
+const RowToggling: React.FC<RowTogglingProps> = ({ step, rows, mark, labels, targetOf, onSubmit }) => {
+  const [toggled, setToggled] = useImmer<number[]>([]);
   const table: StepTable = {
     clause: step.clause,
     columns: step.before.columns,
-    rows: rows.map((row, index) => (removed.includes(targetOf(index)) ? { ...row, removed: true } : row)),
+    rows: rows.map((row, index) => (toggled.includes(targetOf(index)) ? { ...row, ...mark } : row)),
   };
   return (
     <>
@@ -143,16 +183,70 @@ const RowRemoval: React.FC<OperationProps> = ({ step, onSubmit }) => {
         marks={table.rows}
         rowButton={(row) => {
           const target = targetOf(row);
-          const isRemoved = removed.includes(target);
+          const isToggled = toggled.includes(target);
           return {
-            label: isRemoved ? '戻す' : '取り除く',
-            isPressed: isRemoved,
-            onPress: () => setRemoved(isRemoved ? removed.filter((other) => other !== target) : [...removed, target]),
+            label: labels[isToggled ? 1 : 0],
+            isPressed: isToggled,
+            onPress: () => setToggled(isToggled ? toggled.filter((other) => other !== target) : [...toggled, target]),
           };
         }}
         rows={table.rows.map(({ cells }) => cells)}
       />
       <SubmitButton step={step} table={table} onSubmit={onSubmit} />
+    </>
+  );
+};
+
+/** Learners type the values that `SET` gives the rows that `WHERE` picked, which keep their places in the table. */
+const ValueRewriting: React.FC<OperationProps> = ({ step: { before, after }, plan: { assigned }, onSubmit }) => {
+  const [typed, setTyped] = useImmer<Record<string, string>>({});
+  const columns = new Set(assigned.map((column) => before.columns.indexOf(column)));
+  const isRewritten = (row: number, column: number): boolean => !!before.rows[row].targeted && columns.has(column);
+  const typedAt = (row: number, column: number): string => typed[`${row}/${column}`] ?? '';
+
+  const submit = (): void => {
+    const matches = before.rows.every((_, row) =>
+      before.columns.every(
+        (_, column) =>
+          !isRewritten(row, column) || typedCellMatches(typedAt(row, column), after.rows[row].cells[column])
+      )
+    );
+    onSubmit(
+      matches ? undefined : '不正解です。新しい値に誤りがあります。SET 句をもう一度読んで、計算し直しましょう。'
+    );
+  };
+
+  return (
+    <>
+      <SqlTable
+        columns={shortColumnNames(before.columns)}
+        marks={before.rows}
+        renderCell={(row, column) =>
+          isRewritten(row, column) ? (
+            <HStack spacing={2}>
+              <Text as="span" color="gray.500">
+                <SqlCellValue cell={before.rows[row].cells[column]} /> →
+              </Text>
+              <Input
+                aria-label={`${row + 1} 行目の ${shortColumnNames(before.columns)[column]} の新しい値`}
+                bg="white"
+                size="xs"
+                value={typedAt(row, column)}
+                w={24}
+                onChange={({ target: { value } }) =>
+                  setTyped((draft) => {
+                    draft[`${row}/${column}`] = value;
+                  })
+                }
+              />
+            </HStack>
+          ) : undefined
+        }
+        rows={before.rows.map(({ cells }) => cells)}
+      />
+      <Button alignSelf="flex-start" colorScheme="brand" onClick={submit}>
+        提出
+      </Button>
     </>
   );
 };

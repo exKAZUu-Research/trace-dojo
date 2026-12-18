@@ -1,8 +1,16 @@
-import type { SqlClause, SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
+import type { SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
 import { executedOf, type ExecuteSql, setupsOf, type SqlDataset, type SqlGrade } from '../run';
 import type { SqlProblem } from '../types';
-import { type SqlSource, type StepTable, stepTableOf } from './columns';
+import { sourceOf, type SqlSource, type SqlStepClause, type StepTable, stepTableOf } from './columns';
 import { stepTablesMatch } from './compare';
+import {
+  assignedColumnsOf,
+  isModification,
+  modifiedOf,
+  parseModification,
+  targetsOf,
+  targetsQuery,
+} from './modification';
 import { planSteps, type SqlStep, type SqlStepPlan, type SqlStepsAbsence } from './plan';
 
 /** How the SQL that learners assembled up to a step ended on one dataset. */
@@ -10,7 +18,7 @@ export type SqlStepAttempt = { kind: 'executed'; table: StepTable } | Exclude<Sq
 
 const TRACED: SqlRunOptions = { traceClauses: true };
 
-/** How learners solve a problem one clause at a time, or why the problem has no such steps. */
+/** How learners solve a problem one part at a time, or why the problem has no such steps. */
 export async function prepareSteps(
   execute: ExecuteSql,
   problem: SqlProblem,
@@ -19,6 +27,7 @@ export async function prepareSteps(
   const executions = await execute(problem.dialect, setupsOf(problem), problem.answer, TRACED);
   const executed = executions.map((execution) => executedOf(problem, problem.answer, execution));
   const { initialTables } = datasets[0];
+  if (isModification(problem.answer)) return planModification(execute, problem, initialTables, executed);
   if (!executed[0].result && onlyAdds(initialTables, executed[0].tables)) return 'noTables';
   return planSteps(
     problem,
@@ -27,19 +36,19 @@ export async function prepareSteps(
   );
 }
 
-/** Runs the SQL that learners assembled up to a clause on the dataset that they see. */
+/** Runs the SQL that learners assembled up to a step on the dataset that they see. */
 export async function runStep(
   execute: ExecuteSql,
   problem: SqlProblem,
   query: string,
-  clause: SqlClause,
+  clause: SqlStepClause,
   sources: readonly SqlSource[]
 ): Promise<SqlStepAttempt> {
   const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), query, TRACED);
   return stepAttemptOf(execution, clause, sources);
 }
 
-/** Runs the SQL that learners assembled up to a step on every dataset and compares the tables that its clause leaves. */
+/** Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. */
 export async function gradeStep(
   execute: ExecuteSql,
   problem: SqlProblem,
@@ -56,6 +65,52 @@ export async function gradeStep(
   return passed.every(Boolean) ? 'correct' : 'incorrectOnHidden';
 }
 
+/**
+ * Plans the steps of an UPDATE or a DELETE: its `WHERE`, which picks rows, and then its change of them. The rows that
+ * `WHERE` picks come from running it in a SELECT, as the run of the statement itself records no clauses.
+ */
+async function planModification(
+  execute: ExecuteSql,
+  problem: SqlProblem,
+  initialTables: readonly SqlTableContents[],
+  executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
+): Promise<SqlStepPlan | SqlStepsAbsence> {
+  const { answer } = problem;
+  const modification = parseModification(answer);
+  if (typeof modification === 'string') return modification;
+  const { kind, table, head, where } = modification;
+  const contents = initialTables.find(({ name }) => name === table);
+  if (!contents) return 'unsupported';
+  const sources = [sourceOf(contents)];
+  const assigned =
+    kind === 'set' ? assignedColumnsOf(answer.slice(head.start, head.end), sources, problem.kind === 'writeSql') : [];
+  if (!assigned) return 'unsupported';
+
+  const query = targetsQuery(table, answer.slice(where.start, where.end));
+  const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
+  const targets = executions.map((execution) => targetsOf(executedOf(problem, query, execution), sources));
+  // The changed rows stay marked, which shows them when learners look back at the step.
+  const results = executed.map((execution, index) => {
+    const result = modifiedOf(execution, kind, sources);
+    if (kind === 'delete') return result;
+    const rows = result.rows.map((row, position) =>
+      targets[index].rows[position]?.targeted ? { ...row, targeted: true as const } : row
+    );
+    return { ...result, rows };
+  });
+  const untouched: StepTable = { ...targets[0], rows: contents.rows.map((cells) => ({ cells })) };
+  return {
+    sources,
+    steps: [
+      { clause: 'targets', ...where, before: untouched, after: targets[0], expected: targets },
+      { clause: kind, ...head, before: targets[0], after: results[0], expected: results },
+    ],
+    selected: [],
+    hiddenSortKeys: [],
+    assigned,
+  };
+}
+
 /** Whether SQL left each of the tables as it was but for the rows it added, as `CREATE TABLE` and `INSERT` do. */
 function onlyAdds(before: readonly SqlTableContents[], after: readonly SqlTableContents[]): boolean {
   return before.every((table) => {
@@ -68,8 +123,12 @@ function onlyAdds(before: readonly SqlTableContents[], after: readonly SqlTableC
   });
 }
 
-function stepAttemptOf(execution: SqlExecution, clause: SqlClause, sources: readonly SqlSource[]): SqlStepAttempt {
+function stepAttemptOf(execution: SqlExecution, clause: SqlStepClause, sources: readonly SqlSource[]): SqlStepAttempt {
   if (execution.kind !== 'executed') return execution;
+  if (clause === 'targets') return { kind: 'executed', table: targetsOf(execution, sources) };
+  if (clause === 'set' || clause === 'delete') {
+    return { kind: 'executed', table: modifiedOf(execution, clause, sources) };
+  }
   const table = execution.clauses?.find((candidate) => candidate.clause === clause);
   if (!table) throw new Error(`The assembled SQL has no ${clause} clause.`);
   return { kind: 'executed', table: stepTableOf(table, sources) };

@@ -8,6 +8,7 @@ import {
 } from '@/problems/sql/steps/assembly';
 import type { SqlSource } from '@/problems/sql/steps/columns';
 
+import { ChoiceSelect } from './ChoiceSelect';
 import { ItemPicker } from './ItemPicker';
 
 const OPERATOR_LABELS: Record<Operator, string> = {
@@ -113,25 +114,13 @@ const ConditionEditor: React.FC<ConditionEditorProps> = ({ sources, aggregates, 
         sources={sources}
         onChange={(item) => onChange({ ...condition, operand: item })}
       />
-      <Select
-        aria-label="比較のしかた"
-        bg="white"
-        size="sm"
+      <ChoiceSelect
+        label="比較のしかた"
+        labels={OPERATOR_LABELS}
+        options={OPERATORS}
         value={operator}
-        w="auto"
-        onChange={({ target: { value } }) =>
-          onChange({
-            ...condition,
-            operator: OPERATORS.find((candidate) => candidate === value) ?? operator,
-          })
-        }
-      >
-        {OPERATORS.map((candidate) => (
-          <option key={candidate} value={candidate}>
-            {OPERATOR_LABELS[candidate]}
-          </option>
-        ))}
-      </Select>
+        onChange={(next) => onChange({ ...condition, operator: next })}
+      />
       {!operator.startsWith('IS') && valueInput(0, operator === 'BETWEEN' ? '範囲の最小の値' : '比較する値')}
       {operator === 'BETWEEN' && (
         <>

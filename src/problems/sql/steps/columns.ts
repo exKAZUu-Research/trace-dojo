@@ -10,11 +10,22 @@ export interface SqlSource {
 /** A column named by its table whatever alias the SQL uses, such as `orders.id`. */
 export type ColumnId = `${string}.${string}`;
 
+/**
+ * What a step makes: a clause of a SELECT, or a part of an UPDATE or a DELETE, whose `WHERE` picks the rows (`targets`)
+ * that `SET` changes or `DELETE` removes.
+ */
+export type SqlStepClause = SqlClause | 'targets' | 'set' | 'delete';
+
+export interface StepRow extends SqlClauseRow {
+  /** Whether the `WHERE` of an UPDATE or a DELETE picked the row. */
+  targeted?: true;
+}
+
 export interface StepTable {
-  clause: SqlClause;
-  /** {@link ColumnId}s up to `HAVING`, and the names of the result's columns from `SELECT` on. */
+  clause: SqlStepClause;
+  /** {@link ColumnId}s, except the names of the result's columns from the `SELECT` of a query on. */
   columns: string[];
-  rows: SqlClauseRow[];
+  rows: StepRow[];
 }
 
 export function sourceOf({ name, columns }: SqlTableContents): SqlSource {
