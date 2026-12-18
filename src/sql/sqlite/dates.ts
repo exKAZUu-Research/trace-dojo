@@ -134,7 +134,7 @@ function applyModifier(time: number, modifier: string): number | undefined {
     case 'start of year': {
       return Date.UTC(date.getUTCFullYear(), 0, 1);
     }
-    // A day past the month's end after adding months already runs into the next month.
+    // 'ceiling' lets a day that adding months puts past the month's end run into the next month, as addMonths does.
     case 'ceiling': {
       return time;
     }
