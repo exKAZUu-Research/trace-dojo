@@ -13,6 +13,7 @@ import type {
   Identifier,
   InsertStatement,
   ObjectName,
+  Query,
   Statement,
   StatementGroup,
   TableConstraint,
@@ -50,7 +51,7 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     case 'query': {
       const { clauseTrace } = run;
       const relation = compileQuery(statement.query, undefined, run, undefined, clauseTrace).evaluate(undefined);
-      return { ...relation, ordered: statement.query.orderBy.length > 0, clauses: clauseTrace };
+      return { ...relation, ordered: isOrdered(statement.query), clauses: clauseTrace };
     }
     case 'insert': {
       const returning = returningOf(statement, undefined, run);
@@ -112,6 +113,11 @@ export function executeStatement(statement: Statement, run: RunContext): QueryRe
     }
   }
   return undefined;
+}
+
+/** Whether the query's `ORDER BY`, or that of the parenthesized query it consists of, fixes the order of its rows. */
+function isOrdered(query: Query): boolean {
+  return query.orderBy.length > 0 || (query.body.kind === 'nested' && isOrdered(query.body.query));
 }
 
 function executeGroup(group: StatementGroup, run: RunContext): void {
