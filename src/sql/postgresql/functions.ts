@@ -12,7 +12,7 @@ import { arithmetic, compareNonNull, isNumber, SqlDecimal, type SqlNumber, type 
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
 import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
-import { SERIES_BOUND } from './series';
+import { SERIES_BOUND, SERIES_STEP } from './series';
 import { codePoints, integerOf, numberOf, postgresqlText } from './values';
 
 /**
@@ -165,9 +165,11 @@ export const postgresqlFunctions: SqlFunctions = withTextResults({
   [CURRENT_VALUE]: strict(2, 2, ([key, name], context) =>
     readSequence(postgresqlText(name), () => context.currentValue(postgresqlText(key), postgresqlText(name)))
   ),
-  [SERIES_BOUND]: strict(1, 1, ([value]) => {
-    if (typeof value === 'bigint' || value instanceof SqlDecimal) return value;
-    throw unsupported('整数と numeric 以外の generate_series');
+  [SERIES_BOUND]: strict(1, 1, ([value]) => seriesNumber(value)),
+  [SERIES_STEP]: strict(1, 1, ([value]) => {
+    const step = seriesNumber(value);
+    if (toDecimal(step).isZero()) throw new SqlRuntimeError('generate_series の刻みに 0 は使えません。');
+    return step;
   }),
   GREATEST: extremumOfArguments(1),
   LEAST: extremumOfArguments(-1),
@@ -235,6 +237,11 @@ function withTextResults(functions: SqlFunctions): SqlFunctions {
       TEXT_RESULTS.has(name) ? { ...definition, resultKind: 'text' } : definition,
     ])
   );
+}
+
+function seriesNumber(value: Exclude<SqlValue, null>): bigint | SqlDecimal {
+  if (typeof value === 'bigint' || value instanceof SqlDecimal) return value;
+  throw unsupported('整数と numeric 以外の generate_series');
 }
 
 /** The standard aggregate `name`, refusing values other than numbers as {@link aggregatedNumber} does. */

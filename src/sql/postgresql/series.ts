@@ -1,12 +1,12 @@
 import type { Expression, Identifier, Query, QueryBody, Span, TableSource } from '../ast';
 import type { SyntaxConverter, SyntaxNode } from '../convert/converter';
-import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, unexpected } from '../convert/tokens';
-import { SqlDecimal, type SqlValue } from '../values';
 
 const SERIES_NAME = 'generate_series';
 /** The internal function that passes an argument of the series on only when it is an exact number or NULL. */
 export const SERIES_BOUND = 'GENERATE_SERIES_BOUND';
+/** The internal function that passes the step on as {@link SERIES_BOUND} does, refusing a step of 0. */
+export const SERIES_STEP = 'GENERATE_SERIES_STEP';
 
 /**
  * `generate_series(start, stop[, step])` in `FROM`, as the recursive query that counts from `start` toward `stop`.
@@ -23,14 +23,9 @@ export function generateSeriesSource(node: SyntaxNode, c: SyntaxConverter): Tabl
   const [startArgument, stopArgument, stepArgument = build.literal(1n)] = argumentNodes.map((argument) =>
     c.expression(argument)
   ) as [Expression, Expression, Expression | undefined];
-  if (stepArgument.kind === 'literal' && isZero(stepArgument.value)) {
-    throw new SqlSyntaxError('generate_series の刻みに 0 は使えません。', span);
-  }
-  const [start, stop, step] = [startArgument, stopArgument, stepArgument].map((argument) => build.bound(argument)) as [
-    Expression,
-    Expression,
-    Expression,
-  ];
+  const start = build.call(SERIES_BOUND, startArgument);
+  const stop = build.call(SERIES_BOUND, stopArgument);
+  const step = build.call(SERIES_STEP, stepArgument);
   const value = build.column();
   const next = build.binary('+', value, step);
   // The sign of the step, which decides the direction, is read as whether one step moves `start` up or down.
@@ -61,10 +56,6 @@ export function generateSeriesSource(node: SyntaxNode, c: SyntaxConverter): Tabl
   };
 }
 
-function isZero(value: SqlValue): boolean {
-  return value === 0n || (value instanceof SqlDecimal && value.isZero());
-}
-
 /**
  * The name of the series' column when an alias without a column list follows the call: PostgreSQL names the only
  * column of a function returning single values after the alias, which the common converter reads after this hook.
@@ -92,10 +83,10 @@ class SeriesBuilder {
     return { kind: 'literal', value, ...this.span };
   }
 
-  bound(argument: Expression): Expression {
+  call(name: string, argument: Expression): Expression {
     return {
       kind: 'function',
-      name: SERIES_BOUND,
+      name,
       nameSpan: this.span,
       arguments: [argument],
       star: false,
