@@ -23,6 +23,13 @@ export const sqlSubmissionSchema = z.discriminatedUnion('mode', [
 ]);
 export type SqlSubmission = z.infer<typeof sqlSubmissionSchema>;
 
+/** Cuts SQL longer than a submission records, so that the submission is recorded all the same. */
+export function clipAnswer(submission: SqlSubmission): SqlSubmission {
+  const { answer } = submission;
+  if (answer === undefined || answer.length <= MAX_SQL_SUBMISSION_LENGTH) return submission;
+  return { ...submission, answer: answer.slice(0, MAX_SQL_SUBMISSION_LENGTH) };
+}
+
 export function solvesProblem(submission: SqlSubmission): boolean {
   return submission.verdict === 'correct' && (submission.mode === 'answer' || submission.last);
 }

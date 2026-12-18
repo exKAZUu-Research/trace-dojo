@@ -18,10 +18,13 @@ import {
 import { POSTGRESQL_PROBLEM_SET_ID, postgresqlLessons } from '@/problems/sql/postgresql/lessons';
 import { useSqlProblemRecord } from '@/problems/sql/useSqlProblemRecord';
 
+import { SqlProblemRecordLoadAlert } from './SqlProblemRecordLoadAlert';
+
 export const PostgresqlLessonList: React.FC = () => {
-  const { solved } = useSqlProblemRecord(POSTGRESQL_PROBLEM_SET_ID);
+  const { solved, loadFailed } = useSqlProblemRecord(POSTGRESQL_PROBLEM_SET_ID);
   return (
     <VStack align="stretch" spacing={6}>
+      {loadFailed && <SqlProblemRecordLoadAlert />}
       {postgresqlLessons.map((lesson, index) => {
         const solvedCount = lesson.problems.filter(({ id }) => solved.has(id)).length;
         return (
