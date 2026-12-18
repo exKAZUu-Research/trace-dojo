@@ -43,9 +43,6 @@ function figureName(expression: Expression): FiguredName | undefined {
       const name = queryColumnName(expression.query);
       return name === undefined ? undefined : { name, strong: true };
     }
-    case 'row': {
-      return { name: 'row', strong: true };
-    }
     default: {
       return undefined;
     }
