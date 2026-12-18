@@ -143,7 +143,14 @@ function textArgument(value: Exclude<SqlValue, null>): string {
   return textOf(value);
 }
 
-function roundNumber(value: SqlNumber, places: number): SqlNumber {
+/**
+ * More places than any value of the runtime has digits on either side of the point, so that rounding to more leaves
+ * the value as it is and rounding to fewer gives 0, without overflowing decimal.js.
+ */
+const MAX_ROUNDING_PLACES = 1000;
+
+function roundNumber(value: SqlNumber, requestedPlaces: number): SqlNumber {
+  const places = Math.min(Math.max(requestedPlaces, -MAX_ROUNDING_PLACES), MAX_ROUNDING_PLACES);
   if (typeof value === 'bigint') {
     if (places >= 0) return value;
     return BigInt(roundDecimal(toDecimal(value), places, SqlDecimal.ROUND_HALF_UP).toFixed(0));
