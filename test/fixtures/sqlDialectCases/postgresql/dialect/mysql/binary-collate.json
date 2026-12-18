@@ -1,0 +1,28 @@
+{
+  "case": "dialect/mysql/binary-collate.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE words (id INTEGER PRIMARY KEY, w VARCHAR(20));\nINSERT INTO words VALUES (1, 'pen');\nINSERT INTO words VALUES (2, 'Pen');\nINSERT INTO words VALUES (3, 'PEN');\n",
+  "queries": [
+    {
+      "name": "そのまま比べる",
+      "sql": "SELECT id FROM words WHERE w = 'pen' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
