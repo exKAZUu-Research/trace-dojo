@@ -7,6 +7,7 @@ import {
   arithmetic,
   checkTextLength,
   compareNonNull,
+  finiteFloat,
   isNumber,
   negate,
   numberFromText,
@@ -191,7 +192,7 @@ function mathFunction(apply: (value: number) => number): ScalarFunction {
   return strict(1, 1, ([value]) => {
     const result = apply(toFloat(numberArgument(value)));
     if (Number.isNaN(result)) throw new SqlRuntimeError('数学関数の引数が範囲の外です。');
-    return result;
+    return finiteFloat(result);
   });
 }
 
@@ -261,7 +262,7 @@ export const standardFunctions: SqlFunctions = {
   POWER: strict(2, 2, ([base, exponent]) => {
     const result = toFloat(numberArgument(base)) ** toFloat(numberArgument(exponent));
     if (Number.isNaN(result)) throw new SqlRuntimeError('POWER の引数が範囲の外です。');
-    return result;
+    return finiteFloat(result);
   }),
   SQRT: mathFunction(Math.sqrt),
   EXP: mathFunction(Math.exp),

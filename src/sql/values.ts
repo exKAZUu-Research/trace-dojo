@@ -32,7 +32,13 @@ export function toDecimal(value: SqlNumber): SqlDecimal {
 }
 
 export function toFloat(value: SqlNumber): number {
-  return typeof value === 'number' ? value : Number(typeof value === 'bigint' ? value : value.toNumber());
+  return typeof value === 'number' ? value : finiteFloat(Number(typeof value === 'bigint' ? value : value.toNumber()));
+}
+
+/** Rejects a float that overflowed, as the databases do, so that no infinity or NaN that follows from it is a value. */
+export function finiteFloat(value: number): number {
+  if (!Number.isFinite(value)) throw new SqlRuntimeError('数値が大きすぎて扱えません。');
+  return value;
 }
 
 /** Reads a numeric literal the way SQL types it: an integer, an exact decimal, or (with an exponent) an approximate number. */
@@ -47,7 +53,7 @@ export function numberFromText(text: string): SqlNumber {
   const trimmed = text.trim();
   if (/^[+-]?\d+$/.test(trimmed)) return BigInt(trimmed);
   if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(trimmed)) return new SqlDecimal(trimmed);
-  if (/^[+-]?(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(trimmed)) return Number(trimmed);
+  if (/^[+-]?(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(trimmed)) return finiteFloat(Number(trimmed));
   throw new SqlRuntimeError(`「${text}」を数に変換できません。`);
 }
 
@@ -89,16 +95,16 @@ export function arithmetic(
     if ((operator === '/' || operator === '%') && b === 0) throw divisionByZero();
     switch (operator) {
       case '+': {
-        return a + b;
+        return finiteFloat(a + b);
       }
       case '-': {
-        return a - b;
+        return finiteFloat(a - b);
       }
       case '*': {
-        return a * b;
+        return finiteFloat(a * b);
       }
       case '/': {
-        return a / b;
+        return finiteFloat(a / b);
       }
       case '%': {
         return a % b;
