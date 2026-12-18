@@ -168,7 +168,8 @@ function specialFunctionCall(node: SyntaxNode, c: SyntaxConverter): Expression |
   switch (name) {
     case 'EXTRACT': {
       const field = cursor.next();
-      const fieldText: Expression = { kind: 'literal', value: field.text.toLowerCase(), ...spanOf(field) };
+      const name = field.type === 'string_literal' ? c.stringLiteral(field) : field.text;
+      const fieldText: Expression = { kind: 'literal', value: name.toLowerCase(), ...spanOf(field) };
       cursor.expectKeyword('FROM');
       const source = c.expression(cursor.expectNamed());
       cursor.expectEnd();
