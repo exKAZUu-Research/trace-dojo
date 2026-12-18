@@ -583,18 +583,16 @@ function name(text: string, padded: boolean, width: number): string {
   return padded ? text.padEnd(width) : text;
 }
 
-function refuseInterval(kind: SqlType['kind'] | undefined, name: string): void {
-  if (kind === INTERVAL_KIND) throw unsupported(`${name} で期間（interval）から値を取り出すこと`);
+/** Refuses an interval by its value, since intervals that arithmetic yields carry no kind. */
+function refuseInterval(value: Exclude<SqlValue, null>, name: string): void {
+  const text = postgresqlText(value);
+  if (!parseDateTime(text) && parseInterval(text)) throw unsupported(`${name} で期間（interval）から値を取り出すこと`);
 }
 
 function strict(
   minArguments: number,
   maxArguments: number,
-  call: (
-    args: Exclude<SqlValue, null>[],
-    context: FunctionContext,
-    kinds: readonly (SqlType['kind'] | undefined)[]
-  ) => SqlValue,
+  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue,
   resultKind?: SqlType['kind']
 ): ScalarFunction {
   return {
@@ -602,9 +600,9 @@ function strict(
     minArguments,
     maxArguments,
     resultKind,
-    call: (thunks, context, kinds) => {
+    call: (thunks, context) => {
       const args = thunks.map((thunk) => thunk());
-      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context, kinds) : null;
+      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context) : null;
     },
   };
 }
@@ -623,13 +621,13 @@ const currentTimestamp = strict(0, 0, (_args, context) => `${context.now}+00`, '
 
 /** PostgreSQL's functions of dates, timestamps and intervals. */
 export const postgresqlDateFunctions: SqlFunctions = {
-  EXTRACT: strict(2, 2, ([field, value], _context, kinds) => {
-    refuseInterval(kinds[1], 'EXTRACT');
+  EXTRACT: strict(2, 2, ([field, value]) => {
+    refuseInterval(value, 'EXTRACT');
     const result = fieldOf(fieldName(field), readDateTime(value), isDateValue(value));
     return new SqlDecimal(result);
   }),
-  DATE_PART: strict(2, 2, ([field, value], _context, kinds) => {
-    refuseInterval(kinds[1], 'DATE_PART');
+  DATE_PART: strict(2, 2, ([field, value]) => {
+    refuseInterval(value, 'DATE_PART');
     return fieldOf(fieldName(field), readDateTime(value), false);
   }),
   DATE_TRUNC: strict(
