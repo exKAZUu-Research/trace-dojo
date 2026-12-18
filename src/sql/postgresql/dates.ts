@@ -90,8 +90,8 @@ function monthIndex(name: string): number | undefined {
 }
 
 /**
- * Refuses years before 1000: `Date.UTC` reads years 0 to 99 as 19xx, and the margin keeps every computation near a
- * date (an ISO week, the next day) away from them.
+ * Refuses years before 1000: `Date.UTC` reads years 0 to 99 as 19xx, and the margin keeps the ISO week computation,
+ * which moves a date by a few days, away from them.
  */
 function checkYear(year: number): void {
   if (year < 1000) throw unsupported('紀元 1000 年より前の日付');
