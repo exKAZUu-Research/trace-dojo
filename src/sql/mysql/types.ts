@@ -26,7 +26,10 @@ const MYSQL_TYPES: Readonly<Record<string, TypeOf>> = {
   ...namesOf(['DECIMAL', 'NUMERIC', 'DEC'], (name, [precision = 10, scale = 0]) =>
     scaledDecimal(name, precision, scale)
   ),
-  ...namesOf(['FLOAT', 'DOUBLE', 'DOUBLE PRECISION', 'REAL'], (name) => readingTruthValues(floatType(name))),
+  // FLOAT(M, D) and DOUBLE(M, D) round each stored value to D digits, which is not modelled.
+  ...namesOf(['FLOAT', 'DOUBLE', 'DOUBLE PRECISION', 'REAL'], (name, args) =>
+    args.length > 1 ? undefined : readingTruthValues(floatType(name))
+  ),
   ...namesOf(['CHAR', 'CHARACTER', 'NCHAR'], (name, [length = 1]) => charType(name, length)),
   // VARCHAR needs a length in MySQL.
   ...namesOf(['VARCHAR', 'CHARACTER VARYING', 'NVARCHAR'], (name, [length]) =>
