@@ -15,8 +15,39 @@ import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
 import { SERIES_BOUND } from './series';
 import { codePoints, integerOf, numberOf, postgresqlText } from './values';
 
+/**
+ * The functions that return text, whose results compare only with text: a quoted literal takes the type of what it is
+ * compared with, but `LEFT(zip, 3) = 100` has no operator in PostgreSQL.
+ */
+const TEXT_RESULTS = new Set([
+  'UPPER',
+  'LOWER',
+  'SUBSTRING',
+  'SUBSTR',
+  'TRIM',
+  'LTRIM',
+  'RTRIM',
+  'BTRIM',
+  'REPLACE',
+  'CONCAT',
+  'CONCAT_WS',
+  'LPAD',
+  'RPAD',
+  'LEFT',
+  'RIGHT',
+  'REPEAT',
+  'REVERSE',
+  'INITCAP',
+  'SPLIT_PART',
+  'TRANSLATE',
+  'REGEXP_REPLACE',
+  'REGEXP_SUBSTR',
+  'STRING_AGG',
+  'TO_CHAR',
+]);
+
 /** The standard functions as PostgreSQL computes them, with PostgreSQL's own functions. */
-export const postgresqlFunctions: SqlFunctions = {
+export const postgresqlFunctions: SqlFunctions = withTextResults({
   ...standardFunctions,
   ...postgresqlDateFunctions,
   // `round(double precision)` rounds half to even; `round(numeric, n)` rounds half away from zero.
@@ -186,7 +217,7 @@ export const postgresqlFunctions: SqlFunctions = {
     },
     true
   ),
-};
+});
 
 /** PostgreSQL has `round` and `trunc` with places only for `numeric`, as learners meet when rounding an `AVG` of floats. */
 function noPlacesForFloat(name: string): never {
@@ -195,6 +226,15 @@ function noPlacesForFloat(name: string): never {
 
 function thunks(values: readonly (SqlValue | undefined)[]): (() => SqlValue)[] {
   return values.filter((value) => value !== undefined).map((value) => () => value);
+}
+
+function withTextResults(functions: SqlFunctions): SqlFunctions {
+  return Object.fromEntries(
+    Object.entries(functions).map(([name, definition]) => [
+      name,
+      TEXT_RESULTS.has(name) ? { ...definition, resultKind: 'text' } : definition,
+    ])
+  );
 }
 
 /** The standard aggregate `name`, refusing values other than numbers as {@link aggregatedNumber} does. */
