@@ -36,6 +36,7 @@ import type { NamedQueryKind } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
 import { TRANSACTION_ENDS, type TransactionEnd } from '@/problems/sql/steps/transaction';
+import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
 import type { SqlTableContents } from '@/sql/execute';
@@ -76,12 +77,12 @@ interface Props {
   problem: SqlWritingProblem;
   plan: SqlStepPlan;
   initialTables: readonly SqlTableContents[];
-  onSolved?: () => void;
+  onSubmitted?: (submission: SqlSubmission) => void;
 }
 
 /** Step mode of a problem that asks for SQL: learners put parts in each clause, which write the SQL. */
-export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, onSolved }) => {
-  const progress = useStepProgress(plan, onSolved);
+export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, onSubmitted }) => {
+  const progress = useStepProgress(plan, onSubmitted);
   const tablesOf = (part: SqlStep['part']): readonly SqlTableContents[] =>
     plan.steps.find((step) => step.part === part)?.query?.tables ?? initialTables;
   const startOf = (part: SqlStep['part']): Assembly => {
@@ -107,7 +108,8 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     if (grading || query === undefined) return;
     setGrading(true);
     try {
-      submit(MISTAKES[await gradeStep(executeSqlInBrowser, problem, query, step, sources)]);
+      const verdict = await gradeStep(executeSqlInBrowser, problem, query, step, sources);
+      submit(MISTAKES[verdict], { answer: query, verdict });
     } finally {
       setGrading(false);
     }

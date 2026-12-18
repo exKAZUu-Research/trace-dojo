@@ -16,10 +16,10 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import { POSTGRESQL_PROBLEM_SET_ID, postgresqlLessons } from '@/problems/sql/postgresql/lessons';
-import { useSolvedProblemIds } from '@/problems/sql/useSolvedProblemIds';
+import { useSqlProblemRecord } from '@/problems/sql/useSqlProblemRecord';
 
 export const PostgresqlLessonList: React.FC = () => {
-  const [solved] = useSolvedProblemIds(POSTGRESQL_PROBLEM_SET_ID);
+  const { solved } = useSqlProblemRecord(POSTGRESQL_PROBLEM_SET_ID);
   return (
     <VStack align="stretch" spacing={6}>
       {postgresqlLessons.map((lesson, index) => {

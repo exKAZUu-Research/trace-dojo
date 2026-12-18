@@ -20,11 +20,13 @@ import {
   storedSnapshot,
   validMode,
 } from './ordinarySessions';
+import { sqlSubmissionProcedures } from './sqlSubmissions';
 
 const generatedIdentity = z.object({ problemId: z.string().min(1), problemFormat: z.enum(['fillInBlank', 'bugFix']) });
 
 export const backendRouter = router({
   ...exerciseProcedures,
+  ...sqlSubmissionProcedures,
   getSession: procedure
     .use(authorize)
     .output(z.object({ userId: z.string() }))

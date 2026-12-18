@@ -19,6 +19,7 @@ import {
 import { executeSqlInBrowser } from '@/problems/sql/executeSqlInBrowser';
 import { outcomesMatch, type SqlOutcome } from '@/problems/sql/outcome';
 import { gradeAnswer, runAnswer, type SqlAttempt, type SqlDataset, type SqlGrade } from '@/problems/sql/run';
+import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
@@ -34,11 +35,11 @@ interface Feedback {
 
 interface Props {
   problem: SqlWritingProblem;
-  /** Called when submitted SQL passes. */
-  onSolved?: () => void;
+  /** Called with each graded submission, in either mode. */
+  onSubmitted?: (submission: SqlSubmission) => void;
 }
 
-export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) => {
+export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted }) => {
   const datasets = useSqlDatasets(problem);
   const [query, setQuery] = useState('');
   const [running, setRunning] = useState(false);
@@ -55,7 +56,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) =>
       if (grade) {
         const { shown, verdict } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
         setFeedback({ attempt: shown, verdict });
-        if (verdict === 'correct') onSolved?.();
+        onSubmitted?.({ mode: 'answer', answer: query, verdict });
       } else {
         setFeedback({ attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
       }
@@ -73,7 +74,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSolved }) =>
       renderSteps={(plan) => (
         <VStack align="stretch" spacing={8}>
           <InitialAndTargetTables dataset={shown} />
-          <SqlStepWriting initialTables={shown.initialTables} plan={plan} problem={problem} onSolved={onSolved} />
+          <SqlStepWriting initialTables={shown.initialTables} plan={plan} problem={problem} onSubmitted={onSubmitted} />
         </VStack>
       )}
     >

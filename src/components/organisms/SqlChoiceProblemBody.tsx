@@ -19,6 +19,7 @@ import {
   VStack,
 } from '@/infrastructures/useClient/chakra';
 import type { SqlChoice, SqlDataset } from '@/problems/sql/run';
+import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlChoiceProblem } from '@/problems/sql/types';
 import { useSqlChoices, useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
@@ -35,11 +36,11 @@ interface ChoosingState {
 
 interface Props {
   problem: SqlChoiceProblem;
-  /** Called when the correct table is chosen. */
-  onSolved?: () => void;
+  /** Called with each answer, in either mode. */
+  onSubmitted?: (submission: SqlSubmission) => void;
 }
 
-export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => {
+export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSubmitted }) => {
   const datasets = useSqlDatasets(problem);
   const choices = useSqlChoices(problem, datasets.data);
   // Kept here because step mode takes the place of `Choosing`, which learners come back to.
@@ -52,7 +53,12 @@ export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => 
       datasets={datasets.data}
       problem={problem}
       renderSteps={(plan) => (
-        <SqlStepChoosing initialTables={dataset.initialTables} plan={plan} problem={problem} onSolved={onSolved} />
+        <SqlStepChoosing
+          initialTables={dataset.initialTables}
+          plan={plan}
+          problem={problem}
+          onSubmitted={onSubmitted}
+        />
       )}
     >
       <Choosing
@@ -61,7 +67,7 @@ export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSolved }) => 
         problem={problem}
         setState={setState}
         state={state}
-        onSolved={onSolved}
+        onSubmitted={onSubmitted}
       />
     </SqlStepMode>
   );
@@ -74,16 +80,17 @@ interface ChoosingProps extends Props {
   setState: Updater<ChoosingState>;
 }
 
-const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, state, setState, onSolved }) => {
+const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, state, setState, onSubmitted }) => {
   const { selected, wrongChoices, solved } = state;
 
   const answer = (): void => {
     if (selected === undefined) return;
-    if (choices[selected].correct) {
+    const { sql, correct } = choices[selected];
+    onSubmitted?.({ mode: 'answer', answer: sql, verdict: correct ? 'correct' : 'incorrect' });
+    if (correct) {
       setState((draft) => {
         draft.solved = true;
       });
-      onSolved?.();
       return;
     }
     setState((draft) => {
