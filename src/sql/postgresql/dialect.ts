@@ -8,7 +8,7 @@ import { INTERVAL_KIND, intervalLength, parseDate, parseTimestamp, postgresqlDat
 import { postgresqlFunctions, scaleOf } from './functions';
 import { divideNumeric } from './numeric';
 import { postgresqlSyntax } from './syntax';
-import { postgresqlCastType, postgresqlColumnType, SERIAL_TYPES } from './types';
+import { integerFromText, postgresqlCastType, postgresqlColumnType, SERIAL_TYPES } from './types';
 import { postgresqlText } from './values';
 
 /**
@@ -105,6 +105,7 @@ function comparable(left: SqlType['kind'], right: SqlType['kind']): boolean {
 
 /** A quoted literal read as a value of the type it is compared with, as PostgreSQL types an `unknown` literal. */
 function literalAs(text: string, kind: SqlType['kind']): SqlValue {
+  if (kind === 'integer') return integerFromText(text, 'integer');
   if (kind === 'date' || kind === 'timestamp') {
     const parsed = kind === 'date' ? parseDate(text) : parseTimestamp(text);
     if (parsed === undefined) throw new SqlRuntimeError(`「${text}」を日付として読めません。`);

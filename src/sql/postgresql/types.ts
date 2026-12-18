@@ -113,12 +113,18 @@ function integerType(name: string, bits: number): SqlType {
         integer = BigInt(roundHalfEven(value));
       } else if (isNumber(value))
         integer = BigInt(toDecimal(value).toDecimalPlaces(0, SqlDecimal.ROUND_HALF_UP).toFixed(0));
-      else if (typeof value === 'string' && /^\s*[+-]?\d+\s*$/.test(value)) integer = BigInt(value.trim());
+      else if (typeof value === 'string') integer = integerFromText(value, name);
       else throw invalidInput(value, name);
       if (integer < -limit || integer >= limit) throw outOfRange(name);
       return integer;
     },
   };
+}
+
+/** Reads text as PostgreSQL's integer input does: a whole number with an optional sign and surrounding spaces. */
+export function integerFromText(text: string, type: string): bigint {
+  if (!/^\s*[+-]?\d+\s*$/.test(text)) throw invalidInput(text, type);
+  return BigInt(text.trim());
 }
 
 function roundHalfEven(value: number): number {
