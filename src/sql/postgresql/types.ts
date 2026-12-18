@@ -149,7 +149,8 @@ function characterType(type: TypeName, use: 'store' | 'cast'): SqlType {
 
 /**
  * Text of at most `length` characters. Storing text that is too long is an error unless only spaces are cut, as the
- * standard says; `CAST` cuts it silently. `CHAR` pads with spaces.
+ * standard says; `CAST` cuts it silently. A `CHAR` value that would end in spaces, padded or not, is refused: PostgreSQL
+ * ignores those spaces in comparisons, `LENGTH` and casts to text, which the shared runtime cannot tell from text.
  */
 function textType(name: string, length: number | undefined, fixed: boolean, use: 'store' | 'cast'): SqlType {
   const typeText = length === undefined ? name : `${name}(${length})`;
@@ -165,9 +166,10 @@ function textType(name: string, length: number | undefined, fixed: boolean, use:
         }
         return characters.slice(0, length).join('');
       }
-      return fixed
-        ? characters.join('').padEnd(characters.join('').length + length - characters.length)
-        : characters.join('');
+      if (fixed && (characters.length < length || characters.at(-1) === ' ')) {
+        throw unsupported(`${typeText} で末尾が空白になる値`);
+      }
+      return characters.join('');
     },
   };
 }

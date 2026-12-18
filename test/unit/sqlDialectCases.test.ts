@@ -16,7 +16,7 @@ const UNSUPPORTED: UnsupportedQueries = {
     'stage1/arithmetic/整数の上限を超える',
     'stage1/arithmetic/整数の上限を超える掛け算',
   ],
-  'CHAR values are padded text, so comparisons, LENGTH and casts to text keep the trailing spaces.': [
+  'CHAR values that would end in spaces are refused, since comparisons, LENGTH and casts would keep the spaces.': [
     'stage3/create-table/型の書き方（CHAR と VARCHAR）',
     'stage3/create-table/CHAR の比較',
     'dialect/postgresql/text-conversion/長い文字列を短い型に CAST',
