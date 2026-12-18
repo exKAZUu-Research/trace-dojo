@@ -75,10 +75,20 @@ function isCondition(expression: Node): boolean {
 export function statementBoundaries(parser: LanguageParser, source: string): number[] {
   const tree = parseTree(parser, source);
   try {
-    return tree.rootNode.descendantsOfType(';').map((node) => node.endIndex);
+    return tree.rootNode
+      .descendantsOfType(';')
+      .filter(endsStatement)
+      .map((node) => node.endIndex);
   } finally {
     tree.delete();
   }
+}
+
+/** Whether a `;` ends a statement, rather than an empty one that the statements, and so their numbers, leave out. */
+function endsStatement(semicolon: Node): boolean {
+  let previous = semicolon.previousSibling;
+  while (previous?.type.includes('comment')) previous = previous.previousSibling;
+  return previous !== null && previous.type !== ';';
 }
 
 function rowStart(source: string, row: number): number {
