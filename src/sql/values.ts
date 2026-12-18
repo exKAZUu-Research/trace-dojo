@@ -32,7 +32,7 @@ export function toDecimal(value: SqlNumber): SqlDecimal {
 }
 
 export function toFloat(value: SqlNumber): number {
-  return typeof value === 'number' ? value : finiteFloat(Number(typeof value === 'bigint' ? value : value.toNumber()));
+  return typeof value === 'number' ? value : Number(typeof value === 'bigint' ? value : value.toNumber());
 }
 
 /** Rejects a float that overflowed, as the databases do, so that no infinity or NaN that follows from it is a value. */
@@ -112,7 +112,7 @@ export function arithmetic(
         return finiteFloat(a / b);
       }
       case '%': {
-        return a % b;
+        return finiteFloat(a % b);
       }
     }
   }

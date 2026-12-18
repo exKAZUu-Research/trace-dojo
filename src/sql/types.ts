@@ -3,6 +3,7 @@ import { SqlRuntimeError } from './errors';
 import {
   booleanFromText,
   checkTextLength,
+  finiteFloat,
   isNumber,
   numberFromText,
   SqlDecimal,
@@ -124,7 +125,7 @@ export function roundToScale(value: SqlDecimal, requestedScale: number): SqlDeci
 }
 
 export function floatType(name: string): SqlType {
-  return { name, kind: 'float', coerce: (value) => toFloat(numberOf(value, name)) };
+  return { name, kind: 'float', coerce: (value) => finiteFloat(toFloat(numberOf(value, name))) };
 }
 
 export function textType(name: string, length: number | undefined, fixed: boolean): SqlType {
