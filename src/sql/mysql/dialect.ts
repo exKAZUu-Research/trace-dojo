@@ -1,5 +1,6 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import type {
+  ColumnDefinition,
   DeleteStatement,
   Expression,
   Query,
@@ -16,6 +17,8 @@ import { SqlSyntaxError } from '../convert/syntaxError';
 import { spanOf, TokenCursor, unexpected } from '../convert/tokens';
 import { type DateArithmetic, isDateKind } from '../dates';
 import { defineDialect, type NodeConverter, type SqlDialect } from '../dialect';
+import { unsupported } from '../errors';
+import type { AutoIncrement } from '../storage';
 import type { SqlType, TypedOperand } from '../types';
 import { arithmetic, compareNumbers, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { callOf, intervalArguments, keywordCall } from './calls';
@@ -117,13 +120,7 @@ export function mysqlDialect(): SqlDialect {
       aliasesInHaving: true,
       groupByPosition: true,
       sortsDistinctAggregates: true,
-      autoIncrement: (column) =>
-        column.constraints.some((constraint) => constraint.kind === 'autoIncrement')
-          ? {
-              next: 'afterLargestKept',
-              numbers: (value) => value === null || (isNumber(value) && toDecimal(value).isZero()),
-            }
-          : undefined,
+      autoIncrement,
       // MySQL reads a `REFERENCES` clause written on a column and ignores it.
       foreignKeys: 'tableConstraints',
       uniqueCheck: 'row',
@@ -133,6 +130,23 @@ export function mysqlDialect(): SqlDialect {
         typeof value === 'boolean' ? BigInt(value) : value instanceof SqlDecimal ? shownDecimal(value) : value,
     },
   });
+}
+
+/**
+ * MySQL numbers an AUTO_INCREMENT column that NULL or 0 is written to, and rejects one that is no key (error 1075). A
+ * key that only a table constraint other than the sole primary key makes (`UNIQUE (id)`, `KEY (id)`, a composite
+ * primary key) is not visible here, so that form is refused as unsupported too.
+ */
+function autoIncrement(column: ColumnDefinition, primaryKey: boolean): AutoIncrement | undefined {
+  const constraint = column.constraints.find(({ kind }) => kind === 'autoIncrement');
+  if (!constraint) return undefined;
+  if (!primaryKey && !column.constraints.some(({ kind }) => kind === 'unique')) {
+    throw unsupported('主キーでも UNIQUE でもない列の「AUTO_INCREMENT」', constraint.span);
+  }
+  return {
+    next: 'afterLargestKept',
+    numbers: (value) => value === null || (isNumber(value) && toDecimal(value).isZero()),
+  };
 }
 
 /**
