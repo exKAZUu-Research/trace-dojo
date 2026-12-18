@@ -33,6 +33,34 @@ const UNMODIFIABLE_TYPES: ReadonlySet<string> = new Set([
   'DATE',
 ]);
 
+/** PostgreSQL's internal name of a type this runtime models, which names a cast's column. */
+export function postgresqlTypeName(type: TypeName): string | undefined {
+  const resolved = postgresqlColumnType(type);
+  const bits = INTEGER_BITS[type.name];
+  if (resolved && bits !== undefined) return `int${bits / 8}`;
+  switch (resolved?.kind) {
+    case 'float': {
+      return type.name === 'REAL' || type.name === 'FLOAT4' ? 'float4' : 'float8';
+    }
+    case 'decimal': {
+      return 'numeric';
+    }
+    case 'boolean': {
+      return 'bool';
+    }
+    case 'text': {
+      return type.name === 'TEXT' ? 'text' : 'varchar';
+    }
+    case 'date':
+    case 'timestamp': {
+      return resolved.kind;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 /** A column's type in PostgreSQL, or `undefined` for one this runtime does not model. */
 // code-gauge-allow functionNcss -- One case per type name that PostgreSQL accepts.
 export function postgresqlColumnType(type: TypeName | undefined): SqlType | undefined {

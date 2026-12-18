@@ -1,4 +1,5 @@
 import type { Expression, Query, SelectItem, TypeName } from '../ast';
+import { postgresqlTypeName } from './types';
 
 /**
  * The name PostgreSQL gives a result column that has no alias and is not a plain column: a function's name, the name of
@@ -67,33 +68,6 @@ function queryColumnName(query: Query): string | undefined {
   return item.alias ? identifierText(item.alias) : postgresqlColumnName(item.expression);
 }
 
-/** PostgreSQL's internal name of a type, which names a cast's column. */
-const TYPE_COLUMN_NAMES: Readonly<Record<string, string>> = {
-  INT: 'int4',
-  INTEGER: 'int4',
-  INT4: 'int4',
-  SMALLINT: 'int2',
-  INT2: 'int2',
-  BIGINT: 'int8',
-  INT8: 'int8',
-  REAL: 'float4',
-  FLOAT4: 'float4',
-  FLOAT: 'float8',
-  FLOAT8: 'float8',
-  'DOUBLE PRECISION': 'float8',
-  DECIMAL: 'numeric',
-  DEC: 'numeric',
-  NUMERIC: 'numeric',
-  BOOLEAN: 'bool',
-  BOOL: 'bool',
-  VARCHAR: 'varchar',
-  'CHARACTER VARYING': 'varchar',
-  TEXT: 'text',
-  DATE: 'date',
-  TIMESTAMP: 'timestamp',
-  'TIMESTAMP WITHOUT TIME ZONE': 'timestamp',
-};
-
 function typeColumnName(type: TypeName): string {
-  return TYPE_COLUMN_NAMES[type.name] ?? type.name.toLowerCase();
+  return postgresqlTypeName(type) ?? type.name.toLowerCase();
 }
