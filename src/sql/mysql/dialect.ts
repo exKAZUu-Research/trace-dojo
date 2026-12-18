@@ -263,6 +263,9 @@ function tableOptions(node: SyntaxNode): void {
         : name !== undefined &&
           TABLE_OPTION_VALUES[name].test(value.type === 'string_literal' ? mysqlStringText(value.text) : value.text);
     if (!name || !keeps) throw unexpected(option);
+    // MySQL allows a comma between table options, but not after the last one.
+    const separator = cursor.peek() ?? node;
+    if (cursor.acceptKeyword(',') && cursor.done) throw unexpected(separator);
   }
 }
 
