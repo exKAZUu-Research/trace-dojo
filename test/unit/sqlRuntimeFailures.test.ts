@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { standardDialect } from '../../src/sql/dialect';
 import { createSqlInterpreter } from '../../src/sql/execute';
+import { sqliteDialect } from '../../src/sql/sqlite/dialect';
 
 const viewChain = (count: number): string =>
   Array.from({ length: count }, (_, index) =>
@@ -114,4 +115,15 @@ test('the oracle grammar rejects a numeric literal with a type suffix', async ()
     kind: 'error',
     error: { message: '「1.5f」は、この採点環境では使えません。' },
   });
+});
+
+test.each([
+  { name: 'a GLOB set whose range is reversed', query: "SELECT 'a' GLOB '[z-a]', 'b' GLOB '[9-0]*'" },
+  {
+    name: 'GLOB with several * over long text',
+    query: `SELECT '${'a'.repeat(3000)}' GLOB '*a*a*a*a*b'`,
+  },
+])('the SQLite runtime ends $name as an outcome', async ({ query }) => {
+  const interpreter = await createSqlInterpreter(sqliteDialect());
+  expect(interpreter.execute('', query)).toMatchObject({ kind: 'executed' });
 });

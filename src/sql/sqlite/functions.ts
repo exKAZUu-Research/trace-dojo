@@ -133,7 +133,9 @@ export const sqliteFunctions: SqlFunctions = {
       result: () => total,
     };
   }),
-  GLOB: strict(2, 2, ([pattern, value]) => (globPattern(sqliteText(pattern)).test(sqliteText(value)) ? 1n : 0n)),
+  GLOB: strict(2, 2, ([pattern, value]) =>
+    globMatch([...sqliteText(pattern)], [...sqliteText(value)]) === true ? 1n : 0n
+  ),
   GROUP_CONCAT: groupConcat(1),
   STRING_AGG: groupConcat(2),
 };
@@ -283,25 +285,63 @@ function substringArgument(value: Exclude<SqlValue, null>): number {
   return Math.trunc(number);
 }
 
-/** A pattern of `GLOB`: `*` and `?` match any characters and one character, and `[...]` one of a set; case matters. */
-function globPattern(pattern: string): RegExp {
-  let source = '';
-  const characters = [...pattern];
-  for (let index = 0; index < characters.length; index++) {
-    const character = characters[index] ?? '';
-    if (character === '*') source += '.*';
-    else if (character === '?') source += '.';
-    else if (character === '[') {
-      const close = characters.indexOf(']', index + 2);
-      if (close === -1) return /(?!)/u;
-      const set = characters.slice(index + 1, close).join('');
-      source += set.startsWith('^') ? `[^${escapeSet(set.slice(1))}]` : `[${escapeSet(set)}]`;
-      index = close;
-    } else source += character.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+/**
+ * Whether text matches a pattern of `GLOB` from the given positions, by SQLite's rules: `*` and `?` match any characters
+ * and one character, and `[...]` one of a set; case matters. `'abort'` tells that no later start of an earlier `*` can
+ * match either, as SQLite stops there.
+ */
+function globMatch(pattern: readonly string[], text: readonly string[], p = 0, t = 0): boolean | 'abort' {
+  while (p < pattern.length) {
+    const character = pattern[p];
+    if (character === '*') return globStar(pattern, text, p, t);
+    if (t === text.length) return false;
+    if (character === '[') {
+      const next = setEnd(pattern, p + 1, text[t]);
+      if (next === undefined) return false;
+      p = next;
+    } else if (character === '?' || character === text[t]) p++;
+    else return false;
+    t++;
   }
-  return new RegExp(`^${source}$`, 'su');
+  return t === text.length;
 }
 
-function escapeSet(set: string): string {
-  return set.replaceAll(/[\\\]^]/g, String.raw`\$&`);
+/** Whether text from `t` matches the pattern from the `*` at `p`, which may take any characters. */
+function globStar(pattern: readonly string[], text: readonly string[], p: number, t: number): boolean | 'abort' {
+  let rest = p;
+  while (pattern[rest] === '*') rest++;
+  if (rest === pattern.length) return true;
+  for (let start = t; start < text.length; start++) {
+    const matched = globMatch(pattern, text, rest, start);
+    if (matched !== false) return matched;
+  }
+  return 'abort';
+}
+
+/**
+ * The position after the `]` of the set that starts at `start`, after its `[`, when `character` is in it, as SQLite
+ * reads a set: an optional `^` inverts it, a `]` right after that is a member, and `a-z` is a range only after a member.
+ */
+function setEnd(pattern: readonly string[], start: number, character: string): number | undefined {
+  let index = start;
+  const invert = pattern[index] === '^';
+  if (invert) index++;
+  let seen = pattern[index] === ']' && character === ']';
+  if (pattern[index] === ']') index++;
+  let prior: string | undefined;
+  const code = character.codePointAt(0) ?? 0;
+  while (index < pattern.length && pattern[index] !== ']') {
+    const member = pattern[index];
+    const high = pattern[index + 1];
+    if (member === '-' && prior !== undefined && high !== undefined && high !== ']') {
+      seen ||= code >= (prior.codePointAt(0) ?? 0) && code <= (high.codePointAt(0) ?? 0);
+      prior = undefined;
+      index += 2;
+    } else {
+      seen ||= member === character;
+      prior = member;
+      index++;
+    }
+  }
+  return index < pattern.length && seen !== invert ? index + 1 : undefined;
 }
