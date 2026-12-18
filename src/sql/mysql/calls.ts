@@ -47,6 +47,7 @@ const CAST_TYPES = new Set([
   'DATETIME',
   'DECIMAL',
   'DOUBLE',
+  'DOUBLE PRECISION',
   'FLOAT',
   'REAL',
 ]);
