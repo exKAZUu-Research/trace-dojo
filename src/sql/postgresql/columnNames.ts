@@ -86,8 +86,6 @@ const TYPE_COLUMN_NAMES: Readonly<Record<string, string>> = {
   NUMERIC: 'numeric',
   BOOLEAN: 'bool',
   BOOL: 'bool',
-  CHAR: 'bpchar',
-  CHARACTER: 'bpchar',
   VARCHAR: 'varchar',
   'CHARACTER VARYING': 'varchar',
   TEXT: 'text',

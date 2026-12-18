@@ -1,5 +1,5 @@
 import type { TypeName } from '../ast';
-import { SqlRuntimeError, unsupported } from '../errors';
+import { SqlRuntimeError } from '../errors';
 import { booleanType, decimalType, floatType, type SqlType, standardColumnType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
 import { parseDate, parseTimestamp } from './dates';
@@ -42,13 +42,11 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
   const [first] = type.arguments;
   switch (type.name) {
     case 'TEXT': {
-      return textType(type.name, undefined, false, 'store');
+      return textType(type.name, undefined, 'store');
     }
-    case 'CHAR':
-    case 'CHARACTER':
     case 'VARCHAR':
     case 'CHARACTER VARYING': {
-      return characterType(type, 'store');
+      return textType(type.name, first, 'store');
     }
     case 'BOOL': {
       return booleanType(type.name);
@@ -87,7 +85,7 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
 export function postgresqlCastType(type: TypeName): SqlType | undefined {
   const column = postgresqlColumnType(type);
   if (!column) return undefined;
-  if (column.kind === 'text') return type.name === 'TEXT' ? column : characterType(type, 'cast');
+  if (column.kind === 'text') return type.name === 'TEXT' ? column : textType(type.name, type.arguments[0], 'cast');
   if (column.kind === 'integer') {
     return { ...column, coerce: (value) => column.coerce(typeof value === 'boolean' ? BigInt(value) : value) };
   }
@@ -144,18 +142,12 @@ function numericType(type: TypeName): SqlType | undefined {
   };
 }
 
-/** `CHAR(n)` or `VARCHAR(n)`, where a bare `CHAR` holds one character and a bare `VARCHAR` any number. */
-function characterType(type: TypeName, use: 'store' | 'cast'): SqlType {
-  const fixed = type.name === 'CHAR' || type.name === 'CHARACTER';
-  return textType(type.name, type.arguments[0] ?? (fixed ? 1 : undefined), fixed, use);
-}
-
 /**
  * Text of at most `length` characters. Storing text that is too long is an error unless only spaces are cut, as the
- * standard says; `CAST` cuts it silently. A `CHAR` value that would end in spaces, padded or not, is refused: PostgreSQL
- * ignores those spaces in comparisons, `LENGTH` and casts to text, which the shared runtime cannot tell from text.
+ * standard says; `CAST` cuts it silently. `CHAR(n)`, whose padding PostgreSQL ignores in comparisons, `LENGTH` and
+ * casts, has no type here, so it is refused as an unsupported type.
  */
-function textType(name: string, length: number | undefined, fixed: boolean, use: 'store' | 'cast'): SqlType {
+function textType(name: string, length: number | undefined, use: 'store' | 'cast'): SqlType {
   const typeText = length === undefined ? name : `${name}(${length})`;
   return {
     name: typeText,
@@ -166,11 +158,7 @@ function textType(name: string, length: number | undefined, fixed: boolean, use:
       if (use === 'store' && characters.slice(length).some((character) => character !== ' ')) {
         throw new SqlRuntimeError(`「${characters.join('')}」は ${typeText} に入りきりません。`);
       }
-      const kept = characters.slice(0, length);
-      if (fixed && (kept.length < length || kept.at(-1) === ' ')) {
-        throw unsupported(`${typeText} で末尾が空白になる値`);
-      }
-      return kept.join('');
+      return characters.slice(0, length).join('');
     },
   };
 }
