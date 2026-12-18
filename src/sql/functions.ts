@@ -5,6 +5,7 @@ import { SqlRuntimeError } from './errors';
 import type { SqlType } from './types';
 import {
   arithmetic,
+  checkTextLength,
   compareNonNull,
   isNumber,
   negate,
@@ -273,11 +274,13 @@ export const standardFunctions: SqlFunctions = {
   LTRIM: trimFunction('leading'),
   RTRIM: trimFunction('trailing'),
   REPLACE: strict(3, 3, ([value, from, to]) => {
+    const text = textArgument(value);
+    const pattern = textArgument(from);
+    if (pattern === '') return text;
     const replacement = textArgument(to);
+    checkTextLength(text.length + (text.split(pattern).length - 1) * (replacement.length - pattern.length));
     // A function keeps `$&` and `$$` in the replacement as written, as the databases do.
-    return textArgument(from) === ''
-      ? textArgument(value)
-      : textArgument(value).replaceAll(textArgument(from), () => replacement);
+    return text.replaceAll(pattern, () => replacement);
   }),
   CONCAT: {
     kind: 'scalar',

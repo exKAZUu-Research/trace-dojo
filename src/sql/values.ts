@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js';
 
+import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
 import { SqlRuntimeError } from './errors';
 
 /**
@@ -210,6 +211,16 @@ export function valueKey(value: SqlValue): string {
 }
 
 /** The text of a value as SQL converts it to a string. */
+/** Stops a run whose text outgrows {@link LIMITS.maxStringLength}, before the host runs out of memory. */
+export function boundedText<T extends SqlValue>(value: T): T {
+  if (typeof value === 'string') checkTextLength(value.length);
+  return value;
+}
+
+export function checkTextLength(length: number): void {
+  if (length > LIMITS.maxStringLength) throw new ExecutionLimitError('storage');
+}
+
 export function textOf(value: Exclude<SqlValue, null>): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? 'true' : 'false';

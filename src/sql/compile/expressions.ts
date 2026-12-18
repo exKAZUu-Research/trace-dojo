@@ -21,6 +21,7 @@ import type { SqlType } from '../types';
 import {
   arithmetic,
   type ArithmeticOperator,
+  boundedText,
   compareNonNull,
   negate,
   sameValue,
@@ -441,7 +442,7 @@ function binary(expression: BinaryExpression, context: ExpressionContext): Evalu
       return (frame) => or(truthOf(left(frame), semantics), () => truthOf(right(frame), semantics));
     }
     case '||': {
-      return located(expression, (frame) => semantics.concatenate(left(frame), right(frame)));
+      return located(expression, (frame) => boundedText(semantics.concatenate(left(frame), right(frame))));
     }
     case '=':
     case '<>':
@@ -723,19 +724,23 @@ function scalarCall(call: FunctionCall, definition: ScalarFunction, context: Exp
   const functions = context.run.functions;
   if (definition.lazy) {
     return located(call, (frame) =>
-      definition.call(
-        args.map((arg) => () => arg(frame)),
-        functions,
-        kinds
+      boundedText(
+        definition.call(
+          args.map((arg) => () => arg(frame)),
+          functions,
+          kinds
+        )
       )
     );
   }
   return located(call, (frame) => {
     const values = args.map((arg) => arg(frame));
-    return definition.call(
-      values.map((value) => () => value),
-      functions,
-      kinds
+    return boundedText(
+      definition.call(
+        values.map((value) => () => value),
+        functions,
+        kinds
+      )
     );
   });
 }
@@ -785,7 +790,7 @@ function compileAggregate(
       taken.sort((left, right) => compareKeys(left.values, right.values, ascending, run));
     }
     for (const { values } of taken) accumulator.add(values);
-    return accumulator.result();
+    return boundedText(accumulator.result());
   };
 }
 
