@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const classes = defineLecture({
     publishedRegular('constructor3'),
     publishedRegular('constructor4'),
   ],
-  practice: [
-    'practiceEasyV1Beginner2L2FieldReadV1',
-    'practiceEasyV1Beginner2L2FieldReadV2',
-    'practiceEasyV1Beginner2L2FieldReadV3',
-    'practiceEasyV1Beginner2L2InstanceMethodV1',
-    'practiceEasyV1Beginner2L2InstanceMethodV2',
-    'practiceEasyV1Beginner2L2InstanceMethodV3',
-    'practiceEasyV1Beginner2L2ConstructorFieldV1',
-    'practiceEasyV1Beginner2L2ConstructorFieldV2',
-    'practiceEasyV1Beginner2L2ConstructorFieldV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner2L2FieldReadV1',
+      'practiceEasyV1Beginner2L2FieldReadV2',
+      'practiceEasyV1Beginner2L2FieldReadV3',
+      'practiceEasyV1Beginner2L2InstanceMethodV1',
+      'practiceEasyV1Beginner2L2InstanceMethodV2',
+      'practiceEasyV1Beginner2L2InstanceMethodV3',
+      'practiceEasyV1Beginner2L2ConstructorFieldV1',
+      'practiceEasyV1Beginner2L2ConstructorFieldV2',
+      'practiceEasyV1Beginner2L2ConstructorFieldV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

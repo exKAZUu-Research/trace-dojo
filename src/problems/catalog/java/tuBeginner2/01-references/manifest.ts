@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -32,16 +33,18 @@ export const references = defineLecture({
     publishedRegular('garbageCollection5'),
     publishedRegular('garbageCollection6'),
   ],
-  practice: [
-    'practiceEasyV1Beginner2L1IndependentTurnsV1',
-    'practiceEasyV1Beginner2L1IndependentTurnsV2',
-    'practiceEasyV1Beginner2L1IndependentTurnsV3',
-    'practiceEasyV1Beginner2L1AliasTurnV1',
-    'practiceEasyV1Beginner2L1AliasTurnV2',
-    'practiceEasyV1Beginner2L1AliasTurnV3',
-    'practiceEasyV1Beginner2L1ReferenceTargetV1',
-    'practiceEasyV1Beginner2L1ReferenceTargetV2',
-    'practiceEasyV1Beginner2L1ReferenceTargetV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner2L1IndependentTurnsV1',
+      'practiceEasyV1Beginner2L1IndependentTurnsV2',
+      'practiceEasyV1Beginner2L1IndependentTurnsV3',
+      'practiceEasyV1Beginner2L1AliasTurnV1',
+      'practiceEasyV1Beginner2L1AliasTurnV2',
+      'practiceEasyV1Beginner2L1AliasTurnV3',
+      'practiceEasyV1Beginner2L1ReferenceTargetV1',
+      'practiceEasyV1Beginner2L1ReferenceTargetV2',
+      'practiceEasyV1Beginner2L1ReferenceTargetV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });
