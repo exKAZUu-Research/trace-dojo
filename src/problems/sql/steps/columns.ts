@@ -20,6 +20,7 @@ export type SqlStepClause =
   | 'set'
   | 'delete'
   | 'endTransaction'
+  | 'exists'
   | 'firstSelect'
   | 'secondSelect'
   | 'setOperation';

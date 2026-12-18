@@ -46,6 +46,7 @@ export const ChoosingOperation: React.FC<OperationProps> = ({ step, plan, initia
       return <RowJoining {...props} />;
     }
     case 'where':
+    case 'exists':
     case 'having':
     case 'distinct':
     case 'limit':

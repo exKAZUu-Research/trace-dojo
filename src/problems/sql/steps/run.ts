@@ -42,7 +42,8 @@ export async function prepareSteps(
   if (isTransaction(problem.answer)) return planTransaction(execute, problem, initialTables, executed);
   if (isModification(problem.answer)) return planModification(execute, problem, initialTables, executed);
   if (isCompound(problem.answer)) return planCompound(execute, problem, initialTables, executed);
-  if (isNamedQuery(problem.answer)) return planNamedQuery(execute, problem, initialTables, executed);
+  if (isNamedQuery(problem.answer, problem.kind === 'writeSql'))
+    return planNamedQuery(execute, problem, initialTables, executed);
   if (!executed[0].result && onlyAdds(initialTables, executed[0].tables)) return 'noTables';
   return planSteps(
     problem,
@@ -220,9 +221,10 @@ async function planCompound(
 }
 
 /**
- * Plans the steps of a SELECT that reads a query that `WITH` or a view names: the clauses of that query, and then those
- * of the SELECT, which reads its result as a table. The query runs on its own, as the run of the whole SQL records only
- * the clauses of the SELECT.
+ * Plans the steps of a SELECT that reads a query: the clauses of that query, and then those of the SELECT, which reads
+ * its result as a table or, in `WHERE`, as a value or rows to test. The query runs on its own, as the run of the whole SQL
+ * records only the clauses of the SELECT. The query of `EXISTS` runs without the condition that ties it to the SELECT's
+ * row, which learners give in the step of `EXISTS`.
  */
 async function planNamedQuery(
   execute: ExecuteSql,
@@ -232,8 +234,7 @@ async function planNamedQuery(
 ): Promise<SqlStepPlan | SqlStepsAbsence> {
   const namedQuery = parseNamedQuery(problem.answer);
   if (!namedQuery) return 'unsupported';
-  const { kind, name, named, mainStart } = namedQuery;
-  const query = partAlone(problem.answer, named);
+  const { kind, name, query, main } = namedQuery;
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const runs = executions.map((execution) => executedOf(problem, query, execution));
   const result = runs[0].result;
@@ -244,18 +245,35 @@ async function planNamedQuery(
     runs.map(({ clauses }) => clauses),
     1
   );
-  const tables = [...initialTables, { name, columns: result.columns, rows: result.rows }];
-  // The SQL before the SELECT turns into spaces, which keep the offsets of its clauses.
+  const readAsTable = kind === 'with' || kind === 'view' || kind === 'from';
+  const tables = readAsTable ? [...initialTables, { name, columns: result.columns, rows: result.rows }] : undefined;
   const mainPlan = planSteps(
-    { ...problem, answer: `${' '.repeat(mainStart)}${problem.answer.slice(mainStart)}` },
-    tables,
+    { ...problem, answer: main },
+    tables ?? initialTables,
     executed.map(({ clauses }) => clauses),
     1
   );
   if (typeof namedPlan === 'string' || typeof mainPlan === 'string') return 'unsupported';
-  const steps = [...scopedSteps(namedPlan, { part: kind }), ...scopedSteps(mainPlan, {}, tables)];
+  const namedSteps = scopedSteps(namedPlan, { part: kind });
+  const mainSteps = scopedSteps(mainPlan, {}, tables);
+  const steps =
+    kind === 'exists'
+      ? // What the query of `EXISTS` takes does not matter, so it has no SELECT step.
+        [...namedSteps.filter(({ clause }) => clause !== 'select'), ...mainSteps.map(existsStepOf)]
+      : [...namedSteps, ...mainSteps];
   if (steps.length < MIN_STEPS) return 'oneStep';
   return { ...mainPlan, steps, named: { kind, name, columns: result.columns } };
+}
+
+function existsStepOf(step: SqlStep): SqlStep {
+  if (step.clause !== 'where') return step;
+  const clause = 'exists';
+  return {
+    ...step,
+    clause,
+    after: { ...step.after, clause },
+    expected: step.expected.map((table) => ({ ...table, clause })),
+  };
 }
 
 /** The steps of one of the queries of SQL, each with the tables and the columns of that query. */
@@ -285,7 +303,8 @@ function stepAttemptOf(execution: SqlExecution, clause: SqlStepClause, sources: 
   }
   if (clause === 'setOperation') return { kind: 'executed', table: combinedOf(execution) };
   // Each SELECT of a set operation runs on its own up to its step.
-  const traced = clause === 'firstSelect' || clause === 'secondSelect' ? 'select' : clause;
+  const traced =
+    clause === 'firstSelect' || clause === 'secondSelect' ? 'select' : clause === 'exists' ? 'where' : clause;
   const table = execution.clauses?.find((candidate) => candidate.clause === traced);
   if (!table) throw new Error(`The assembled SQL has no ${traced} clause.`);
   return { kind: 'executed', table: { ...stepTableOf(table, sources), clause } };

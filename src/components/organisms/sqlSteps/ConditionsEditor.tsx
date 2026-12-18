@@ -5,6 +5,7 @@ import {
   emptyCondition,
   type Operator,
   OPERATORS,
+  SINGLE_VALUE_OPERATORS,
 } from '@/problems/sql/steps/assembly';
 import type { SqlSource } from '@/problems/sql/steps/columns';
 
@@ -30,10 +31,12 @@ interface Props {
   conditions: Conditions;
   /** Whether conditions may be about aggregates, as in `HAVING`. */
   aggregates: boolean;
+  /** Whether a condition may compare with the value of a subquery. */
+  subquery?: boolean;
   onChange: (conditions: Conditions) => void;
 }
 
-export const ConditionsEditor: React.FC<Props> = ({ sources, conditions, aggregates, onChange }) => {
+export const ConditionsEditor: React.FC<Props> = ({ sources, conditions, aggregates, subquery, onChange }) => {
   const { connector, list } = conditions;
   return (
     <VStack align="stretch" spacing={2}>
@@ -61,6 +64,7 @@ export const ConditionsEditor: React.FC<Props> = ({ sources, conditions, aggrega
             aggregates={aggregates}
             condition={condition}
             sources={sources}
+            subquery={subquery}
             onChange={(next) => onChange({ connector, list: list.with(index, next) })}
           />
           {list.length > 1 && (
@@ -86,13 +90,20 @@ export const ConditionsEditor: React.FC<Props> = ({ sources, conditions, aggrega
   );
 };
 
-interface ConditionEditorProps extends Pick<Props, 'sources' | 'aggregates'> {
+interface ConditionEditorProps extends Pick<Props, 'sources' | 'aggregates' | 'subquery'> {
   condition: Condition;
   onChange: (condition: Condition) => void;
 }
 
-const ConditionEditor: React.FC<ConditionEditorProps> = ({ sources, aggregates, condition, onChange }) => {
+const COMPARED = ['value', 'subquery'] as const;
+const COMPARED_LABELS: Record<(typeof COMPARED)[number], string> = {
+  value: '値と比べる',
+  subquery: '副問い合わせの結果と比べる',
+};
+
+const ConditionEditor: React.FC<ConditionEditorProps> = ({ sources, aggregates, subquery, condition, onChange }) => {
   const { operand, operator, values } = condition;
+  const comparesWithSubquery = condition.subquery && SINGLE_VALUE_OPERATORS.has(operator);
   const valueInput = (index: 0 | 1, label: string): React.ReactNode => (
     <Input
       aria-label={label}
@@ -121,7 +132,18 @@ const ConditionEditor: React.FC<ConditionEditorProps> = ({ sources, aggregates, 
         value={operator}
         onChange={(next) => onChange({ ...condition, operator: next })}
       />
-      {!operator.startsWith('IS') && valueInput(0, operator === 'BETWEEN' ? '範囲の最小の値' : '比較する値')}
+      {subquery && SINGLE_VALUE_OPERATORS.has(operator) && (
+        <ChoiceSelect
+          label="比べる相手"
+          labels={COMPARED_LABELS}
+          options={COMPARED}
+          value={comparesWithSubquery ? 'subquery' : 'value'}
+          onChange={(compared) => onChange({ ...condition, subquery: compared === 'subquery' ? true : undefined })}
+        />
+      )}
+      {!operator.startsWith('IS') &&
+        !comparesWithSubquery &&
+        valueInput(0, operator === 'BETWEEN' ? '範囲の最小の値' : '比較する値')}
       {operator === 'BETWEEN' && (
         <>
           <Text fontSize="sm">から</Text>

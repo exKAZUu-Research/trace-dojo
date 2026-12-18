@@ -29,6 +29,7 @@ function stepTableKey(table: StepTable): string {
   switch (table.clause) {
     case 'from':
     case 'where':
+    case 'exists':
     case 'set':
     case 'delete':
     case 'endTransaction': {

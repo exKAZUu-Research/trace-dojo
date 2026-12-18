@@ -1,4 +1,5 @@
 import type { SqlStepClause } from '@/problems/sql/steps/columns';
+import type { NamedQueryKind } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep } from '@/problems/sql/steps/plan';
 
 interface ClauseTexts {
@@ -75,6 +76,11 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
     choosing: '2つ目の SELECT が取り出す列を、SELECT 句の順に押しましょう。',
     writing: '2つ目の SELECT で、組み合わせる表と列を選びましょう。',
   },
+  exists: {
+    label: 'WHERE EXISTS',
+    choosing: '副問い合わせの結果に、つながる行がない行の「取り除く」を押しましょう。',
+    writing: '副問い合わせの結果につながる行がある行だけが残るように、つなぐ列を選びましょう。',
+  },
   endTransaction: {
     label: 'COMMIT／ROLLBACK',
     choosing: 'この SQL は、変更を確定しますか、取り消しますか？ 正しいほうを選びましょう。',
@@ -87,7 +93,15 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
   },
 };
 
+const PART_LABELS: Record<NamedQueryKind, string> = {
+  with: 'WITH',
+  view: 'VIEW',
+  from: '副問い合わせ',
+  scalar: '副問い合わせ',
+  exists: '副問い合わせ',
+};
+
 export function clauseTextsOf({ clause, part }: Pick<SqlStep, 'clause' | 'part'>): ClauseTexts {
   const texts = CLAUSE_TEXTS[clause];
-  return part ? { ...texts, label: `${texts.label}（${part === 'with' ? 'WITH' : 'VIEW'}）` } : texts;
+  return part ? { ...texts, label: `${texts.label}（${PART_LABELS[part]}）` } : texts;
 }

@@ -24,7 +24,7 @@ export interface SqlStep {
   after: StepTable;
   /** The table that the clause leaves on each dataset. */
   expected: StepTable[];
-  /** For a clause of the query that `WITH` or a view names, how it is named; its steps come before the SELECT's. */
+  /** For a clause of the query that the SELECT reads, how the SELECT reads it; its steps come before the SELECT's. */
   part?: NamedQueryKind;
   /** For SQL of several queries, the query that the step belongs to. */
   query?: StepQuery;

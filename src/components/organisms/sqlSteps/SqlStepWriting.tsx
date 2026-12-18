@@ -20,6 +20,7 @@ import {
   assembleCompound,
   assembledSources,
   assembleModification,
+  assembleNamedQuery,
   assembleSql,
   assembleTransaction,
   type Assembly,
@@ -28,10 +29,10 @@ import {
   stepQuery,
   stepSources,
 } from '@/problems/sql/steps/assembly';
-import type { SqlStepClause } from '@/problems/sql/steps/columns';
+import type { SqlSource, SqlStepClause } from '@/problems/sql/steps/columns';
 import { isCompoundPlan, SET_OPERATORS, type SetOperator } from '@/problems/sql/steps/compound';
 import { modificationKindOf } from '@/problems/sql/steps/modification';
-import { namedQueryFrame } from '@/problems/sql/steps/namedQuery';
+import type { NamedQueryKind } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
 import { TRANSACTION_ENDS, type TransactionEnd } from '@/problems/sql/steps/transaction';
@@ -44,6 +45,7 @@ import { ChoiceSelect } from './ChoiceSelect';
 import { clauseTextsOf } from './clauseTexts';
 import { ColumnToggles } from './ColumnToggles';
 import { ConditionsEditor } from './ConditionsEditor';
+import { ExistsEditor } from './ExistsEditor';
 import { JoinsEditor } from './JoinsEditor';
 import { QueryEditor } from './QueryEditor';
 import { SelectItemsPicker } from './SelectItemsPicker';
@@ -126,6 +128,12 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
             assembly={partAssembly}
             initialTables={tablesOf(current.part)}
             isGrouped={clausesOf(current.part).includes('groupBy')}
+            named={
+              plan.named && {
+                kind: plan.named.kind,
+                sources: assembledSources(namedAssembly, tablesOf(plan.named.kind)),
+              }
+            }
             step={current}
             onChange={(parts) =>
               (current.part ? setNamedAssembly : setAssembly)((draft) => Object.assign(draft, parts))
@@ -168,22 +176,14 @@ function assembleLines(
     );
   }
   if (modification) return assembleModification(modification, main, tablesOf(undefined));
-  const mainClauses = clausesOf(undefined);
-  if (!plan.named) return assembleSql(main, mainClauses, tablesOf(undefined));
-  // The tables of the SELECT are not learners' choice yet while they make the query that it reads.
-  const lines: SqlLine[] =
-    mainClauses.length > 0
-      ? assembleSql(main, mainClauses, tablesOf(undefined))
-      : [{ clause: 'select', sql: undefined, placeholder: 'SELECT …' }];
-  const { kind, name, columns } = plan.named;
-  const { head, tail } = namedQueryFrame(kind, name, columns);
-  return [
-    // Learners make the query, not its name or the names of its columns, which the SELECT after it reads.
-    { sql: head },
-    ...assembleSql(named, clausesOf(kind), tablesOf(kind)).map((line): SqlLine => ({ ...line, part: kind })),
-    { sql: tail },
-    ...lines,
-  ];
+  if (!plan.named) return assembleSql(main, clausesOf(undefined), tablesOf(undefined));
+  const { kind } = plan.named;
+  return assembleNamedQuery(
+    plan.named,
+    { main, inner: named },
+    { main: clausesOf(undefined), inner: clausesOf(kind) },
+    { main: tablesOf(undefined), inner: tablesOf(kind) }
+  );
 }
 
 interface PartsEditorProps {
@@ -191,14 +191,18 @@ interface PartsEditorProps {
   assembly: Assembly;
   initialTables: readonly SqlTableContents[];
   isGrouped: boolean;
+  /** How the SQL has a query that its SELECT reads, and the tables of that query as learners made it. */
+  named?: { kind: NamedQueryKind; sources: readonly SqlSource[] };
   onChange: (parts: Partial<Assembly>) => void;
 }
 
+// code-gauge-allow functionNcss -- The dispatch to the editor of each clause, one case per clause.
 const PartsEditor: React.FC<PartsEditorProps> = ({
-  step: { clause },
+  step: { clause, part },
   assembly,
   initialTables,
   isGrouped,
+  named,
   onChange,
 }) => {
   const sources = assembledSources(assembly, initialTables);
@@ -213,6 +217,7 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
           aggregates={false}
           conditions={assembly.where}
           sources={sources}
+          subquery={named?.kind === 'scalar' && !part}
           onChange={(where) => onChange({ where })}
         />
       );
@@ -248,16 +253,7 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
       );
     }
     case 'limit': {
-      return (
-        <HStack spacing={4}>
-          <CountInput label="取り出す行の数" value={assembly.limit} onChange={(limit) => onChange({ limit })} />
-          <CountInput
-            label="読み飛ばす行の数（なければ空欄）"
-            value={assembly.offset}
-            onChange={(offset) => onChange({ offset })}
-          />
-        </HStack>
-      );
+      return <LimitEditor assembly={assembly} onChange={onChange} />;
     }
     case 'set': {
       return <AssignmentsEditor assignments={assembly.set} sources={sources} onChange={(set) => onChange({ set })} />;
@@ -268,13 +264,19 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
     case 'secondSelect': {
       return <QueryEditor query={assembly.second} tables={initialTables} onChange={(second) => onChange({ second })} />;
     }
+    case 'exists': {
+      return (
+        <ExistsEditor
+          inner={named?.sources ?? []}
+          outer={sources}
+          tie={assembly.exists}
+          onChange={(exists) => onChange({ exists })}
+        />
+      );
+    }
     case 'setOperation':
     case 'endTransaction': {
-      return (
-        <HStack>
-          <ChoicePart assembly={assembly} clause={clause} onChange={onChange} />
-        </HStack>
-      );
+      return <ChoicePart assembly={assembly} clause={clause} onChange={onChange} />;
     }
     case 'distinct':
     case 'delete': {
@@ -291,26 +293,40 @@ interface ChoicePartProps {
 }
 
 /** The one part of a step that picks how SQL combines results or ends a transaction. */
-const ChoicePart: React.FC<ChoicePartProps> = ({ clause, assembly, onChange }) =>
-  clause === 'setOperation' ? (
-    <ChoiceSelect
-      label="組み合わせ方"
-      labels={SET_OPERATOR_LABELS}
-      options={SET_OPERATORS}
-      placeholder="組み合わせ方を選ぶ"
-      value={assembly.setOperator}
-      onChange={(setOperator) => onChange({ setOperator })}
+const ChoicePart: React.FC<ChoicePartProps> = ({ clause, assembly, onChange }) => (
+  <HStack>
+    {clause === 'setOperation' ? (
+      <ChoiceSelect
+        label="組み合わせ方"
+        labels={SET_OPERATOR_LABELS}
+        options={SET_OPERATORS}
+        placeholder="組み合わせ方を選ぶ"
+        value={assembly.setOperator}
+        onChange={(setOperator) => onChange({ setOperator })}
+      />
+    ) : (
+      <ChoiceSelect
+        label="変更の扱い"
+        labels={TRANSACTION_END_LABELS}
+        options={TRANSACTION_ENDS}
+        placeholder="確定か取り消しかを選ぶ"
+        value={assembly.transactionEnd}
+        onChange={(transactionEnd) => onChange({ transactionEnd })}
+      />
+    )}
+  </HStack>
+);
+
+const LimitEditor: React.FC<Pick<PartsEditorProps, 'assembly' | 'onChange'>> = ({ assembly, onChange }) => (
+  <HStack spacing={4}>
+    <CountInput label="取り出す行の数" value={assembly.limit} onChange={(limit) => onChange({ limit })} />
+    <CountInput
+      label="読み飛ばす行の数（なければ空欄）"
+      value={assembly.offset}
+      onChange={(offset) => onChange({ offset })}
     />
-  ) : (
-    <ChoiceSelect
-      label="変更の扱い"
-      labels={TRANSACTION_END_LABELS}
-      options={TRANSACTION_ENDS}
-      placeholder="確定か取り消しかを選ぶ"
-      value={assembly.transactionEnd}
-      onChange={(transactionEnd) => onChange({ transactionEnd })}
-    />
-  );
+  </HStack>
+);
 
 const CountInput: React.FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
   label,

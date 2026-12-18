@@ -2,16 +2,21 @@ import type { SqlCell, SqlTableContents } from '../../../sql/execute';
 import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause } from './columns';
 import type { SetOperator } from './compound';
 import { type SqlModification, targetsQuery } from './modification';
-import type { SqlStep } from './plan';
+import { namedQueryFrame } from './namedQuery';
+import type { SqlStep, SqlStepPlan } from './plan';
 import { itemSql, type SelectItem } from './selectItems';
 import type { TransactionEnd } from './transaction';
 
 export const OPERATORS = ['=', '<>', '>', '>=', '<', '<=', 'BETWEEN', 'IN', 'LIKE', 'IS NULL', 'IS NOT NULL'] as const;
 export type Operator = (typeof OPERATORS)[number];
+/** The operators that compare with one value, which a subquery can give. */
+export const SINGLE_VALUE_OPERATORS: ReadonlySet<Operator> = new Set(['=', '<>', '>', '>=', '<', '<=']);
 
 export interface Condition {
   operand?: SelectItem;
   operator: Operator;
+  /** Whether the condition compares with the value of the subquery rather than with `values`. */
+  subquery?: true;
   /** What learners typed: the second is for `BETWEEN` only, and the first of `IN` lists its values with commas. */
   values: [string, string];
 }
@@ -59,6 +64,8 @@ export interface Assembly {
   /** The second of two SELECTs that `setOperator` combines; the first is `base` and `select`. */
   second: { base: string; select: SelectItem[] };
   setOperator?: SetOperator;
+  /** The columns that tie a row of the query of `EXISTS` to the row of the SELECT that tests it. */
+  exists: { inner?: ColumnId; outer?: ColumnId };
   transactionEnd?: TransactionEnd;
 }
 
@@ -78,6 +85,7 @@ export function emptyAssembly(base: string): Assembly {
     offset: '',
     set: [emptyAssignment()],
     second: { base, select: [] },
+    exists: {},
   };
 }
 
@@ -111,7 +119,9 @@ export interface SqlLine extends Partial<Pick<SqlStep, 'clause' | 'part'>> {
 export function assembleSql(
   assembly: Assembly,
   clauses: readonly SqlStepClause[],
-  tables: readonly SqlTableContents[]
+  tables: readonly SqlTableContents[],
+  /** The SQL of the subquery whose value a condition of `WHERE` may compare with. */
+  subquery?: string
 ): SqlLine[] {
   const sources = assembledSources(assembly, tables);
   const columns = (ids: readonly ColumnId[]): string => ids.map((id) => columnSql(id, sources)).join(', ');
@@ -129,7 +139,7 @@ export function assembleSql(
   if (has('where'))
     lines.push({
       clause: 'where',
-      sql: conditionsSql('WHERE', assembly.where, sources, isNumeric),
+      sql: conditionsSql('WHERE', assembly.where, sources, isNumeric, subquery),
     });
   if (has('groupBy')) {
     const sql = assembly.groupBy.length > 0 ? `GROUP BY ${columns(assembly.groupBy)}` : undefined;
@@ -164,6 +174,59 @@ export function assembleModification(
       sql: conditionsSql('WHERE', assembly.where, sources, (item) => isNumericItem(item, tables)),
     },
   ];
+}
+
+interface Pair<T> {
+  main: T;
+  inner: T;
+}
+
+/**
+ * Writes a SELECT and the query that it reads, which learners make first. A subquery of `WHERE` goes into its condition
+ * once learners reach the SELECT; until then, the SELECT is not theirs yet.
+ */
+export function assembleNamedQuery(
+  { kind, name, columns }: NonNullable<SqlStepPlan['named']>,
+  assemblies: Pair<Assembly>,
+  clauses: Pair<readonly SqlStepClause[]>,
+  tables: Pair<readonly SqlTableContents[]>
+): SqlLine[] {
+  const inner = assembleSql(assemblies.inner, clauses.inner, tables.inner).map((line): SqlLine => ({
+    ...line,
+    part: kind,
+  }));
+  const reached = clauses.main.length > 0;
+  if (kind === 'scalar' || kind === 'exists') {
+    if (!reached) return inner;
+    if (kind === 'scalar') return assembleSql(assemblies.main, clauses.main, tables.main, linesSql(inner, ' '));
+    const lines = assembleSql(assemblies.main, clauses.main, tables.main);
+    const { inner: innerColumn, outer } = assemblies.main.exists;
+    const sql = innerColumn && outer && existsSql(inner, `${innerColumn} = ${outer}`);
+    // `assembleSql` writes the SELECT and the FROM first, and EXISTS is the WHERE that follows them.
+    return [...lines.slice(0, 2), { clause: 'exists', sql }, ...lines.slice(2)];
+  }
+  const { head, tail } = namedQueryFrame(kind, name, columns);
+  const block: SqlLine[] = [{ sql: head }, ...inner, { sql: tail }];
+  const lines: SqlLine[] = reached
+    ? assembleSql(assemblies.main, clauses.main, tables.main)
+    : [{ clause: 'select', sql: undefined, placeholder: 'SELECT …' }];
+  if (kind !== 'from') return [...block, ...lines];
+  const from = lines.findIndex(({ clause }) => clause === 'from');
+  return from === -1 ? [...lines, ...block] : lines.toSpliced(from, 1, ...block);
+}
+
+/** `WHERE EXISTS` of the query, with the condition that ties the query to the row of the SELECT added to its `WHERE`. */
+function existsSql(query: readonly SqlLine[], tie: string): string | undefined {
+  const where = query.find(({ clause }) => clause === 'where');
+  const lines = where
+    ? query.map((line) => (line === where ? { ...line, sql: line.sql?.replace(/^WHERE /, `WHERE ${tie} AND `) } : line))
+    : [...query, { sql: `WHERE ${tie}` }];
+  const sql = linesSql(lines, ' ');
+  return sql && `WHERE EXISTS (${sql})`;
+}
+
+function linesSql(lines: readonly SqlLine[], separator = '\n'): string | undefined {
+  return lines.some(({ sql }) => sql === undefined) ? undefined : lines.map(({ sql }) => sql).join(separator);
 }
 
 /** Writes an UPDATE or a DELETE in a transaction, and the end of the transaction once learners reach it. */
@@ -211,7 +274,7 @@ export function stepSources(
 /**
  * The SQL that gives the table of a step: the assembled SQL, except that the `WHERE` of an UPDATE or a DELETE runs in a
  * SELECT, before learners make the rest of the statement, and that each SELECT of a set operation and the query that
- * `WITH` or a view names run on their own.
+ * the SELECT reads (see `NamedQueryKind`) run on their own.
  */
 export function stepQuery(
   lines: readonly SqlLine[],
@@ -225,8 +288,8 @@ export function stepQuery(
       : alone
         ? lines.filter((line) => line.clause === clause)
         : lines;
-  if (used.some(({ sql }) => sql === undefined)) return undefined;
-  const sql = used.map((line) => line.sql).join('\n');
+  const sql = linesSql(used);
+  if (sql === undefined) return undefined;
   return clause === 'targets' ? targetsQuery(base, sql) : `${sql};`;
 }
 
@@ -241,19 +304,22 @@ function conditionsSql(
   keyword: string,
   { connector, list }: Conditions,
   sources: readonly SqlSource[],
-  isNumeric: (item: SelectItem) => boolean
+  isNumeric: (item: SelectItem) => boolean,
+  subquery?: string
 ): string | undefined {
-  const conditions = list.map((condition) => conditionSql(condition, sources, isNumeric));
+  const conditions = list.map((condition) => conditionSql(condition, sources, isNumeric, subquery));
   return conditions.includes(undefined) ? undefined : `${keyword} ${conditions.join(` ${connector} `)}`;
 }
 
 function conditionSql(
-  { operand, operator, values }: Condition,
+  { operand, operator, values, subquery: comparesWithSubquery }: Condition,
   sources: readonly SqlSource[],
-  isNumeric: (item: SelectItem) => boolean
+  isNumeric: (item: SelectItem) => boolean,
+  subquery: string | undefined
 ): string | undefined {
   if (!operand) return undefined;
   const left = `${itemSql(operand, sources)} ${operator}`;
+  if (comparesWithSubquery && SINGLE_VALUE_OPERATORS.has(operator)) return subquery && `${left} (${subquery})`;
   const literal = (text: string): string | undefined => literalSql(text, operator !== 'LIKE' && isNumeric(operand));
   switch (operator) {
     case 'IS NULL':
