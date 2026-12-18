@@ -59,7 +59,8 @@ export const ChoosingOperation: React.FC<OperationProps> = ({ step, plan, initia
     case 'set': {
       return <ValueRewriting {...props} />;
     }
-    case 'groupBy': {
+    case 'groupBy':
+    case 'partitionBy': {
       return <RowGrouping {...props} />;
     }
     case 'select':
@@ -73,7 +74,8 @@ export const ChoosingOperation: React.FC<OperationProps> = ({ step, plan, initia
     case 'endTransaction': {
       return <TransactionEnding {...props} />;
     }
-    case 'orderBy': {
+    case 'orderBy':
+    case 'windowOrder': {
       return <RowOrdering {...props} />;
     }
   }
@@ -280,41 +282,21 @@ const RowGrouping: React.FC<OperationProps> = ({ step, plan: { sources }, onSubm
   );
 };
 
-const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, selected }, onSubmit }) => {
+const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, selected, steps }, onSubmit }) => {
   const [items, setItems] = useImmer<SelectItem[]>([]);
   const [typed, setTyped] = useImmer<Record<string, string>>({});
   const rows = selectRows(step, items);
   const typedAt = (row: number, column: number): string => typed[`${row}/${column}`] ?? '';
-
-  const submit = (): void => {
-    if (items.length !== selected.length || items.some((item, index) => !itemsEqual(item, selected[index]))) {
-      onSubmit('不正解です。取り出す列が違います。SELECT 句に書かれた列と、その順番を確かめましょう。');
-      return;
-    }
-    const matches = rows.every((cells, row) =>
-      cells.every(
-        ({ kind }, column) =>
-          kind !== 'typed' || typedCellMatches(typedAt(row, column), step.after.rows[row].cells[column])
-      )
-    );
-    onSubmit(
-      matches ? undefined : '不正解です。集計した値に誤りがあります。集計する前の表の行を見て、計算し直しましょう。'
-    );
-  };
+  const windows = selected.some(({ kind }) => kind === 'window');
+  const submit = (): void => onSubmit(selectionMistake(step, selected, items, rows, typedAt));
 
   return (
     <>
-      {items.some(({ kind }) => kind === 'aggregate') && (
-        <>
-          <Heading as="h4" size="xs">
-            集計する前の表
-          </Heading>
-          <StepTableView table={{ ...step.before, rows: keptRows(step.before) }} />
-        </>
-      )}
+      <ComputedFrom items={items} step={step} steps={steps} />
       <SelectItemsPicker
         items={items}
         sources={sources}
+        windows={windows}
         onChange={(next) => {
           setItems(next);
           // The cells of a removed column would otherwise pass to the column that takes its place.
@@ -353,6 +335,57 @@ const ColumnSelection: React.FC<OperationProps> = ({ step, plan: { sources, sele
     </>
   );
 };
+
+/** The table from which learners work out the values of the aggregates or the window function that they took. */
+const ComputedFrom: React.FC<{ step: SqlStep; steps: readonly SqlStep[]; items: readonly SelectItem[] }> = ({
+  step,
+  steps,
+  items,
+}) => {
+  // A window function's values come from the rows as its `OVER` grouped and ordered them.
+  const over = steps.findLast(({ clause }) => clause === 'partitionBy' || clause === 'windowOrder');
+  const [heading, table] = items.some(({ kind }) => kind === 'aggregate')
+    ? ['集計する前の表', { ...step.before, rows: keptRows(step.before) }]
+    : over && items.some(({ kind }) => kind === 'window')
+      ? ['前のステップの表', over.after]
+      : [];
+  return (
+    table && (
+      <>
+        <Heading as="h4" size="xs">
+          {heading}
+        </Heading>
+        <StepTableView table={table} />
+      </>
+    )
+  );
+};
+
+const WRONG_VALUES = {
+  aggregate: '不正解です。集計した値に誤りがあります。集計する前の表の行を見て、計算し直しましょう。',
+  window: '不正解です。ウィンドウ関数の値に誤りがあります。前のステップの表を見て、計算し直しましょう。',
+} as const;
+
+/** What is wrong with the columns that learners took or the values that they worked out, if anything. */
+function selectionMistake(
+  step: SqlStep,
+  selected: readonly SelectItem[],
+  items: readonly SelectItem[],
+  rows: readonly SelectedCell[][],
+  typedAt: (row: number, column: number) => string
+): string | undefined {
+  if (items.length !== selected.length || items.some((item, index) => !itemsEqual(item, selected[index]))) {
+    return '不正解です。取り出す列が違います。SELECT 句に書かれた列と、その順番を確かめましょう。';
+  }
+  const matches = rows.every((cells, row) =>
+    cells.every(
+      ({ kind }, column) =>
+        kind !== 'typed' || typedCellMatches(typedAt(row, column), step.after.rows[row].cells[column])
+    )
+  );
+  if (matches) return undefined;
+  return WRONG_VALUES[selected.some(({ kind }) => kind === 'window') ? 'window' : 'aggregate'];
+}
 
 /** Learners add to the result the rows of the two SELECTs that the set operation keeps. */
 const RowCombining: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
@@ -421,7 +454,11 @@ const RowOrdering: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
         </Text>
       )}
       <SqlTable
-        columns={[...step.before.columns, ...hiddenSortKeys.map((column) => columnSql(column, sources))]}
+        columns={[
+          ...shortColumnNames(step.before.columns),
+          ...hiddenSortKeys.map((column) => columnSql(column, sources)),
+        ]}
+        marks={rows}
         rowButton={(row) => {
           const position = order.indexOf(row);
           return {

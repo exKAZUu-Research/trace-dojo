@@ -2,8 +2,8 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { executeSqlInBrowser } from './executeSqlInBrowser';
 import { prepareChoices, prepareDatasets, type SqlChoice, type SqlDataset } from './run';
-import type { SqlSource, SqlStepClause } from './steps/columns';
-import type { SqlStepPlan, SqlStepsAbsence } from './steps/plan';
+import type { SqlSource } from './steps/columns';
+import type { SqlStep, SqlStepPlan, SqlStepsAbsence } from './steps/plan';
 import { prepareSteps, runStep, type SqlStepAttempt } from './steps/run';
 import type { SqlChoiceProblem, SqlProblem } from './types';
 
@@ -53,12 +53,12 @@ export function useSqlSteps(
 export function useSqlStepPreview(
   problem: SqlProblem,
   query: string | undefined,
-  clause: SqlStepClause,
+  step: Pick<SqlStep, 'clause' | 'partition'>,
   sources: readonly SqlSource[]
 ): UseQueryResult<SqlStepAttempt> {
   return useQuery({
-    queryKey: ['sqlStepPreview', problem.id, clause, query],
-    queryFn: () => runStep(executeSqlInBrowser, problem, query ?? '', clause, sources),
+    queryKey: ['sqlStepPreview', problem.id, step.clause, query],
+    queryFn: () => runStep(executeSqlInBrowser, problem, query ?? '', step, sources),
     enabled: query !== undefined,
     ...ONCE,
   });

@@ -12,7 +12,8 @@ export type ColumnId = `${string}.${string}`;
 
 /**
  * What a step makes: a clause of a SELECT; a part of an UPDATE or a DELETE, whose `WHERE` picks the rows (`targets`)
- * that `SET` changes or `DELETE` removes; or a part of two SELECTs that `UNION`, `INTERSECT` or `EXCEPT` combines.
+ * that `SET` changes or `DELETE` removes; a part of two SELECTs that `UNION`, `INTERSECT` or `EXCEPT` combines; or a
+ * part of the `OVER` of a window function, which splits the rows (`partitionBy`) or orders them (`windowOrder`).
  */
 export type SqlStepClause =
   | SqlClause
@@ -23,7 +24,9 @@ export type SqlStepClause =
   | 'exists'
   | 'firstSelect'
   | 'secondSelect'
-  | 'setOperation';
+  | 'setOperation'
+  | 'partitionBy'
+  | 'windowOrder';
 
 export interface StepRow extends SqlClauseRow {
   /** Whether the `WHERE` of an UPDATE or a DELETE picked the row. */

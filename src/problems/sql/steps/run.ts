@@ -1,7 +1,7 @@
-import type { SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
+import type { SqlClause, SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
 import { executedOf, type ExecuteSql, setupsOf, type SqlDataset, type SqlGrade } from '../run';
 import type { SqlProblem } from '../types';
-import { sourceOf, type SqlSource, type SqlStepClause, type StepTable, stepTableOf } from './columns';
+import { columnIdsOf, sourceOf, type SqlSource, type SqlStepClause, type StepTable, stepTableOf } from './columns';
 import { stepTablesMatch } from './compare';
 import { combinedOf, isCompound, parseCompound } from './compound';
 import {
@@ -13,6 +13,7 @@ import {
   targetsQuery,
 } from './modification';
 import { isNamedQuery, parseNamedQuery, partAlone } from './namedQuery';
+import { partitionRows } from './operations';
 import {
   MIN_STEPS,
   parseSources,
@@ -24,11 +25,24 @@ import {
 } from './plan';
 import { parseSelectItems } from './selectItems';
 import { isTransaction, parseTransaction } from './transaction';
+import { hasWindow, parseWindow, partitionColumnsOf, windowStepQuery } from './window';
+
+/** What the table of a step depends on besides the SQL. */
+type AttemptedStep = Pick<SqlStep, 'clause' | 'partition'>;
 
 /** How the SQL that learners assembled up to a step ended on one dataset. */
 export type SqlStepAttempt = { kind: 'executed'; table: StepTable } | Exclude<SqlExecution, { kind: 'executed' }>;
 
 const TRACED: SqlRunOptions = { traceClauses: true };
+
+/** The clause whose table the run of the SQL of a step records, for a step that is not a clause of a SELECT. */
+const TRACED_CLAUSES: Partial<Record<SqlStepClause, SqlClause>> = {
+  firstSelect: 'select',
+  secondSelect: 'select',
+  exists: 'where',
+  partitionBy: 'groupBy',
+  windowOrder: 'orderBy',
+};
 
 /** How learners solve a problem one part at a time, or why the problem has no such steps. */
 export async function prepareSteps(
@@ -44,6 +58,7 @@ export async function prepareSteps(
   if (isCompound(problem.answer)) return planCompound(execute, problem, initialTables, executed);
   if (isNamedQuery(problem.answer, problem.kind === 'writeSql'))
     return planNamedQuery(execute, problem, initialTables, executed);
+  if (hasWindow(problem.answer)) return planWindow(execute, problem, initialTables, executed);
   if (!executed[0].result && onlyAdds(initialTables, executed[0].tables)) return 'noTables';
   return planSteps(
     problem,
@@ -57,11 +72,11 @@ export async function runStep(
   execute: ExecuteSql,
   problem: SqlProblem,
   query: string,
-  clause: SqlStepClause,
+  step: AttemptedStep,
   sources: readonly SqlSource[]
 ): Promise<SqlStepAttempt> {
   const [execution] = await execute(problem.dialect, setupsOf(problem).slice(0, 1), query, TRACED);
-  return stepAttemptOf(execution, clause, sources);
+  return stepAttemptOf(execution, step, sources);
 }
 
 /** Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. */
@@ -69,12 +84,13 @@ export async function gradeStep(
   execute: ExecuteSql,
   problem: SqlProblem,
   query: string,
-  { clause, expected }: SqlStep,
+  step: SqlStep,
   sources: readonly SqlSource[]
 ): Promise<SqlGrade['verdict']> {
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
+  const { expected } = step;
   const passed = executions.map((execution, index) => {
-    const attempt = stepAttemptOf(execution, clause, sources);
+    const attempt = stepAttemptOf(execution, step, sources);
     return attempt.kind === 'executed' && stepTablesMatch(expected[index], attempt.table);
   });
   if (!passed[0]) return 'incorrect';
@@ -276,6 +292,65 @@ function existsStepOf(step: SqlStep): SqlStep {
   };
 }
 
+/**
+ * Plans the steps of a SELECT with a window function: its `PARTITION BY` and its `ORDER BY`, and then its `SELECT`, which
+ * takes the function's value for each row. The run of the SELECT records no table of `OVER`, so the steps of `OVER` come
+ * from runs of SQL that groups and orders the rows of `FROM` as `OVER` does.
+ */
+async function planWindow(
+  execute: ExecuteSql,
+  problem: SqlProblem,
+  initialTables: readonly SqlTableContents[],
+  executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
+): Promise<SqlStepPlan | SqlStepsAbsence> {
+  const { answer } = problem;
+  const window = parseWindow(answer);
+  const plan = planSteps(
+    problem,
+    initialTables,
+    executed.map(({ clauses }) => clauses),
+    1
+  );
+  const from = executed[0].clauses?.find(({ clause }) => clause === 'from');
+  // The SQL that makes the steps of `OVER` reads the rows of `FROM` as they are.
+  if (!window || typeof plan === 'string' || !from) return 'unsupported';
+  if (plan.steps.some(({ clause }) => clause !== 'from' && clause !== 'select')) return 'unsupported';
+  const select = plan.steps.findIndex(({ clause }) => clause === 'select');
+  const [partition, order] = [window.partition, window.order].map((span) => span && answer.slice(span.start, span.end));
+  const partitionColumns = partition ? partitionColumnsOf(partition, plan.sources) : [];
+  if (!partitionColumns) return 'unsupported';
+
+  const fromSql = answer.slice(from.start, from.end);
+  const windowSteps: SqlStep[] = [];
+  for (const [clause, span] of [
+    ['partitionBy', window.partition],
+    ['windowOrder', window.order],
+  ] as const) {
+    if (!span) continue;
+    const step: AttemptedStep = { clause, partition: clause === 'windowOrder' ? partitionColumns : undefined };
+    const query = windowStepQuery(clause, fromSql, partition, order) ?? '';
+    const expected = await expectedTablesOf(execute, problem, query, step, plan.sources);
+    if (!expected) return 'unsupported';
+    const before = windowSteps.at(-1)?.after ?? plan.steps[select].before;
+    windowSteps.push({ ...step, ...span, before, after: expected[0], expected });
+  }
+  return { ...plan, steps: plan.steps.toSpliced(select, 0, ...windowSteps) };
+}
+
+/** The tables that SQL leaves for a step on each dataset, or `undefined` when a run fails. */
+async function expectedTablesOf(
+  execute: ExecuteSql,
+  problem: SqlProblem,
+  query: string,
+  step: AttemptedStep,
+  sources: readonly SqlSource[]
+): Promise<StepTable[] | undefined> {
+  const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
+  const attempts = executions.map((execution) => stepAttemptOf(execution, step, sources));
+  const tables = attempts.flatMap((attempt) => (attempt.kind === 'executed' ? [attempt.table] : []));
+  return tables.length === attempts.length ? tables : undefined;
+}
+
 /** The steps of one of the queries of SQL, each with the tables and the columns of that query. */
 function scopedSteps(plan: SqlStepPlan, extra: Partial<SqlStep>, tables?: SqlTableContents[]): SqlStep[] {
   const { sources, selected, hiddenSortKeys } = plan;
@@ -295,17 +370,23 @@ function onlyAdds(before: readonly SqlTableContents[], after: readonly SqlTableC
   });
 }
 
-function stepAttemptOf(execution: SqlExecution, clause: SqlStepClause, sources: readonly SqlSource[]): SqlStepAttempt {
+function stepAttemptOf(
+  execution: SqlExecution,
+  { clause, partition = [] }: AttemptedStep,
+  sources: readonly SqlSource[]
+): SqlStepAttempt {
   if (execution.kind !== 'executed') return execution;
   if (clause === 'targets') return { kind: 'executed', table: targetsOf(execution, sources) };
   if (clause === 'set' || clause === 'delete' || clause === 'endTransaction') {
     return { kind: 'executed', table: modifiedOf(execution, clause, sources) };
   }
   if (clause === 'setOperation') return { kind: 'executed', table: combinedOf(execution) };
-  // Each SELECT of a set operation runs on its own up to its step.
-  const traced =
-    clause === 'firstSelect' || clause === 'secondSelect' ? 'select' : clause === 'exists' ? 'where' : clause;
+  // Each SELECT of a set operation runs on its own up to its step, and each step of `OVER` runs as `windowStepQuery` writes it.
+  const traced = TRACED_CLAUSES[clause] ?? clause;
   const table = execution.clauses?.find((candidate) => candidate.clause === traced);
   if (!table) throw new Error(`The assembled SQL has no ${traced} clause.`);
-  return { kind: 'executed', table: { ...stepTableOf(table, sources), clause } };
+  const stepTable = stepTableOf(table, sources);
+  // The SQL of the order of `OVER` takes every column of `FROM`, which the window function sees.
+  const columns = clause === 'windowOrder' ? columnIdsOf(sources) : stepTable.columns;
+  return { kind: 'executed', table: partitionRows({ ...stepTable, clause, columns }, partition) };
 }

@@ -135,6 +135,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
               }
             }
             step={current}
+            windows={plan.selected.some(({ kind }) => kind === 'window')}
             onChange={(parts) =>
               (current.part ? setNamedAssembly : setAssembly)((draft) => Object.assign(draft, parts))
             }
@@ -193,6 +194,8 @@ interface PartsEditorProps {
   isGrouped: boolean;
   /** How the SQL has a query that its SELECT reads, and the tables of that query as learners made it. */
   named?: { kind: NamedQueryKind; sources: readonly SqlSource[] };
+  /** Whether the SELECT takes a window function. */
+  windows: boolean;
   onChange: (parts: Partial<Assembly>) => void;
 }
 
@@ -203,6 +206,7 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
   initialTables,
   isGrouped,
   named,
+  windows,
   onChange,
 }) => {
   const sources = assembledSources(assembly, initialTables);
@@ -237,9 +241,33 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
         <ColumnToggles selected={assembly.groupBy} sources={sources} onChange={(groupBy) => onChange({ groupBy })} />
       );
     }
+    case 'partitionBy': {
+      return (
+        <ColumnToggles
+          selected={assembly.partitionBy}
+          sources={sources}
+          onChange={(partitionBy) => onChange({ partitionBy })}
+        />
+      );
+    }
+    case 'windowOrder': {
+      return (
+        <SortKeysEditor
+          aggregates={false}
+          sortKeys={assembly.windowOrder}
+          sources={sources}
+          onChange={(windowOrder) => onChange({ windowOrder })}
+        />
+      );
+    }
     case 'select': {
       return (
-        <SelectItemsPicker items={assembly.select} sources={sources} onChange={(select) => onChange({ select })} />
+        <SelectItemsPicker
+          items={assembly.select}
+          sources={sources}
+          windows={windows}
+          onChange={(select) => onChange({ select })}
+        />
       );
     }
     case 'orderBy': {
@@ -354,7 +382,7 @@ interface PreviewProps {
 }
 
 const Preview: React.FC<PreviewProps> = ({ problem, step, query, sources }) => {
-  const { data, error } = useSqlStepPreview(problem, query, step.clause, sources);
+  const { data, error } = useSqlStepPreview(problem, query, step, sources);
   if (error) throw error;
   if (query === undefined) {
     return <Text color="gray.600">部品をそろえると、ここに表が表示されます。</Text>;
@@ -404,7 +432,7 @@ const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, reached, framed }) =
             ? 'gray.400'
             : undefined
         }
-        ml={part ? 4 : undefined}
+        ml={part || clause === 'partitionBy' || clause === 'windowOrder' ? 4 : undefined}
         px={1}
         w="fit-content"
       >

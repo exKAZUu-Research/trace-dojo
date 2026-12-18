@@ -28,6 +28,8 @@ export interface SqlStep {
   part?: NamedQueryKind;
   /** For SQL of several queries, the query that the step belongs to. */
   query?: StepQuery;
+  /** For the order of a window function's rows, the columns of the partitions, each of which it orders on its own. */
+  partition?: ColumnId[];
 }
 
 /** The tables and the columns of one of the queries of SQL. */
@@ -61,12 +63,6 @@ export type SqlStepsAbsence = 'noTables' | 'oneStep' | 'unsupported';
 /** With one step, learners would answer the problem itself over again. */
 export const MIN_STEPS = 2;
 
-/**
- * A window function's partitions and order would make steps of their own, so its single `SELECT` step does not make the
- * problem one that steps would only repeat.
- */
-const WINDOW_FUNCTION = /\bOVER\s*\(/i;
-
 /** Plans the steps of a problem from the tables that the clauses of its model answer leave on each dataset. */
 export function planSteps(
   problem: SqlProblem,
@@ -83,7 +79,7 @@ export function planSteps(
   const sources = parseSources(answer.slice(from.start, from.end), initialTables);
   if (!sources) return 'unsupported';
   const clauses = shown.filter(({ clause }) => clause !== 'from' || sources.length > 1);
-  if (clauses.length < minSteps) return WINDOW_FUNCTION.test(answer) ? 'unsupported' : 'oneStep';
+  if (clauses.length < minSteps) return 'oneStep';
   const parts = readParts(problem, shown, sources);
   if (!parts) return 'unsupported';
   const { selected, hiddenSortKeys } = parts;

@@ -26,23 +26,32 @@ export function joinRows(
   };
 }
 
-/** Groups the rows before `GROUP BY` by columns; without columns, they stay as they are. */
-export function groupRows({ before }: SqlStep, columns: readonly ColumnId[]): StepTable {
-  const indexes = columns.map((column) => before.columns.indexOf(column));
-  const rows = keptRows(before);
-  if (indexes.length === 0) return { clause: 'groupBy', columns: before.columns, rows };
-  const grouped = Map.groupBy(rows, ({ cells }) => rowKey(indexes.map((index) => cells[index])));
+/**
+ * Groups the rows before `GROUP BY` or before a window function's `PARTITION BY` by columns; without columns, they stay
+ * as they are.
+ */
+export function groupRows({ clause, before }: SqlStep, columns: readonly ColumnId[]): StepTable {
+  const { rows } = partitionRows({ ...before, rows: keptRows(before) }, columns);
   return {
-    clause: 'groupBy',
+    clause,
     columns: before.columns,
-    rows: [...grouped.values()].flatMap((group, index) => group.map(({ cells }) => ({ cells, group: index }))),
+    rows: rows.toSorted((left, right) => (left.group ?? 0) - (right.group ?? 0)),
   };
+}
+
+/** Marks the rows of a table by the group that the values of columns put them in, keeping their order. */
+export function partitionRows(table: StepTable, columns: readonly ColumnId[]): StepTable {
+  const indexes = columns.map((column) => table.columns.indexOf(column));
+  if (indexes.length === 0) return table;
+  const keys = table.rows.map(({ cells }) => rowKey(indexes.map((index) => cells[index])));
+  const groups = [...new Set(keys)];
+  return { ...table, rows: table.rows.map(({ cells }, row) => ({ cells, group: groups.indexOf(keys[row]) })) };
 }
 
 /** A cell of the table that learners make in `SELECT`. */
 export type SelectedCell =
   | { kind: 'value'; value: SqlCell }
-  /** An aggregate, whose value learners work out. */
+  /** An aggregate or a window function, whose value learners work out. */
   | { kind: 'typed' }
   /** A column that has several values in a group. */
   | { kind: 'ambiguous' };
@@ -54,7 +63,7 @@ export function selectRows({ before }: SqlStep, items: readonly SelectItem[]): S
   const groups = aggregated ? groupsOf(rows) : rows.map((row) => [row]);
   return groups.map((group) =>
     items.map((item): SelectedCell => {
-      if (item.kind === 'aggregate') return { kind: 'typed' };
+      if (item.kind !== 'column') return { kind: 'typed' };
       const index = before.columns.indexOf(item.column);
       const value = group[0].cells[index];
       return group.every(({ cells }) => rowKey([cells[index]]) === rowKey([value]))

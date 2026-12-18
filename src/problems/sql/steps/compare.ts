@@ -4,7 +4,8 @@ import type { StepTable } from './columns';
 
 /**
  * Whether two tables are the same after a clause. Only the rows that the clause kept count, in order only from
- * `ORDER BY` on, and the order in which `FROM` joins its tables does not matter.
+ * `ORDER BY` on and in the partitions of a window function, and the order in which `FROM` joins its tables does not
+ * matter.
  */
 export function stepTablesMatch(expected: StepTable, actual: StepTable): boolean {
   return expected.clause === actual.clause && stepTableKey(expected) === stepTableKey(actual);
@@ -44,7 +45,8 @@ function stepTableKey(table: StepTable): string {
       );
     }
     case 'groupBy':
-    case 'having': {
+    case 'having':
+    case 'partitionBy': {
       return JSON.stringify(
         groupsOf(rows)
           .map((group) => cellsKey(...sourceRows(table, group)))
@@ -59,6 +61,17 @@ function stepTableKey(table: StepTable): string {
       return cellsKey(
         rows.map(({ cells }) => cells),
         { columns: table.columns.map(() => '') }
+      );
+    }
+    case 'windowOrder': {
+      // The window function orders the rows of each partition on its own.
+      return JSON.stringify(
+        groupsOf(rows)
+          .map((group) => {
+            const [cells, { columns }] = sourceRows(table, group);
+            return cellsKey(cells, { ordered: true, columns });
+          })
+          .toSorted()
       );
     }
     case 'orderBy':

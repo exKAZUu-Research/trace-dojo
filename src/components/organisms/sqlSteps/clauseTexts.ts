@@ -81,6 +81,16 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
     choosing: '副問い合わせの結果に、つながる行がない行の「取り除く」を押しましょう。',
     writing: '副問い合わせの結果につながる行がある行だけが残るように、つなぐ列を選びましょう。',
   },
+  partitionBy: {
+    label: 'PARTITION BY',
+    choosing: 'ウィンドウ関数は、どの列で行をグループに分けますか？ 正しい列をすべて選びましょう。',
+    writing: '問題文の「同じ〜の中で」に合うように、ウィンドウ関数が行をグループに分ける列を選びましょう。',
+  },
+  windowOrder: {
+    label: 'OVER の ORDER BY',
+    choosing: 'ウィンドウ関数は、行をどの順に見ますか？ グループの中で見る順に、行を選びましょう。',
+    writing: 'ウィンドウ関数が行を見る順番を、並べ替えの列と向きで決めましょう。',
+  },
   endTransaction: {
     label: 'COMMIT／ROLLBACK',
     choosing: 'この SQL は、変更を確定しますか、取り消しますか？ 正しいほうを選びましょう。',

@@ -6,18 +6,26 @@ import { itemLabel, type SelectItem } from '@/problems/sql/steps/selectItems';
 
 import { ItemPicker } from './ItemPicker';
 import { PartButton } from './PartButton';
+import { WindowPicker } from './WindowPicker';
 
 interface Props {
   sources: readonly SqlSource[];
   items: readonly SelectItem[];
+  /** Whether learners can take a window function. */
+  windows?: boolean;
   onChange: (items: SelectItem[]) => void;
 }
 
 /** The columns of the result: pressing a part adds it to the end of the area of taken columns. */
-export const SelectItemsPicker: React.FC<Props> = ({ sources, items, onChange }) => {
+export const SelectItemsPicker: React.FC<Props> = ({ sources, items, windows, onChange }) => {
   const [aggregate, setAggregate] = useState<SelectItem>({
     kind: 'aggregate',
     aggregate: 'COUNT',
+    column: undefined,
+  });
+  const [window, setWindow] = useState<Extract<SelectItem, { kind: 'window' }>>({
+    kind: 'window',
+    function: 'ROW_NUMBER',
     column: undefined,
   });
   return (
@@ -37,6 +45,13 @@ export const SelectItemsPicker: React.FC<Props> = ({ sources, items, onChange })
           追加
         </PartButton>
       </HStack>
+      {windows && (
+        <HStack flexWrap="wrap" spacing={2}>
+          <Text fontSize="sm">ウィンドウ関数の部品：</Text>
+          <WindowPicker item={window} sources={sources} onChange={setWindow} />
+          <PartButton onClick={() => onChange([...items, window])}>追加</PartButton>
+        </HStack>
+      )}
       <Box bg="blue.50" borderColor="blue.200" borderRadius="md" borderStyle="dashed" borderWidth={2} px={3} py={2}>
         <Text color="gray.600" fontSize="sm" mb={1}>
           取り出す列（左から順）

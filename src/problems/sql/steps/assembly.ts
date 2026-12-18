@@ -6,6 +6,7 @@ import { namedQueryFrame } from './namedQuery';
 import type { SqlStep, SqlStepPlan } from './plan';
 import { itemSql, type SelectItem } from './selectItems';
 import type { TransactionEnd } from './transaction';
+import { windowLinesQuery } from './window';
 
 export const OPERATORS = ['=', '<>', '>', '>=', '<', '<=', 'BETWEEN', 'IN', 'LIKE', 'IS NULL', 'IS NOT NULL'] as const;
 export type Operator = (typeof OPERATORS)[number];
@@ -58,6 +59,9 @@ export interface Assembly {
   having: Conditions;
   select: SelectItem[];
   orderBy: SortKey[];
+  /** The `PARTITION BY` and the `ORDER BY` of the `OVER` of a window function. */
+  partitionBy: ColumnId[];
+  windowOrder: SortKey[];
   limit: string;
   offset: string;
   set: Assignment[];
@@ -81,6 +85,8 @@ export function emptyAssembly(base: string): Assembly {
     having: { connector: 'AND', list: [emptyCondition()] },
     select: [],
     orderBy: [{ descending: false }],
+    partitionBy: [],
+    windowOrder: [{ descending: false }],
     limit: '',
     offset: '',
     set: [emptyAssignment()],
@@ -128,6 +134,10 @@ export function assembleSql(
   const isNumeric = (item: SelectItem): boolean => isNumericItem(item, tables);
   const has = (clause: SqlStepClause): boolean => clauses.includes(clause);
 
+  // A SELECT with a window function has only the clauses of `OVER` besides its `FROM`, as `planWindow` makes sure.
+  if (has('partitionBy') || has('windowOrder')) {
+    return [...windowLines(assembly, has, sources), { clause: 'from', sql: fromSql(assembly, sources) }];
+  }
   const lines: SqlLine[] = [
     { clause: 'select', sql: `SELECT ${has('groupBy') ? columns(assembly.groupBy) : '*'}` },
     { clause: 'from', sql: fromSql(assembly, sources) },
@@ -152,6 +162,37 @@ export function assembleSql(
     });
   if (has('orderBy')) lines.push({ clause: 'orderBy', sql: orderBySql(assembly.orderBy, sources) });
   if (has('limit')) lines.push({ clause: 'limit', sql: limitSql(assembly) });
+  return lines;
+}
+
+/**
+ * Writes a SELECT with one window function, whose `OVER` has a line for each of its clauses, as each makes a step. A
+ * SELECT of no window function or of several is not finished yet.
+ */
+function windowLines(
+  assembly: Assembly,
+  has: (clause: SqlStepClause) => boolean,
+  sources: readonly SqlSource[]
+): SqlLine[] {
+  const { select, partitionBy, windowOrder } = assembly;
+  const items = select.map((item) => itemSql(item, sources));
+  const over = select.findIndex(({ kind }) => kind === 'window');
+  const finished = has('select') && over !== -1 && select.filter(({ kind }) => kind === 'window').length === 1;
+  const lines: SqlLine[] = [
+    {
+      clause: 'select',
+      sql: finished ? `SELECT ${items.slice(0, over + 1).join(', ')} OVER (` : undefined,
+      placeholder: 'SELECT … OVER (',
+    },
+  ];
+  if (has('partitionBy')) {
+    const sql =
+      partitionBy.length > 0 ? `PARTITION BY ${partitionBy.map((id) => columnSql(id, sources)).join(', ')}` : undefined;
+    lines.push({ clause: 'partitionBy', sql });
+  }
+  if (has('windowOrder')) lines.push({ clause: 'windowOrder', sql: orderBySql(windowOrder, sources) });
+  const rest = finished ? items.slice(over + 1).map((item) => `, ${item}`) : [];
+  lines.push({ clause: 'select', sql: `)${rest.join('')}` });
   return lines;
 }
 
@@ -281,6 +322,7 @@ export function stepQuery(
   { clause, part }: Pick<SqlStep, 'clause' | 'part'>,
   base: string
 ): string | undefined {
+  if (clause === 'partitionBy' || clause === 'windowOrder') return windowLinesQuery(lines, clause);
   const alone = clause === 'targets' || clause === 'firstSelect' || clause === 'secondSelect';
   const used =
     part !== undefined
