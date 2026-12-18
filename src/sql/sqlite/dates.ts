@@ -134,11 +134,11 @@ function applyModifier(time: number, modifier: string): number | undefined {
       return Date.UTC(date.getUTCFullYear(), 0, 1);
     }
     // A day past the month's end after adding months already runs into the next month.
-    case 'ceiling':
-    case 'localtime':
-    case 'utc': {
+    case 'ceiling': {
       return time;
     }
+    case 'localtime':
+    case 'utc':
     case 'floor':
     case 'subsec':
     case 'subsecond': {
