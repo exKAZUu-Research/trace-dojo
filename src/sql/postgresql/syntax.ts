@@ -155,7 +155,15 @@ function specialFunctionCall(node: SyntaxNode, c: SyntaxConverter): Expression |
     nameSpan: spanOf(nameNode),
   });
   if (name === NEXT_VALUE || name === CURRENT_VALUE) return named(name, sequenceArguments(argumentList, items, c));
-  if (!items.some((item) => !item.isNamed && item.type !== ',') && name !== 'POSITION') return undefined;
+  if (!items.some((item) => !item.isNamed && item.type !== ',') && name !== 'POSITION') {
+    // PostgreSQL's grammar turns `TRIM(text[, chars])` into `btrim` too, which names the result column.
+    return name === 'TRIM'
+      ? named(
+          'BTRIM',
+          items.filter((item) => item.isNamed).map((item) => c.expression(item))
+        )
+      : undefined;
+  }
   const cursor = new TokenCursor(argumentList, items);
   switch (name) {
     case 'EXTRACT': {
