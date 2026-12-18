@@ -270,6 +270,8 @@ async function planNamedQuery(
     1
   );
   if (typeof namedPlan === 'string' || typeof mainPlan === 'string') return 'unsupported';
+  // The columns that tie the query of `EXISTS` to the SELECT's row name their tables, which must differ.
+  if (kind === 'exists' && sharesTable(namedPlan, mainPlan)) return 'unsupported';
   const namedSteps = scopedSteps(namedPlan, { part: kind });
   const mainSteps = scopedSteps(mainPlan, {}, tables);
   const steps =
@@ -279,6 +281,10 @@ async function planNamedQuery(
       : [...namedSteps, ...mainSteps];
   if (steps.length < MIN_STEPS) return 'oneStep';
   return { ...mainPlan, steps, named: { kind, name, columns: result.columns } };
+}
+
+function sharesTable(left: SqlStepPlan, right: SqlStepPlan): boolean {
+  return left.sources.some(({ table }) => right.sources.some((source) => source.table === table));
 }
 
 function existsStepOf(step: SqlStep): SqlStep {
@@ -334,6 +340,8 @@ async function planWindow(
     const before = windowSteps.at(-1)?.after ?? plan.steps[select].before;
     windowSteps.push({ ...step, ...span, before, after: expected[0], expected });
   }
+  // An empty `OVER ()` leaves only the SELECT, whose parts cannot write `OVER` without a step of it.
+  if (windowSteps.length === 0) return 'oneStep';
   return { ...plan, steps: plan.steps.toSpliced(select, 0, ...windowSteps) };
 }
 

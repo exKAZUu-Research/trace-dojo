@@ -242,7 +242,9 @@ export function assembleNamedQuery(
     if (kind === 'scalar') return assembleSql(assemblies.main, clauses.main, tables.main, linesSql(inner, ' '));
     const lines = assembleSql(assemblies.main, clauses.main, tables.main);
     const { inner: innerColumn, outer } = assemblies.main.exists;
-    const sql = innerColumn && outer && existsSql(inner, `${innerColumn} = ${outer}`);
+    const { connector, list } = assemblies.inner.where;
+    const sql =
+      innerColumn && outer && existsSql(inner, `${innerColumn} = ${outer}`, connector === 'OR' && list.length > 1);
     // `assembleSql` writes the SELECT and the FROM first, and EXISTS is the WHERE that follows them.
     return [...lines.slice(0, 2), { clause: 'exists', sql }, ...lines.slice(2)];
   }
@@ -257,10 +259,19 @@ export function assembleNamedQuery(
 }
 
 /** `WHERE EXISTS` of the query, with the condition that ties the query to the row of the SELECT added to its `WHERE`. */
-function existsSql(query: readonly SqlLine[], tie: string): string | undefined {
+function existsSql(query: readonly SqlLine[], tie: string, disjunction: boolean): string | undefined {
   const where = query.find(({ clause }) => clause === 'where');
+  // `AND` binds tighter than `OR`, so the tie would hold for the first of OR's conditions only.
+  const conditions = (sql: string): string => (disjunction ? `(${sql})` : sql);
   const lines = where
-    ? query.map((line) => (line === where ? { ...line, sql: line.sql?.replace(/^WHERE /, `WHERE ${tie} AND `) } : line))
+    ? query.map((line) =>
+        line === where
+          ? {
+              ...line,
+              sql: line.sql?.replace(/^WHERE (.*)$/s, (_, list: string) => `WHERE ${tie} AND ${conditions(list)}`),
+            }
+          : line
+      )
     : [...query, { sql: `WHERE ${tie}` }];
   const sql = linesSql(lines, ' ');
   return sql && `WHERE EXISTS (${sql})`;

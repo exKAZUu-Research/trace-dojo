@@ -25,6 +25,9 @@ const PATTERNS = {
   view: /^\s*CREATE\s+VIEW\s+(\w+)\s+AS\s+(SELECT\b[^;]*?)\s*;\s*(SELECT\b[^;]*?)\s*;?\s*$/di,
 } as const;
 const SUBQUERY = /\(\s*SELECT\b/i;
+const CLAUSE_KEYWORD = /\b(?:SELECT|FROM|WHERE|GROUP|HAVING|ORDER|LIMIT)\b/gi;
+/** The end of a `WHERE`: the end of the SQL or the next clause. */
+const WHERE_END = /^\s*(?:;?\s*$|(?:GROUP|ORDER)\s+BY\b|LIMIT\b|OFFSET\b)/i;
 const CORRELATION = /^(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)$/;
 const EXISTS_QUERY = /^SELECT\s+\*\s+FROM\s+(\w+)(?:\s+(?:AS\s+)?(?!WHERE\b)(\w+))?\s+WHERE\s+([^;]+)$/i;
 
@@ -99,11 +102,18 @@ function parseSubquery(answer: string): SqlNamedQuery | undefined {
     const [aliasText, name] = alias;
     return { kind: 'from', name, query: partAlone(answer, inner), main: blanked(close + 1 + aliasText.length, name) };
   }
-  if (/(?:=|<>|<|>)\s*$/.test(before)) {
+  // Only the conditions of `WHERE` can compare with the subquery's value.
+  if (/(?:=|<>|<|>)\s*$/.test(before) && lastClauseOf(before) === 'WHERE') {
     return { kind: 'scalar', name: '', query: partAlone(answer, inner), main: blanked(close + 1) };
   }
-  const query = /\bEXISTS\s*$/i.test(before) && uncorrelatedQuery(answer.slice(inner.start, inner.end).trim());
+  // The step of `EXISTS` makes the whole `WHERE`, which has no `NOT` or other conditions.
+  const wholeWhere = /\bWHERE\s+EXISTS\s*$/i.test(before) && WHERE_END.test(answer.slice(close + 1));
+  const query = wholeWhere && uncorrelatedQuery(answer.slice(inner.start, inner.end).trim());
   return query ? { kind: 'exists', name: '', query, main: blanked(close + 1) } : undefined;
+}
+
+function lastClauseOf(sql: string): string | undefined {
+  return [...sql.matchAll(CLAUSE_KEYWORD)].at(-1)?.[0].toUpperCase();
 }
 
 function closingParenthesis(sql: string, open: number): number | undefined {
