@@ -118,12 +118,22 @@ test('the oracle grammar rejects a numeric literal with a type suffix', async ()
 });
 
 test.each([
-  { name: 'a GLOB set whose range is reversed', query: "SELECT 'a' GLOB '[z-a]', 'b' GLOB '[9-0]*'" },
+  {
+    name: 'a GLOB set whose range is reversed',
+    query: "SELECT 'a' GLOB '[z-a]', 'b' GLOB '[9-0]*'",
+    outcome: { kind: 'executed' },
+  },
   {
     name: 'GLOB with several * over long text',
     query: `SELECT '${'a'.repeat(3000)}' GLOB '*a*a*a*a*b'`,
+    outcome: { kind: 'executed' },
   },
-])('the SQLite runtime ends $name as an outcome', async ({ query }) => {
+  {
+    name: 'a printf width and precision beyond the string limit',
+    query: "SELECT printf('%99999999999999d', 1), printf('%.99999999999999d', 1)",
+    outcome: { kind: 'limitExceeded', limit: 'storage' },
+  },
+])('the SQLite runtime ends $name as an outcome', async ({ query, outcome }) => {
   const interpreter = await createSqlInterpreter(sqliteDialect());
-  expect(interpreter.execute('', query)).toMatchObject({ kind: 'executed' });
+  expect(interpreter.execute('', query)).toMatchObject(outcome);
 });

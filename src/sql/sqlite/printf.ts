@@ -1,6 +1,6 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import { unsupported } from '../errors';
-import type { SqlValue } from '../values';
+import { checkTextLength, type SqlValue } from '../values';
 import { numberPrefixOfText, sqliteInteger, sqliteText } from './values';
 
 /**
@@ -19,7 +19,10 @@ export function sqlitePrintf(format: string, args: readonly SqlValue[]): string 
       throw unsupported(`printf の書式「${match}」`);
     }
     const precision = precisionText === undefined ? undefined : Number(precisionText || 0);
-    return padded(convert(conversion, flags, precision, args[next++] ?? null), conversion, flags, Number(widthText));
+    const width = Number(widthText);
+    // Padding to either would build text past the runtime's limit.
+    checkTextLength(Math.max(width, precision ?? 0));
+    return padded(convert(conversion, flags, precision, args[next++] ?? null), conversion, flags, width);
   });
 }
 
