@@ -70,7 +70,17 @@ function parseDateTime(text: string): DateTime | undefined {
   }
   if (!isValidDate(year, month, day)) return undefined;
   const seconds = timeMatch ? secondsOfTime(timeMatch) : 0;
-  return seconds === undefined ? undefined : { year, month, day, seconds, utc: zone !== null };
+  if (seconds === undefined) return undefined;
+  if (seconds < 86_400) return { year, month, day, seconds, utc: zone !== null };
+  // `24:00:00` is the midnight that starts the next day.
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return {
+    year: next.getUTCFullYear(),
+    month: next.getUTCMonth() + 1,
+    day: next.getUTCDate(),
+    seconds: 0,
+    utc: zone !== null,
+  };
 }
 
 /** The seconds since midnight of a matched `hh:mm[:ss]`, up to `24:00:00`. */
