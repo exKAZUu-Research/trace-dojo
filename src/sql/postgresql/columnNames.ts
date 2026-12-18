@@ -91,7 +91,6 @@ const TYPE_COLUMN_NAMES: Readonly<Record<string, string>> = {
   TEXT: 'text',
   DATE: 'date',
   TIMESTAMP: 'timestamp',
-  TIME: 'time',
 };
 
 function typeColumnName(type: TypeName): string {
