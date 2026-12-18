@@ -11,7 +11,7 @@ import {
 import { arithmetic, compareNonNull, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
-import { codePoints, integerOf, numberOf, postgresqlText } from './values';
+import { codePoints, integerOf, numberOf, postgresqlText, roundHalfEven, strict } from './values';
 
 /**
  * The functions that return text, whose results compare only with text: a quoted literal takes the type of what it is
@@ -267,13 +267,6 @@ export function scaleOf(value: SqlNumber): number {
   return typeof value === 'bigint' || typeof value === 'number' ? 0 : Math.max(value.decimalPlaces(), 0);
 }
 
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  const difference = value - floor;
-  if (difference !== 0.5) return Math.round(value);
-  return floor % 2 === 0 ? floor : floor + 1;
-}
-
 function pad(text: string, length: number, fill: Exclude<SqlValue, null> | undefined, side: 'left' | 'right'): string {
   checkLength(length);
   const characters = codePoints(text);
@@ -396,26 +389,6 @@ function booleanAggregate(all: boolean): AggregateFunction {
       result: () => result,
     };
   });
-}
-
-function strict(
-  minArguments: number,
-  maxArguments: number,
-  call: (
-    args: Exclude<SqlValue, null>[],
-    context: FunctionContext,
-    kinds: Parameters<ScalarFunction['call']>[2]
-  ) => SqlValue
-): ScalarFunction {
-  return {
-    kind: 'scalar',
-    minArguments,
-    maxArguments,
-    call: (args, context, kinds) => {
-      const values = args.map((arg) => arg());
-      return values.every((value) => value !== null) ? call(values as Exclude<SqlValue, null>[], context, kinds) : null;
-    },
-  };
 }
 
 function lazy(

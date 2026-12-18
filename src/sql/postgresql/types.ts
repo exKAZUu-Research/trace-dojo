@@ -3,7 +3,7 @@ import { SqlRuntimeError } from '../errors';
 import { booleanType, decimalType, floatType, type SqlType, standardColumnType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
 import { parseDate, parseTimestamp } from './dates';
-import { codePoints, postgresqlText } from './values';
+import { codePoints, postgresqlText, roundHalfEven } from './values';
 
 const INTEGER_BITS: Readonly<Record<string, number>> = {
   SMALLINT: 16,
@@ -120,12 +120,6 @@ function integerType(name: string, bits: number): SqlType {
 export function integerFromText(text: string, type: string): bigint {
   if (!/^\s*[+-]?\d+\s*$/.test(text)) throw invalidInput(text, type);
   return BigInt(text.trim());
-}
-
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  if (value - floor !== 0.5) return Math.round(value);
-  return floor % 2 === 0 ? floor : floor + 1;
 }
 
 function numericType(type: TypeName): SqlType | undefined {

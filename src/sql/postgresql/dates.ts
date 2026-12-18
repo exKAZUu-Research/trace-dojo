@@ -1,10 +1,9 @@
 // oxlint-disable unicorn/no-null -- SQL NULL is represented as null, apart from undefined for an absent value.
 import { type DateArithmetic, standardDateArithmetic } from '../dates';
 import { SqlRuntimeError, unsupported } from '../errors';
-import type { FunctionContext, ScalarFunction, SqlFunctions } from '../functions';
-import type { SqlType } from '../types';
+import type { SqlFunctions } from '../functions';
 import { SqlDecimal, type SqlValue } from '../values';
-import { integerOf, postgresqlText } from './values';
+import { integerOf, postgresqlText, strict } from './values';
 
 // Dates and timestamps are text in ISO form (`2024-01-31`, `2024-01-31 09:00:00`).
 
@@ -229,24 +228,6 @@ function fieldOf(field: string, value: DateTime, isDate: boolean): number {
       throw unsupported(`日付の要素「${field}」`);
     }
   }
-}
-
-function strict(
-  minArguments: number,
-  maxArguments: number,
-  call: (args: Exclude<SqlValue, null>[], context: FunctionContext) => SqlValue,
-  resultKind?: SqlType['kind']
-): ScalarFunction {
-  return {
-    kind: 'scalar',
-    minArguments,
-    maxArguments,
-    resultKind,
-    call: (thunks, context) => {
-      const args = thunks.map((thunk) => thunk());
-      return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context) : null;
-    },
-  };
 }
 
 function fieldName(value: Exclude<SqlValue, null>): string {
