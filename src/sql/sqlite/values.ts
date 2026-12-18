@@ -1,6 +1,6 @@
 import { isNumber, type SqlNumber, type SqlValue, toFloat } from '../values';
 
-/** The text of a value as SQLite converts it: reals with up to 15 significant digits and always a decimal point. */
+/** The text of a value as SQLite converts it, where a real is written by {@link realText}. */
 export function sqliteText(value: Exclude<SqlValue, null>): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'boolean') return value ? '1' : '0';
