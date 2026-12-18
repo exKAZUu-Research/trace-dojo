@@ -14,8 +14,6 @@ interface DateTime {
   day: number;
   /** Seconds since midnight, with a fraction. */
   seconds: number;
-  /** A `timestamp with time zone` in the session's zone, UTC, which shows as `+00`. */
-  utc?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -42,7 +40,7 @@ export function parseDate(text: string): string | undefined {
 /** `TIMESTAMP` input, in the forms {@link parseDate} reads, with an optional time, dropping a `+00` zone. */
 export function parseTimestamp(text: string): string | undefined {
   const parsed = parseDateTime(text);
-  return parsed && timestampText({ ...parsed, utc: false });
+  return parsed && timestampText(parsed);
 }
 
 function parseDateTime(text: string): DateTime | undefined {
@@ -70,7 +68,7 @@ function parseDateTime(text: string): DateTime | undefined {
   }
   if (!isValidDate(year, month, day)) return undefined;
   const seconds = timeMatch ? secondsOfTime(timeMatch) : 0;
-  return seconds === undefined ? undefined : { year, month, day, seconds, utc: zone !== null };
+  return seconds === undefined ? undefined : { year, month, day, seconds };
 }
 
 /** The seconds since midnight of a matched `hh:mm[:ss]`; `24:00:00`, which PostgreSQL reads specially, is refused. */
@@ -111,7 +109,7 @@ function dateText({ year, month, day }: DateTime): string {
 }
 
 function timestampText(value: DateTime): string {
-  return `${dateText(value)} ${clockText(value.seconds)}${value.utc ? '+00' : ''}`;
+  return `${dateText(value)} ${clockText(value.seconds)}`;
 }
 
 /** Seconds rounded to the microseconds PostgreSQL stores, before any decision their printed text depends on. */
