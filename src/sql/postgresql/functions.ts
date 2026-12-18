@@ -257,7 +257,10 @@ function standardScalar(name: string): ScalarFunction {
   return definition;
 }
 
-/** The text a value's output function gives, which `CONCAT` and `||` join: `t` and `f` for truth values. */
+/**
+ * The text a value's output function gives, which `CONCAT`, `CONCAT_WS`, `STRING_AGG` and `ARRAY_AGG` join: `t` and `f`
+ * for truth values, where `||` writes `true` and `false` as a cast to text does.
+ */
 export function outputText(value: Exclude<SqlValue, null>): string {
   return typeof value === 'boolean' ? (value ? 't' : 'f') : postgresqlText(value);
 }
