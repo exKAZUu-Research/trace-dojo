@@ -559,10 +559,6 @@ function aliasesOf(select: SelectBody, run: RunContext): ReadonlyMap<string, Exp
   return aliases;
 }
 
-/**
- * The selected expression that a `GROUP BY` term names by its alias, when no column of the `FROM` clause has that name,
- * or by its position, where the dialect reads a whole number so.
- */
 /** Whether an `ORDER BY` term repeats an item of the select list, or may name a column that a `*` outputs. */
 function isSelected(expression: Expression, select: SelectBody, run: RunContext): boolean {
   const key = expressionKey(expression, { run });
@@ -571,6 +567,10 @@ function isSelected(expression: Expression, select: SelectBody, run: RunContext)
   );
 }
 
+/**
+ * The selected expression that a `GROUP BY` term names by its alias, when no column of the `FROM` clause has that name,
+ * or by its position, where the dialect reads a whole number so.
+ */
 function selectedExpression(
   expression: Expression,
   select: SelectBody,
