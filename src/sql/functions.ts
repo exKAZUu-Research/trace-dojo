@@ -440,7 +440,9 @@ export const standardFunctions: SqlFunctions = {
     evaluate: (row) => {
       const value = row.argument(1, row.index);
       if (value === null) return null;
-      const position = row.frameStart + integerArgument(value) - 1;
+      const nth = integerArgument(value);
+      if (nth <= 0) throw new SqlRuntimeError('NTH_VALUE の 2 番目の引数は 1 以上にしてください。');
+      const position = row.frameStart + nth - 1;
       return position < row.frameEnd ? row.argument(0, position) : null;
     },
   },
