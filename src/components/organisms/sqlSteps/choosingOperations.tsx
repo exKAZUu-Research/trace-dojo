@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
 import { SqlCellValue, SqlTable } from '@/components/molecules/SqlTable';
@@ -67,6 +68,9 @@ export const ChoosingOperation: React.FC<OperationProps> = ({ step, plan, initia
     }
     case 'setOperation': {
       return <RowCombining {...props} />;
+    }
+    case 'endTransaction': {
+      return <TransactionEnding {...props} />;
     }
     case 'orderBy': {
       return <RowOrdering {...props} />;
@@ -457,6 +461,44 @@ const SubmitButton: React.FC<SubmitButtonProps> = ({ step, table, isDisabled, on
     提出
   </Button>
 );
+
+const ENDINGS = { keep: '変更を残す', undo: '変更前に戻す' } as const;
+
+/** Learners choose whether the end of the transaction keeps the change or undoes it, which shows the table either way. */
+const TransactionEnding: React.FC<OperationProps> = ({ step, plan, onSubmit }) => {
+  const [ending, setEnding] = useState<keyof typeof ENDINGS>();
+  const untouched = plan.steps.find(({ clause }) => clause === 'targets')?.before ?? step.before;
+  const shown = ending === 'undo' ? untouched : step.before;
+  const table: StepTable = {
+    clause: step.clause,
+    columns: shown.columns,
+    rows: shown.rows.map(({ cells }) => ({ cells })),
+  };
+  return (
+    <>
+      <HStack>
+        {(Object.keys(ENDINGS) as (keyof typeof ENDINGS)[]).map((key) => (
+          <Button
+            key={key}
+            aria-pressed={ending === key}
+            colorScheme="brand"
+            size="sm"
+            variant={ending === key ? 'solid' : 'outline'}
+            onClick={() => setEnding(key)}
+          >
+            {ENDINGS[key]}
+          </Button>
+        ))}
+      </HStack>
+      <SqlTable
+        columns={shortColumnNames(table.columns)}
+        marks={ending ? undefined : step.before.rows}
+        rows={table.rows.map(({ cells }) => cells)}
+      />
+      <SubmitButton isDisabled={!ending} step={step} table={table} onSubmit={onSubmit} />
+    </>
+  );
+};
 
 /** The number of the group that a row of the result sums up, which gives the row its group's color. */
 function groupNumberOf({ before }: SqlStep, row: number): number | undefined {

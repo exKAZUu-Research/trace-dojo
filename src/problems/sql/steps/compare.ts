@@ -30,7 +30,8 @@ function stepTableKey(table: StepTable): string {
     case 'from':
     case 'where':
     case 'set':
-    case 'delete': {
+    case 'delete':
+    case 'endTransaction': {
       return cellsKey(...sourceRows(table, rows));
     }
     case 'targets': {

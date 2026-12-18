@@ -4,6 +4,7 @@ import type { SetOperator } from './compound';
 import { type SqlModification, targetsQuery } from './modification';
 import type { SqlStep } from './plan';
 import { itemSql, type SelectItem } from './selectItems';
+import type { TransactionEnd } from './transaction';
 
 export const OPERATORS = ['=', '<>', '>', '>=', '<', '<=', 'BETWEEN', 'IN', 'LIKE', 'IS NULL', 'IS NOT NULL'] as const;
 export type Operator = (typeof OPERATORS)[number];
@@ -58,6 +59,7 @@ export interface Assembly {
   /** The second of two SELECTs that `setOperator` combines; the first is `base` and `select`. */
   second: { base: string; select: SelectItem[] };
   setOperator?: SetOperator;
+  transactionEnd?: TransactionEnd;
 }
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -161,6 +163,24 @@ export function assembleModification(
       clause: 'targets',
       sql: conditionsSql('WHERE', assembly.where, sources, (item) => isNumericItem(item, tables)),
     },
+  ];
+}
+
+/** Writes an UPDATE or a DELETE in a transaction, and the end of the transaction once learners reach it. */
+export function assembleTransaction(
+  kind: SqlModification['kind'],
+  assembly: Assembly,
+  ending: boolean,
+  tables: readonly SqlTableContents[]
+): SqlLine[] {
+  const statement = assembleModification(kind, assembly, tables);
+  if (!ending) return [{ sql: 'BEGIN;' }, ...statement];
+  const last = statement.at(-1);
+  return [
+    { sql: 'BEGIN;' },
+    ...statement.slice(0, -1),
+    ...(last ? [{ ...last, sql: last.sql && `${last.sql};` }] : []),
+    { clause: 'endTransaction', sql: assembly.transactionEnd, placeholder: 'COMMIT または ROLLBACK' },
   ];
 }
 

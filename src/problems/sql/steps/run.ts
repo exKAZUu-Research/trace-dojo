@@ -23,6 +23,7 @@ import {
   type StepQuery,
 } from './plan';
 import { parseSelectItems } from './selectItems';
+import { isTransaction, parseTransaction } from './transaction';
 
 /** How the SQL that learners assembled up to a step ended on one dataset. */
 export type SqlStepAttempt = { kind: 'executed'; table: StepTable } | Exclude<SqlExecution, { kind: 'executed' }>;
@@ -38,6 +39,7 @@ export async function prepareSteps(
   const executions = await execute(problem.dialect, setupsOf(problem), problem.answer, TRACED);
   const executed = executions.map((execution) => executedOf(problem, problem.answer, execution));
   const { initialTables } = datasets[0];
+  if (isTransaction(problem.answer)) return planTransaction(execute, problem, initialTables, executed);
   if (isModification(problem.answer)) return planModification(execute, problem, initialTables, executed);
   if (isCompound(problem.answer)) return planCompound(execute, problem, initialTables, executed);
   if (isNamedQuery(problem.answer)) return planNamedQuery(execute, problem, initialTables, executed);
@@ -122,6 +124,45 @@ async function planModification(
     hiddenSortKeys: [],
     assigned,
   };
+}
+
+/**
+ * Plans the steps of an UPDATE or a DELETE in a transaction: those of the statement, which runs on its own as the run of
+ * the whole SQL may undo it, then the end of the transaction, and then the clauses of a SELECT after it.
+ */
+async function planTransaction(
+  execute: ExecuteSql,
+  problem: SqlProblem,
+  initialTables: readonly SqlTableContents[],
+  executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
+): Promise<SqlStepPlan | SqlStepsAbsence> {
+  const transaction = parseTransaction(problem.answer);
+  // The parts of writing problems make no SELECT after a transaction.
+  if (!transaction || (transaction.mainStart !== undefined && problem.kind === 'writeSql')) return 'unsupported';
+  const { statement, end, mainStart } = transaction;
+  const statementSql = partAlone(problem.answer, statement);
+  const executions = await execute(problem.dialect, setupsOf(problem), statementSql, TRACED);
+  const modification = await planModification(
+    execute,
+    { ...problem, answer: statementSql },
+    initialTables,
+    executions.map((execution) => executedOf(problem, statementSql, execution))
+  );
+  if (typeof modification === 'string') return 'unsupported';
+  const ended = executed.map((execution) => modifiedOf(execution, 'endTransaction', modification.sources));
+  const steps: SqlStep[] = [
+    ...modification.steps,
+    { clause: 'endTransaction', ...end, before: modification.steps[1].after, after: ended[0], expected: ended },
+  ];
+  if (mainStart === undefined) return { ...modification, steps };
+  const mainPlan = planSteps(
+    { ...problem, answer: `${' '.repeat(mainStart)}${problem.answer.slice(mainStart)}` },
+    initialTables,
+    executed.map(({ clauses }) => clauses),
+    1
+  );
+  if (typeof mainPlan === 'string') return 'unsupported';
+  return { ...modification, steps: [...steps, ...scopedSteps(mainPlan, {})] };
 }
 
 /**
@@ -239,7 +280,7 @@ function onlyAdds(before: readonly SqlTableContents[], after: readonly SqlTableC
 function stepAttemptOf(execution: SqlExecution, clause: SqlStepClause, sources: readonly SqlSource[]): SqlStepAttempt {
   if (execution.kind !== 'executed') return execution;
   if (clause === 'targets') return { kind: 'executed', table: targetsOf(execution, sources) };
-  if (clause === 'set' || clause === 'delete') {
+  if (clause === 'set' || clause === 'delete' || clause === 'endTransaction') {
     return { kind: 'executed', table: modifiedOf(execution, clause, sources) };
   }
   if (clause === 'setOperation') return { kind: 'executed', table: combinedOf(execution) };

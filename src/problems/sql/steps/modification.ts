@@ -78,8 +78,12 @@ export function targetsOf(execution: Executed, sources: readonly SqlSource[]): S
   };
 }
 
-/** The table after an UPDATE or a DELETE, whose rows stay in their places. */
-export function modifiedOf(execution: Executed, clause: 'set' | 'delete', sources: readonly SqlSource[]): StepTable {
+/** The table after an UPDATE or a DELETE, or the transaction around it, whose rows stay in their places. */
+export function modifiedOf(
+  execution: Executed,
+  clause: 'set' | 'delete' | 'endTransaction',
+  sources: readonly SqlSource[]
+): StepTable {
   const [{ table: name }] = sources;
   const table = execution.tables.find((candidate) => candidate.name === name);
   if (!table) throw new Error(`The SQL left no table ${name}.`);
@@ -88,8 +92,8 @@ export function modifiedOf(execution: Executed, clause: 'set' | 'delete', source
 
 /** Whether the steps change rows with `SET` or remove them, or `undefined` for the steps of a query. */
 export function modificationKindOf(steps: readonly SqlStep[]): SqlModification['kind'] | undefined {
-  const last = steps.at(-1)?.clause;
-  return last === 'set' || last === 'delete' ? last : undefined;
+  for (const { clause } of steps) if (clause === 'set' || clause === 'delete') return clause;
+  return undefined;
 }
 
 function assemblableAssignment(assignment: string, sources: readonly SqlSource[]): boolean {

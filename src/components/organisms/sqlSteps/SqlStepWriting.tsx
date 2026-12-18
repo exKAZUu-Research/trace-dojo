@@ -21,6 +21,7 @@ import {
   assembledSources,
   assembleModification,
   assembleSql,
+  assembleTransaction,
   type Assembly,
   emptyAssembly,
   type SqlLine,
@@ -33,6 +34,7 @@ import { modificationKindOf } from '@/problems/sql/steps/modification';
 import { namedQueryFrame } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
+import { TRANSACTION_ENDS, type TransactionEnd } from '@/problems/sql/steps/transaction';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
 import type { SqlTableContents } from '@/sql/execute';
@@ -61,6 +63,11 @@ const SET_OPERATOR_LABELS: Record<SetOperator, string> = {
   'UNION ALL': 'UNION ALL 合わせる（重複も残す）',
   INTERSECT: 'INTERSECT 両方にある行',
   EXCEPT: 'EXCEPT 1つ目にだけある行',
+};
+
+const TRANSACTION_END_LABELS: Record<TransactionEnd, string> = {
+  COMMIT: 'COMMIT 変更を確定する',
+  ROLLBACK: 'ROLLBACK 変更を取り消す',
 };
 
 interface Props {
@@ -152,6 +159,14 @@ function assembleLines(
 ): SqlLine[] {
   const modification = modificationKindOf(plan.steps);
   if (isCompoundPlan(plan.steps)) return assembleCompound(main, tablesOf(undefined));
+  if (modification && plan.steps.some(({ clause }) => clause === 'endTransaction')) {
+    return assembleTransaction(
+      modification,
+      main,
+      clausesOf(undefined).includes('endTransaction'),
+      tablesOf(undefined)
+    );
+  }
   if (modification) return assembleModification(modification, main, tablesOf(undefined));
   const mainClauses = clausesOf(undefined);
   if (!plan.named) return assembleSql(main, mainClauses, tablesOf(undefined));
@@ -253,17 +268,11 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
     case 'secondSelect': {
       return <QueryEditor query={assembly.second} tables={initialTables} onChange={(second) => onChange({ second })} />;
     }
-    case 'setOperation': {
+    case 'setOperation':
+    case 'endTransaction': {
       return (
         <HStack>
-          <ChoiceSelect
-            label="組み合わせ方"
-            labels={SET_OPERATOR_LABELS}
-            options={SET_OPERATORS}
-            placeholder="組み合わせ方を選ぶ"
-            value={assembly.setOperator}
-            onChange={(setOperator) => onChange({ setOperator })}
-          />
+          <ChoicePart assembly={assembly} clause={clause} onChange={onChange} />
         </HStack>
       );
     }
@@ -274,6 +283,34 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
     }
   }
 };
+
+interface ChoicePartProps {
+  clause: 'setOperation' | 'endTransaction';
+  assembly: Assembly;
+  onChange: (parts: Partial<Assembly>) => void;
+}
+
+/** The one part of a step that picks how SQL combines results or ends a transaction. */
+const ChoicePart: React.FC<ChoicePartProps> = ({ clause, assembly, onChange }) =>
+  clause === 'setOperation' ? (
+    <ChoiceSelect
+      label="組み合わせ方"
+      labels={SET_OPERATOR_LABELS}
+      options={SET_OPERATORS}
+      placeholder="組み合わせ方を選ぶ"
+      value={assembly.setOperator}
+      onChange={(setOperator) => onChange({ setOperator })}
+    />
+  ) : (
+    <ChoiceSelect
+      label="変更の扱い"
+      labels={TRANSACTION_END_LABELS}
+      options={TRANSACTION_ENDS}
+      placeholder="確定か取り消しかを選ぶ"
+      value={assembly.transactionEnd}
+      onChange={(transactionEnd) => onChange({ transactionEnd })}
+    />
+  );
 
 const CountInput: React.FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
   label,

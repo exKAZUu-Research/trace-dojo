@@ -75,6 +75,11 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
     choosing: '2つ目の SELECT が取り出す列を、SELECT 句の順に押しましょう。',
     writing: '2つ目の SELECT で、組み合わせる表と列を選びましょう。',
   },
+  endTransaction: {
+    label: 'COMMIT／ROLLBACK',
+    choosing: 'この SQL は、変更を確定しますか、取り消しますか？ 正しいほうを選びましょう。',
+    writing: '問題文のとおりに、変更を確定するか取り消すかを選びましょう。',
+  },
   setOperation: {
     label: '集合演算',
     choosing: 'この SQL は、2つの結果をどう組み合わせますか？ 結果に入る行を、すべて「加える」で加えましょう。',
