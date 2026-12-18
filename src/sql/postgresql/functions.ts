@@ -8,7 +8,7 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
-import { arithmetic, compareNonNull, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
+import { arithmetic, compareNonNull, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
 import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
@@ -140,10 +140,11 @@ export const postgresqlFunctions: SqlFunctions = {
   }),
   GREATEST: extremumOfArguments(1),
   LEAST: extremumOfArguments(-1),
+  SUM: numericAggregate('SUM'),
   AVG: aggregate(1, 1, (context) => {
     const values: SqlNumber[] = [];
     return {
-      add: ([value]) => values.push(numberOf(value ?? 0n)),
+      add: ([value]) => values.push(aggregatedNumber('AVG', value)),
       result: () => {
         if (values.length === 0) return null;
         let total: SqlNumber = values[0];
@@ -194,6 +195,34 @@ function noPlacesForFloat(name: string): never {
 
 function thunks(values: readonly (SqlValue | undefined)[]): (() => SqlValue)[] {
   return values.filter((value) => value !== undefined).map((value) => () => value);
+}
+
+/** The standard aggregate `name`, refusing values other than numbers as {@link aggregatedNumber} does. */
+function numericAggregate(name: string): AggregateFunction {
+  const definition = standardFunctions[name];
+  if (definition?.kind !== 'aggregate') throw new Error(`${name} is not a standard aggregate function`);
+  return {
+    ...definition,
+    start: (context) => {
+      const accumulator = definition.start(context);
+      return {
+        add: (args) => {
+          aggregatedNumber(name, args[0]);
+          accumulator.add(args);
+        },
+        result: accumulator.result,
+      };
+    },
+  };
+}
+
+/**
+ * A value that `SUM` or `AVG` adds up: PostgreSQL has neither of text or dates, and those of intervals are not
+ * supported here.
+ */
+function aggregatedNumber(name: string, value: SqlValue): SqlNumber {
+  if (isNumber(value)) return value;
+  throw unsupported(`数以外の値の ${name}`);
 }
 
 function standardScalar(name: string): ScalarFunction {
