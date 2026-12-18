@@ -91,16 +91,16 @@ export function invoke(
     runtime.constantUses++;
   }
   if (fn.owner && self) self = self.forClass(fn.owner);
-  if (fn.native) {
+  const native = fn.native;
+  if (native) {
     const override = fn.libcGlobal ? runtime.libcOverrides.get(fn.name) : undefined;
     if (override && sameParameters(fn, override)) return invoke(frame, override, args, self, row, isCallerDestroying);
     runtime.spend();
-    runtime.nativeArguments.push(args);
-    try {
-      return fn.native(args, { self: self?.read(), selfLocation: self, frame, row }) as Value | Ptr;
-    } finally {
-      runtime.nativeArguments.pop();
-    }
+    return runtime.withNativeCall(
+      args,
+      !fn.isDestructor && !fn.isConstructor,
+      () => native(args, { self: self?.read(), selfLocation: self, frame, row }) as Value | Ptr
+    );
   }
   const compiled = fn.compiled;
   if (!compiled) throw new Error(`${fn.displayName} has no body`);

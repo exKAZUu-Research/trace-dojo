@@ -1,3 +1,4 @@
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { Eval } from './compilerBase';
 import { type Frame, KotlinThrow, ProgramExit, ReturnSignal, UNASSIGNED } from './runtime';
 import { type KObject, UNIT, type Value } from './values';
@@ -10,8 +11,9 @@ interface CatchClause {
   value: Eval;
 }
 
-export function ifEval(test: Eval, thenEval: Eval, elseEval: Eval | undefined): Eval {
-  if (elseEval) return (frame) => (test(frame) ? thenEval(frame) : elseEval(frame));
+export function ifEval(test: Eval, thenEval: Eval, elseEval: Eval | undefined, unreachableElse?: true): Eval {
+  const fallback = elseEval ?? (unreachableElse ? throwNoWhenBranch : undefined);
+  if (fallback) return (frame) => (test(frame) ? thenEval(frame) : fallback(frame));
   return (frame) => {
     if (test(frame)) thenEval(frame);
     return UNIT;
@@ -57,7 +59,7 @@ function evaluateTryBody(frame: Frame, body: Eval, catches: CatchClause[]): Valu
 /** The exception a `catch` sees: a Kotlin exception, or the host's stack overflow as `StackOverflowError`. */
 function throwableOf(frame: Frame, error: unknown): KObject | undefined {
   if (error instanceof KotlinThrow) return error.value;
-  if (error instanceof RangeError && /call stack/i.test(error.message)) {
+  if (isHostStackOverflow(error)) {
     return frame.runtime.exceptions.create(frame, 'java.lang.StackOverflowError', undefined);
   }
   return undefined;
@@ -82,6 +84,10 @@ export function whenEval(
     }
   };
 }
+
+export const throwNoWhenBranch: Eval = (frame) => {
+  frame.runtime.throwError(frame, 'kotlin.NoWhenBranchMatchedException');
+};
 
 export function discardResult(evaluate: Eval): Eval {
   return (frame) => {

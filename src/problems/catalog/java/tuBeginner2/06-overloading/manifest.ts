@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const overloading = defineLecture({
     publishedRegular('overloadAndOverride2'),
     publishedRegular('overloadAndOverride3'),
   ],
-  practice: [
-    'practiceEasyV1Beginner2L6PackageValueV1',
-    'practiceEasyV1Beginner2L6PackageValueV2',
-    'practiceEasyV1Beginner2L6PackageValueV3',
-    'practiceEasyV1Beginner2L6OverloadCallV1',
-    'practiceEasyV1Beginner2L6OverloadCallV2',
-    'practiceEasyV1Beginner2L6OverloadCallV3',
-    'practiceEasyV1Beginner2L6OverloadDispatchV1',
-    'practiceEasyV1Beginner2L6OverloadDispatchV2',
-    'practiceEasyV1Beginner2L6OverloadDispatchV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner2L6PackageValueV1',
+      'practiceEasyV1Beginner2L6PackageValueV2',
+      'practiceEasyV1Beginner2L6PackageValueV3',
+      'practiceEasyV1Beginner2L6OverloadCallV1',
+      'practiceEasyV1Beginner2L6OverloadCallV2',
+      'practiceEasyV1Beginner2L6OverloadCallV3',
+      'practiceEasyV1Beginner2L6OverloadDispatchV1',
+      'practiceEasyV1Beginner2L6OverloadDispatchV2',
+      'practiceEasyV1Beginner2L6OverloadDispatchV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

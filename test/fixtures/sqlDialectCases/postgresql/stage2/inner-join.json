@@ -1,0 +1,529 @@
+{
+  "case": "stage2/inner-join.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name VARCHAR(20), code VARCHAR(5));\nINSERT INTO depts VALUES (10, 'Sales', 'S');\nINSERT INTO depts VALUES (20, 'Dev', 'd');\nINSERT INTO depts VALUES (30, 'HR', NULL);\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER, dept_code VARCHAR(5));\nINSERT INTO staff VALUES (1, 'Aoki', 10, 'S');\nINSERT INTO staff VALUES (2, 'Baba', 20, 'D');\nINSERT INTO staff VALUES (3, 'Chiba', 10, 's');\nINSERT INTO staff VALUES (4, 'Doi', NULL, NULL);\nINSERT INTO staff VALUES (5, 'Endo', 40, 'X');\n",
+  "queries": [
+    {
+      "name": "INNER JOIN",
+      "sql": "SELECT s.name, d.name AS dept FROM staff s INNER JOIN depts d ON s.dept_id = d.id ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "dept",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "INNER を省く",
+      "sql": "SELECT s.name, d.name AS dept FROM staff s JOIN depts d ON s.dept_id = d.id ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "dept",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "表名で修飾",
+      "sql": "SELECT staff.name, depts.name FROM staff JOIN depts ON staff.dept_id = depts.id ORDER BY staff.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "同じ名前の列を修飾しない",
+      "sql": "SELECT name FROM staff JOIN depts ON staff.dept_id = depts.id;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "42702",
+        "message": "column reference \"name\" is ambiguous"
+      }
+    },
+    {
+      "name": "すべての列",
+      "sql": "SELECT * FROM staff s JOIN depts d ON s.dept_id = d.id ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "dept_id",
+            "type": "int4"
+          },
+          {
+            "name": "dept_code",
+            "type": "varchar"
+          },
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "code",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "text",
+              "value": "S"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "S"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            },
+            {
+              "type": "text",
+              "value": "D"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            },
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            {
+              "type": "text",
+              "value": "d"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "text",
+              "value": "s"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "S"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列で結合（大文字と小文字）",
+      "sql": "SELECT s.id, d.id AS did FROM staff s JOIN depts d ON s.dept_code = d.code ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "did",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL どうしは結合しない",
+      "sql": "SELECT s.id FROM staff s JOIN depts d ON s.dept_code = d.code OR (s.dept_code IS NULL AND d.code IS NULL) ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ON に複数の条件",
+      "sql": "SELECT s.id FROM staff s JOIN depts d ON s.dept_id = d.id AND s.name < 'B' ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "結合してから WHERE",
+      "sql": "SELECT s.id FROM staff s JOIN depts d ON s.dept_id = d.id WHERE d.name = 'Sales' ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "1対多の結合",
+      "sql": "SELECT d.name, s.name AS staff_name FROM depts d JOIN staff s ON s.dept_id = d.id ORDER BY d.id, s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "staff_name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相手がいない結合",
+      "sql": "SELECT s.id FROM staff s JOIN depts d ON s.dept_id = d.id + 1000;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "不等号で結合",
+      "sql": "SELECT s.id, d.id AS did FROM staff s JOIN depts d ON s.dept_id < d.id ORDER BY s.id, d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "did",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "30"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "30"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "20"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "30"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -196,9 +196,15 @@ Console.WriteLine(xs.Count + names.Count + pair.Count);
 `;
   const { traceItems } = traceProgram('csharp', program, program);
   expect(traceItems.at(-1)?.referenceVars).toEqual({
-    xs: { kind: 'array', entries: { 0: { kind: 'value', value: 3 } } },
-    names: { kind: 'object', entries: { a: { kind: 'value', value: 1.5 } } },
-    pair: { kind: 'object', entries: { Item1: { kind: 'value', value: 2 }, Item2: { kind: 'value', value: 'x' } } },
+    xs: { kind: 'array', entries: [['0', { kind: 'value', value: 3 }]] },
+    names: { kind: 'object', entries: [['a', { kind: 'value', value: 1.5 }]] },
+    pair: {
+      kind: 'object',
+      entries: [
+        ['Item1', { kind: 'value', value: 2 }],
+        ['Item2', { kind: 'value', value: 'x' }],
+      ],
+    },
   });
 });
 

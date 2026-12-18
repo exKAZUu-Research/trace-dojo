@@ -40,7 +40,7 @@ import { type Frame } from './runtime';
 import { type ClassSymbol, type TypeParameterSymbol } from './symbols';
 import { throwCastFailure } from './typeChecks';
 import { branchHint, commonSupertype, isSubtype } from './typeRelations';
-import { isNullable, type KType, nonNull, nullable, resolved, substitute, typeToString } from './types';
+import { isNullable, type KType, mayBeNull, nonNull, nullable, resolved, substitute, typeToString } from './types';
 import { box, Boxed, NULL, type PrimitiveKind, type Value } from './values';
 
 /** Compiles the operators, the conditions, and the `in`, `is`, and `as` tests. */
@@ -112,7 +112,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
         operator
       );
     }
-    const evaluate = this.convertTo(operand, operand.type, row);
+    const evaluate = this.convertTo(operand, this.primitiveType(kind), row);
     if (operator === '+')
       return {
         type: this.primitiveType(result),
@@ -201,8 +201,10 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     return {
       type,
       repr: kind,
-      update: (_frame, bound) => {
-        const old = unboxNumber(bound.get());
+      update: (frame, bound) => {
+        const raw = bound.get();
+        if (raw === NULL) frame.runtime.throwError(frame, 'java.lang.NullPointerException');
+        const old = unboxNumber(raw);
         const next = step(kind, old, delta);
         bound.set(toPlace(next));
         return isPrefix ? next : old;
@@ -338,26 +340,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
   ): Compiled {
     const leftKind = this.primitiveOf(left.type);
     if (operator === '+' && this.isClass(left.type, this.core.string) && !isNullable(resolved(left.type))) {
-      const right = this.compileExpression(scope, context, rightExpression);
-      const leftText = left.eval;
-      const rightText = this.stringConversion(right);
-      const constant =
-        typeof left.constant === 'string' &&
-        right.constant !== undefined &&
-        right.repr === 'ref' &&
-        typeof right.constant === 'string'
-          ? left.constant + right.constant
-          : undefined;
-      return {
-        type: this.stringType,
-        repr: 'ref',
-        eval: (frame) => {
-          const text = (leftText(frame) as string) + rightText(frame);
-          frame.runtime.allocateString(frame, text.length);
-          return text;
-        },
-        constant,
-      };
+      return this.compileStringConcat(scope, context, left, rightExpression);
     }
     if (leftKind) {
       const beforeRight = this.flow.copy();
@@ -366,8 +349,8 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
       const result = rightKind ? arithmeticResult(leftKind, rightKind, operator) : undefined;
       if (rightKind && result) {
         const operation = arithmeticOperation(result, operator);
-        const leftEval = this.convertTo(left, left.type, row);
-        const rightEval = this.convertTo(right, right.type, row);
+        const leftEval = this.convertTo(left, this.primitiveType(leftKind), row);
+        const rightEval = this.convertTo(right, this.primitiveType(rightKind), row);
         const leftTo: PrimitiveKind = result === 'Char' ? 'Char' : result;
         const rightTo: PrimitiveKind =
           result === 'Char' ? 'Int' : leftKind === 'Char' && rightKind === 'Char' ? 'Int' : result;
@@ -395,6 +378,35 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     }
     const args: ArgumentSyntax[] = [{ row: rightExpression.row, name: undefined, value: rightExpression }];
     return this.compileOperatorCall(scope, context, left, NUMBER_OPERATOR_NAMES[operator], args, row, operator);
+  }
+
+  private compileStringConcat(
+    scope: Scope,
+    context: FunctionContext,
+    left: Compiled,
+    rightExpression: Expression
+  ): Compiled {
+    const right = this.compileExpression(scope, context, rightExpression);
+    const leftText = left.eval;
+    const rightText = this.stringConversion(right);
+    const constant =
+      typeof left.constant === 'string' &&
+      right.constant !== undefined &&
+      right.repr === 'ref' &&
+      typeof right.constant === 'string'
+        ? left.constant + right.constant
+        : undefined;
+    return {
+      type: this.stringType,
+      repr: 'ref',
+      eval: (frame) => {
+        const leftValue = leftText(frame);
+        const text = (leftValue === NULL ? 'null' : (leftValue as string)) + rightText(frame);
+        frame.runtime.allocateString(frame, text.length);
+        return text;
+      },
+      constant,
+    };
   }
 
   protected compileLogical(
@@ -609,7 +621,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
     ]) {
       const otherType = resolved(other.type);
       const isNull = otherType.kind === 'nothing';
-      const nonNullWhen = isNull ? whenUnequal : isNullable(otherType) ? undefined : whenEqual;
+      const nonNullWhen = isNull ? whenUnequal : mayBeNull(otherType) ? undefined : whenEqual;
       if (!nonNullWhen) continue;
       for (const [key, type] of nonNullFacts(operand)) nonNullWhen.set(key, type);
     }
@@ -662,8 +674,8 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
           `演算子 ${operator} は ${typeToString(resolved(left.type))} と ${typeToString(resolved(right.type))} には使えません。`
         );
       }
-      const leftEval = this.convertTo(left, left.type, row);
-      const rightEval = this.convertTo(right, right.type, row);
+      const leftEval = this.convertTo(left, this.primitiveType(leftKind), row);
+      const rightEval = this.convertTo(right, this.primitiveType(rightKind), row);
       const kind = arithmeticResult(leftKind, rightKind, '+');
       if (kind === 'Float' || kind === 'Double') {
         // Comparison operators on floating-point numbers follow IEEE 754, where NaN compares false.
@@ -802,7 +814,7 @@ export abstract class OperatorCompiler extends ExpressionCompiler {
   protected narrowedType(staticType: KType, checked: KType): KType {
     const target = resolved(checked);
     const source = nonNull(resolved(staticType));
-    const keepsNull = isNullable(staticType) && isNullable(target);
+    const keepsNull = mayBeNull(staticType) && mayBeNull(target);
     if (target.kind === 'class' && target.cls.typeParameters.length > 0 && source.kind === 'class') {
       // A subtype's arguments come from the supertype's, as `List<Int>` checked against `ArrayList<*>` gives `ArrayList<Int>`.
       const substitution = new Map<TypeParameterSymbol, KType>();
@@ -914,7 +926,7 @@ function addBooleanComparisonNarrowing(
   const { whenTrue, whenFalse } = operand.narrowing;
   const [onEqual, onUnequal] = literal.value ? [whenTrue, whenFalse] : [whenFalse, whenTrue];
   for (const [key, type] of onEqual) whenEqual.set(key, type);
-  if (isNullable(resolved(operand.type))) return;
+  if (mayBeNull(resolved(operand.type))) return;
   for (const [key, type] of onUnequal) whenUnequal.set(key, type);
 }
 
@@ -951,7 +963,7 @@ function typeAfterCast(operand: KType, target: KType): KType {
   const nonNullOperand = nonNull(operand);
   const nonNullTarget = nonNull(target);
   const narrowest = isSubtype(nonNullOperand, nonNullTarget) ? nonNullOperand : nonNullTarget;
-  return isNullable(operand) && isNullable(target) ? nullable(narrowest) : narrowest;
+  return mayBeNull(operand) && mayBeNull(target) ? nullable(narrowest) : narrowest;
 }
 
 /**

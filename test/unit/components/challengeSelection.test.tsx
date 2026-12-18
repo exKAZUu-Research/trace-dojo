@@ -19,6 +19,7 @@ test('mounts without starting, uses native buttons, and suppresses activation wh
     const [isPending, setIsPending] = useState(false);
     return (
       <ChallengeSelection
+        formats={['regular', 'fillInBlank', 'bugFix']}
         isPending={isPending}
         onSelect={async (format) => {
           setIsPending(true);

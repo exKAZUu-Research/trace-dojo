@@ -3,7 +3,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode } from '../problems/trace';
+import type { DisplayEntry, DisplayNode } from '../problems/trace';
 import { bytesText, PyBytes, PyMemoryView } from './bytesValues';
 import { complexRepr } from './complexNumbers';
 import { pyRepr } from './conversions';
@@ -250,7 +250,10 @@ function displayNodeOf(item: PyValue, seen: Set<PyObject>): DisplayNode | undefi
     if (!value.turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: value.turtle.x }, y: { kind: 'value', value: value.turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: value.turtle.x }],
+        ['y', { kind: 'value', value: value.turtle.y }],
+      ],
     };
   }
   seen.add(value);
@@ -270,29 +273,31 @@ function valueReprNode(value: PyObject): DisplayNode | undefined {
 }
 
 function containerNodeOf(value: PyObject, seen: Set<PyObject>): DisplayNode {
-  const entries: Record<string, DisplayNode> = {};
+  const entries: DisplayEntry[] = [];
   if (value instanceof PyList || value instanceof PyTuple || value instanceof PySet || value instanceof PyDeque) {
     const items = value instanceof PySet ? value.table.keys() : value.items;
-    for (const [index, item] of items.entries()) entries[index] = displayNodeOf(item, seen) ?? NULL_NODE;
+    for (const [index, item] of items.entries()) entries.push([String(index), displayNodeOf(item, seen) ?? NULL_NODE]);
     return { kind: 'array', entries };
   }
   if (value instanceof PyDict) {
     const ordered = value.store.ordered();
     const labels = keyLabels(ordered.map((entry) => entry.key));
     for (const [index, entry] of ordered.entries())
-      entries[labels[index]] = displayNodeOf(entry.value, seen) ?? NULL_NODE;
+      entries.push([labels[index], displayNodeOf(entry.value, seen) ?? NULL_NODE]);
   } else if (value instanceof PyInstance) {
-    addAttributeNodes(entries, value, seen);
+    return { kind: 'object', entries: attributeNodesOf(value, seen) };
   }
   return { kind: 'object', entries };
 }
 
-function addAttributeNodes(entries: Record<string, DisplayNode>, instance: PyInstance, seen: Set<PyObject>): void {
+function attributeNodesOf(instance: PyInstance, seen: Set<PyObject>): DisplayEntry[] {
+  const entries = new Map<string, DisplayNode>();
   for (const [key, item] of attributesOf(instance)) {
     if (!isVariableValue(item)) continue;
     const node = displayNodeOf(item, seen);
-    if (node) entries[key] = node;
+    if (node) entries.set(key, node);
   }
+  return [...entries];
 }
 
 /**
