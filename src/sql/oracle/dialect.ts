@@ -18,10 +18,11 @@ export function oracleDialect(): SqlDialect {
   return defineDialect('oracle', {
     syntax: oracleSyntax,
     semantics: {
-      expressionColumnName: (expression, sourceText) =>
-        expression.kind === 'function' && (expression.name === NEXT_VALUE || expression.name === CURRENT_VALUE)
-          ? expression.name
-          : expressionColumnName(sourceText),
+      expressionColumnName: (expression, sourceText) => {
+        if (expression.kind === 'function' && expression.name === NEXT_VALUE) return 'NEXTVAL';
+        if (expression.kind === 'function' && expression.name === CURRENT_VALUE) return 'CURRVAL';
+        return expressionColumnName(sourceText);
+      },
       emptyStringIsNull: true,
       // A quoted literal is text (CHAR) and a number a NUMBER, which Oracle converts by where it is used.
       literalKind,

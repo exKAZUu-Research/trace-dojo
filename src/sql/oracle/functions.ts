@@ -28,9 +28,12 @@ import { nullIfEmpty, oracleDecimal, oracleNumber, oracleQuotient, oracleText } 
 
 /** The function behind `EXTRACT(field FROM value)`, named so that no query can call it by name. */
 export const EXTRACT_FIELD = 'EXTRACT FROM';
-/** The functions behind `sequence.NEXTVAL` and `sequence.CURRVAL`, which take the sequence's key and name. */
-export const NEXT_VALUE = 'NEXTVAL';
-export const CURRENT_VALUE = 'CURRVAL';
+/**
+ * The functions behind `sequence.NEXTVAL` and `sequence.CURRVAL`, which take the sequence's key and name, named so that
+ * no query can call them by name.
+ */
+export const NEXT_VALUE = 'SEQUENCE NEXTVAL';
+export const CURRENT_VALUE = 'SEQUENCE CURRVAL';
 /** The functions behind `TRIM(LEADING c FROM s)` and its kin, named so that no query can call them by name. */
 export const TRIM_FROM = { BOTH: 'TRIM BOTH', LEADING: 'TRIM LEADING', TRAILING: 'TRIM TRAILING' } as const;
 
