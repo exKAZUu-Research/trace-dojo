@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
 import { PRODUCTS } from './tables';
 
@@ -43,6 +42,18 @@ export const lesson16: SqlLesson = {
       statement:
         '商品の表 products から、商品の名前 name、価格 price と、価格の安い順に 1 から振った番号を、この順に取り出してください。番号は ROW_NUMBER() で振れます。',
       ...PRODUCTS,
+      // りんご and お茶 cost the same, which RANK numbers alike, unlike ROW_NUMBER.
+      datasets: [
+        `INSERT INTO products VALUES
+  (1, 'りんご', '果物', 150, 12),
+  (2, 'バナナ', '果物', 100, 4),
+  (3, 'みかん', '果物', 80, 30),
+  (4, 'お茶', '飲み物', 150, 20),
+  (5, 'コーヒー', '飲み物', 300, 0),
+  (6, 'クッキー', '菓子', 250, 9),
+  (7, 'ぶどう', '果物', 400, 7);`,
+        ...PRODUCTS.datasets.slice(1),
+      ],
       answer: 'SELECT name, price, ROW_NUMBER() OVER (ORDER BY price) AS no FROM products;',
     },
     {
