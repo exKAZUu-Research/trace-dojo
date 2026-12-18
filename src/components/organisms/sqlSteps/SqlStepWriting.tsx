@@ -77,7 +77,7 @@ interface Props {
   problem: SqlWritingProblem;
   plan: SqlStepPlan;
   initialTables: readonly SqlTableContents[];
-  onSubmitted?: (submission: SqlSubmission) => void;
+  onSubmitted: (submission: SqlSubmission) => void;
 }
 
 /** Step mode of a problem that asks for SQL: learners put parts in each clause, which write the SQL. */

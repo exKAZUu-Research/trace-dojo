@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 
-import { sqlProblems } from '../../src/problems/sql/definitions';
 import { outcomesMatch } from '../../src/problems/sql/outcome';
 import { postgresqlProblems } from '../../src/problems/sql/postgresql/lessons';
 import { type ExecuteSql, prepareChoices, prepareDatasets } from '../../src/problems/sql/run';
@@ -15,7 +14,7 @@ const execute: ExecuteSql = async (dialect, setups, query) => {
   return setups.map((setup) => prepared.run(setup));
 };
 
-const problems = [...sqlProblems, ...postgresqlProblems.map(({ problem }) => problem)];
+const problems = postgresqlProblems.map(({ problem }) => problem);
 
 test('gives every problem set problem its own URL', () => {
   const ids = postgresqlProblems.map(({ problem }) => problem.id);

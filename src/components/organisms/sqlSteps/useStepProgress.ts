@@ -22,7 +22,7 @@ export interface StepProgress {
 
 export function useStepProgress(
   { steps }: SqlStepPlan,
-  onSubmitted: ((submission: SqlSubmission) => void) | undefined
+  onSubmitted: (submission: SqlSubmission) => void
 ): StepProgress {
   const [state, setState] = useImmer<{
     currentIndex: number;
@@ -42,7 +42,7 @@ export function useStepProgress(
       }),
     submit: (mistake, { answer, verdict = mistake === undefined ? 'correct' : 'incorrect' } = {}) => {
       const { clause, part } = steps[state.currentIndex];
-      onSubmitted?.({
+      onSubmitted({
         mode: 'step',
         stepIndex: state.currentIndex,
         stepClause: part ? `${part}.${clause}` : clause,

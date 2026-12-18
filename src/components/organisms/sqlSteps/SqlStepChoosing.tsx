@@ -13,7 +13,7 @@ interface Props {
   problem: SqlChoiceProblem;
   plan: SqlStepPlan;
   initialTables: readonly SqlTableContents[];
-  onSubmitted?: (submission: SqlSubmission) => void;
+  onSubmitted: (submission: SqlSubmission) => void;
 }
 
 /** The clauses whose steps end in the tables that SQL changed, rather than in the table that it returns. */

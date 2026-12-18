@@ -36,7 +36,7 @@ interface Feedback {
 interface Props {
   problem: SqlWritingProblem;
   /** Called with each graded submission, in either mode. */
-  onSubmitted?: (submission: SqlSubmission) => void;
+  onSubmitted: (submission: SqlSubmission) => void;
 }
 
 export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted }) => {
@@ -56,7 +56,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
       if (grade) {
         const { shown, verdict } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
         setFeedback({ attempt: shown, verdict });
-        onSubmitted?.({ mode: 'answer', answer: query, verdict });
+        onSubmitted({ mode: 'answer', answer: query, verdict });
       } else {
         setFeedback({ attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
       }

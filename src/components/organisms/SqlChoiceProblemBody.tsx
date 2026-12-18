@@ -37,7 +37,7 @@ interface ChoosingState {
 interface Props {
   problem: SqlChoiceProblem;
   /** Called with each answer, in either mode. */
-  onSubmitted?: (submission: SqlSubmission) => void;
+  onSubmitted: (submission: SqlSubmission) => void;
 }
 
 export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSubmitted }) => {
@@ -86,7 +86,7 @@ const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, state, s
   const answer = (): void => {
     if (selected === undefined) return;
     const { sql, correct } = choices[selected];
-    onSubmitted?.({ mode: 'answer', answer: sql, verdict: correct ? 'correct' : 'incorrect' });
+    onSubmitted({ mode: 'answer', answer: sql, verdict: correct ? 'correct' : 'incorrect' });
     if (correct) {
       setState((draft) => {
         draft.solved = true;
