@@ -109,8 +109,7 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
     case 'SECOND':
     case 'MINUTE':
     case 'HOUR': {
-      const seconds = { SECOND: 1, MINUTE: 60, HOUR: 3600 }[unit];
-      date.setTime(date.getTime() + amount * seconds * 1000);
+      date.setTime(date.getTime() + amount * SECONDS_PER_UNIT[unit] * 1000);
       hasTime = true;
       break;
     }
@@ -120,7 +119,7 @@ export function addInterval(value: DateTime, amount: number, unit: string): stri
       break;
     }
     default: {
-      const months = amount * (unit === 'YEAR' ? 12 : unit === 'QUARTER' ? 3 : 1);
+      const months = amount * (MONTHS_PER_UNIT[unit] ?? 1);
       const day = date.getUTCDate();
       date.setUTCDate(1);
       date.setUTCMonth(date.getUTCMonth() + months);
