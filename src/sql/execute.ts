@@ -139,7 +139,6 @@ function parsePart(parser: LanguageParser, dialect: SqlDialect, source: string, 
 }
 
 // code-gauge-allow functionCognitiveComplexity -- The setup and the query share the handling of each result kind and the error reporting.
-// code-gauge-allow functionNcss -- The setup and the query share the handling of each result kind and the error reporting.
 function run(
   parser: LanguageParser,
   dialect: SqlDialect,
@@ -180,14 +179,7 @@ function run(
         database.endStatement();
         if (database.cellCount() > LIMITS.maxSlots) throw new ExecutionLimitError('storage');
       } catch (error) {
-        if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', part, limit: error.limit };
-        // A browser worker's host stack may end before any limit of the runtime, as other interpreters' entries allow for.
-        if (isHostStackOverflow(error)) {
-          return { kind: 'error', error: errorAt(part, source, index + 1, statement.start, RUN_STACK_OVERFLOW) };
-        }
-        if (!(error instanceof SqlRuntimeError)) throw error;
-        const at = error.span?.start ?? statement.start;
-        return { kind: 'error', error: errorAt(part, source, index + 1, at, error.message) };
+        return stoppedRun(error, part, source, index + 1, statement.start);
       }
     }
     return result;
@@ -230,6 +222,16 @@ function cellOf(dialect: SqlDialect, value: SqlValue): SqlCell {
   const number = toFloat(presented);
   if (typeof presented === 'number' || toDecimal(presented).equals(number)) return number;
   return typeof presented === 'bigint' ? presented : { decimal: presented.toString() };
+}
+
+/** What a run that a statement stopped returns, for the errors that the learner's SQL may cause. */
+function stoppedRun(error: unknown, part: SqlPart, source: string, statement: number, start: number): SqlExecution {
+  if (error instanceof ExecutionLimitError) return { kind: 'limitExceeded', part, limit: error.limit };
+  // A browser worker's host stack may end before any limit of the runtime, as other interpreters' entries allow for.
+  if (isHostStackOverflow(error))
+    return { kind: 'error', error: errorAt(part, source, statement, start, RUN_STACK_OVERFLOW) };
+  if (!(error instanceof SqlRuntimeError)) throw error;
+  return { kind: 'error', error: errorAt(part, source, statement, error.span?.start ?? start, error.message) };
 }
 
 function errorAt(part: SqlPart, source: string, statement: number, index: number, message: string): SqlError {
