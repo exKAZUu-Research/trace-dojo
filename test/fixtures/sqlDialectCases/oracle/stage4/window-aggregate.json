@@ -1,0 +1,786 @@
+{
+  "case": "stage4/window-aggregate.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(5), day INTEGER, amount INTEGER);\nINSERT INTO sales VALUES (1, 'A', 1, 100);\nINSERT INTO sales VALUES (2, 'A', 2, 200);\nINSERT INTO sales VALUES (3, 'A', 2, 50);\nINSERT INTO sales VALUES (4, 'A', 3, NULL);\nINSERT INTO sales VALUES (5, 'B', 1, 300);\nINSERT INTO sales VALUES (6, 'B', 3, 10);\n",
+  "queries": [
+    {
+      "name": "全体の合計を各行に",
+      "sql": "SELECT id, amount, SUM(amount) OVER () AS total FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "AMOUNT",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "TOTAL",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "100"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "200"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "50"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null,
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "グループの合計を各行に",
+      "sql": "SELECT id, SUM(amount) OVER (PARTITION BY shop) AS shop_total FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "SHOP_TOTAL",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "350"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "350"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "350"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "350"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "310"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "310"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "累計（ORDER BY、同じ値あり）",
+      "sql": "SELECT id, day, SUM(amount) OVER (ORDER BY day) AS running FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "DAY",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "RUNNING",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "650"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "650"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "累計（ORDER BY で順番を決めきる）",
+      "sql": "SELECT id, SUM(amount) OVER (ORDER BY day, id) AS running FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "RUNNING",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "600"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "650"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "650"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "660"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "グループごとの累計",
+      "sql": "SELECT id, SUM(amount) OVER (PARTITION BY shop ORDER BY day, id) AS running FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "RUNNING",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "350"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "350"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "310"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "割合",
+      "sql": "SELECT id, amount * 100.0 / SUM(amount) OVER () AS pct FROM sales WHERE amount IS NOT NULL ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "PCT",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "15.15151515151515151515151515151515151515"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "30.3030303030303030303030303030303030303"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "7.57575757575757575757575757575757575758"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "45.45454545454545454545454545454545454545"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "1.51515151515151515151515151515151515152"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "グループの平均",
+      "sql": "SELECT id, AVG(amount) OVER (PARTITION BY shop) AS a FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "A",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "116.666666666666666666666666666666666667"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "116.666666666666666666666666666666666667"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "116.666666666666666666666666666666666667"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "116.666666666666666666666666666666666667"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "155"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "155"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COUNT(*) と COUNT(列) の OVER",
+      "sql": "SELECT id, COUNT(*) OVER (PARTITION BY shop) AS c, COUNT(amount) OVER (PARTITION BY shop) AS ca FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "C",
+            "type": "NUMBER"
+          },
+          {
+            "name": "CA",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "MAX の OVER と差",
+      "sql": "SELECT id, MAX(amount) OVER (PARTITION BY shop) - amount AS gap FROM sales ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "GAP",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "150"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "decimal",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            {
+              "type": "decimal",
+              "value": "290"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
