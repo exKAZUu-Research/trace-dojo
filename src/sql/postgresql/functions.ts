@@ -74,6 +74,7 @@ export const postgresqlFunctions: SqlFunctions = withTextResults({
   CONCAT_WS: lazy(1, Number.POSITIVE_INFINITY, ([separator, ...values]) => {
     const glue = separator?.() ?? null;
     if (glue === null) return null;
+    textArgument(glue, 'CONCAT_WS の区切り');
     return values
       .map((value) => value())
       .filter((value) => value !== null)
@@ -184,8 +185,8 @@ export const postgresqlFunctions: SqlFunctions = withTextResults({
       return {
         add: ([value, delimiter]) => {
           if (value === null) return;
-          if (parts.length > 0 && delimiter !== null) parts.push(outputText(delimiter));
-          parts.push(outputText(value));
+          if (parts.length > 0 && delimiter !== null) parts.push(textArgument(delimiter, 'STRING_AGG の区切り'));
+          parts.push(textArgument(value, 'STRING_AGG'));
         },
         result: () => (parts.length === 0 ? null : parts.join('')),
       };
@@ -258,7 +259,7 @@ function standardScalar(name: string): ScalarFunction {
 }
 
 /**
- * The text a value's output function gives, which `CONCAT`, `CONCAT_WS`, `STRING_AGG` and `ARRAY_AGG` join: `t` and `f`
+ * The text a value's output function gives, which `CONCAT`, the values of `CONCAT_WS` and `ARRAY_AGG` join: `t` and `f`
  * for truth values, where `||` writes `true` and `false` as a cast to text does.
  */
 export function outputText(value: Exclude<SqlValue, null>): string {
@@ -368,6 +369,15 @@ function arrayItem(value: SqlValue): string {
   return text === '' || /[\s{},"\\]/.test(text) || text.toUpperCase() === 'NULL'
     ? `"${text.replaceAll(/["\\]/g, String.raw`\$&`)}"`
     : text;
+}
+
+/**
+ * An argument that PostgreSQL takes only as text, as `STRING_AGG` and the separator of `CONCAT_WS` do: other values
+ * have no such function there. Dates are text here, so they pass.
+ */
+function textArgument(value: Exclude<SqlValue, null>, name: string): string {
+  if (typeof value !== 'string') throw new SqlRuntimeError(`${name}には文字列を渡してください。`);
+  return value;
 }
 
 /** `GREATEST` or `LEAST`, whose result has the type its arguments share, as `COALESCE`'s does. */
