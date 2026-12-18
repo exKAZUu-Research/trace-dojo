@@ -275,7 +275,9 @@ function inExpression(expression: ExpressionOf<'inList' | 'inQuery'>, context: E
   const candidates = inCandidates(expression, operandItems, context);
   return located(expression, (frame) => {
     const values = operand.map((item) => item(frame));
-    return negatedUnless(membership(values, candidates(frame)), expression.not);
+    const compared = candidates(frame);
+    context.run.budget.spend(compared.length);
+    return negatedUnless(membership(values, compared), expression.not);
   });
 }
 
@@ -686,7 +688,9 @@ function quantified(expression: QuantifiedExpression, context: ExpressionContext
   return located(expression, (frame) => {
     const value = operand(frame);
     let unknown = false;
-    for (const row of query(frame).rows) {
+    const { rows } = query(frame);
+    context.run.budget.spend(rows.length);
+    for (const row of rows) {
       const result = compareValues(value, row[0], context, operator);
       if (result === null) unknown = true;
       else if (result === (quantifier === 'any')) return result;
