@@ -10,6 +10,7 @@ import {
   type StepTable,
   stepTableOf,
 } from './columns';
+import type { NamedQueryKind } from './namedQuery';
 import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
 /** A part of the model answer whose table learners make. */
@@ -23,8 +24,8 @@ export interface SqlStep {
   after: StepTable;
   /** The table that the clause leaves on each dataset. */
   expected: StepTable[];
-  /** `with` for a clause of the query that `WITH` names, which comes before those of the SELECT that reads it. */
-  part?: 'with';
+  /** For a clause of the query that `WITH` or a view names, how it is named; its steps come before the SELECT's. */
+  part?: NamedQueryKind;
   /** For SQL of several queries, the query that the step belongs to. */
   query?: StepQuery;
 }
@@ -46,8 +47,8 @@ export interface SqlStepPlan {
   hiddenSortKeys: ColumnId[];
   /** The columns that the model answer's `SET` changes. */
   assigned: ColumnId[];
-  /** The name and the columns of the query that the model answer's `WITH` names. */
-  named?: { name: string; columns: string[] };
+  /** How the model answer names a query that its SELECT reads, the name and the columns of the query. */
+  named?: { kind: NamedQueryKind; name: string; columns: string[] };
 }
 
 /**

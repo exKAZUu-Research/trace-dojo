@@ -191,7 +191,7 @@ export function stepSources(
 /**
  * The SQL that gives the table of a step: the assembled SQL, except that the `WHERE` of an UPDATE or a DELETE runs in a
  * SELECT, before learners make the rest of the statement, and that each SELECT of a set operation and the query that
- * `WITH` names run on their own.
+ * `WITH` or a view names run on their own.
  */
 export function stepQuery(
   lines: readonly SqlLine[],
@@ -200,8 +200,8 @@ export function stepQuery(
 ): string | undefined {
   const alone = clause === 'targets' || clause === 'firstSelect' || clause === 'secondSelect';
   const used =
-    part === 'with'
-      ? lines.filter((line) => line.part === 'with')
+    part !== undefined
+      ? lines.filter((line) => line.part === part)
       : alone
         ? lines.filter((line) => line.clause === clause)
         : lines;

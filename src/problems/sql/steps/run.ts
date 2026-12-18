@@ -12,6 +12,7 @@ import {
   targetsOf,
   targetsQuery,
 } from './modification';
+import { isNamedQuery, parseNamedQuery, partAlone } from './namedQuery';
 import {
   MIN_STEPS,
   parseSources,
@@ -22,7 +23,6 @@ import {
   type StepQuery,
 } from './plan';
 import { parseSelectItems } from './selectItems';
-import { isWithQuery, parseWithQuery, partAlone } from './withQuery';
 
 /** How the SQL that learners assembled up to a step ended on one dataset. */
 export type SqlStepAttempt = { kind: 'executed'; table: StepTable } | Exclude<SqlExecution, { kind: 'executed' }>;
@@ -40,7 +40,7 @@ export async function prepareSteps(
   const { initialTables } = datasets[0];
   if (isModification(problem.answer)) return planModification(execute, problem, initialTables, executed);
   if (isCompound(problem.answer)) return planCompound(execute, problem, initialTables, executed);
-  if (isWithQuery(problem.answer)) return planWithQuery(execute, problem, initialTables, executed);
+  if (isNamedQuery(problem.answer)) return planNamedQuery(execute, problem, initialTables, executed);
   if (!executed[0].result && onlyAdds(initialTables, executed[0].tables)) return 'noTables';
   return planSteps(
     problem,
@@ -179,19 +179,19 @@ async function planCompound(
 }
 
 /**
- * Plans the steps of a SELECT that reads a query that `WITH` names: the clauses of that query, and then those of the
- * SELECT, which reads its result as a table. The query runs on its own, as the run of the whole SQL records only the
- * clauses of the SELECT.
+ * Plans the steps of a SELECT that reads a query that `WITH` or a view names: the clauses of that query, and then those
+ * of the SELECT, which reads its result as a table. The query runs on its own, as the run of the whole SQL records only
+ * the clauses of the SELECT.
  */
-async function planWithQuery(
+async function planNamedQuery(
   execute: ExecuteSql,
   problem: SqlProblem,
   initialTables: readonly SqlTableContents[],
   executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
 ): Promise<SqlStepPlan | SqlStepsAbsence> {
-  const withQuery = parseWithQuery(problem.answer);
-  if (!withQuery) return 'unsupported';
-  const { name, named, main } = withQuery;
+  const namedQuery = parseNamedQuery(problem.answer);
+  if (!namedQuery) return 'unsupported';
+  const { kind, name, named, mainStart } = namedQuery;
   const query = partAlone(problem.answer, named);
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const runs = executions.map((execution) => executedOf(problem, query, execution));
@@ -206,15 +206,15 @@ async function planWithQuery(
   const tables = [...initialTables, { name, columns: result.columns, rows: result.rows }];
   // The SQL before the SELECT turns into spaces, which keep the offsets of its clauses.
   const mainPlan = planSteps(
-    { ...problem, answer: `${' '.repeat(main.start)}${problem.answer.slice(main.start)}` },
+    { ...problem, answer: `${' '.repeat(mainStart)}${problem.answer.slice(mainStart)}` },
     tables,
     executed.map(({ clauses }) => clauses),
     1
   );
   if (typeof namedPlan === 'string' || typeof mainPlan === 'string') return 'unsupported';
-  const steps = [...scopedSteps(namedPlan, { part: 'with' }), ...scopedSteps(mainPlan, {}, tables)];
+  const steps = [...scopedSteps(namedPlan, { part: kind }), ...scopedSteps(mainPlan, {}, tables)];
   if (steps.length < MIN_STEPS) return 'oneStep';
-  return { ...mainPlan, steps, named: { name, columns: result.columns } };
+  return { ...mainPlan, steps, named: { kind, name, columns: result.columns } };
 }
 
 /** The steps of one of the queries of SQL, each with the tables and the columns of that query. */

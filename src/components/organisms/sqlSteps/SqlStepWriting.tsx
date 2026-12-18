@@ -30,9 +30,9 @@ import {
 import type { SqlStepClause } from '@/problems/sql/steps/columns';
 import { isCompoundPlan, SET_OPERATORS, type SetOperator } from '@/problems/sql/steps/compound';
 import { modificationKindOf } from '@/problems/sql/steps/modification';
+import { namedQueryFrame } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
-import { withHeader } from '@/problems/sql/steps/withQuery';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
 import type { SqlTableContents } from '@/sql/execute';
@@ -81,7 +81,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     return emptyAssembly(sources.length === 1 ? sources[0].table : tablesOf(part)[0].name);
   };
   const [assembly, setAssembly] = useImmer(() => startOf(undefined));
-  const [namedAssembly, setNamedAssembly] = useImmer(() => startOf('with'));
+  const [namedAssembly, setNamedAssembly] = useImmer(() => startOf(plan.named?.kind));
   const [grading, setGrading] = useState(false);
 
   const { current, currentIndex, viewedIndex, submit } = progress;
@@ -90,7 +90,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     reached.filter((step) => step.part === part).map(({ clause }) => clause);
   const lines = assembleLines(plan, { main: assembly, named: namedAssembly }, clausesOf, tablesOf);
   const step = current ?? plan.steps[viewedIndex];
-  const partAssembly = step.part === 'with' ? namedAssembly : assembly;
+  const partAssembly = step.part ? namedAssembly : assembly;
   const query = stepQuery(lines, step, partAssembly.base);
   const sources = stepSources(partAssembly, step.clause, tablesOf(step.part));
 
@@ -121,7 +121,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
             isGrouped={clausesOf(current.part).includes('groupBy')}
             step={current}
             onChange={(parts) =>
-              (current.part === 'with' ? setNamedAssembly : setAssembly)((draft) => Object.assign(draft, parts))
+              (current.part ? setNamedAssembly : setAssembly)((draft) => Object.assign(draft, parts))
             }
           />
           <Heading as="h4" size="xs">
@@ -160,11 +160,13 @@ function assembleLines(
     mainClauses.length > 0
       ? assembleSql(main, mainClauses, tablesOf(undefined))
       : [{ clause: 'select', sql: undefined, placeholder: 'SELECT …' }];
+  const { kind, name, columns } = plan.named;
+  const { head, tail } = namedQueryFrame(kind, name, columns);
   return [
     // Learners make the query, not its name or the names of its columns, which the SELECT after it reads.
-    { sql: withHeader(plan.named.name, plan.named.columns) },
-    ...assembleSql(named, clausesOf('with'), tablesOf('with')).map((line): SqlLine => ({ ...line, part: 'with' })),
-    { sql: ')' },
+    { sql: head },
+    ...assembleSql(named, clausesOf(kind), tablesOf(kind)).map((line): SqlLine => ({ ...line, part: kind })),
+    { sql: tail },
     ...lines,
   ];
 }
@@ -349,7 +351,7 @@ const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, reached, framed }) =
             ? 'gray.400'
             : undefined
         }
-        ml={part === 'with' ? 4 : undefined}
+        ml={part ? 4 : undefined}
         px={1}
         w="fit-content"
       >
