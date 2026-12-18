@@ -33,6 +33,9 @@ const UNMODIFIABLE_TYPES: ReadonlySet<string> = new Set([
   'DATE',
 ]);
 
+/** The longest `VARCHAR(n)` PostgreSQL accepts. */
+const MAX_VARCHAR_LENGTH = 10_485_760;
+
 /** PostgreSQL's internal name of a type this runtime models, which names a cast's column. */
 export function postgresqlTypeName(type: TypeName): string | undefined {
   const resolved = postgresqlColumnType(type);
@@ -74,7 +77,9 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
     }
     case 'VARCHAR':
     case 'CHARACTER VARYING': {
-      return textType(type.name, first, 'store');
+      return first !== undefined && (first < 1 || first > MAX_VARCHAR_LENGTH)
+        ? undefined
+        : textType(type.name, first, 'store');
     }
     case 'BOOL': {
       return booleanType(type.name);
