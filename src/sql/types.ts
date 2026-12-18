@@ -2,6 +2,7 @@ import type { TypeName } from './ast';
 import { SqlRuntimeError } from './errors';
 import {
   booleanFromText,
+  checkTextLength,
   isNumber,
   numberFromText,
   SqlDecimal,
@@ -127,7 +128,12 @@ export function textType(name: string, length: number | undefined, fixed: boolea
       const text = textOf(value);
       const characters = [...text];
       if (length === undefined || characters.length === length) return text;
-      if (characters.length < length) return fixed ? text.padEnd(text.length + length - characters.length) : text;
+      if (characters.length < length) {
+        if (!fixed) return text;
+        const padded = text.length + length - characters.length;
+        checkTextLength(padded);
+        return text.padEnd(padded);
+      }
       // The standard drops trailing spaces that do not fit, and rejects any other character that does not.
       if (characters.slice(length).every((character) => character === ' ')) return characters.slice(0, length).join('');
       throw new SqlRuntimeError(`「${text}」は ${name}(${length}) に入りきりません。`);
