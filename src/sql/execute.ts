@@ -172,6 +172,7 @@ function run(
         functions,
         source,
         clauseTrace: options.traceClauses && part === 'query' ? [] : undefined,
+        subqueryKinds: new WeakMap(),
       };
       try {
         result = executeStatement(statement, context) ?? result;

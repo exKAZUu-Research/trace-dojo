@@ -515,7 +515,11 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return commonKind(expression.else ? [...results, expression.else] : results, context);
     }
     case 'subquery': {
-      return compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
+      const { subqueryKinds } = context.run;
+      if (subqueryKinds.has(expression.query)) return subqueryKinds.get(expression.query);
+      const kind = compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
+      subqueryKinds.set(expression.query, kind);
+      return kind;
     }
     case 'binary': {
       return binaryKind(expression, context);
