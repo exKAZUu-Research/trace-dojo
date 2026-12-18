@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -32,16 +33,18 @@ export const loops = defineLecture({
     publishedRegular('for6'),
     publishedRegular('for7'),
   ],
-  practice: [
-    'practiceEasyV1Beginner1L3CountdownV1',
-    'practiceEasyV1Beginner1L3CountdownV2',
-    'practiceEasyV1Beginner1L3CountdownV3',
-    'practiceEasyV1Beginner1L3RepeatedTurnV1',
-    'practiceEasyV1Beginner1L3RepeatedTurnV2',
-    'practiceEasyV1Beginner1L3RepeatedTurnV3',
-    'practiceEasyV1Beginner1L3RepeatedIncrementV1',
-    'practiceEasyV1Beginner1L3RepeatedIncrementV2',
-    'practiceEasyV1Beginner1L3RepeatedIncrementV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner1L3CountdownV1',
+      'practiceEasyV1Beginner1L3CountdownV2',
+      'practiceEasyV1Beginner1L3CountdownV3',
+      'practiceEasyV1Beginner1L3RepeatedTurnV1',
+      'practiceEasyV1Beginner1L3RepeatedTurnV2',
+      'practiceEasyV1Beginner1L3RepeatedTurnV3',
+      'practiceEasyV1Beginner1L3RepeatedIncrementV1',
+      'practiceEasyV1Beginner1L3RepeatedIncrementV2',
+      'practiceEasyV1Beginner1L3RepeatedIncrementV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

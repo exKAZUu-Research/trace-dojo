@@ -1,6 +1,6 @@
 import { CRuntimeError } from '../c/errors';
 import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import { misplacedAtomicMessage, type TraceOptions } from '../interpreter/traceAnnotations';
 import { isBaseAccessible, isMemberAccessible } from './access';
 import { byteAt } from './bytes';
@@ -16,7 +16,7 @@ import {
 import { classLocation, convertArithmetic, implicitConversion } from './conversions';
 import { CoroutineCompiler, isCoroutineCode } from './coroutineCompiler';
 import { enumeratorEntity } from './enums';
-import { CppException, CppRuntimeError, isHostStackOverflow, NarrowingConversionError } from './errors';
+import { CppException, CppRuntimeError, NarrowingConversionError } from './errors';
 import {
   constantExpr,
   type Expr,
@@ -103,6 +103,7 @@ import {
   BOOL,
   ClassInfo,
   classType,
+  everyHeldType,
   type FieldInfo,
   type FunctionInfo,
   type GlobalInfo,
@@ -5330,16 +5331,12 @@ const target = (type: Type): Type | undefined =>
 
 /** Whether default-initializing a const object of a type gives every scalar in it a value. */
 function isConstDefaultConstructible(type: Type): boolean {
-  if (type.kind === 'array') return type.length === 0 || isConstDefaultConstructible(type.of);
-  if (type.kind !== 'class') return false;
-  const { cls } = type;
-  const fixed = cls.library?.aggregateArray;
-  if (fixed) return isConstDefaultConstructible(fixed.type);
-  if (cls.library || cls.constructors.length > 0) return true;
-  return (
-    (!cls.base || isConstDefaultConstructible(classType(cls.base))) &&
-    cls.ownFields.every((field) => field.initializer !== undefined || isConstDefaultConstructible(field.type))
-  );
+  return everyHeldType(type, {
+    nonClass: () => false,
+    emptyArray: 'all',
+    class: ({ cls }) => (cls.library !== undefined || cls.constructors.length > 0 ? true : undefined),
+    field: (field) => field.initializer !== undefined,
+  });
 }
 
 function deletedDefaultMessage(cls: ClassInfo): string {

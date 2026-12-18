@@ -3,7 +3,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode } from '../problems/trace';
+import type { DisplayEntry, DisplayNode } from '../problems/trace';
 import type { Program } from './ast';
 import { parseJavaScript } from './parse';
 import type { CollectionState } from './realmCollections';
@@ -12,6 +12,7 @@ import { runProgram } from './run';
 import { Runtime } from './runtime';
 import {
   type AccessorProperty,
+  arrayIndexOf,
   type Binding,
   type DataProperty,
   isAccessor,
@@ -200,8 +201,6 @@ function scalarOf(value: Value, seen: Set<JsArray>): Scalar | typeof NOT_SCALAR 
 // oxlint-disable-next-line unicorn/no-null -- The trace format shows null and undefined as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
 
-type DisplayEntry = [string, DisplayNode];
-
 const BUILTIN_VALUE_LABEL = '[[PrimitiveValue]]';
 
 function displayNodeOf(value: Value, seen: Set<JsObject>, runtime: Runtime): DisplayNode | undefined {
@@ -214,7 +213,10 @@ function displayNodeOf(value: Value, seen: Set<JsObject>, runtime: Runtime): Dis
     if (!value.turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: value.turtle.x }, y: { kind: 'value', value: value.turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: value.turtle.x }],
+        ['y', { kind: 'value', value: value.turtle.y }],
+      ],
     };
   }
   seen.add(value);
@@ -284,7 +286,7 @@ function collectionNodeOf(
     const key = keys[index];
     if (key.kind !== 'value' || entry.key instanceof JsObject) return [];
     const text = String(key.value);
-    // Integer-like keys would be listed first in an object, out of the Map's order.
+    // Keep integer-keyed Maps as [key, value] pairs so they keep the bounded array preview and avoid path collisions.
     return /^(?:0|[1-9]\d*)$/.test(text) || fieldNames.has(text) ? [] : [text];
   });
   if (texts.length === items.length && new Set(texts).size === texts.length) {
@@ -296,13 +298,19 @@ function collectionNodeOf(
   }
   const pairs = items.map((entry, index): DisplayEntry => [
     String(index),
-    { kind: 'array', entries: { 0: keys[index], 1: node(entry.value) } },
+    {
+      kind: 'array',
+      entries: [
+        ['0', keys[index]],
+        ['1', node(entry.value)],
+      ],
+    },
   ]);
   return containerNode('array', pairs, fields);
 }
 
 function containerNode(kind: 'array' | 'object', contents: DisplayEntry[], fields: DisplayEntry[]): DisplayNode {
-  if (fields.length === 0) return { kind, entries: Object.fromEntries(contents) };
+  if (fields.length === 0) return { kind, entries: contents };
   const entries = new Map(contents);
   const reserved = new Set(fields.map(([name]) => name));
   const suffixes = new Map<string, number>();
@@ -317,7 +325,7 @@ function containerNode(kind: 'array' | 'object', contents: DisplayEntry[], field
     }
     entries.set(label, value);
   }
-  return { kind, entries: Object.fromEntries(entries) };
+  return { kind, entries: [...entries] };
 }
 
 /**
@@ -339,17 +347,26 @@ function privateLabels(keys: string[]): string[] {
   });
 }
 
-/** The fields learners see in an object: its own enumerable properties and private data fields. */
+/** The fields learners see in an object: its own enumerable properties in JS property order, then private data fields. */
 function displayedProperties(object: JsObject, runtime: Runtime): [string, Property][] {
-  const entries: [string, Property][] = [];
+  const indexed: [number, string, Property][] = [];
+  const named: [string, Property][] = [];
   // Errors keep their message in a non-enumerable property.
   const message = object.isError ? object.properties.get('message') : undefined;
   if (message && !message.enumerable && !isAccessor(message) && traceField(runtime, message))
-    entries.push(['message', message]);
+    named.push(['message', message]);
   for (const [key, property] of object.properties) {
-    if (typeof key === 'string' && property.enumerable && (isAccessor(property) || traceField(runtime, property)))
-      entries.push([key, property]);
+    if (typeof key !== 'string' || !property.enumerable || (!isAccessor(property) && !traceField(runtime, property)))
+      continue;
+    const index = arrayIndexOf(key);
+    if (index === undefined) named.push([key, property]);
+    else indexed.push([index, key, property]);
   }
+  indexed.sort(([a], [b]) => a - b);
+  const entries: [string, Property][] = [
+    ...indexed.map(([, key, property]): [string, Property] => [key, property]),
+    ...named,
+  ];
   const fields = [...(object.privateMembers ?? [])].filter(
     ([, property]) => !isAccessor(property) && traceField(runtime, property)
   );

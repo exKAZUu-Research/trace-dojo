@@ -63,17 +63,23 @@ export class SequenceEditor {
   ): SequenceValue {
     // Apple's deque constructors release partial allocations without calling element destructors.
     const { destroy } = this.ops;
-    self.items = Array.from({ length: count }, (): Value => UNINIT);
+    const storage = Array.from({ length: count }, (): Value => UNINIT);
+    self.items = storage;
     self.capacity = count;
     return holdValues(frame, [self], () => {
       try {
         makeEach(
           frame,
           count,
-          (index) =>
-            this.constructAt(frame, this.elementLocation(self, index), (destination) => make(index, destination)),
+          (index) => {
+            const value = this.constructAt(frame, this.elementLocation(self, index), (destination) =>
+              make(index, destination)
+            );
+            if (this.kind === 'list') self.set(index, value);
+            return value;
+          },
           () => (this.kind === 'deque' ? undefined : destroy),
-          self.items,
+          this.kind === 'list' ? storage : self.items,
           this.kind === 'vector' ? 'reverse' : 'forward'
         );
         checkEndpoints?.();
@@ -197,15 +203,17 @@ export class SequenceEditor {
       this.dequeEmplace(frame, self, at, make);
       return;
     }
-    const items = self.items;
-    const length = items.length;
     if (this.kind === 'list') {
-      if (at === length) this.appendElement(frame, self, make);
+      if (at === self.length) this.appendElement(frame, self, make);
       else {
         frame.runtime.spend();
         self.splice(at, 0, make());
       }
-    } else if (length >= self.capacity)
+      return;
+    }
+    const items = self.items;
+    const length = items.length;
+    if (length >= self.capacity)
       this.reallocate(frame, self, recommend(self, length + 1), { at, count: 1, make: (_, target) => make(target) });
     else if (at === length) this.appendElement(frame, self, make);
     else {
@@ -292,7 +300,12 @@ export class SequenceEditor {
       self.replaceAllocation([], length);
     }
     const reused = Math.min(length, self.length);
-    for (let index = 0; index < reused; index++) this.assignFrom(frame, self.items, index, source, index);
+    if (this.kind === 'list') {
+      for (let index = 0; index < reused; index++) this.assignListElement(frame, self, index, source, index);
+    } else {
+      const items = self.items;
+      for (let index = 0; index < reused; index++) this.assignFrom(frame, items, index, source, index);
+    }
     for (let index = reused; index < length; index++)
       this.appendElement(frame, self, (target) => source.construct(frame, index, target));
     source.checkEndpoints?.();
@@ -344,6 +357,24 @@ export class SequenceEditor {
   private moveConstruct(frame: Frame, value: Value, destination?: CObject): Value {
     frame.runtime.spend();
     return constructElementFromRvalue(frame, this.ops.type, value, destination);
+  }
+
+  private assignListElement(
+    frame: Frame,
+    self: SequenceValue,
+    index: number,
+    source: Source,
+    sourceIndex: number
+  ): void {
+    const assign = (value: Value): void => {
+      frame.runtime.spend();
+      self.set(index, this.ops.assign(frame, self.get(index), value));
+    };
+    if (source.isSameType) {
+      assign(source.read(sourceIndex));
+      return;
+    }
+    this.withTemporaryElement(frame, source.construct(frame, sourceIndex), assign);
   }
 
   /** Assigns a value of a source, through a temporary element when the value has another type. */
@@ -792,7 +823,7 @@ export function mergeListRuns(
     }
     let end = right + 1;
     while (end < last && less(self.location(end), item)) end++;
-    frame.runtime.spend(Math.ceil((end - left) / 64));
+    frame.runtime.spend();
     self.moveNodesBefore(right, end, left);
     left += end - right + 1;
     right = end;

@@ -1,11 +1,11 @@
 import { CRuntimeError } from '../c/errors';
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { ExecutionLimitError } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { byteArray } from './bytes';
 import { type CompiledProgram, type CompileOptions, Compiler } from './compiler';
-import { type CppException, CppRuntimeError, isHostStackOverflow, ProgramAbort, ProgramExit } from './errors';
+import { type CppException, CppRuntimeError, ProgramAbort, ProgramExit } from './errors';
 import { Library } from './library/registry';
 import { cStringStore, readCString } from './library/support';
 import { invoke } from './objectCompiler';
@@ -45,16 +45,17 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   // The turtles that main's variables reach when its body completes are the final ones, as in Java, before the
   // variables' lifetimes end and their turtles leave the board.
   // Destructors that run afterward may still move the captured turtles, so their positions are read at the end.
-  const captureTurtles = (): readonly TurtleState[] => {
+  const captureTurtles = (mainFrame?: Frame): readonly TurtleState[] => {
     if (!finalTurtles) {
       runtime.collectGarbage();
       finalTurtles = runtime.world.currentTurtles();
+      runtime.beginTeardown(mainFrame);
     }
     return finalTurtles;
   };
   runtime.onMainEnd = (frame) => {
     onEnd?.(frame);
-    captureTurtles();
+    captureTurtles(frame);
   };
   // An uncaught exception stops the program at the throw, so the turtles that state reaches are the final ones.
   runtime.onAbort = () => {

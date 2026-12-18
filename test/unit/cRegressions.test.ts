@@ -468,8 +468,11 @@ int main(void){
   const result = traceProgram('c', program, program);
   expect(result.traceItems.find((item) => item.line === 4)?.referenceVars.s).toEqual({
     kind: 'object',
-    // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents uninitialized fields as null.
-    entries: { x: { kind: 'value', value: 1 }, y: { kind: 'value', value: null } },
+    entries: [
+      ['x', { kind: 'value', value: 1 }],
+      // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents uninitialized fields as null.
+      ['y', { kind: 'value', value: null }],
+    ],
   });
 });
 
@@ -514,7 +517,7 @@ int main(void){
   const step = trace.traceItems.find((item) => item.line === 6);
   expect(step?.referenceVars.op).toEqual({ kind: 'value', value: 'dbl' });
   expect(step?.vars.p).toEqual(expect.stringMatching(/^0x[\da-f]+$/));
-  expect(step?.referenceVars.ops).toEqual({ kind: 'array', entries: { 0: { kind: 'value', value: 'dbl' } } });
+  expect(step?.referenceVars.ops).toEqual({ kind: 'array', entries: [['0', { kind: 'value', value: 'dbl' }]] });
 });
 
 test('math decomposition preserves exponents, exact remainders, NaN and signed zero', () => {

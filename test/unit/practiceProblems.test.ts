@@ -50,7 +50,9 @@ for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
 test('all authored templates remain reachable through configured lecture pools', () => {
   const reachable = new Set(
     Object.entries(courseIdToLectureIds).flatMap(([courseId, lectures]) =>
-      lectures.flatMap((lectureId) => (lectureId ? getLecture(courseId, lectureId)!.practice : []))
+      lectures.flatMap((lectureId) =>
+        lectureId ? Object.values(getLecture(courseId, lectureId)!.practice).flat() : []
+      )
     )
   );
   for (const id of practiceIds) expect(reachable.has(id), id).toBe(true);
@@ -128,10 +130,28 @@ test('a two-dimensional update reaches the indexed constructor argument', async 
   });
   expect(problem.traceItems.at(-1)?.referenceVars.values).toMatchObject({
     kind: 'array',
-    entries: {
-      0: { kind: 'array', entries: { 0: { kind: 'value', value: 0 }, 1: { kind: 'value', value: 3 } } },
-      1: { kind: 'array', entries: { 0: { kind: 'value', value: 0 }, 1: { kind: 'value', value: 0 } } },
-    },
+    entries: [
+      [
+        '0',
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: 0 }],
+            ['1', { kind: 'value', value: 3 }],
+          ],
+        },
+      ],
+      [
+        '1',
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: 0 }],
+            ['1', { kind: 'value', value: 0 }],
+          ],
+        },
+      ],
+    ],
   });
   expect(problem.finalTurtles).toEqual([{ x: 3, y: 0, dir: 'N', color: '#' }]);
 });

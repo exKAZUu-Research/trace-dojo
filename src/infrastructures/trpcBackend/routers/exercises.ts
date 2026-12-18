@@ -1,12 +1,12 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 
 import { TRPCError } from '@trpc/server';
-import { and, asc, desc, eq, gt, gte, isNotNull, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNotNull } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { getLearningPeriodFilter } from '@/learningPeriod';
 import { getExerciseCandidates } from '@/problems/courses/exerciseCandidates';
-import { coursesById, getLecture, getRegularProgram } from '@/problems/courses/mainEntries';
+import { getLecture, getRegularProgram } from '@/problems/courses/mainEntries';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
 import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
@@ -19,6 +19,13 @@ import { type ExerciseSession, exerciseSessions, exerciseSubmissions } from '../
 import { db } from '../../database';
 import { authorize } from '../middlewares';
 import { procedure } from '../trpc';
+import {
+  type ExerciseScope,
+  findResumableSession,
+  periodStart,
+  resumableProblem,
+  scopeConditions,
+} from './exerciseEligibility';
 
 type ProblemFormat = JavaChallengeFormat | 'regular';
 type LearningMode = 'challenge' | 'practice';
@@ -36,6 +43,7 @@ const tracesInBrowserSchema = z.literal(true).optional();
  * `assertSentByCurrentPage`.
  */
 const generatesInBrowserSchema = z.literal(true).optional();
+const generatedFormatSchema = z.enum(['fillInBlank', 'bugFix']);
 const startSchema = z.union([
   locationSchema
     .extend({
@@ -45,11 +53,19 @@ const startSchema = z.union([
     })
     .strict(),
   locationSchema.extend({
-    problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
+    problemFormat: generatedFormatSchema.optional(),
     learningMode: challengeModeSchema,
     generatesInBrowser: generatesInBrowserSchema,
     confirmation: confirmationSchema.optional(),
   }),
+  locationSchema
+    .extend({
+      problemFormat: generatedFormatSchema,
+      learningMode: z.literal('practice'),
+      generatesInBrowser: generatesInBrowserSchema,
+      confirmation: confirmationSchema.optional(),
+    })
+    .strict(),
 ]);
 const nextSchema = z.union([
   locationSchema
@@ -62,20 +78,41 @@ const nextSchema = z.union([
     .strict(),
   locationSchema.extend({
     sessionId: z.number().int().positive(),
-    problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
+    problemFormat: generatedFormatSchema.optional(),
     learningMode: challengeModeSchema,
     generatesInBrowser: generatesInBrowserSchema,
     confirmation: confirmationSchema.optional(),
   }),
+  locationSchema
+    .extend({
+      sessionId: z.number().int().positive(),
+      problemFormat: generatedFormatSchema,
+      learningMode: z.literal('practice'),
+      generatesInBrowser: generatesInBrowserSchema,
+      confirmation: confirmationSchema.optional(),
+    })
+    .strict(),
 ]);
-const submissionSchema = locationSchema.extend({
-  problemFormat: z.enum(['fillInBlank', 'bugFix']).optional(),
-  learningMode: challengeModeSchema,
+const submissionFields = {
   sessionId: z.number().int().positive(),
   code: z.string().min(1).max(MAX_JAVA_PROGRAM_LENGTH),
   // Optional only to tell a page opened before the browser graded to reload: see `assertSentByCurrentPage`.
   status: z.enum(['correct', 'incorrect']).optional(),
-});
+};
+const submissionSchema = z.union([
+  locationSchema.extend({
+    ...submissionFields,
+    problemFormat: generatedFormatSchema.optional(),
+    learningMode: challengeModeSchema,
+  }),
+  locationSchema
+    .extend({
+      ...submissionFields,
+      problemFormat: generatedFormatSchema,
+      learningMode: z.literal('practice'),
+    })
+    .strict(),
+]);
 type JavaSubmission = z.infer<typeof submissionSchema> & { status: 'correct' | 'incorrect' };
 const regularSubmissionSchema = locationSchema
   .extend({
@@ -96,22 +133,13 @@ const regularSubmissionSchema = locationSchema
 const switchSchema = locationSchema
   .extend({ sessionId: z.number().int().positive(), learningMode: learningModeSchema })
   .strict();
-const endSchema = z.union([
-  locationSchema
-    .extend({
-      sessionId: z.number().int().positive(),
-      problemFormat: z.literal('regular'),
-      learningMode: learningModeSchema,
-    })
-    .strict(),
-  locationSchema
-    .extend({
-      sessionId: z.number().int().positive(),
-      problemFormat: z.enum(['fillInBlank', 'bugFix']),
-      learningMode: challengeModeSchema,
-    })
-    .strict(),
-]);
+const endSchema = locationSchema
+  .extend({
+    sessionId: z.number().int().positive(),
+    problemFormat: z.enum(['regular', 'fillInBlank', 'bugFix']),
+    learningMode: learningModeSchema,
+  })
+  .strict();
 // Outstanding generation offers expire when this server restarts. Persisted sessions need no ticket.
 const ticketKey = randomBytes(32);
 const queues = new Map<string, Promise<unknown>>();
@@ -152,8 +180,11 @@ export const exerciseProcedures = {
             learningMode
           );
           if (session.completedAt === null) throw new TRPCError({ code: 'CONFLICT' });
-          if (session.endedAt === null)
+          if (session.endedAt === null) {
             db.update(exerciseSessions).set({ endedAt: new Date() }).where(eq(exerciseSessions.id, session.id)).run();
+            revalidatePath('/courses/[courseId]/lectures/[lectureId]', 'page');
+            revalidatePath('/courses/[courseId]/lectures/[lectureId]/challenge', 'page');
+          }
           return { status: 'ended' as const };
         })
       );
@@ -202,7 +233,7 @@ export const exerciseProcedures = {
       const userId = ctx.session.superTokensUserId;
       const format = input.problemFormat ?? 'fillInBlank';
       assertNotEnded(
-        ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, 'challenge', receivedAt),
+        ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, input.learningMode, receivedAt),
         receivedAt
       );
       // A request repeated while its first copy is being saved must not store the submission twice.
@@ -297,7 +328,6 @@ const checkedLecture = (courseId: string, lectureId: string): NonNullable<Return
   if (!lecture) throw new TRPCError({ code: 'NOT_FOUND' });
   return lecture;
 };
-const periodStart = (at = new Date()): Date | undefined => getLearningPeriodFilter(at).createdAt?.gte;
 const validateRegularState = (session: ExerciseSession): void => {
   if (
     !(
@@ -338,45 +368,13 @@ const ownedSession = (
   }
   return session;
 };
-const resumableProblem = (
-  courseId: string,
-  lectureId: string,
-  format: ProblemFormat,
-  mode: LearningMode
-): ((row: ExerciseSession) => boolean) => {
-  if (format !== 'regular') return (row) => row.generatedProblem !== null;
-  // Regular exercise banks resume only their current problems, except for the checking course.
-  if (coursesById.get(courseId)?.regularChallengeResume === 'availableProgram' && mode === 'challenge')
-    return () => true;
-  const candidates = new Set(getExerciseCandidates(courseId, lectureId, mode, format));
-  return (row) => candidates.has(row.problemId);
-};
-interface SessionScope {
-  userId: string;
-  courseId: string;
-  lectureId: string;
-  mode: string;
-  format: string;
-}
-type ChallengeScope = SessionScope & { mode: LearningMode; format: ProblemFormat };
 type DisplayResult = ExerciseDisplay | RegularExerciseDisplay | GenerationOffer | { status: 'noProblems' };
-const startOrResume = (scope: ChallengeScope, confirmation?: Confirmation): DisplayResult => {
-  const { courseId, lectureId, format, mode } = scope;
-  const start = periodStart();
-  const rows = db
-    .select()
-    .from(exerciseSessions)
-    .where(and(...scopeConditions(scope, start)))
-    .orderBy(desc(exerciseSessions.id))
-    .all();
-  const endedIndex = rows.findIndex((row) => row.endedAt !== null);
-  const resumable = endedIndex === -1 ? rows : rows.slice(0, endedIndex);
-  const eligible = resumable.filter(resumableProblem(courseId, lectureId, format, mode));
-  const selected = eligible.find((row) => row.completedAt === null) ?? eligible[0];
-  return selected ? toDisplay(selected, format) : createFromCandidates(scope, rows[0], confirmation);
+const startOrResume = (scope: ExerciseScope, confirmation?: Confirmation): DisplayResult => {
+  const { selected, latest } = findResumableSession(scope);
+  return selected ? toDisplay(selected, scope.format) : createFromCandidates(scope, latest, confirmation);
 };
 const createFromCandidates = (
-  scope: ChallengeScope,
+  scope: ExerciseScope,
   previous: ExerciseSession | undefined,
   confirmation?: Confirmation
 ): DisplayResult => {
@@ -573,11 +571,3 @@ const assertNotEnded = (session: ExerciseSession, at = new Date()): void => {
     .get();
   if (ended) throw new TRPCError({ code: 'CONFLICT' });
 };
-const scopeConditions = (scope: SessionScope, start: Date | undefined): (SQL | undefined)[] => [
-  eq(exerciseSessions.userId, scope.userId),
-  eq(exerciseSessions.courseId, scope.courseId),
-  eq(exerciseSessions.lectureId, scope.lectureId),
-  eq(exerciseSessions.learningMode, scope.mode),
-  eq(exerciseSessions.problemFormat, scope.format),
-  start ? gte(exerciseSessions.createdAt, start) : undefined,
-];

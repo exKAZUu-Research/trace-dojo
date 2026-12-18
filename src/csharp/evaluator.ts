@@ -1,3 +1,4 @@
+import { isHostStackOverflow } from '../interpreter/limits';
 import { checkElementStore } from './arrayStore';
 import {
   type BoundArguments,
@@ -1692,7 +1693,7 @@ export class Evaluator extends PointerEvaluator {
 
   /** Converts a host stack overflow into the fatal error .NET reports. */
   isStackOverflow(error: unknown): boolean {
-    return error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message));
+    return error instanceof StackOverflow || isHostStackOverflow(error);
   }
 }
 
