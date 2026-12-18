@@ -30,8 +30,10 @@ export function sqliteDialect(): SqlDialect {
     semantics: {
       // SQLite keeps a name as written and finds it ignoring the case of ASCII letters.
       identifierName: (identifier) => identifier.text,
-      identifierKey: (name) => name.replaceAll(/[A-Z]+/g, (letters) => letters.toLowerCase()),
-      caseInsensitiveLike: true,
+      identifierKey: asciiLowerCase,
+      // SQLite's LIKE ignores the case of ASCII letters only.
+      caseInsensitiveLike: false,
+      likeCharacterKey: asciiLowerCase,
       nullsFirstWhenAscending: true,
       divisionByZero: 'null',
       textToNumber: numberPrefixOfText,
@@ -73,6 +75,10 @@ export function sqliteDialect(): SqlDialect {
       endOutsideTransaction: 'error',
     },
   });
+}
+
+function asciiLowerCase(text: string): string {
+  return text.replaceAll(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 
 /**
