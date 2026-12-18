@@ -117,7 +117,8 @@ function onConflict(node: Node, c: SyntaxConverter): ConflictAction {
  */
 function insertedValues<T>(value: T, rowAlias: Identifier | undefined): T {
   if (Array.isArray(value)) return value.map((item: unknown) => insertedValues(item, rowAlias)) as T;
-  if (typeof value !== 'object' || value === null) return value;
+  // Only the AST's own plain objects are walked; a literal's value, such as a decimal, keeps its class.
+  if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value;
   const call = isValuesCall(value) ? value : undefined;
   const column = call ? call.arguments[0] : isAliasColumn(value, rowAlias) ? value : undefined;
   if (column) {
