@@ -370,8 +370,9 @@ function arrayItem(value: SqlValue): string {
     : text;
 }
 
+/** `GREATEST` or `LEAST`, whose result has the type its arguments share, as `COALESCE`'s does. */
 function extremumOfArguments(sign: 1 | -1): ScalarFunction {
-  return lazy(1, Number.POSITIVE_INFINITY, (args, context) => {
+  const extremum = lazy(1, Number.POSITIVE_INFINITY, (args, context) => {
     let best: SqlValue = null;
     for (const arg of args) {
       const value = arg();
@@ -379,6 +380,7 @@ function extremumOfArguments(sign: 1 | -1): ScalarFunction {
     }
     return best;
   });
+  return { ...extremum, resultKind: 'arguments' };
 }
 
 function booleanAggregate(all: boolean): AggregateFunction {
