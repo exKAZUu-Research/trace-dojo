@@ -128,9 +128,11 @@ export const postgresqlFunctions: SqlFunctions = {
     return matches[nth - 1]?.[0] ?? null;
   }),
   SIMILAR_TO_ESCAPE: strict(1, 1, ([pattern]) => similarToRegex(postgresqlText(pattern))),
-  [NEXT_VALUE]: strict(2, 2, ([key, name], context) => context.nextValue(postgresqlText(key), postgresqlText(name))),
+  [NEXT_VALUE]: strict(2, 2, ([key, name], context) =>
+    readSequence(postgresqlText(name), () => context.nextValue(postgresqlText(key), postgresqlText(name)))
+  ),
   [CURRENT_VALUE]: strict(2, 2, ([key, name], context) =>
-    context.currentValue(postgresqlText(key), postgresqlText(name))
+    readSequence(postgresqlText(name), () => context.currentValue(postgresqlText(key), postgresqlText(name)))
   ),
   [SERIES_BOUND]: strict(1, 1, ([value]) => {
     if (typeof value === 'bigint' || value instanceof SqlDecimal) return value;
@@ -339,6 +341,26 @@ function booleanAggregate(all: boolean): AggregateFunction {
       result: () => result,
     };
   });
+}
+
+/**
+ * Reads a sequence, refusing as unsupported a missing one named as PostgreSQL names the sequence of a `SERIAL` column
+ * (`<table>_<column>_seq`), since this runtime numbers such a column without a sequence.
+ */
+function readSequence(name: string, read: () => bigint): bigint {
+  try {
+    return read();
+  } catch (error) {
+    // The shared storage reports a missing sequence only by this message.
+    if (
+      name.endsWith('_seq') &&
+      error instanceof SqlRuntimeError &&
+      error.message === `シーケンス「${name}」がありません。`
+    ) {
+      throw unsupported('SERIAL 列が作るシーケンス');
+    }
+    throw error;
+  }
 }
 
 function strict(
