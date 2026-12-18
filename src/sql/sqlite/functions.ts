@@ -7,7 +7,7 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
-import { compareNonNull, type SqlValue, toFloat } from '../values';
+import { compareNonNull, finiteFloat, type SqlNumber, type SqlValue, toFloat } from '../values';
 import { sqliteDateFunctions } from './dates';
 import { sqlitePrintf } from './printf';
 import { numberOf, numberOfText, numberPrefixOfText, sqliteInteger, sqliteText, storageClass } from './values';
@@ -30,14 +30,16 @@ export const sqliteFunctions: SqlFunctions = {
     return typeof number === 'bigint' ? (number < 0n ? -number : number) : Math.abs(toFloat(number));
   }),
   // SQLite's math functions compute in floating point.
-  MOD: strict(2, 2, ([left, right]) => {
-    const divisor = toFloat(numberOf(right));
-    return divisor === 0 ? null : toFloat(numberOf(left)) % divisor;
-  }),
-  TRUNC: strict(1, 1, ([value]) => {
-    const number = numberOf(value);
-    return typeof number === 'bigint' ? number : Math.trunc(toFloat(number));
-  }),
+  MOD: math(2, ([left, right]) => (toFloat(right) === 0 ? null : realResult(toFloat(left) % toFloat(right)))),
+  TRUNC: math(1, ([value]) => (typeof value === 'bigint' ? value : Math.trunc(toFloat(value)))),
+  CEIL: math(1, ([value]) => (typeof value === 'bigint' ? value : Math.ceil(toFloat(value)))),
+  CEILING: math(1, ([value]) => (typeof value === 'bigint' ? value : Math.ceil(toFloat(value)))),
+  FLOOR: math(1, ([value]) => (typeof value === 'bigint' ? value : Math.floor(toFloat(value)))),
+  SIGN: math(1, ([value]) => BigInt(Math.sign(toFloat(value)))),
+  POWER: math(2, ([base, exponent]) => realResult(toFloat(base) ** toFloat(exponent))),
+  SQRT: math(1, ([value]) => realResult(Math.sqrt(toFloat(value)))),
+  EXP: math(1, ([value]) => realResult(Math.exp(toFloat(value)))),
+  LN: math(1, ([value]) => (toFloat(value) > 0 ? realResult(Math.log(toFloat(value))) : null)),
   ROUND: strict(1, 2, ([value, places]) => roundReal(toFloat(numberOf(value)), places ?? 0n)),
   // SQLite folds the case of ASCII letters only.
   UPPER: strict(1, 1, ([value]) => sqliteText(value).replaceAll(/[a-z]+/g, (letters) => letters.toUpperCase())),
@@ -150,6 +152,19 @@ function strict(
       return args.every((arg) => arg !== null) ? call(args as Exclude<SqlValue, null>[], context) : null;
     },
   };
+}
+
+/** One of SQLite's math functions, which give NULL unless every argument is a number or text that is wholly one. */
+function math(arity: number, call: (args: SqlNumber[]) => SqlValue): ScalarFunction {
+  return strict(arity, arity, (args) => {
+    const numbers = args.map((value) => (typeof value === 'string' ? numberOfText(value) : numberOf(value)));
+    return numbers.every((number) => number !== undefined) ? call(numbers as SqlNumber[]) : null;
+  });
+}
+
+/** A floating-point result, which SQLite gives as NULL when it is not a number. */
+function realResult(value: number): SqlValue {
+  return Number.isNaN(value) ? null : finiteFloat(value);
 }
 
 function lazy(
