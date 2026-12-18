@@ -644,7 +644,15 @@ export const postgresqlDateFunctions: SqlFunctions = {
     },
     'timestamp'
   ),
-  AGE: strict(2, 2, ([to, from]) => intervalText(age(readDateTime(to), readDateTime(from))), INTERVAL_KIND),
+  AGE: strict(
+    1,
+    2,
+    (args, context) => {
+      const to = args.length === 2 ? args[0] : context.now.slice(0, 10);
+      return intervalText(age(readDateTime(to), readDateTime(args.at(-1) ?? to)));
+    },
+    INTERVAL_KIND
+  ),
   NOW: currentTimestamp,
   CURRENT_TIMESTAMP: currentTimestamp,
   CURRENT_TIME: strict(0, 0, () => {
