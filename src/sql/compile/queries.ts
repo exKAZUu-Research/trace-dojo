@@ -1090,6 +1090,8 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
 /** The run for compiling the query of the view `key`, which rejects the view if that query reads it. */
 export function viewRun(run: RunContext, key: string, name: Identifier): RunContext {
   if (run.expandingViews?.has(key)) throw new SqlRuntimeError(`ビュー「${name.text}」が自分自身を読んでいます。`, name);
+  // Each use compiles the view's query again, so views over views cost compile time that only this bounds.
+  run.budget.spend();
   return { ...run, expandingViews: new Set([...(run.expandingViews ?? []), key]) };
 }
 
