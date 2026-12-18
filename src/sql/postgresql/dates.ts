@@ -42,7 +42,7 @@ export function parseDate(text: string): string | undefined {
 /** `TIMESTAMP` input, in the forms {@link parseDate} reads, with an optional time, dropping a `+00` zone. */
 export function parseTimestamp(text: string): string | undefined {
   const parsed = parseDateTime(text);
-  return parsed && timestampText({ ...rollMidnight(parsed), utc: false });
+  return parsed && timestampText({ ...parsed, utc: false });
 }
 
 function parseDateTime(text: string): DateTime | undefined {
@@ -73,18 +73,12 @@ function parseDateTime(text: string): DateTime | undefined {
   return seconds === undefined ? undefined : { year, month, day, seconds, utc: zone !== null };
 }
 
-/** A timestamp at `24:00:00` as the midnight that starts the next day; a date keeps its written day. */
-function rollMidnight(value: DateTime): DateTime {
-  if (value.seconds < 86_400) return value;
-  const next = new Date(Date.UTC(value.year, value.month - 1, value.day + 1));
-  return { ...value, year: next.getUTCFullYear(), month: next.getUTCMonth() + 1, day: next.getUTCDate(), seconds: 0 };
-}
-
-/** The seconds since midnight of a matched `hh:mm[:ss]`, up to `24:00:00`. */
+/** The seconds since midnight of a matched `hh:mm[:ss]`; `24:00:00`, which PostgreSQL reads specially, is refused. */
 function secondsOfTime(match: RegExpExecArray): number | undefined {
   if (/\.\d{7}/.test(match[3] ?? '')) throw unsupported('マイクロ秒より細かい秒');
   const [hour, minute, second] = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
-  if (hour > 24 || minute > 59 || second >= 60 || (hour === 24 && (minute > 0 || second > 0))) return undefined;
+  if (hour === 24 && minute === 0 && second === 0) throw unsupported('時刻 24:00:00');
+  if (hour > 23 || minute > 59 || second >= 60) return undefined;
   return hour * 3600 + minute * 60 + second;
 }
 
