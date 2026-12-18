@@ -8,9 +8,8 @@ import { viewOf } from './nativesSpan';
 import { fail, libraryType, newArray, unsupportedCall } from './support';
 
 /**
- * The file under a StreamWriter on a path, the console's streams' members, and the byte operations of File: a file
- * holds text, which they write as its UTF-8 bytes. Bytes that do not decode as UTF-8 have no text to store, so writing
- * them is rejected as unusable, as the grader compares the files a program leaves as text.
+ * The file under a StreamWriter on a path, the console's streams' members, and the byte operations of File: C# writes
+ * files through the text interface as UTF-8, so bytes that do not decode as UTF-8 are rejected as unusable.
  */
 
 const SEEK_ORIGIN = { Begin: 0, Current: 1, End: 2 } as const;

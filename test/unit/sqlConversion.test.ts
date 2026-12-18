@@ -67,8 +67,16 @@ test.each(SQL_GRAMMARS)(
   }
 );
 
-test.each(SQL_GRAMMARS)('the %s grammar names a missing condition as a condition', async (grammar) => {
+test.each(
+  SQL_GRAMMARS.flatMap((grammar) =>
+    [
+      'SELECT a FROM t WHERE a = 1 AND',
+      'SELECT a FROM t GROUP BY a HAVING',
+      'SELECT CASE WHEN a = 1 THEN 1 WHEN THEN 2 END FROM t',
+    ].map((query) => [grammar, query] as const)
+  )
+)('the %s grammar names a missing condition as a condition in %s', async (grammar, query) => {
   const interpreter = await createSqlInterpreter(standardDialect(grammar));
-  const execution = interpreter.execute('CREATE TABLE t (a INTEGER);', 'SELECT a FROM t WHERE a = 1 AND');
+  const execution = interpreter.execute('CREATE TABLE t (a INTEGER);', query);
   expect(execution).toMatchObject({ kind: 'error', error: { message: '「条件」が足りません。' } });
 });

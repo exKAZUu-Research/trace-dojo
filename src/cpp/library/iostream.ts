@@ -71,8 +71,6 @@ export const FLAGS = {
 export const OPEN_MODE = { app: 0x01, binary: 0x04, in: 0x08, out: 0x10, trunc: 0x20 } as const;
 export const IO_STATE = { goodbit: 0, badbit: 1, eofbit: 2, failbit: 4 } as const;
 
-const NO_BYTES = new Uint8Array();
-
 const rejectUnflushedFileAccess = (): never => {
   throw new CppRuntimeError('custom', unsupportedMessage('flush や close の前に、書き込んだファイルを別に開くこと'));
 };
@@ -337,7 +335,7 @@ export class StreamValue extends Store {
     // The file system rejects every write while the mark below is set, this stream's own too.
     this.flush();
     this.file.write(decodeFileBytes(() => this.decoder.decode(byteArray(bytes), { stream: true })));
-    if (!(this.flags & FLAGS.unitbuf)) this.file.writeBytes(NO_BYTES, undefined, rejectUnflushedFileAccess);
+    if (!(this.flags & FLAGS.unitbuf)) this.file.setPendingWrite(rejectUnflushedFileAccess);
   }
 
   /**
@@ -345,7 +343,7 @@ export class StreamValue extends Store {
    * platform until a flush, so opening the file again before then is rejected instead of showing the output.
    */
   flush(): void {
-    this.file?.writeBytes(NO_BYTES);
+    this.file?.setPendingWrite(undefined);
   }
 
   /** Writes a formatted field, padded to the width, which the insertion then resets (C++20 [ostream.formatted]). */
@@ -1011,7 +1009,7 @@ export class Streams {
 
 /**
  * A decoder of the bytes a program writes to a file, which keeps a byte order mark and rejects bytes that are not
- * UTF-8, since the run's files hold text.
+ * UTF-8, since C++ file streams write through the file handle's UTF-8 text interface.
  */
 function fileDecoder(): TextDecoder {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });

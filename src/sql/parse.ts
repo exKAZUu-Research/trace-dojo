@@ -59,10 +59,14 @@ function missingTokenName(missing: Node): string | undefined {
   return MISSING_TOKEN_NAMES.get(missing.type);
 }
 
+const CONDITION_KEYWORDS = new Set(['WHERE', 'HAVING', 'WHEN']);
+
 function isCondition(expression: Node): boolean {
   const { parent } = expression;
   if (!parent) return false;
   if (parent.childForFieldName('condition')?.equals(expression)) return true;
+  // The Oracle grammar's WHERE, HAVING and WHEN clauses have no `condition` field.
+  if (CONDITION_KEYWORDS.has(expression.previousSibling?.type.toUpperCase() ?? '')) return true;
   const operator = parent.childForFieldName('operator')?.type.toUpperCase();
   return operator === 'AND' || operator === 'OR' || operator === 'NOT';
 }
@@ -71,10 +75,20 @@ function isCondition(expression: Node): boolean {
 export function statementBoundaries(parser: LanguageParser, source: string): number[] {
   const tree = parseTree(parser, source);
   try {
-    return tree.rootNode.descendantsOfType(';').map((node) => node.endIndex);
+    return tree.rootNode
+      .descendantsOfType(';')
+      .filter(endsStatement)
+      .map((node) => node.endIndex);
   } finally {
     tree.delete();
   }
+}
+
+/** Whether a `;` ends a statement, rather than an empty one that the statements, and so their numbers, leave out. */
+function endsStatement(semicolon: Node): boolean {
+  let previous = semicolon.previousSibling;
+  while (previous?.type.includes('comment')) previous = previous.previousSibling;
+  return previous !== null && previous.type !== ';';
 }
 
 function rowStart(source: string, row: number): number {

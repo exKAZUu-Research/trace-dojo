@@ -260,7 +260,7 @@ function badDescriptor(program: Program): Value {
 
 /**
  * The bytes of a character that `Read::read` split at the end of a buffer, which the next `read` gives first. The
- * file system holds text, so the reader's position is past that whole character.
+ * standard input reader holds text, so its position is past that whole character.
  */
 const splitBytes = new WeakMap<TextReader, number[]>();
 

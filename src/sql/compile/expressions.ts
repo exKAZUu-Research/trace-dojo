@@ -21,6 +21,7 @@ import type { SqlType } from '../types';
 import {
   arithmetic,
   type ArithmeticOperator,
+  boundedText,
   compareNonNull,
   negate,
   sameValue,
@@ -274,7 +275,9 @@ function inExpression(expression: ExpressionOf<'inList' | 'inQuery'>, context: E
   const candidates = inCandidates(expression, operandItems, context);
   return located(expression, (frame) => {
     const values = operand.map((item) => item(frame));
-    return negatedUnless(membership(values, candidates(frame)), expression.not);
+    const compared = candidates(frame);
+    context.run.budget.spend(compared.length);
+    return negatedUnless(membership(values, compared), expression.not);
   });
 }
 
@@ -441,7 +444,7 @@ function binary(expression: BinaryExpression, context: ExpressionContext): Evalu
       return (frame) => or(truthOf(left(frame), semantics), () => truthOf(right(frame), semantics));
     }
     case '||': {
-      return located(expression, (frame) => semantics.concatenate(left(frame), right(frame)));
+      return located(expression, (frame) => boundedText(semantics.concatenate(left(frame), right(frame))));
     }
     case '=':
     case '<>':
@@ -512,7 +515,11 @@ export function staticKind(expression: Expression, context: ExpressionContext): 
       return commonKind(expression.else ? [...results, expression.else] : results, context);
     }
     case 'subquery': {
-      return compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
+      const { subqueryKinds } = context.run;
+      if (subqueryKinds.has(expression.query)) return subqueryKinds.get(expression.query);
+      const kind = compileQuery(expression.query, context.scope, context.run).columns[0]?.kind;
+      subqueryKinds.set(expression.query, kind);
+      return kind;
     }
     case 'binary': {
       return binaryKind(expression, context);
@@ -611,7 +618,7 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
   const escape = expression.escape && compileExpression(expression.escape, context);
   const { caseInsensitiveLike, likeCharacterKey, valueText = textOf } = context.run.semantics;
   const keyOf = likeCharacterKey ? (text: string) => [...text].map(likeCharacterKey).join('') : (text: string) => text;
-  const regexOf = likeRegexCache(caseInsensitiveLike ? 'isu' : 'su', keyOf);
+  const matcherOf = likeMatcherCache(caseInsensitiveLike ? 'isu' : 'su', keyOf);
   const { not } = expression;
   return located(expression, (frame) => {
     const value = operand(frame);
@@ -622,41 +629,69 @@ function like(expression: LikeExpression, context: ExpressionContext): Evaluate 
     if (escapeText !== undefined && [...escapeText].length !== 1) {
       throw new SqlRuntimeError('ESCAPE には1文字を書いてください。');
     }
-    return regexOf(valueText(patternValue), escapeText).test(keyOf(valueText(value))) !== not;
+    return matcherOf(valueText(patternValue), escapeText)(keyOf(valueText(value))) !== not;
   });
 }
 
-/** Makes each pattern's regular expression once per `LIKE`, as rows usually share the pattern. */
-function likeRegexCache(
+/** Makes each pattern's matcher once per `LIKE`, as rows usually share the pattern. */
+function likeMatcherCache(
   flags: string,
   keyOf: (text: string) => string
-): (pattern: string, escape: string | undefined) => RegExp {
-  const cache = new Map<string, RegExp>();
+): (pattern: string, escape: string | undefined) => (text: string) => boolean {
+  const cache = new Map<string, (text: string) => boolean>();
   return (pattern, escape) => {
     const cacheKey = `${escape ?? ''}\u0000${pattern}`;
-    let regex = cache.get(cacheKey);
-    if (!regex) {
-      regex = new RegExp(`^${likeToRegex(pattern, escape, keyOf)}$`, flags);
-      cache.set(cacheKey, regex);
+    let matcher = cache.get(cacheKey);
+    if (!matcher) {
+      matcher = likeMatcher(likeSegments(pattern, escape, keyOf), flags);
+      cache.set(cacheKey, matcher);
     }
-    return regex;
+    return matcher;
   };
 }
 
-function likeToRegex(pattern: string, escape: string | undefined, keyOf: (text: string) => string): string {
-  let regex = '';
+/**
+ * Matches the parts between the pattern's `%`s one after another, each at its leftmost place, which takes time linear
+ * in the text for each part; one regular expression with `.*` for each `%` backtracks for a time that grows with the
+ * text's length to the power of the number of `%`s.
+ */
+function likeMatcher(segments: readonly string[], flags: string): (text: string) => boolean {
+  if (segments.length === 1) {
+    const whole = new RegExp(`^${segments[0]}$`, flags);
+    return (text) => whole.test(text);
+  }
+  const first = new RegExp(segments[0], `${flags}y`);
+  const middles = segments.slice(1, -1).map((segment) => new RegExp(segment, `${flags}g`));
+  const last = new RegExp(`${segments.at(-1)}$`, `${flags}g`);
+  return (text) => {
+    first.lastIndex = 0;
+    if (!first.test(text)) return false;
+    let position = first.lastIndex;
+    for (const middle of middles) {
+      middle.lastIndex = position;
+      if (!middle.test(text)) return false;
+      position = middle.lastIndex;
+    }
+    last.lastIndex = position;
+    return last.test(text);
+  };
+}
+
+/** The regular expressions of the parts of a `LIKE` pattern between its `%`s. */
+function likeSegments(pattern: string, escape: string | undefined, keyOf: (text: string) => string): string[] {
+  const segments = [''];
   const characters = [...pattern];
   for (let index = 0; index < characters.length; index++) {
     const character = characters[index];
     if (character === escape) {
       const next = characters[++index];
       if (next === undefined) throw new SqlRuntimeError('LIKE のパターンがエスケープ文字で終わっています。');
-      regex += escapeRegex(keyOf(next));
-    } else if (character === '%') regex += '.*';
-    else if (character === '_') regex += '.';
-    else regex += escapeRegex(keyOf(character));
+      segments[segments.length - 1] += escapeRegex(keyOf(next));
+    } else if (character === '%') segments.push('');
+    else if (character === '_') segments[segments.length - 1] += '.';
+    else segments[segments.length - 1] += escapeRegex(keyOf(character));
   }
-  return regex;
+  return segments;
 }
 
 function escapeRegex(character: string): string {
@@ -685,7 +720,9 @@ function quantified(expression: QuantifiedExpression, context: ExpressionContext
   return located(expression, (frame) => {
     const value = operand(frame);
     let unknown = false;
-    for (const row of query(frame).rows) {
+    const { rows } = query(frame);
+    context.run.budget.spend(rows.length);
+    for (const row of rows) {
       const result = compareValues(value, row[0], context, operator);
       if (result === null) unknown = true;
       else if (result === (quantifier === 'any')) return result;
@@ -723,19 +760,23 @@ function scalarCall(call: FunctionCall, definition: ScalarFunction, context: Exp
   const functions = context.run.functions;
   if (definition.lazy) {
     return located(call, (frame) =>
-      definition.call(
-        args.map((arg) => () => arg(frame)),
-        functions,
-        kinds
+      boundedText(
+        definition.call(
+          args.map((arg) => () => arg(frame)),
+          functions,
+          kinds
+        )
       )
     );
   }
   return located(call, (frame) => {
     const values = args.map((arg) => arg(frame));
-    return definition.call(
-      values.map((value) => () => value),
-      functions,
-      kinds
+    return boundedText(
+      definition.call(
+        values.map((value) => () => value),
+        functions,
+        kinds
+      )
     );
   });
 }
@@ -785,7 +826,7 @@ function compileAggregate(
       taken.sort((left, right) => compareKeys(left.values, right.values, ascending, run));
     }
     for (const { values } of taken) accumulator.add(values);
-    return accumulator.result();
+    return boundedText(accumulator.result());
   };
 }
 
@@ -850,11 +891,19 @@ function windowCall(
 }
 
 /** Merges a window that refers to a named window of `WINDOW` with that window. */
-function resolveWindow(window: WindowSpecification, collector: WindowCollector): WindowSpecification {
+function resolveWindow(
+  window: WindowSpecification,
+  collector: WindowCollector,
+  resolving = new Set<WindowSpecification>([window])
+): WindowSpecification {
   if (!window.base) return window;
   const base = collector.named.get(window.base.text.toUpperCase()) ?? collector.named.get(window.base.text);
   if (!base) throw new SqlRuntimeError(`ウィンドウ「${window.base.text}」がありません。`, window.base);
-  const resolved = resolveWindow(base, collector);
+  if (resolving.has(base))
+    throw new SqlRuntimeError(`ウィンドウ「${window.base.text}」が自分自身を参照しています。`, window.base);
+  // The windows on the path from the call's own, which a chain of windows only extends.
+  resolving.add(base);
+  const resolved = resolveWindow(base, collector, resolving);
   return {
     ...window,
     base: undefined,

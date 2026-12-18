@@ -89,6 +89,8 @@ export async function expectRecordedOutcome(
 /** An outcome in a form where equal outcomes are deeply equal. */
 interface Outcome {
   error?: number;
+  /** Whether the query's ORDER BY fixes its rows' order, which grading reads to compare rows in order. */
+  ordered?: boolean;
   result?: SqlRowsKey;
   tables?: SqlTableKey[];
 }
@@ -101,7 +103,10 @@ function outcomeOf(execution: SqlExecution, recorded: RecordedQuery, columnNames
       : `setup failed: ${execution.error.message}`;
   }
   const outcome: Outcome = {};
-  if (execution.result) outcome.result = rowsKey(execution.result, { ordered: recorded.ordered, columnNames });
+  if (execution.result) {
+    outcome.ordered = execution.result.ordered;
+    outcome.result = rowsKey(execution.result, { ordered: recorded.ordered, columnNames });
+  }
   if (recorded.tables) outcome.tables = tablesKey(execution.tables.map(lowerCaseName), { columnNames });
   return outcome;
 }
@@ -109,7 +114,10 @@ function outcomeOf(execution: SqlExecution, recorded: RecordedQuery, columnNames
 function recordedOutcome(recorded: RecordedQuery, columnNames: boolean): Outcome {
   if (recorded.error) return { error: recorded.error.statement };
   const outcome: Outcome = {};
-  if (recorded.result) outcome.result = rowsKey(rowsOf(recorded.result), { ordered: recorded.ordered, columnNames });
+  if (recorded.result) {
+    outcome.ordered = recorded.ordered;
+    outcome.result = rowsKey(rowsOf(recorded.result), { ordered: recorded.ordered, columnNames });
+  }
   if (recorded.tables) {
     outcome.tables = tablesKey(
       recorded.tables.map((table) => lowerCaseName({ name: table.name, ...rowsOf(table) })),

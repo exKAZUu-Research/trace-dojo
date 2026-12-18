@@ -1,6 +1,8 @@
 import { type SqlDialect, standardDialect } from './dialect';
 import { createSqlInterpreter, type SqlInterpreter } from './execute';
+import { mysqlDialect } from './mysql/dialect';
 import { oracleDialect } from './oracle/dialect';
+import { postgresqlDialect } from './postgresql/dialect';
 
 /**
  * The dialects that a problem may name, one per database. Until a database's dialect replaces its entry, the entry
@@ -8,8 +10,8 @@ import { oracleDialect } from './oracle/dialect';
  */
 const sqlDialects = {
   sqlite: () => standardDialect('sqlite'),
-  postgresql: () => standardDialect('postgresql'),
-  mysql: () => standardDialect('mysql'),
+  postgresql: postgresqlDialect,
+  mysql: mysqlDialect,
   oracle: oracleDialect,
 } satisfies Record<string, () => SqlDialect>;
 

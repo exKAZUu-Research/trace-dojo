@@ -10,7 +10,7 @@ import { contains } from './operators';
 import { formatPercent } from './percentFormat';
 import { currentRuntime } from './runtimeContext';
 import { repeatText, StringBuilder } from './stringBuilder';
-import { codePointIndex, codePointOffset, isSpaceCode, iterStr, strLength, strRepr } from './strings';
+import { codePointIndex, codePointOffset, iterStr, strLength, strRepr } from './strings';
 import { hasAt, occurrences } from './strSearch';
 import {
   argumentTypeName,
@@ -41,6 +41,7 @@ import {
   upper,
 } from './unicodeCase';
 import {
+  isAlnumCode,
   isAlphaCode,
   isDecimalCode,
   isDigitCode,
@@ -48,6 +49,7 @@ import {
   isIdentifierStartCode,
   isNumericCode,
   isPrintableCode,
+  isSpaceCode,
 } from './unicodeClasses';
 import { type DONE, PyDict, PySlice, PyTuple, type PyValue } from './values';
 
@@ -135,9 +137,7 @@ method(strClass, 'isalpha', 'none', 0, 0, (self) => every(asStr(self), isAlphaCo
 method(strClass, 'isdecimal', 'none', 0, 0, (self) => every(asStr(self), isDecimalCode));
 method(strClass, 'isdigit', 'none', 0, 0, (self) => every(asStr(self), isDigitCode));
 method(strClass, 'isnumeric', 'none', 0, 0, (self) => every(asStr(self), isNumericCode));
-method(strClass, 'isalnum', 'none', 0, 0, (self) =>
-  every(asStr(self), (code) => isAlphaCode(code) || isNumericCode(code) || isDigitCode(code))
-);
+method(strClass, 'isalnum', 'none', 0, 0, (self) => every(asStr(self), isAlnumCode));
 method(strClass, 'isspace', 'none', 0, 0, (self) => every(asStr(self), isSpaceCode));
 // oxlint-disable-next-line eslint/no-control-regex -- ASCII includes the control characters.
 method(strClass, 'isascii', 'none', 0, 0, (self) => everyCode(asStr(self), (code) => code < 0x80));

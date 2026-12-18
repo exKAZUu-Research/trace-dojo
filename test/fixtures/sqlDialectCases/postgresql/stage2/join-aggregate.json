@@ -1,0 +1,247 @@
+{
+  "case": "stage2/join-aggregate.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE classes (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO classes VALUES (1, 'Math');\nINSERT INTO classes VALUES (2, 'Art');\nINSERT INTO classes VALUES (3, 'Music');\nCREATE TABLE results (id INTEGER PRIMARY KEY, class_id INTEGER, student VARCHAR(20), score INTEGER);\nINSERT INTO results VALUES (1, 1, 'Aoki', 80);\nINSERT INTO results VALUES (2, 1, 'Baba', 65);\nINSERT INTO results VALUES (3, 1, 'Chiba', 72);\nINSERT INTO results VALUES (4, 2, 'Aoki', 90);\nINSERT INTO results VALUES (5, 2, 'Doi', NULL);\n",
+  "queries": [
+    {
+      "name": "結合してから件数",
+      "sql": "SELECT c.name, COUNT(*) AS n FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "n",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Art"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Math"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "結合してから平均",
+      "sql": "SELECT c.name, AVG(r.score) AS a FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "a",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Art"
+            },
+            {
+              "type": "decimal",
+              "value": "90.0000000000000000"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Math"
+            },
+            {
+              "type": "decimal",
+              "value": "72.3333333333333333"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "平均を丸める",
+      "sql": "SELECT c.name, ROUND(AVG(r.score), 1) AS a FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "a",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Art"
+            },
+            {
+              "type": "decimal",
+              "value": "90.0"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Math"
+            },
+            {
+              "type": "decimal",
+              "value": "72.3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "結合と HAVING",
+      "sql": "SELECT c.name FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name HAVING COUNT(r.score) >= 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Math"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "キーと名前でまとめる",
+      "sql": "SELECT c.id, c.name, MAX(r.score) AS mx FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.id, c.name ORDER BY c.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "mx",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Math"
+            },
+            {
+              "type": "integer",
+              "value": "80"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Art"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "キーだけでまとめて名前を SELECT",
+      "sql": "SELECT c.id, c.name, MAX(r.score) AS mx FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.id ORDER BY c.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "mx",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Math"
+            },
+            {
+              "type": "integer",
+              "value": "80"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Art"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

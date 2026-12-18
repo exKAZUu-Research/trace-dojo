@@ -1,8 +1,8 @@
 import type { PPToken } from '../c/lexer';
 import { evaluatePreprocessorCondition } from '../c/preprocessorCondition';
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
-import { ExecutionBudget } from '../interpreter/limits';
-import { isHostStackOverflow, unsupported } from './errors';
+import { ExecutionBudget, isHostStackOverflow } from '../interpreter/limits';
+import { unsupported } from './errors';
 import { isLibcHeaderMacro } from './library/libcGlobals';
 import { ASSERT_FAILURE } from './library/registry';
 

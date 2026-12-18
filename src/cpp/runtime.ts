@@ -207,11 +207,15 @@ export class Runtime implements TracedRuntime<Frame> {
   isStdioSynchronized = true;
   readonly world = new TurtleWorld();
   /**
-   * The turtles a program removed with their remove method or a delete expression, unlike those whose objects' lifetimes
-   * ended at the end of a scope or of the program.
+   * The turtles a program explicitly removed (via `remove()`, a user-written `delete` expression, or an explicit
+   * non-destructor call such as `reset()` during post-`main` teardown), unlike those whose objects' lifetimes ended
+   * automatically at scope or program teardown.
    */
   readonly removedTurtles = new Set<TurtleState>();
-  deleteDepth = 0;
+  private userDeleteDepth = 0;
+  private readonly nativeCallDepths: number[] = [];
+  private isTearingDown = false;
+  private endedMainFrame: Frame | undefined;
   readonly frames: Frame[] = [];
   private programDepth = 0;
   /** The coroutines whose frames are live, by the storage of their promises, which their handles' addresses point to. */
@@ -456,6 +460,44 @@ export class Runtime implements TracedRuntime<Frame> {
     const frame = this.frames.pop();
     if (!(frame?.fn && frame.fn.row < 0)) this.programDepth--;
     if (frame?.fn?.isAtomic) this.steps.completeAtomicCall();
+  }
+
+  beginTeardown(mainFrame?: Frame): void {
+    this.isTearingDown = true;
+    this.endedMainFrame = mainFrame;
+  }
+
+  withUserDelete<T>(isUserDelete: boolean, run: () => T): T {
+    if (!isUserDelete) return run();
+    this.userDeleteDepth++;
+    try {
+      return run();
+    } finally {
+      this.userDeleteDepth--;
+    }
+  }
+
+  withNativeCall<T>(args: unknown[], isExplicitCall: boolean, run: () => T): T {
+    this.nativeArguments.push(args);
+    if (isExplicitCall) this.nativeCallDepths.push(this.frames.length);
+    try {
+      return run();
+    } finally {
+      if (isExplicitCall) this.nativeCallDepths.pop();
+      this.nativeArguments.pop();
+    }
+  }
+
+  /** Whether a post-`main` turtle destruction came from explicit user removal rather than automatic teardown. */
+  isExplicitTeardownRemoval(): boolean {
+    if (!this.isTearingDown) return false;
+    if (this.userDeleteDepth > 0) return true;
+    const lastUserIndex = this.frames.findLastIndex(
+      (frame) => frame !== this.endedMainFrame && frame.fn !== undefined && frame.fn.row >= 0
+    );
+    if (lastUserIndex === -1) return false;
+    const callee = this.frames.slice(lastUserIndex + 1).find((frame) => frame.fn !== undefined)?.fn;
+    return this.nativeCallDepths.includes(lastUserIndex + 1) || (callee !== undefined && !callee.isDestructor);
   }
 
   /** Removes the turtles that no variable, static storage, or reachable object reaches any more. */

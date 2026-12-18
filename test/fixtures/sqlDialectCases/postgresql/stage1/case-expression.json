@@ -1,0 +1,428 @@
+{
+  "case": "stage1/case-expression.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE scores (id INTEGER PRIMARY KEY, name VARCHAR(20), score INTEGER, grade VARCHAR(1));\nINSERT INTO scores VALUES (1, 'Aoki', 92, 'A');\nINSERT INTO scores VALUES (2, 'Baba', 75, 'b');\nINSERT INTO scores VALUES (3, 'Chiba', 40, 'C');\nINSERT INTO scores VALUES (4, 'Doi', NULL, NULL);\n",
+  "queries": [
+    {
+      "name": "条件の CASE",
+      "sql": "SELECT id, CASE WHEN score >= 80 THEN 'high' WHEN score >= 60 THEN 'mid' ELSE 'low' END AS lv FROM scores ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "lv",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "high"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "mid"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "low"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "low"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ELSE のない CASE",
+      "sql": "SELECT id, CASE WHEN score >= 80 THEN 'high' END AS lv FROM scores ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "lv",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "high"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "値の CASE",
+      "sql": "SELECT id, CASE grade WHEN 'A' THEN 1 WHEN 'B' THEN 2 ELSE 9 END AS g FROM scores ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "g",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "値の CASE で NULL",
+      "sql": "SELECT id, CASE grade WHEN NULL THEN 'null' ELSE 'other' END AS g FROM scores ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "g",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "other"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "other"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "other"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "other"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "最初に当てはまったもの",
+      "sql": "SELECT id, CASE WHEN score > 50 THEN 'x' WHEN score > 70 THEN 'y' ELSE 'z' END AS c FROM scores ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "c",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "z"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "z"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "結果の型が混ざる",
+      "sql": "SELECT id, CASE WHEN score >= 60 THEN 1 ELSE 'fail' END AS r FROM scores ORDER BY id;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "22P02",
+        "message": "invalid input syntax for type integer: \"fail\""
+      }
+    },
+    {
+      "name": "整数と小数が混ざる",
+      "sql": "SELECT id, CASE WHEN score >= 60 THEN 1 ELSE 0.5 END AS r FROM scores ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "r",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "0.5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "0.5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "WHERE で CASE",
+      "sql": "SELECT id FROM scores WHERE CASE WHEN score IS NULL THEN 0 ELSE score END < 50 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ORDER BY で CASE",
+      "sql": "SELECT id FROM scores ORDER BY CASE grade WHEN 'C' THEN 1 WHEN 'A' THEN 2 ELSE 3 END, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
