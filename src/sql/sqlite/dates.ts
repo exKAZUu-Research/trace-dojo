@@ -59,7 +59,8 @@ const MAX_TIME = (5_373_484.5 - UNIX_EPOCH_JULIAN_DAY) * MS_PER_DAY;
 const YEAR_100 = new Date(0).setUTCFullYear(100, 0, 1);
 
 function representable(time: number | undefined): number | undefined {
-  if (time === undefined || time < MIN_TIME || time >= MAX_TIME) return undefined;
+  // A shift past the host's dates gives NaN, which is out of the range too.
+  if (time === undefined || !(time >= MIN_TIME && time < MAX_TIME)) return undefined;
   if (time < YEAR_100) throw unsupported('100 年より前の日付');
   return time;
 }

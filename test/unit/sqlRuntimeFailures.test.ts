@@ -133,6 +133,11 @@ test.each([
     query: "SELECT printf('%99999999999999d', 1), printf('%.99999999999999d', 1)",
     outcome: { kind: 'limitExceeded', limit: 'storage' },
   },
+  {
+    name: 'a month shift past the host dates',
+    query: "SELECT unixepoch('2024-01-15', '+99999999 months')",
+    outcome: { kind: 'executed' },
+  },
 ])('the SQLite runtime ends $name as an outcome', async ({ query, outcome }) => {
   const interpreter = await createSqlInterpreter(sqliteDialect());
   expect(interpreter.execute('', query)).toMatchObject(outcome);
