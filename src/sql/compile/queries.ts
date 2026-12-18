@@ -1028,7 +1028,10 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
       }
       const view = run.database.view(nameKey);
       if (view) {
-        const compiled = compileQuery(view.query, undefined, { ...run, source: view.source });
+        const compiled = compileQuery(view.query, undefined, {
+          ...viewRun(run, nameKey, source.name.parts.at(-1) as Identifier),
+          source: view.source,
+        });
         const columns = view.columns
           ? view.columns.map((name, index) => ({
               name,
@@ -1081,6 +1084,12 @@ function compileSource(source: TableSource, level: QueryLevel): Source {
       return compileJoin(source, level);
     }
   }
+}
+
+/** The run for compiling the query of the view `key`, which rejects the view if that query reads it. */
+export function viewRun(run: RunContext, key: string, name: Identifier): RunContext {
+  if (run.expandingViews?.has(key)) throw new SqlRuntimeError(`ビュー「${name.text}」が自分自身を読んでいます。`, name);
+  return { ...run, expandingViews: new Set([...(run.expandingViews ?? []), key]) };
 }
 
 function renameColumns(

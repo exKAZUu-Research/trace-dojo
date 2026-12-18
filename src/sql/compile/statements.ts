@@ -33,7 +33,7 @@ import {
   type ExpressionContext,
   rejectUnsupportedColumn,
 } from './expressions';
-import { compileQuery, selectList } from './queries';
+import { compileQuery, selectList, viewRun } from './queries';
 import { type Evaluate, keyOf, nameOf, type Relation, type RunContext, Scope } from './scope';
 
 /** What a statement that returns rows gave. */
@@ -819,7 +819,11 @@ function createView(statement: CreateViewStatement, run: RunContext): void {
   const key = objectKey(run, statement.name);
   if (!(statement.orReplace && run.database.view(key))) assertNameFree(run, key, statement.name);
   // Compiling now reports a missing table or column when the view is defined, as databases do.
-  const compiled = compileQuery(statement.query, undefined, run);
+  const compiled = compileQuery(
+    statement.query,
+    undefined,
+    viewRun(run, key, statement.name.parts.at(-1) as Identifier)
+  );
   if (statement.columns && statement.columns.length !== compiled.columns.length) {
     throw new SqlRuntimeError('ビューの列の名前の数が、問い合わせの列の数と合いません。', statement);
   }

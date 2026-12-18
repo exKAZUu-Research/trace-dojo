@@ -19,6 +19,8 @@ export interface RunContext {
   readonly source: string;
   /** Where a query statement records the tables of its SELECT's clauses, when the run traces it. */
   readonly clauseTrace?: ClauseTable[];
+  /** The keys of the views whose queries are being compiled, so that a view reading itself is rejected. */
+  readonly expandingViews?: ReadonlySet<string>;
 }
 
 /** The row an expression reads, with the rows of the queries around it for correlated subqueries. */
