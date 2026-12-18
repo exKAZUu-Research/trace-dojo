@@ -42,7 +42,7 @@ export function parseDate(text: string): string | undefined {
 /** `TIMESTAMP` input, in the forms {@link parseDate} reads, with an optional time, dropping a `+00` zone. */
 export function parseTimestamp(text: string): string | undefined {
   const parsed = parseDateTime(text);
-  return parsed && timestampText({ ...parsed, utc: false });
+  return parsed && timestampText({ ...rollMidnight(parsed), utc: false });
 }
 
 function parseDateTime(text: string): DateTime | undefined {
@@ -70,17 +70,14 @@ function parseDateTime(text: string): DateTime | undefined {
   }
   if (!isValidDate(year, month, day)) return undefined;
   const seconds = timeMatch ? secondsOfTime(timeMatch) : 0;
-  if (seconds === undefined) return undefined;
-  if (seconds < 86_400) return { year, month, day, seconds, utc: zone !== null };
-  // `24:00:00` is the midnight that starts the next day.
-  const next = new Date(Date.UTC(year, month - 1, day + 1));
-  return {
-    year: next.getUTCFullYear(),
-    month: next.getUTCMonth() + 1,
-    day: next.getUTCDate(),
-    seconds: 0,
-    utc: zone !== null,
-  };
+  return seconds === undefined ? undefined : { year, month, day, seconds, utc: zone !== null };
+}
+
+/** A timestamp at `24:00:00` as the midnight that starts the next day; a date keeps its written day. */
+function rollMidnight(value: DateTime): DateTime {
+  if (value.seconds < 86_400) return value;
+  const next = new Date(Date.UTC(value.year, value.month - 1, value.day + 1));
+  return { ...value, year: next.getUTCFullYear(), month: next.getUTCMonth() + 1, day: next.getUTCDate(), seconds: 0 };
 }
 
 /** The seconds since midnight of a matched `hh:mm[:ss]`, up to `24:00:00`. */
