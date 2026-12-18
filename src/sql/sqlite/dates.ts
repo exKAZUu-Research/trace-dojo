@@ -16,7 +16,7 @@ export const sqliteDateFunctions = {
   DATETIME: dateFunction(0, (time) => formatTime('%Y-%m-%d %H:%M:%S', time)),
   JULIANDAY: dateFunction(0, (time) => time / MS_PER_DAY + UNIX_EPOCH_JULIAN_DAY),
   UNIXEPOCH: dateFunction(0, (time) => BigInt(Math.floor(time / 1000))),
-  STRFTIME: dateFunction(1, (time, format) => (format === undefined ? null : formatTime(format, time))),
+  STRFTIME: dateFunction(1, (time, format) => formatTime(format, time)),
 } satisfies Record<string, ScalarFunction>;
 
 const MS_PER_DAY = 86_400_000;
@@ -26,10 +26,7 @@ const UNIX_EPOCH_JULIAN_DAY = 2_440_587.5;
  * A function whose arguments are `leading` texts (such as `strftime`'s format), a time value, and modifiers, and that
  * gives `present` of the time as milliseconds since 1970-01-01 UTC.
  */
-function dateFunction(
-  leading: number,
-  present: (time: number, ...leadingTexts: (string | undefined)[]) => SqlValue
-): ScalarFunction {
+function dateFunction(leading: number, present: (time: number, ...leadingTexts: string[]) => SqlValue): ScalarFunction {
   return {
     kind: 'scalar',
     minArguments: leading,
