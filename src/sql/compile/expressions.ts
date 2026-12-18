@@ -894,14 +894,16 @@ function windowCall(
 function resolveWindow(
   window: WindowSpecification,
   collector: WindowCollector,
-  resolving: ReadonlySet<WindowSpecification> = new Set()
+  resolving = new Set<WindowSpecification>([window])
 ): WindowSpecification {
   if (!window.base) return window;
   const base = collector.named.get(window.base.text.toUpperCase()) ?? collector.named.get(window.base.text);
   if (!base) throw new SqlRuntimeError(`ウィンドウ「${window.base.text}」がありません。`, window.base);
   if (resolving.has(base))
     throw new SqlRuntimeError(`ウィンドウ「${window.base.text}」が自分自身を参照しています。`, window.base);
-  const resolved = resolveWindow(base, collector, new Set([...resolving, window, base]));
+  // The windows on the path from the call's own, which a chain of windows only extends.
+  resolving.add(base);
+  const resolved = resolveWindow(base, collector, resolving);
   return {
     ...window,
     base: undefined,
