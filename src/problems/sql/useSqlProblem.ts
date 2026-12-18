@@ -4,7 +4,7 @@ import type { SqlClause } from '../../sql/execute';
 import { executeSqlInBrowser } from './executeSqlInBrowser';
 import { prepareChoices, prepareDatasets, type SqlChoice, type SqlDataset } from './run';
 import type { SqlSource } from './steps/columns';
-import type { SqlStepPlan } from './steps/plan';
+import type { SqlStepPlan, SqlStepsAbsence } from './steps/plan';
 import { prepareSteps, runStep, type SqlStepAttempt } from './steps/run';
 import type { SqlChoiceProblem, SqlProblem } from './types';
 
@@ -37,16 +37,14 @@ export function useSqlChoices(
   });
 }
 
-/** The steps of a problem, `undefined` inside the data for a problem without steps. */
+/** The steps of a problem, or why it has none. */
 export function useSqlSteps(
   problem: SqlProblem,
   datasets: SqlDataset[] | undefined
-): UseQueryResult<{ plan: SqlStepPlan | undefined }> {
+): UseQueryResult<SqlStepPlan | SqlStepsAbsence> {
   return useQuery({
     queryKey: ['sqlSteps', problem.id],
-    queryFn: async () => ({
-      plan: await prepareSteps(executeSqlInBrowser, problem, datasets ?? []),
-    }),
+    queryFn: () => prepareSteps(executeSqlInBrowser, problem, datasets ?? []),
     enabled: datasets !== undefined,
     ...ONCE,
   });

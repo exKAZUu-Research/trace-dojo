@@ -35,39 +35,45 @@ export interface SqlStepPlan {
   hiddenSortKeys: ColumnId[];
 }
 
+/**
+ * Why a problem has no steps, which its screen tells learners: `noTables` when its answer only creates tables or adds
+ * rows, `oneStep` when one clause makes the whole answer, and `unsupported` when the answer has a part that learners
+ * cannot make with the parts offered.
+ */
+export type SqlStepsAbsence = 'noTables' | 'oneStep' | 'unsupported';
+
 /** With one step, learners would answer the problem itself over again. */
 const MIN_STEPS = 2;
 
 /**
- * Plans the steps of a problem from the tables that the clauses of its model answer leave on each dataset, or returns
- * `undefined` when the answer is too short for steps or has a part that learners cannot make with the parts offered.
+ * A window function's partitions and order would make steps of their own, so its single `SELECT` step does not make the
+ * problem one that steps would only repeat.
  */
+const WINDOW_FUNCTION = /\bOVER\s*\(/i;
+
+/** Plans the steps of a problem from the tables that the clauses of its model answer leave on each dataset. */
 export function planSteps(
   problem: SqlProblem,
   initialTables: readonly SqlTableContents[],
   traces: readonly (SqlClauseTable[] | undefined)[]
-): SqlStepPlan | undefined {
+): SqlStepPlan | SqlStepsAbsence {
   const { answer } = problem;
   const [shown] = traces;
   const from = shown?.find(({ clause }) => clause === 'from');
   const select = shown?.find(({ clause }) => clause === 'select');
-  if (!shown || !from || !select || answer.trim().slice(0, -1).includes(';')) return undefined;
+  if (!shown || !from || !select || answer.trim().slice(0, -1).includes(';')) return 'unsupported';
 
   const sources = parseSources(answer.slice(from.start, from.end), initialTables);
-  if (!sources || !readsColumnsOf(from, sources)) return undefined;
-  const selected = parseSelectItems(answer.slice(select.start, select.end), sources);
-  if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown))) return undefined;
-  const grouping = shown.find(({ clause }) => clause === 'groupBy');
-  if (grouping && !groupsByColumns(answer.slice(grouping.start, grouping.end), sources)) return undefined;
-  const ordering = shown.find(({ clause }) => clause === 'orderBy');
-  const hiddenSortKeys = ordering
-    ? parseHiddenSortKeys(answer.slice(ordering.start, ordering.end), sources, selected, select.columns)
-    : [];
-  if (!hiddenSortKeys) return undefined;
+  if (!sources) return 'unsupported';
+  const clauses = shown.filter(({ clause }) => clause !== 'from' || sources.length > 1);
+  if (clauses.length < MIN_STEPS) return WINDOW_FUNCTION.test(answer) ? 'unsupported' : 'oneStep';
+  const parts = readParts(problem, shown, sources);
+  if (!parts) return 'unsupported';
+  const { selected, hiddenSortKeys } = parts;
 
   const tables = traces.map((trace) => trace?.map((table) => stepTableOf(table, sources)) ?? []);
   const steps = shown.flatMap(({ clause, start, end }, index): SqlStep[] => {
-    if (clause === 'from' && sources.length === 1) return [];
+    if (!clauses.includes(shown[index])) return [];
     const [after] = tables.map((trace) => trace[index]);
     return [
       {
@@ -80,7 +86,27 @@ export function planSteps(
       },
     ];
   });
-  return steps.length >= MIN_STEPS ? { sources, steps, selected, hiddenSortKeys } : undefined;
+  return { sources, steps, selected, hiddenSortKeys };
+}
+
+/** Reads the parts of the model answer that learners make, or returns `undefined` when the parts offered cannot make one. */
+function readParts(
+  problem: SqlProblem,
+  shown: readonly SqlClauseTable[],
+  sources: readonly SqlSource[]
+): Pick<SqlStepPlan, 'selected' | 'hiddenSortKeys'> | undefined {
+  const { answer } = problem;
+  const [from, select, grouping, ordering] = (['from', 'select', 'groupBy', 'orderBy'] as const).map((name) =>
+    shown.find(({ clause }) => clause === name)
+  );
+  if (!from || !select || !readsColumnsOf(from, sources)) return undefined;
+  const selected = parseSelectItems(answer.slice(select.start, select.end), sources);
+  if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown))) return undefined;
+  if (grouping && !groupsByColumns(answer.slice(grouping.start, grouping.end), sources)) return undefined;
+  const hiddenSortKeys = ordering
+    ? parseHiddenSortKeys(answer.slice(ordering.start, ordering.end), sources, selected, select.columns)
+    : [];
+  return hiddenSortKeys && { selected, hiddenSortKeys };
 }
 
 /** Reads the tables of a `FROM` clause, unless it reads a view, a query or a table twice. */
