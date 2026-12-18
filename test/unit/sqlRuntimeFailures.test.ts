@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { standardDialect } from '../../src/sql/dialect';
 import { createSqlInterpreter } from '../../src/sql/execute';
+import { sqliteDialect } from '../../src/sql/sqlite/dialect';
 
 const viewChain = (count: number): string =>
   Array.from({ length: count }, (_, index) =>
@@ -114,4 +115,30 @@ test('the oracle grammar rejects a numeric literal with a type suffix', async ()
     kind: 'error',
     error: { message: '「1.5f」は、この採点環境では使えません。' },
   });
+});
+
+test.each([
+  {
+    name: 'a GLOB set whose range is reversed',
+    query: "SELECT 'a' GLOB '[z-a]', 'b' GLOB '[9-0]*'",
+    outcome: { kind: 'executed' },
+  },
+  {
+    name: 'GLOB with several * over long text',
+    query: `SELECT '${'a'.repeat(3000)}' GLOB '*a*a*a*a*b'`,
+    outcome: { kind: 'executed' },
+  },
+  {
+    name: 'a printf width and precision beyond the string limit',
+    query: "SELECT printf('%99999999999999d', 1), printf('%.99999999999999d', 1)",
+    outcome: { kind: 'limitExceeded', limit: 'storage' },
+  },
+  {
+    name: 'a month shift past the host dates',
+    query: "SELECT unixepoch('2024-01-15', '+99999999 months')",
+    outcome: { kind: 'executed' },
+  },
+])('the SQLite runtime ends $name as an outcome', async ({ query, outcome }) => {
+  const interpreter = await createSqlInterpreter(sqliteDialect());
+  expect(interpreter.execute('', query)).toMatchObject(outcome);
 });
