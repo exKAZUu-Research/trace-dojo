@@ -9,6 +9,11 @@ export type SqlProblem = SqlWritingProblem | SqlChoiceProblem;
 /** Shows the tables before and after the model answer and asks learners to write SQL that does the same. */
 export interface SqlWritingProblem extends SqlProblemBase {
   kind: 'writeSql';
+  /**
+   * Statements that the tables of a right answer refuse, for problems that ask for constraints (a primary key,
+   * `NOT NULL`, `UNIQUE`, `REFERENCES`), which the rows of the tables do not show. Each runs after learners' SQL.
+   */
+  refusedStatements?: string[];
 }
 
 /**

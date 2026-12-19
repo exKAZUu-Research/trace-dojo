@@ -9,6 +9,7 @@ import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
 import {
   Alert,
   AlertIcon,
+  Box,
   Button,
   Heading,
   HStack,
@@ -32,6 +33,7 @@ interface Feedback {
   /** Present when the SQL was submitted for grading rather than only run. */
   verdict?: SqlGrade['verdict'];
   hiddenFailure?: SqlGrade['hiddenFailure'];
+  accepted?: SqlGrade['accepted'];
 }
 
 interface Props {
@@ -187,7 +189,11 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
       return (
         <Alert status="error">
           <AlertIcon />
-          {incorrectMessage(attempt)}
+          <Box as="span" whiteSpace="pre-wrap">
+            {feedback.accepted === undefined
+              ? incorrectMessage(attempt)
+              : `不合格です。表の中身は目標と同じですが、問題文の求める制約が足りません。次の SQL が、エラーにならずに実行できてしまいます。\n${feedback.accepted}`}
+          </Box>
         </Alert>
       );
     }

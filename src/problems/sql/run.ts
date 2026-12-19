@@ -31,6 +31,8 @@ export interface SqlGrade {
   verdict: 'correct' | 'incorrect' | 'incorrectOnHidden';
   /** Under `incorrectOnHidden`, the first run on another dataset that ended in an error or a limit, if any. */
   hiddenFailure?: SqlFailure;
+  /** Under `incorrect` for SQL whose outcome equals the target, one of the problem's `refusedStatements` that ran. */
+  accepted?: string;
 }
 
 type SqlFailure = Exclude<SqlAttempt, { kind: 'executed' }>;
@@ -87,7 +89,10 @@ export async function gradeAnswer(
   );
   const [shown] = attempts;
   if (!passed[0]) return { shown, verdict: 'incorrect' };
-  if (passed.every(Boolean)) return { shown, verdict: 'correct' };
+  if (passed.every(Boolean)) {
+    const accepted = await acceptedStatement(execute, problem, query);
+    return accepted === undefined ? { shown, verdict: 'correct' } : { shown, verdict: 'incorrect', accepted };
+  }
   const hiddenFailure = attempts.find((attempt): attempt is SqlFailure => attempt.kind !== 'executed');
   return { shown, verdict: 'incorrectOnHidden', hiddenFailure };
 }
@@ -113,6 +118,21 @@ export async function prepareChoices(
     choices.push({ sql, outcome, correct: false });
   }
   return shuffled(choices, `${problem.id}/${datasetIndex}`);
+}
+
+/** The first of a problem's `refusedStatements` that runs after a learner's SQL on the dataset that learners see. */
+async function acceptedStatement(
+  execute: ExecuteSql,
+  problem: SqlWritingProblem,
+  query: string
+): Promise<string | undefined> {
+  const [setup] = setupsOf(problem);
+  for (const statement of problem.refusedStatements ?? []) {
+    // Learners' SQL runs as part of the setup, so that only an error of the statement itself counts as a refusal.
+    const [execution] = await execute(problem.dialect, [`${setup}\n${query}`], statement);
+    if (execution.kind !== 'error' || execution.error.part !== 'query') return statement;
+  }
+  return undefined;
 }
 
 export function setupsOf(problem: SqlProblem): string[] {

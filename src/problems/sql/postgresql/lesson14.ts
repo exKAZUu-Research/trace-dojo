@@ -67,6 +67,11 @@ INSERT INTO points SELECT id, grade * 10.37 FROM students;`,
       ...STUDENTS,
       answer: `CREATE TABLE second_graders (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL);
 INSERT INTO second_graders SELECT id, name FROM students WHERE grade = 2;`,
+      refusedStatements: [
+        'INSERT INTO second_graders SELECT id, name FROM students WHERE grade = 2;',
+        "INSERT INTO second_graders VALUES (NULL, '名前');",
+        'INSERT INTO second_graders VALUES (1000, NULL);',
+      ],
     },
     {
       id: 'create-table-subjects',
@@ -78,6 +83,12 @@ INSERT INTO second_graders SELECT id, name FROM students WHERE grade = 2;`,
       ...STUDENTS,
       answer: `CREATE TABLE subjects (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL UNIQUE);
 INSERT INTO subjects VALUES (1, '国語'), (2, '数学');`,
+      refusedStatements: [
+        "INSERT INTO subjects VALUES (1, '英語');",
+        "INSERT INTO subjects VALUES (NULL, '英語');",
+        'INSERT INTO subjects VALUES (3, NULL);',
+        "INSERT INTO subjects VALUES (3, '国語');",
+      ],
     },
     {
       id: 'create-table-references',
@@ -89,6 +100,11 @@ INSERT INTO subjects VALUES (1, '国語'), (2, '数学');`,
       ...STUDENTS,
       answer: `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
 INSERT INTO scores (student_id) SELECT id FROM students;`,
+      refusedStatements: [
+        'INSERT INTO scores (student_id) SELECT id FROM students;',
+        'INSERT INTO scores (student_id) VALUES (NULL);',
+        'INSERT INTO scores (student_id) VALUES (1000);',
+      ],
     },
   ],
 };
