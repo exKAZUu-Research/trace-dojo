@@ -40,7 +40,7 @@ export const lesson16: SqlLesson = {
       title: '安い順の番号',
       dialect: 'postgresql',
       statement:
-        '商品の表 products から、商品の名前 name、価格 price と、価格の安い順（価格が同じなら id の小さい順）に 1 から振った番号を、この順に取り出してください。番号は ROW_NUMBER() で振れます。',
+        '商品の表 products から、商品の名前 name、価格 price と、価格の安い順（価格が同じなら id の小さい順）に 1 から振った番号を、この列の順に取り出してください。番号は ROW_NUMBER() で振れます。',
       ...PRODUCTS,
       // りんご and お茶 cost the same, which RANK() OVER (ORDER BY price) numbers alike; the answer orders them by id, as
       // PostgreSQL leaves the order of rows that tie unspecified.
@@ -63,7 +63,7 @@ export const lesson16: SqlLesson = {
       title: '分類の中での順位',
       dialect: 'postgresql',
       statement:
-        '商品の表 products から、商品の名前 name、分類 category、価格 price と、同じ分類の中で価格の高い順に付けた順位を、この順に取り出してください。順位は RANK() で付けられます。',
+        '商品の表 products から、商品の名前 name、分類 category、価格 price と、同じ分類の中で価格の高い順に付けた順位を、この列の順に取り出してください。順位は RANK() で付けられます。',
       ...PRODUCTS,
       answer:
         'SELECT name, category, price, RANK() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
