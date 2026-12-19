@@ -68,9 +68,11 @@ INSERT INTO points SELECT id, grade * 10.37 FROM students;`,
       answer: `CREATE TABLE second_graders (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL);
 INSERT INTO second_graders SELECT id, name FROM students WHERE grade = 2;`,
       refusedStatements: [
-        'INSERT INTO second_graders SELECT id, name FROM students WHERE grade = 2;',
+        "INSERT INTO second_graders VALUES (2, '名前');",
         "INSERT INTO second_graders VALUES (NULL, '名前');",
         'INSERT INTO second_graders VALUES (1000, NULL);',
+        "INSERT INTO second_graders VALUES (1000, 'あいうえおかきくけこさしすせそたちつてとな');",
+        "UPDATE second_graders SET id = 'あ';",
       ],
     },
     {
@@ -88,6 +90,8 @@ INSERT INTO subjects VALUES (1, '国語'), (2, '数学');`,
         "INSERT INTO subjects VALUES (NULL, '英語');",
         'INSERT INTO subjects VALUES (3, NULL);',
         "INSERT INTO subjects VALUES (3, '国語');",
+        "INSERT INTO subjects VALUES (3, 'あいうえおかきくけこさしすせそたちつてとな');",
+        "UPDATE subjects SET id = 'あ';",
       ],
     },
     {
@@ -101,9 +105,10 @@ INSERT INTO subjects VALUES (1, '国語'), (2, '数学');`,
       answer: `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
 INSERT INTO scores (student_id) SELECT id FROM students;`,
       refusedStatements: [
-        'INSERT INTO scores (student_id) SELECT id FROM students;',
+        'INSERT INTO scores (student_id) VALUES (1);',
         'INSERT INTO scores (student_id) VALUES (NULL);',
         'INSERT INTO scores (student_id) VALUES (1000);',
+        "UPDATE scores SET score = 'あ';",
       ],
     },
   ],
