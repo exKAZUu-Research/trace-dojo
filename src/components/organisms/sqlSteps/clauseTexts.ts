@@ -64,7 +64,7 @@ const CLAUSE_TEXTS: Record<SqlStepClause, ClauseTexts> = {
   delete: {
     label: 'DELETE',
     choosing: '削除される行の「取り除く」を押しましょう。',
-    writing: '選ばれた行が削除されます。削除した後の表を確かめて、提出しましょう。',
+    writing: '選んだ行を、問題文のとおりにするにはどの文にしますか？ 正しいほうを選びましょう。',
   },
   firstSelect: {
     label: 'SELECT（1つ目）',

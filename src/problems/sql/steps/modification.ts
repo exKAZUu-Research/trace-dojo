@@ -2,6 +2,10 @@ import type { SqlExecution } from '../../../sql/execute';
 import { type ColumnId, columnIdsOf, parseColumn, type SqlSource, type StepTable } from './columns';
 import type { SqlStep } from './plan';
 
+/** What learners who write a DELETE pick to do with the rows that its WHERE picks; only `DELETE` removes them. */
+export const DELETE_STATEMENTS = ['DELETE', 'SELECT'] as const;
+export type DeleteStatement = (typeof DELETE_STATEMENTS)[number];
+
 /** An UPDATE or a DELETE of one table, with where its parts lie in the model answer. */
 export interface SqlModification {
   kind: 'set' | 'delete';

@@ -31,7 +31,7 @@ import {
 } from '@/problems/sql/steps/assembly';
 import type { SqlSource, SqlStepClause } from '@/problems/sql/steps/columns';
 import { isCompoundPlan, SET_OPERATORS, type SetOperator } from '@/problems/sql/steps/compound';
-import { modificationKindOf } from '@/problems/sql/steps/modification';
+import { DELETE_STATEMENTS, type DeleteStatement, modificationKindOf } from '@/problems/sql/steps/modification';
 import type { NamedQueryKind } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
 import { gradeStep } from '@/problems/sql/steps/run';
@@ -66,6 +66,11 @@ const SET_OPERATOR_LABELS: Record<SetOperator, string> = {
   'UNION ALL': 'UNION ALL 合わせる（重複も残す）',
   INTERSECT: 'INTERSECT 両方にある行',
   EXCEPT: 'EXCEPT 1つ目にだけある行',
+};
+
+const DELETE_STATEMENT_LABELS: Record<DeleteStatement, string> = {
+  DELETE: 'DELETE 表から取り除く',
+  SELECT: 'SELECT 取り出して見る',
 };
 
 const TRANSACTION_END_LABELS: Record<TransactionEnd, string> = {
@@ -305,47 +310,64 @@ const PartsEditor: React.FC<PartsEditorProps> = ({
       );
     }
     case 'setOperation':
-    case 'endTransaction': {
+    case 'endTransaction':
+    case 'delete': {
       return <ChoicePart assembly={assembly} clause={clause} onChange={onChange} />;
     }
-    case 'distinct':
-    case 'delete': {
-      // `planSteps` gives no steps to writing problems with DISTINCT, and DELETE has no parts besides its WHERE.
+    case 'distinct': {
+      // `planSteps` gives no steps to writing problems with DISTINCT.
       return;
     }
   }
 };
 
 interface ChoicePartProps {
-  clause: 'setOperation' | 'endTransaction';
+  clause: 'setOperation' | 'endTransaction' | 'delete';
   assembly: Assembly;
   onChange: (parts: Partial<Assembly>) => void;
 }
 
-/** The one part of a step that picks how SQL combines results or ends a transaction. */
-const ChoicePart: React.FC<ChoicePartProps> = ({ clause, assembly, onChange }) => (
-  <HStack>
-    {clause === 'setOperation' ? (
-      <ChoiceSelect
-        label="組み合わせ方"
-        labels={SET_OPERATOR_LABELS}
-        options={SET_OPERATORS}
-        placeholder="組み合わせ方を選ぶ"
-        value={assembly.setOperator}
-        onChange={(setOperator) => onChange({ setOperator })}
-      />
-    ) : (
-      <ChoiceSelect
-        label="変更の扱い"
-        labels={TRANSACTION_END_LABELS}
-        options={TRANSACTION_ENDS}
-        placeholder="確定か取り消しかを選ぶ"
-        value={assembly.transactionEnd}
-        onChange={(transactionEnd) => onChange({ transactionEnd })}
-      />
-    )}
-  </HStack>
-);
+/** The one part of a step that picks how SQL combines results, ends a transaction, or treats the rows a DELETE picks. */
+const ChoicePart: React.FC<ChoicePartProps> = ({ clause, assembly, onChange }) => {
+  switch (clause) {
+    case 'setOperation': {
+      return (
+        <ChoiceSelect
+          label="組み合わせ方"
+          labels={SET_OPERATOR_LABELS}
+          options={SET_OPERATORS}
+          placeholder="組み合わせ方を選ぶ"
+          value={assembly.setOperator}
+          onChange={(setOperator) => onChange({ setOperator })}
+        />
+      );
+    }
+    case 'endTransaction': {
+      return (
+        <ChoiceSelect
+          label="変更の扱い"
+          labels={TRANSACTION_END_LABELS}
+          options={TRANSACTION_ENDS}
+          placeholder="確定か取り消しかを選ぶ"
+          value={assembly.transactionEnd}
+          onChange={(transactionEnd) => onChange({ transactionEnd })}
+        />
+      );
+    }
+    case 'delete': {
+      return (
+        <ChoiceSelect
+          label="選んだ行の扱い"
+          labels={DELETE_STATEMENT_LABELS}
+          options={DELETE_STATEMENTS}
+          placeholder="文を選ぶ"
+          value={assembly.deleteStatement}
+          onChange={(deleteStatement) => onChange({ deleteStatement })}
+        />
+      );
+    }
+  }
+};
 
 const LimitEditor: React.FC<Pick<PartsEditorProps, 'assembly' | 'onChange'>> = ({ assembly, onChange }) => (
   <HStack spacing={4}>

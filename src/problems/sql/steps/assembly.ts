@@ -1,7 +1,7 @@
 import type { SqlCell, SqlTableContents } from '../../../sql/execute';
 import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause } from './columns';
 import type { SetOperator } from './compound';
-import { type SqlModification, targetsQuery } from './modification';
+import { type DeleteStatement, type SqlModification, targetsQuery } from './modification';
 import { namedQueryFrame } from './namedQuery';
 import type { SqlStep, SqlStepPlan } from './plan';
 import { itemSql, type SelectItem } from './selectItems';
@@ -71,7 +71,13 @@ export interface Assembly {
   /** The columns that tie a row of the query of `EXISTS` to the row of the SELECT that tests it. */
   exists: { inner?: ColumnId; outer?: ColumnId };
   transactionEnd?: TransactionEnd;
+  deleteStatement?: DeleteStatement;
 }
+
+const DELETE_HEADS: Record<DeleteStatement, (table: string) => string> = {
+  DELETE: (table) => `DELETE FROM ${table}`,
+  SELECT: (table) => `SELECT * FROM ${table}`,
+};
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
 const COUNT = /^\d+$/;
@@ -203,13 +209,14 @@ export function assembleModification(
   tables: readonly SqlTableContents[]
 ): SqlLine[] {
   const sources = assembledSources(assembly, tables);
-  const head = kind === 'set' ? `UPDATE ${assembly.base} SET` : `DELETE FROM ${assembly.base}`;
   return [
-    {
-      clause: kind,
-      sql: kind === 'set' ? assignmentsSql(assembly, sources, tables) : head,
-      placeholder: `${head} …`,
-    },
+    kind === 'set'
+      ? { clause: kind, sql: assignmentsSql(assembly, sources, tables), placeholder: `UPDATE ${assembly.base} SET …` }
+      : {
+          clause: kind,
+          sql: assembly.deleteStatement && DELETE_HEADS[assembly.deleteStatement](assembly.base),
+          placeholder: `… FROM ${assembly.base}`,
+        },
     {
       clause: 'targets',
       sql: conditionsSql('WHERE', assembly.where, sources, (item) => isNumericItem(item, tables)),
