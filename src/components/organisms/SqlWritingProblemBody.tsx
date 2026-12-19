@@ -165,14 +165,17 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
       return (
         <Alert status="error">
           <AlertIcon />
-          {attempt.kind === 'executed'
-            ? '不合格です。目標の表と違う所を赤で示しています。'
-            : '不合格です。SQL を最後まで実行できませんでした。'}
+          {incorrectMessage(attempt)}
         </Alert>
       );
     }
   }
 };
+
+function incorrectMessage(attempt: SqlAttempt): string {
+  if (attempt.kind !== 'executed') return '不合格です。SQL を最後まで実行できませんでした。';
+  return attempt.outcome ? '不合格です。目標の表と違う所を赤で示しています。' : '不合格です。';
+}
 
 function orderNote(target: SqlOutcome): string {
   return target.kind === 'result' && target.table.ordered
