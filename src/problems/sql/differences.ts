@@ -27,25 +27,21 @@ export function rowsDifferences(
     ? expected.columns.length !== actual.columns.length ||
       expected.columns.some((column, index) => column !== actual.columns[index])
     : expected.columns.length !== actual.columns.length;
-  if (ordered) {
-    return {
-      columnsDiffer,
-      cells: actual.rows.map((row, rowIndex) => {
+  const unmatched = rowKeys(expected);
+  const matched = rowKeys(actual).map((key) => {
+    const index = unmatched.indexOf(key);
+    if (index !== -1) unmatched.splice(index, 1);
+    return index !== -1;
+  });
+  const cells = ordered
+    ? actual.rows.map((row, rowIndex) => {
         const expectedRow = expected.rows[rowIndex];
         return row.map(
           (cell, columnIndex) =>
             !expectedRow || columnIndex >= expectedRow.length || cellKey(expectedRow[columnIndex]) !== cellKey(cell)
         );
-      }),
-      missingRows: Math.max(0, expected.rows.length - actual.rows.length),
-    };
-  }
-  const unmatched = rowKeys(expected);
-  const cells = rowKeys(actual).map((key, rowIndex) => {
-    const index = unmatched.indexOf(key);
-    if (index !== -1) unmatched.splice(index, 1);
-    return actual.rows[rowIndex].map(() => index === -1);
-  });
+      })
+    : actual.rows.map((row, rowIndex) => row.map(() => !matched[rowIndex]));
   return { columnsDiffer, cells, missingRows: unmatched.length };
 }
 
