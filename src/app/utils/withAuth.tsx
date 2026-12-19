@@ -11,7 +11,6 @@ import type { SessionOnNode } from '@/utils/sessionOnNode';
 import { getSessionOnServer } from '@/utils/sessionOnServer';
 
 type MyAuthorizedNextPageOrLayoutWrapper<Params, SearchParams> = NextPage<{
-  children?: React.ReactNode;
   params: Promise<Params & { locale: string }>;
   searchParams: Promise<SearchParams>;
 }>;
@@ -19,7 +18,6 @@ export type MyAuthorizedNextPageOrLayout<
   Params = Record<string, never>,
   SearchParams = Record<string, never>,
 > = (props: {
-  children?: React.ReactNode;
   session: SessionOnNode;
   params: Params;
   searchParams: SearchParams;
@@ -55,10 +53,11 @@ export function withAuthorizationOnServer<Props = Record<string, never>, Params 
     }
 
     const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
-    // Called as a function, not rendered as an element, so that its notFound() and redirect() throw here and set the
-    // response status: `SessionAuthForNextJs` renders nothing on the server, so an element below it would only
-    // throw in the browser, after the response has been sent with status 200.
-    const content = await PageOrLayout({ children: props.children, params, searchParams, session });
+    // Called as a function, not rendered as an element, so that its notFound() and redirect() throw before the
+    // response starts and set its status. As an element below `SessionAuthForNextJs`, which renders nothing in the
+    // server-rendered HTML, it would still run on the server, but only into the streamed payload after the response
+    // has started with status 200.
+    const content = await PageOrLayout({ params, searchParams, session });
 
     return (
       <SessionAuthForNextJs>
