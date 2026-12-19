@@ -1,0 +1,42 @@
+import type { SqlDialectName } from '../../sql/dialects';
+
+/**
+ * A SQL problem as data. Every table that learners see and every expected answer comes from running the problem's SQL
+ * in its dialect, so a definition never writes out a table.
+ */
+export type SqlProblem = SqlWritingProblem | SqlChoiceProblem;
+
+/** Shows the tables before and after the model answer and asks learners to write SQL that does the same. */
+export interface SqlWritingProblem extends SqlProblemBase {
+  kind: 'writeSql';
+}
+
+/** Shows the tables before the model answer and the answer itself, and asks learners to choose the tables after it. */
+export interface SqlChoiceProblem extends SqlProblemBase {
+  kind: 'chooseTable';
+  /**
+   * Plausible wrong versions of the answer (e.g. `>` for `>=`, an inner join for an outer one, a missing `WHERE`),
+   * whose outcomes on the same dataset become the wrong choices. One whose outcome equals the answer's is left out.
+   */
+  mistakes: string[];
+}
+
+interface SqlProblemBase {
+  /** The last segment of the problem's URL. */
+  id: string;
+  title: string;
+  dialect: SqlDialectName;
+  /** What learners are asked, in Japanese. */
+  statement: string;
+  /** The `CREATE TABLE` statements that every dataset fills. */
+  schema: string;
+  /**
+   * The `INSERT` statements of each dataset, which fill the schema with different values. Learners see the first; the
+   * others catch SQL that only fits the values shown.
+   */
+  datasets: string[];
+  /**
+   * The model answer. When its last query returns rows, they are the target; otherwise, every table after it is.
+   */
+  answer: string;
+}
