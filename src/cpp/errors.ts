@@ -91,10 +91,6 @@ export function unsupportedMessage(feature: string): string {
   return `${feature}は、この採点環境では使えません。`;
 }
 
-export function isHostStackOverflow(error: unknown): boolean {
-  return error instanceof RangeError && /call stack/i.test(error.message);
-}
-
 /** A C++ exception in flight: the exception object and the type `throw` gave it. */
 export class CppException extends Error {
   /** The number of handlers running for the exception, nested ones included. */

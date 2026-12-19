@@ -1,5 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { ExecutionLimitError } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { parseBash } from './parse';
@@ -34,9 +34,4 @@ export function runProgram(shell: Shell, program: Program, onEnd?: (frame: Frame
   }
   onEnd?.(runtime.frames[0]);
   return programRunOf(runtime, uncaughtException);
-}
-
-/** Whether the host ran out of stack, which deeply nested expansions can exhaust before the call depth limit. */
-function isHostStackOverflow(error: unknown): boolean {
-  return error instanceof RangeError && /call stack/i.test(error.message);
 }

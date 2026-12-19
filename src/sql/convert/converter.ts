@@ -23,7 +23,7 @@ import { convertExpression } from './expressions';
 import { deleteStatement, insertStatement, updateStatement } from './modifications';
 import { convertQuery, convertTableSource, orderBy, windowOver } from './queries';
 import { SqlSyntaxError } from './syntaxError';
-import { flattenChildren, namedChildren, spanOf, TokenCursor, unexpected } from './tokens';
+import { flattenChildren, namedChildren, spanOf, TokenCursor, typeArgument, unexpected } from './tokens';
 import { transactionStatement } from './transactions';
 
 export type SyntaxNode = Node;
@@ -191,7 +191,7 @@ function typeArguments(cursor: TokenCursor, words: string[]): number[] {
     // A scale may be negative, as in Oracle's `NUMBER(5, -2)`, which rounds to hundreds.
     const negative = cursor.acceptKeyword('-');
     const argument = cursor.expectType('numeric_literal');
-    args.push(negative ? -Number(argument.text) : Number(argument.text));
+    args.push(negative ? -typeArgument(argument) : typeArgument(argument));
     // A unit may follow a length, as in Oracle's `VARCHAR2(10 CHAR)`.
     if (cursor.peek()?.type === 'identifier') words.push(cursor.next().text.toUpperCase());
   } while (cursor.acceptKeyword(','));

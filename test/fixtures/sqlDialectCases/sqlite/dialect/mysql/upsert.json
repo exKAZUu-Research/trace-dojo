@@ -1,0 +1,47 @@
+{
+  "case": "dialect/mysql/upsert.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE stock (item VARCHAR(10) PRIMARY KEY, qty INTEGER, note VARCHAR(10) DEFAULT 'none');\nINSERT INTO stock VALUES ('pen', 10, 'old');\n",
+  "queries": [
+    {
+      "name": "REPLACE INTO",
+      "sql": "REPLACE INTO stock (item, qty) VALUES ('pen', 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "qty",
+              "type": "INTEGER"
+            },
+            {
+              "name": "note",
+              "type": "VARCHAR(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "none"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

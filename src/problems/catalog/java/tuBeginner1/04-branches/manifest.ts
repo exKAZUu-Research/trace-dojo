@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const branches = defineLecture({
     publishedRegular('if4'),
     publishedRegular('if5'),
   ],
-  practice: [
-    'practiceEasyV1Beginner1L4SingleChoiceV1',
-    'practiceEasyV1Beginner1L4SingleChoiceV2',
-    'practiceEasyV1Beginner1L4SingleChoiceV3',
-    'practiceEasyV1Beginner1L4UpdatedChoiceV1',
-    'practiceEasyV1Beginner1L4UpdatedChoiceV2',
-    'practiceEasyV1Beginner1L4UpdatedChoiceV3',
-    'practiceEasyV1Beginner1L4NestedTurnsV1',
-    'practiceEasyV1Beginner1L4NestedTurnsV2',
-    'practiceEasyV1Beginner1L4NestedTurnsV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner1L4SingleChoiceV1',
+      'practiceEasyV1Beginner1L4SingleChoiceV2',
+      'practiceEasyV1Beginner1L4SingleChoiceV3',
+      'practiceEasyV1Beginner1L4UpdatedChoiceV1',
+      'practiceEasyV1Beginner1L4UpdatedChoiceV2',
+      'practiceEasyV1Beginner1L4UpdatedChoiceV3',
+      'practiceEasyV1Beginner1L4NestedTurnsV1',
+      'practiceEasyV1Beginner1L4NestedTurnsV2',
+      'practiceEasyV1Beginner1L4NestedTurnsV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

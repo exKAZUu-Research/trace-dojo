@@ -1,5 +1,5 @@
 import type { ExecutionBudget } from '../../interpreter/limits';
-import type { Identifier, ObjectName } from '../ast';
+import type { Identifier, ObjectName, Query } from '../ast';
 import type { SqlDialect, SqlSemantics } from '../dialect';
 import { SqlRuntimeError } from '../errors';
 import type { FunctionContext } from '../functions';
@@ -19,6 +19,13 @@ export interface RunContext {
   readonly source: string;
   /** Where a query statement records the tables of its SELECT's clauses, when the run traces it. */
   readonly clauseTrace?: ClauseTable[];
+  /**
+   * The kind of the column of each scalar subquery of the statement, which `staticKind` would otherwise compile again
+   * at every level of nested subqueries, taking time exponential in their depth.
+   */
+  readonly subqueryKinds: WeakMap<Query, SqlType['kind'] | undefined>;
+  /** The keys of the views whose queries are being compiled, so that a view reading itself is rejected. */
+  readonly expandingViews?: ReadonlySet<string>;
 }
 
 /** The row an expression reads, with the rows of the queries around it for correlated subqueries. */

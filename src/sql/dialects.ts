@@ -1,16 +1,16 @@
-import { type SqlDialect, standardDialect } from './dialect';
+import type { SqlDialect } from './dialect';
 import { createSqlInterpreter, type SqlInterpreter } from './execute';
+import { mysqlDialect } from './mysql/dialect';
+import { oracleDialect } from './oracle/dialect';
 import { postgresqlDialect } from './postgresql/dialect';
+import { sqliteDialect } from './sqlite/dialect';
 
-/**
- * The dialects that a problem may name, one per database. Until a database's dialect replaces its entry, the entry
- * reads that database's grammar with the standard's semantics.
- */
+/** The dialects that a problem may name, one per database. */
 const sqlDialects = {
-  sqlite: () => standardDialect('sqlite'),
+  sqlite: sqliteDialect,
   postgresql: postgresqlDialect,
-  mysql: () => standardDialect('mysql'),
-  oracle: () => standardDialect('oracle'),
+  mysql: mysqlDialect,
+  oracle: oracleDialect,
 } satisfies Record<string, () => SqlDialect>;
 
 export type SqlDialectName = keyof typeof sqlDialects;

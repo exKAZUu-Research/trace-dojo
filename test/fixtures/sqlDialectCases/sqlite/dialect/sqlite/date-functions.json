@@ -1,0 +1,272 @@
+{
+  "case": "dialect/sqlite/date-functions.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, '2024-01-31');\nINSERT INTO events VALUES (2, '2024-02-29');\nINSERT INTO events VALUES (3, '2023-12-31');\n",
+  "queries": [
+    {
+      "name": "date で日付を足す",
+      "sql": "SELECT id, date(held, '+1 day') AS d1, date(held, '+1 month') AS m1, date(held, '-1 year') AS y1 FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "d1",
+            "type": ""
+          },
+          {
+            "name": "m1",
+            "type": ""
+          },
+          {
+            "name": "y1",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "2024-02-01"
+            },
+            {
+              "type": "text",
+              "value": "2024-03-02"
+            },
+            {
+              "type": "text",
+              "value": "2023-01-31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2024-03-01"
+            },
+            {
+              "type": "text",
+              "value": "2024-03-29"
+            },
+            {
+              "type": "text",
+              "value": "2023-03-01"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "2024-01-01"
+            },
+            {
+              "type": "text",
+              "value": "2024-01-31"
+            },
+            {
+              "type": "text",
+              "value": "2022-12-31"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "strftime で形を変える",
+      "sql": "SELECT id, strftime('%Y/%m/%d', held) AS s, strftime('%w', held) AS dow FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "s",
+            "type": ""
+          },
+          {
+            "name": "dow",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "2024/01/31"
+            },
+            {
+              "type": "text",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2024/02/29"
+            },
+            {
+              "type": "text",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "2023/12/31"
+            },
+            {
+              "type": "text",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "julianday で日数の差",
+      "sql": "SELECT julianday('2024-03-01') - julianday(held) AS days FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "days",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "float",
+              "value": "30"
+            }
+          ],
+          [
+            {
+              "type": "float",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "float",
+              "value": "61"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "月の初めと終わり",
+      "sql": "SELECT id, date(held, 'start of month') AS first_day, date(held, 'start of month', '+1 month', '-1 day') AS last_day FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "first_day",
+            "type": ""
+          },
+          {
+            "name": "last_day",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "2024-01-01"
+            },
+            {
+              "type": "text",
+              "value": "2024-01-31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2024-02-01"
+            },
+            {
+              "type": "text",
+              "value": "2024-02-29"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "2023-12-01"
+            },
+            {
+              "type": "text",
+              "value": "2023-12-31"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ない日付を date に渡す",
+      "sql": "SELECT date('2024-02-30') AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "d",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "2024-03-01"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

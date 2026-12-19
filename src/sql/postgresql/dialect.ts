@@ -4,11 +4,11 @@ import { SqlRuntimeError } from '../errors';
 import type { SqlType, TypedOperand } from '../types';
 import { isNumber, type SqlValue } from '../values';
 import { identifierText, postgresqlColumnName } from './columnNames';
-import { INTERVAL_KIND, intervalLength, parseDate, parseTimestamp, postgresqlDateArithmetic } from './dates';
+import { parseDate, parseTimestamp, postgresqlDateArithmetic } from './dates';
 import { postgresqlFunctions, scaleOf } from './functions';
 import { divideNumeric } from './numeric';
 import { postgresqlSyntax } from './syntax';
-import { postgresqlCastType, postgresqlColumnType, SERIAL_TYPES } from './types';
+import { integerFromText, postgresqlCastType, postgresqlColumnType, SERIAL_TYPES } from './types';
 import { postgresqlText } from './values';
 
 /**
@@ -63,8 +63,6 @@ const NUMERIC_KINDS: ReadonlySet<SqlType['kind'] | undefined> = new Set(['intege
  * takes the type of the other side, and a typed operand compares only with an operand of a related type.
  */
 function comparisonOperands(left: TypedOperand, right: TypedOperand): readonly [SqlValue, SqlValue] {
-  if (left.kind === INTERVAL_KIND || right.kind === INTERVAL_KIND)
-    return [intervalOperand(left), intervalOperand(right)];
   return [operandFor(left, right), operandFor(right, left)];
 }
 
@@ -89,14 +87,6 @@ function operandFor(operand: TypedOperand, other: TypedOperand): SqlValue {
   return operand.value;
 }
 
-/** An interval compares by its length, and an operand of no fixed type beside one is read as an interval. */
-function intervalOperand(operand: TypedOperand): SqlValue {
-  if (operand.kind !== undefined && operand.kind !== INTERVAL_KIND) {
-    throw new SqlRuntimeError('型の違う値どうしは比べられません。');
-  }
-  return operand.value === null ? null : intervalLength(operand.value);
-}
-
 function comparable(left: SqlType['kind'], right: SqlType['kind']): boolean {
   if (NUMERIC_KINDS.has(left) && NUMERIC_KINDS.has(right)) return true;
   if ((left === 'date' || left === 'timestamp') && (right === 'date' || right === 'timestamp')) return true;
@@ -105,6 +95,7 @@ function comparable(left: SqlType['kind'], right: SqlType['kind']): boolean {
 
 /** A quoted literal read as a value of the type it is compared with, as PostgreSQL types an `unknown` literal. */
 function literalAs(text: string, kind: SqlType['kind']): SqlValue {
+  if (kind === 'integer') return integerFromText(text, 'integer');
   if (kind === 'date' || kind === 'timestamp') {
     const parsed = kind === 'date' ? parseDate(text) : parseTimestamp(text);
     if (parsed === undefined) throw new SqlRuntimeError(`「${text}」を日付として読めません。`);
