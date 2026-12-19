@@ -41,7 +41,7 @@
         "@willbooster/tree-sitter-kotlin": "27.0.0",
         "@willbooster/tree-sitter-php": "27.0.0",
         "@willbooster/tree-sitter-python": "29.0.0",
-        "@willbooster/tree-sitter-ruby": "29.0.0",
+        "@willbooster/tree-sitter-ruby": "31.0.0",
         "@willbooster/tree-sitter-rust": "29.0.0",
         "@willbooster/tree-sitter-sql": "8.0.3",
         "@willbooster/tree-sitter-typescript": "47.0.0",
@@ -752,7 +752,7 @@
 
     "@willbooster/tree-sitter-python": ["@willbooster/tree-sitter-python@29.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-y7QBgYh8wBxDqxW96WWH4v4mSqiwAcfOIOBPLJl+74jjUspkIyMziAqwvvBkHKyJSU+5zY0yY6taIWZSAKDC7w=="],
 
-    "@willbooster/tree-sitter-ruby": ["@willbooster/tree-sitter-ruby@29.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-lpuWqs7+aESR5c6CWQz1DX7odbTFD1mOu2rg8OLWS9yR2X37kp3wYHhO05j0IJ6QPx/Lkb9nM+4ub0ISWh/i0w=="],
+    "@willbooster/tree-sitter-ruby": ["@willbooster/tree-sitter-ruby@31.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^34.1.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-cr0CpTOU6Rs0G6MQI05Ca/2YdDhRryd6xIrEZOYpzLwkfr8k4u6ArmpI8y7okwVw5dNBhDhDRPFKasrednOwjw=="],
 
     "@willbooster/tree-sitter-rust": ["@willbooster/tree-sitter-rust@29.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": "^33.4.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-vrnFR2lpf1pauifVTgrz/g1edwWcz2VbCm0pOLEQnZ4WtBe2nEAPUxqj3QulpdhIphay7BguVZ3HkqHZEXAX7Q=="],
 
