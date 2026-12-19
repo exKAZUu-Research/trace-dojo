@@ -117,7 +117,7 @@
     "moment-timezone": "0.6.6",
     "motion": "15.0.2",
     "next": "16.4.6",
-    "nextjs-cors": "2.2.1",
+    "nextjs-cors": "3.0.3",
     "nextjs-toploader": "3.9.17",
     "oniguruma-to-es": "4.3.6",
     "picomatch": "4.0.7",
