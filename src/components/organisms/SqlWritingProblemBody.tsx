@@ -34,7 +34,7 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
   const datasets = useSqlDatasets(problem);
   const [query, setQuery] = useState('');
   const [running, setRunning] = useState(false);
-  const [feedback, setFeedback] = useImmer<Feedback | undefined>(undefined);
+  const [feedback, setFeedback] = useImmer<Feedback | 'runnerFailed' | undefined>(undefined);
 
   if (!datasets.data) return <SqlProblemPreparation error={datasets.error} />;
   const [shown] = datasets.data;
@@ -52,12 +52,17 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
             }))
           : { attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) }
       );
+    } catch (error) {
+      console.error(error);
+      setFeedback('runnerFailed');
     } finally {
       setRunning(false);
     }
   };
   const error =
-    feedback?.attempt.kind === 'error' && feedback.attempt.error.part === 'query' ? feedback.attempt.error : undefined;
+    typeof feedback === 'object' && feedback.attempt.kind === 'error' && feedback.attempt.error.part === 'query'
+      ? feedback.attempt.error
+      : undefined;
 
   return (
     <VStack align="stretch" spacing={8}>
@@ -110,8 +115,17 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
           <Heading as="h2" size="md">
             実行の結果
           </Heading>
-          <FeedbackAlert feedback={feedback} target={shown.target} />
-          <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+          {feedback === 'runnerFailed' ? (
+            <Alert status="error">
+              <AlertIcon />
+              この採点環境で SQL を実行できませんでした。ページを再読み込みしてから、もう一度試してください。
+            </Alert>
+          ) : (
+            <>
+              <FeedbackAlert feedback={feedback} target={shown.target} />
+              <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+            </>
+          )}
         </VStack>
       )}
     </VStack>
