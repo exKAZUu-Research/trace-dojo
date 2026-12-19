@@ -20,6 +20,7 @@ export const SqlOutcomeView: React.FC<Props> = ({ outcome, expected }) => {
   }
   const expectedTables = expected?.kind === 'tables' ? expected.tables : undefined;
   const missingTables = expectedTables?.filter(({ name }) => !outcome.tables.some((table) => table.name === name));
+  const extraTables = outcome.tables.filter(({ name }) => expectedTables?.every((table) => table.name !== name));
   return (
     <VStack align="stretch" spacing={4}>
       {outcome.tables.map((table) => {
@@ -28,7 +29,7 @@ export const SqlOutcomeView: React.FC<Props> = ({ outcome, expected }) => {
           expectedTables &&
           (expectedTable
             ? rowsDifferences(expectedTable, table, { ordered: false, columnNames: true })
-            : { columnsDiffer: true, cells: table.rows.map((row) => row.map(() => true)), missingRows: 0 });
+            : { columnsDiffer: false, cells: table.rows.map((row) => row.map(() => true)), missingRows: 0 });
         return (
           <SqlTable
             key={table.name}
@@ -39,6 +40,11 @@ export const SqlOutcomeView: React.FC<Props> = ({ outcome, expected }) => {
           />
         );
       })}
+      {extraTables?.map(({ name }) => (
+        <Text key={name} color="red.600" fontSize="sm">
+          表 <Code>{name}</Code> は目標の表にありません。
+        </Text>
+      ))}
       {missingTables?.map(({ name }) => (
         <Text key={name} color="red.600" fontSize="sm">
           表 <Code>{name}</Code> がありません。
