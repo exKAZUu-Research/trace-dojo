@@ -9,9 +9,17 @@ export type SqlProblem = SqlWritingProblem | SqlChoiceProblem;
 /** Shows the tables before and after the model answer and asks learners to write SQL that does the same. */
 export interface SqlWritingProblem extends SqlProblemBase {
   kind: 'writeSql';
+  /**
+   * Statements that the tables of a right answer refuse, for problems that ask for constraints (a primary key,
+   * `NOT NULL`, `UNIQUE`, `REFERENCES`), which the rows of the tables do not show. Each runs after learners' SQL.
+   */
+  refusedStatements?: string[];
 }
 
-/** Shows the tables before the model answer and the answer itself, and asks learners to choose the tables after it. */
+/**
+ * Shows the tables before the model answer and the answer itself, and asks learners to choose the tables after it, on
+ * the first dataset only.
+ */
 export interface SqlChoiceProblem extends SqlProblemBase {
   kind: 'chooseTable';
   /**
@@ -39,4 +47,6 @@ interface SqlProblemBase {
    * The model answer. When its last query returns rows, they are the target; otherwise, every table after it is.
    */
   answer: string;
+  /** Whether a result must name its columns as the answer's does, for problems that teach column aliases. */
+  columnNames?: true;
 }

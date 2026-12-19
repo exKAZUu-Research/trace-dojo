@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { type Updater, useImmer } from 'use-immer';
 
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
+import { SqlSource } from '@/components/molecules/SqlSource';
 import {
   Alert,
   AlertIcon,
-  Box,
   Button,
   Card,
   CardBody,
@@ -18,27 +18,84 @@ import {
   Text,
   VStack,
 } from '@/infrastructures/useClient/chakra';
+import type { SqlChoice, SqlDataset } from '@/problems/sql/run';
+import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlChoiceProblem } from '@/problems/sql/types';
 import { useSqlChoices, useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
 import { SqlProblemPreparation } from './SqlProblemPreparation';
+import { SqlStepChoosing } from './sqlSteps/SqlStepChoosing';
+import { SqlStepMode } from './sqlSteps/SqlStepMode';
 
-export const SqlChoiceProblemBody: React.FC<{ problem: SqlChoiceProblem }> = ({ problem }) => {
+interface ChoosingState {
+  selected?: number;
+  /** The wrong choices that learners answered with. */
+  wrongChoices: number[];
+  solved: boolean;
+}
+
+interface Props {
+  problem: SqlChoiceProblem;
+  /** Called with each answer, in either mode. */
+  onSubmitted: (submission: SqlSubmission) => void;
+}
+
+export const SqlChoiceProblemBody: React.FC<Props> = ({ problem, onSubmitted }) => {
   const datasets = useSqlDatasets(problem);
-  const [datasetIndex, setDatasetIndex] = useState(0);
-  const choices = useSqlChoices(problem, datasets.data, datasetIndex);
-  const [selected, setSelected] = useState<number>();
-  const [answered, setAnswered] = useState(false);
+  const choices = useSqlChoices(problem, datasets.data);
+  // Kept here because step mode takes the place of `Choosing`, which learners come back to.
+  const [state, setState] = useImmer<ChoosingState>({ wrongChoices: [], solved: false });
 
   if (!datasets.data || !choices.data) return <SqlProblemPreparation error={datasets.error ?? choices.error} />;
-  const dataset = datasets.data[datasetIndex];
-  const datasetCount = datasets.data.length;
-  const correct = selected !== undefined && choices.data[selected]?.correct;
+  const [dataset] = datasets.data;
+  return (
+    <SqlStepMode
+      datasets={datasets.data}
+      problem={problem}
+      renderSteps={(plan) => (
+        <SqlStepChoosing
+          initialTables={dataset.initialTables}
+          plan={plan}
+          problem={problem}
+          onSubmitted={onSubmitted}
+        />
+      )}
+    >
+      <Choosing
+        choices={choices.data}
+        dataset={dataset}
+        problem={problem}
+        setState={setState}
+        state={state}
+        onSubmitted={onSubmitted}
+      />
+    </SqlStepMode>
+  );
+};
 
-  const retry = (): void => {
-    setDatasetIndex((index) => (index + 1) % datasetCount);
-    setSelected(undefined);
-    setAnswered(false);
+interface ChoosingProps extends Props {
+  dataset: SqlDataset;
+  choices: SqlChoice[];
+  state: ChoosingState;
+  setState: Updater<ChoosingState>;
+}
+
+const Choosing: React.FC<ChoosingProps> = ({ problem, dataset, choices, state, setState, onSubmitted }) => {
+  const { selected, wrongChoices, solved } = state;
+
+  const answer = (): void => {
+    if (selected === undefined) return;
+    const { sql, correct } = choices[selected];
+    onSubmitted({ mode: 'answer', answer: sql, verdict: correct ? 'correct' : 'incorrect' });
+    if (correct) {
+      setState((draft) => {
+        draft.solved = true;
+      });
+      return;
+    }
+    setState((draft) => {
+      if (!draft.wrongChoices.includes(selected)) draft.wrongChoices.push(selected);
+    });
   };
 
   return (
@@ -63,84 +120,103 @@ export const SqlChoiceProblemBody: React.FC<{ problem: SqlChoiceProblem }> = ({ 
           {dataset.target.kind === 'result' ? 'SQL が返す表はどれですか？' : 'SQL を実行した後の表はどれですか？'}
         </Heading>
         <RadioGroup
-          isDisabled={answered}
+          isDisabled={solved}
           value={selected === undefined ? '' : String(selected)}
-          onChange={(value) => setSelected(Number(value))}
+          onChange={(value) =>
+            setState((draft) => {
+              draft.selected = Number(value);
+            })
+          }
         >
           <SimpleGrid columns={{ base: 1, lg: 2 }} gap={4}>
-            {choices.data.map((choice, index) => (
-              <Card
+            {choices.map((choice, index) => (
+              <ChoiceCard
                 key={index}
-                borderColor={answered ? borderColorOf(choice.correct, index === selected) : 'gray.200'}
-                borderWidth={2}
-                variant="outline"
-              >
-                <CardBody as={VStack} alignItems="stretch" gap={3}>
-                  <HStack justify="space-between">
-                    <Radio value={String(index)}>選択肢 {String.fromCodePoint(65 + index)}</Radio>
-                    {answered && choice.correct && (
-                      <Text color="green.600" fontWeight="bold">
-                        正解
-                      </Text>
-                    )}
-                  </HStack>
-                  <SqlOutcomeView outcome={choice.outcome} />
-                  {answered && !choice.correct && (
-                    <VStack align="stretch" spacing={1}>
-                      <Text color="gray.600" fontSize="sm">
-                        この表になる SQL:
-                      </Text>
-                      <SqlSource sql={choice.sql} />
-                    </VStack>
-                  )}
-                </CardBody>
-              </Card>
+                choice={choice}
+                index={index}
+                solved={solved}
+                wrong={wrongChoices.includes(index)}
+              />
             ))}
           </SimpleGrid>
         </RadioGroup>
-        <HStack spacing={3}>
-          <Button colorScheme="brand" isDisabled={selected === undefined || answered} onClick={() => setAnswered(true)}>
-            回答する
-          </Button>
-          {datasetCount > 1 && (
-            <Button isDisabled={!answered} onClick={retry}>
-              数値を変えてもう一度
-            </Button>
-          )}
-        </HStack>
+        <Button
+          alignSelf="flex-start"
+          colorScheme="brand"
+          isDisabled={selected === undefined || solved}
+          onClick={answer}
+        >
+          回答する
+        </Button>
       </VStack>
 
-      {answered && (
-        <Alert status={correct ? 'success' : 'error'}>
-          <AlertIcon />
-          {correct
-            ? '正解です！'
-            : '不正解です。緑の枠が正解です。選んだ表がどの SQL を実行したときの表かも確かめましょう。'}
-        </Alert>
-      )}
+      <ChoiceFeedback solved={solved} wrong={wrongChoices.length > 0} />
     </VStack>
   );
 };
 
-const SqlSource: React.FC<{ sql: string }> = ({ sql }) => (
-  <Box
-    as="pre"
-    bg="gray.50"
-    borderColor="gray.200"
-    borderRadius="md"
-    borderWidth={1}
-    fontFamily="mono"
-    fontSize="sm"
-    overflowX="auto"
-    px={4}
-    py={3}
-    whiteSpace="pre-wrap"
-  >
-    {sql}
-  </Box>
+interface ChoiceFeedbackProps {
+  solved: boolean;
+  /** Whether learners chose a wrong table before. */
+  wrong: boolean;
+}
+
+const ChoiceFeedback: React.FC<ChoiceFeedbackProps> = ({ solved, wrong }) => {
+  if (solved) {
+    return (
+      <Alert status="success">
+        <AlertIcon />
+        正解です！
+      </Alert>
+    );
+  }
+  if (!wrong) return;
+  return (
+    <Alert status="error">
+      <AlertIcon />
+      不正解です。もう一度考えて、選び直しましょう。
+    </Alert>
+  );
+};
+
+interface ChoiceCardProps {
+  choice: SqlChoice;
+  index: number;
+  /** Whether learners chose it and it was wrong. */
+  wrong: boolean;
+  solved: boolean;
+}
+
+const ChoiceCard: React.FC<ChoiceCardProps> = ({ choice, index, wrong, solved }) => (
+  <Card borderColor={borderColorOf(solved, choice.correct, wrong)} borderWidth={2} variant="outline">
+    <CardBody as={VStack} alignItems="stretch" gap={3}>
+      <HStack justify="space-between">
+        <Radio value={String(index)}>選択肢 {String.fromCodePoint(65 + index)}</Radio>
+        {solved && choice.correct && (
+          <Text color="green.600" fontWeight="bold">
+            正解
+          </Text>
+        )}
+        {wrong && (
+          <Text color="red.600" fontWeight="bold">
+            不正解
+          </Text>
+        )}
+      </HStack>
+      <SqlOutcomeView outcome={choice.outcome} />
+      {solved && !choice.correct && (
+        <VStack align="stretch" spacing={1}>
+          <Text color="gray.600" fontSize="sm">
+            この表になる SQL:
+          </Text>
+          <SqlSource sql={choice.sql} />
+        </VStack>
+      )}
+    </CardBody>
+  </Card>
 );
 
-function borderColorOf(correct: boolean, selected: boolean): string {
-  if (correct) return 'green.400';
-  return selected ? 'red.400' : 'gray.200';
+function borderColorOf(solved: boolean, correct: boolean, wrong: boolean): string {
+  if (wrong) return 'red.400';
+  return solved && correct ? 'green.400' : 'gray.200';
 }

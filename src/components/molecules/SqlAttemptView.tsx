@@ -2,6 +2,7 @@ import { Alert, AlertDescription, AlertIcon, AlertTitle, Box, Text } from '@/inf
 import type { ExecutionLimitError } from '@/interpreter/limits';
 import type { SqlOutcome } from '@/problems/sql/outcome';
 import type { SqlAttempt } from '@/problems/sql/run';
+import type { SqlExecution } from '@/sql/execute';
 
 import { SqlOutcomeView } from './SqlOutcomeView';
 
@@ -19,17 +20,30 @@ interface Props {
 }
 
 export const SqlAttemptView: React.FC<Props> = ({ attempt, target }) => {
-  switch (attempt.kind) {
-    case 'executed': {
-      if (attempt.outcome) return <SqlOutcomeView expected={target} outcome={attempt.outcome} />;
-      return (
-        <Text color="red.600">
-          結果の表がありません。最後に実行した文が、表を返す SELECT 文になっているか確かめましょう。
-        </Text>
-      );
-    }
+  if (attempt.kind !== 'executed') return <SqlFailureAlert failure={attempt} />;
+  if (attempt.outcome) return <SqlOutcomeView expected={target} outcome={attempt.outcome} />;
+  return (
+    <Text color="red.600">
+      結果の表がありません。最後に実行した文が、表を返す SELECT 文になっているか確かめましょう。
+    </Text>
+  );
+};
+
+/** Shown when the runner in the browser itself stopped, so that SQL could not be run at all. */
+export const SqlRunnerFailedAlert: React.FC = () => (
+  <Alert status="error">
+    <AlertIcon />
+    この採点環境で SQL を実行できませんでした。ページを再読み込みしてから、もう一度試してください。
+  </Alert>
+);
+
+/** Why SQL did not run to its end. */
+export const SqlFailureAlert: React.FC<{
+  failure: Exclude<SqlExecution, { kind: 'executed' }>;
+}> = ({ failure }) => {
+  switch (failure.kind) {
     case 'error': {
-      const { part, statement, row, column, message } = attempt.error;
+      const { part, statement, row, column, message } = failure.error;
       return (
         <Alert alignItems="flex-start" flexDirection="column" status="error">
           <AlertTitle display="flex">
@@ -50,7 +64,7 @@ export const SqlAttemptView: React.FC<Props> = ({ attempt, target }) => {
       return (
         <Alert status="error">
           <AlertIcon />
-          {LIMIT_MESSAGES[attempt.limit]}
+          {LIMIT_MESSAGES[failure.limit]}
         </Alert>
       );
     }

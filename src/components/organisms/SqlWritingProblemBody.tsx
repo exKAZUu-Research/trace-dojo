@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
-import { SqlAttemptView } from '@/components/molecules/SqlAttemptView';
+import { SqlAttemptView, SqlRunnerFailedAlert } from '@/components/molecules/SqlAttemptView';
 import { SqlEditor } from '@/components/molecules/SqlEditor';
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
 import {
   Alert,
   AlertIcon,
+  Box,
   Button,
   Heading,
   HStack,
@@ -18,20 +19,30 @@ import {
 } from '@/infrastructures/useClient/chakra';
 import { executeSqlInBrowser } from '@/problems/sql/executeSqlInBrowser';
 import { outcomesMatch, type SqlOutcome } from '@/problems/sql/outcome';
-import { gradeAnswer, runAnswer, type SqlAttempt, type SqlGrade } from '@/problems/sql/run';
+import { gradeAnswer, runAnswer, type SqlAttempt, type SqlDataset, type SqlGrade } from '@/problems/sql/run';
+import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlDatasets } from '@/problems/sql/useSqlProblem';
 
 import { SqlProblemPreparation } from './SqlProblemPreparation';
+import { SqlStepMode } from './sqlSteps/SqlStepMode';
+import { SqlStepWriting } from './sqlSteps/SqlStepWriting';
 
 interface Feedback {
   attempt: SqlAttempt;
   /** Present when the SQL was submitted for grading rather than only run. */
   verdict?: SqlGrade['verdict'];
   hiddenFailure?: SqlGrade['hiddenFailure'];
+  accepted?: SqlGrade['accepted'];
 }
 
-export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = ({ problem }) => {
+interface Props {
+  problem: SqlWritingProblem;
+  /** Called with each graded submission, in either mode. */
+  onSubmitted: (submission: SqlSubmission) => void;
+}
+
+export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted }) => {
   const datasets = useSqlDatasets(problem);
   const [query, setQuery] = useState('');
   const [running, setRunning] = useState(false);
@@ -45,14 +56,13 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
     if (running) return;
     setRunning(true);
     try {
-      setFeedback(
-        grade
-          ? await gradeAnswer(executeSqlInBrowser, problem, loaded, query).then(({ shown, ...grade }) => ({
-              attempt: shown,
-              ...grade,
-            }))
-          : { attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) }
-      );
+      if (grade) {
+        const { shown, ...graded } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
+        setFeedback({ attempt: shown, ...graded });
+        onSubmitted({ mode: 'answer', answer: query, verdict: graded.verdict });
+      } else {
+        setFeedback({ attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
+      }
     } catch (error) {
       console.error(error);
       setFeedback('runnerFailed');
@@ -64,73 +74,85 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
   const error = failure?.kind === 'error' && failure.error.part === 'query' ? failure.error : undefined;
 
   return (
-    <VStack align="stretch" spacing={8}>
-      <SimpleGrid columns={{ base: 1, lg: 2 }} gap={6}>
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            最初の表
-          </Heading>
-          <SqlOutcomeView outcome={{ kind: 'tables', tables: shown.initialTables }} />
-        </VStack>
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            {shown.target.kind === 'result' ? '目標の表（SQL が返す表）' : '目標の表（SQL を実行した後の表）'}
-          </Heading>
-          <SqlOutcomeView outcome={shown.target} />
-          <Text color="gray.600" fontSize="sm">
-            {orderNote(shown.target)}
-          </Text>
-        </VStack>
-      </SimpleGrid>
-
-      <VStack align="stretch" spacing={3}>
-        <Heading as="h2" size="md">
-          SQL
-        </Heading>
-        <SqlEditor
-          dialect={problem.dialect}
-          disabled={running}
-          error={error}
-          initialValue=""
-          onChange={setQuery}
-          onRun={() => void run(false)}
-        />
-        <HStack spacing={3}>
-          <Button isDisabled={!query.trim()} isLoading={running} onClick={() => void run(false)}>
-            実行
-          </Button>
-          <Button colorScheme="brand" isDisabled={!query.trim()} isLoading={running} onClick={() => void run(true)}>
-            提出
-          </Button>
-        </HStack>
-        <Text color="gray.600" fontSize="sm">
-          「実行」（Ctrl+Enter、Mac では ⌘+Enter）は上の表で SQL
-          を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になれば合格です。
-        </Text>
-      </VStack>
-
-      {feedback && (
-        <VStack align="stretch" spacing={3}>
-          <Heading as="h2" size="md">
-            実行の結果
-          </Heading>
-          {feedback === 'runnerFailed' ? (
-            <Alert status="error">
-              <AlertIcon />
-              この採点環境で SQL を実行できませんでした。ページを再読み込みしてから、もう一度試してください。
-            </Alert>
-          ) : (
-            <>
-              <FeedbackAlert feedback={feedback} target={shown.target} />
-              <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
-              {feedback.hiddenFailure && <SqlAttemptView attempt={feedback.hiddenFailure} target={shown.target} />}
-            </>
-          )}
+    <SqlStepMode
+      datasets={loaded}
+      problem={problem}
+      renderSteps={(plan) => (
+        <VStack align="stretch" spacing={8}>
+          <InitialAndTargetTables dataset={shown} />
+          <SqlStepWriting initialTables={shown.initialTables} plan={plan} problem={problem} onSubmitted={onSubmitted} />
         </VStack>
       )}
-    </VStack>
+    >
+      <VStack align="stretch" spacing={8}>
+        <InitialAndTargetTables dataset={shown} />
+
+        <VStack align="stretch" spacing={3}>
+          <Heading as="h2" size="md">
+            SQL
+          </Heading>
+          <SqlEditor
+            dialect={problem.dialect}
+            disabled={running}
+            error={error}
+            initialValue={query}
+            onChange={setQuery}
+            onRun={() => void run(false)}
+          />
+          <HStack spacing={3}>
+            <Button isDisabled={!query.trim()} isLoading={running} onClick={() => void run(false)}>
+              実行
+            </Button>
+            <Button colorScheme="brand" isDisabled={!query.trim()} isLoading={running} onClick={() => void run(true)}>
+              提出
+            </Button>
+          </HStack>
+          <Text color="gray.600" fontSize="sm">
+            「実行」（Ctrl+Enter、Mac では ⌘+Enter）は上の表で SQL
+            を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になれば合格です。
+          </Text>
+        </VStack>
+
+        {feedback && (
+          <VStack align="stretch" spacing={3}>
+            <Heading as="h2" size="md">
+              実行の結果
+            </Heading>
+            {feedback === 'runnerFailed' ? (
+              <SqlRunnerFailedAlert />
+            ) : (
+              <>
+                <FeedbackAlert feedback={feedback} target={shown.target} />
+                <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+                {feedback.hiddenFailure && <SqlAttemptView attempt={feedback.hiddenFailure} target={shown.target} />}
+              </>
+            )}
+          </VStack>
+        )}
+      </VStack>
+    </SqlStepMode>
   );
 };
+
+const InitialAndTargetTables: React.FC<{ dataset: SqlDataset }> = ({ dataset }) => (
+  <SimpleGrid columns={{ base: 1, lg: 2 }} gap={6}>
+    <VStack align="stretch" spacing={3}>
+      <Heading as="h2" size="md">
+        最初の表
+      </Heading>
+      <SqlOutcomeView outcome={{ kind: 'tables', tables: dataset.initialTables }} />
+    </VStack>
+    <VStack align="stretch" spacing={3}>
+      <Heading as="h2" size="md">
+        {dataset.target.kind === 'result' ? '目標の表（SQL が返す表）' : '目標の表（SQL を実行した後の表）'}
+      </Heading>
+      <SqlOutcomeView outcome={dataset.target} />
+      <Text color="gray.600" fontSize="sm">
+        {orderNote(dataset.target)}
+      </Text>
+    </VStack>
+  </SimpleGrid>
+);
 
 const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ feedback, target }) => {
   const { attempt, verdict } = feedback;
@@ -167,7 +189,11 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
       return (
         <Alert status="error">
           <AlertIcon />
-          {incorrectMessage(attempt)}
+          <Box as="span" whiteSpace="pre-wrap">
+            {feedback.accepted === undefined
+              ? incorrectMessage(attempt)
+              : `不合格です。表の中身は目標と同じですが、問題文の求める制約が足りません。次の SQL が、エラーにならずに実行できてしまいます。\n${feedback.accepted}`}
+          </Box>
         </Alert>
       );
     }

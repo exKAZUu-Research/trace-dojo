@@ -1,12 +1,17 @@
 import seedrandom from 'seedrandom';
 
 import type { SqlDialectName } from '../../sql/dialects';
-import type { SqlExecution, SqlTableContents } from '../../sql/execute';
+import type { SqlExecution, SqlRunOptions, SqlTableContents } from '../../sql/execute';
 import { outcomeLike, outcomesMatch, type SqlOutcome, targetOf } from './outcome';
 import type { SqlChoiceProblem, SqlProblem, SqlWritingProblem } from './types';
 
 /** Runs `query` after each of `setups`, each against a new database, as `executeSql` of the interpreter runner does. */
-export type ExecuteSql = (dialect: SqlDialectName, setups: string[], query: string) => Promise<SqlExecution[]>;
+export type ExecuteSql = (
+  dialect: SqlDialectName,
+  setups: string[],
+  query: string,
+  options?: SqlRunOptions
+) => Promise<SqlExecution[]>;
 
 /** A dataset of a problem: the tables before the model answer, and what the answer produces from them. */
 export interface SqlDataset {
@@ -26,6 +31,8 @@ export interface SqlGrade {
   verdict: 'correct' | 'incorrect' | 'incorrectOnHidden';
   /** Under `incorrectOnHidden`, the first run on another dataset that ended in an error or a limit, if any. */
   hiddenFailure?: SqlFailure;
+  /** Under `incorrect` for SQL whose outcome equals the target, one of the problem's `refusedStatements` that ran. */
+  accepted?: string;
 }
 
 type SqlFailure = Exclude<SqlAttempt, { kind: 'executed' }>;
@@ -53,7 +60,7 @@ export async function prepareDatasets(execute: ExecuteSql, problem: SqlProblem):
   ]);
   return setups.map((_, index) => ({
     initialTables: executedOf(problem, '', initial[index]).tables,
-    target: targetOf(executedOf(problem, problem.answer, model[index])),
+    target: targetOf(executedOf(problem, problem.answer, model[index]), problem.columnNames),
   }));
 }
 
@@ -82,7 +89,10 @@ export async function gradeAnswer(
   );
   const [shown] = attempts;
   if (!passed[0]) return { shown, verdict: 'incorrect' };
-  if (passed.every(Boolean)) return { shown, verdict: 'correct' };
+  if (passed.every(Boolean)) {
+    const accepted = await acceptedStatement(execute, problem, query);
+    return accepted === undefined ? { shown, verdict: 'correct' } : { shown, verdict: 'incorrect', accepted };
+  }
   const hiddenFailure = attempts.find((attempt): attempt is SqlFailure => attempt.kind !== 'executed');
   return { shown, verdict: 'incorrectOnHidden', hiddenFailure };
 }
@@ -110,7 +120,22 @@ export async function prepareChoices(
   return shuffled(choices, `${problem.id}/${datasetIndex}`);
 }
 
-function setupsOf(problem: SqlProblem): string[] {
+/** The first of a problem's `refusedStatements` that runs after a learner's SQL on the dataset that learners see. */
+async function acceptedStatement(
+  execute: ExecuteSql,
+  problem: SqlWritingProblem,
+  query: string
+): Promise<string | undefined> {
+  const [setup] = setupsOf(problem);
+  for (const statement of problem.refusedStatements ?? []) {
+    // Learners' SQL runs as part of the setup, so that only an error of the statement itself counts as a refusal.
+    const [execution] = await execute(problem.dialect, [`${setup}\n${query}`], statement);
+    if (execution.kind !== 'error' || execution.error.part !== 'query') return statement;
+  }
+  return undefined;
+}
+
+export function setupsOf(problem: SqlProblem): string[] {
   return problem.datasets.map((dataset) => `${problem.schema}\n${dataset}`);
 }
 
@@ -120,7 +145,7 @@ function attemptOf(dataset: SqlDataset, execution: SqlExecution): SqlAttempt {
     : execution;
 }
 
-function executedOf(
+export function executedOf(
   problem: SqlProblem,
   sql: string,
   execution: SqlExecution
