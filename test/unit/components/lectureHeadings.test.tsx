@@ -54,7 +54,14 @@ test('numbers course card headings in manifest order and uses the same title on 
   expect(lectureLinks[0]).toHaveAttribute('href', 'tuBeginner1/lectures/movement');
   expect(lectureLinks[1]).toHaveAttribute('href', 'tuBeginner1/lectures/variables');
 
-  rerender(<Lecture lectureIndex={1} problemSessions={[]} />);
+  rerender(
+    <Lecture
+      lectureIndex={1}
+      problemSessions={[]}
+      availablePracticeFormats={['regular']}
+      availableChallengeFormats={['regular', 'fillInBlank', 'bugFix']}
+    />
+  );
   expect(screen.getByRole('heading', { name: '第2回 変数と計算' })).toBeVisible();
 });
 

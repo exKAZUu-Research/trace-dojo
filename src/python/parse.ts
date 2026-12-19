@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
+import { isHostStackOverflow } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import { STARRED_TARGET_ERROR, unparenthesizedAssignmentError } from './assignmentExpressions';
@@ -8,7 +9,7 @@ import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
 import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
 import { findFirstSyntaxError } from './headerColons';
-import { deepNestingError, isHostStackOverflow } from './hostStack';
+import { deepNestingError } from './hostStack';
 import { findIndentationError, logicalLines } from './indentation';
 import { lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';

@@ -1,9 +1,9 @@
 import type { TypeName } from '../ast';
-import { SqlRuntimeError, unsupported } from '../errors';
+import { SqlRuntimeError } from '../errors';
 import { booleanType, decimalType, floatType, type SqlType, standardColumnType } from '../types';
 import { isNumber, SqlDecimal, type SqlValue, toDecimal } from '../values';
-import { INTERVAL_KIND, intervalText, parseDate, parseInterval, parseTimestamp } from './dates';
-import { codePoints, postgresqlText } from './values';
+import { parseDate, parseTimestamp } from './dates';
+import { codePoints, postgresqlText, roundHalfEven } from './values';
 
 const INTEGER_BITS: Readonly<Record<string, number>> = {
   SMALLINT: 16,
@@ -33,6 +33,37 @@ const UNMODIFIABLE_TYPES: ReadonlySet<string> = new Set([
   'DATE',
 ]);
 
+/** The longest `VARCHAR(n)` PostgreSQL accepts. */
+const MAX_VARCHAR_LENGTH = 10_485_760;
+
+/** PostgreSQL's internal name of a type this runtime models, which names a cast's column. */
+export function postgresqlTypeName(type: TypeName): string | undefined {
+  const resolved = postgresqlColumnType(type);
+  const bits = INTEGER_BITS[type.name];
+  if (resolved && bits !== undefined) return `int${bits / 8}`;
+  switch (resolved?.kind) {
+    case 'float': {
+      return type.name === 'REAL' || type.name === 'FLOAT4' ? 'float4' : 'float8';
+    }
+    case 'decimal': {
+      return 'numeric';
+    }
+    case 'boolean': {
+      return 'bool';
+    }
+    case 'text': {
+      return type.name === 'TEXT' ? 'text' : 'varchar';
+    }
+    case 'date':
+    case 'timestamp': {
+      return resolved.kind;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 /** A column's type in PostgreSQL, or `undefined` for one this runtime does not model. */
 // code-gauge-allow functionNcss -- One case per type name that PostgreSQL accepts.
 export function postgresqlColumnType(type: TypeName | undefined): SqlType | undefined {
@@ -42,13 +73,13 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
   const [first] = type.arguments;
   switch (type.name) {
     case 'TEXT': {
-      return textType(type.name, undefined, false, 'store');
+      return textType(type.name, undefined, 'store');
     }
-    case 'CHAR':
-    case 'CHARACTER':
     case 'VARCHAR':
     case 'CHARACTER VARYING': {
-      return characterType(type, 'store');
+      return first !== undefined && (first < 1 || first > MAX_VARCHAR_LENGTH)
+        ? undefined
+        : textType(type.name, first, 'store');
     }
     case 'BOOL': {
       return booleanType(type.name);
@@ -66,9 +97,6 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
     case 'TIMESTAMP':
     case 'TIMESTAMP WITHOUT TIME ZONE': {
       return type.arguments.length === 0 ? dateTimeType(type.name, 'timestamp', parseTimestamp) : undefined;
-    }
-    case 'INTERVAL': {
-      return type.arguments.length === 0 ? intervalType(type.name) : undefined;
     }
     case 'DECIMAL':
     case 'NUMERIC':
@@ -90,7 +118,7 @@ export function postgresqlColumnType(type: TypeName | undefined): SqlType | unde
 export function postgresqlCastType(type: TypeName): SqlType | undefined {
   const column = postgresqlColumnType(type);
   if (!column) return undefined;
-  if (column.kind === 'text') return type.name === 'TEXT' ? column : characterType(type, 'cast');
+  if (column.kind === 'text') return type.name === 'TEXT' ? column : textType(type.name, type.arguments[0], 'cast');
   if (column.kind === 'integer') {
     return { ...column, coerce: (value) => column.coerce(typeof value === 'boolean' ? BigInt(value) : value) };
   }
@@ -113,7 +141,7 @@ function integerType(name: string, bits: number): SqlType {
         integer = BigInt(roundHalfEven(value));
       } else if (isNumber(value))
         integer = BigInt(toDecimal(value).toDecimalPlaces(0, SqlDecimal.ROUND_HALF_UP).toFixed(0));
-      else if (typeof value === 'string' && /^\s*[+-]?\d+\s*$/.test(value)) integer = BigInt(value.trim());
+      else if (typeof value === 'string') integer = integerFromText(value, name);
       else throw invalidInput(value, name);
       if (integer < -limit || integer >= limit) throw outOfRange(name);
       return integer;
@@ -121,10 +149,10 @@ function integerType(name: string, bits: number): SqlType {
   };
 }
 
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  if (value - floor !== 0.5) return Math.round(value);
-  return floor % 2 === 0 ? floor : floor + 1;
+/** Reads text as PostgreSQL's integer input does: a whole number with an optional sign and surrounding spaces. */
+export function integerFromText(text: string, type: string): bigint {
+  if (!/^\s*[+-]?\d+\s*$/.test(text)) throw invalidInput(text, type);
+  return BigInt(text.trim());
 }
 
 function numericType(type: TypeName): SqlType | undefined {
@@ -141,17 +169,12 @@ function numericType(type: TypeName): SqlType | undefined {
   };
 }
 
-/** `CHAR(n)` or `VARCHAR(n)`, where a bare `CHAR` holds one character and a bare `VARCHAR` any number. */
-function characterType(type: TypeName, use: 'store' | 'cast'): SqlType {
-  const fixed = type.name === 'CHAR' || type.name === 'CHARACTER';
-  return textType(type.name, type.arguments[0] ?? (fixed ? 1 : undefined), fixed, use);
-}
-
 /**
  * Text of at most `length` characters. Storing text that is too long is an error unless only spaces are cut, as the
- * standard says; `CAST` cuts it silently. `CHAR` pads with spaces.
+ * standard says; `CAST` cuts it silently. `CHAR(n)`, whose padding PostgreSQL ignores in comparisons, `LENGTH` and
+ * casts, has no type here, so it is refused as an unsupported type.
  */
-function textType(name: string, length: number | undefined, fixed: boolean, use: 'store' | 'cast'): SqlType {
+function textType(name: string, length: number | undefined, use: 'store' | 'cast'): SqlType {
   const typeText = length === undefined ? name : `${name}(${length})`;
   return {
     name: typeText,
@@ -159,15 +182,10 @@ function textType(name: string, length: number | undefined, fixed: boolean, use:
     coerce: (value) => {
       const characters = codePoints(postgresqlText(value));
       if (length === undefined) return characters.join('');
-      if (characters.length > length) {
-        if (use === 'store' && characters.slice(length).some((character) => character !== ' ')) {
-          throw new SqlRuntimeError(`「${characters.join('')}」は ${typeText} に入りきりません。`);
-        }
-        return characters.slice(0, length).join('');
+      if (use === 'store' && characters.slice(length).some((character) => character !== ' ')) {
+        throw new SqlRuntimeError(`「${characters.join('')}」は ${typeText} に入りきりません。`);
       }
-      return fixed
-        ? characters.join('').padEnd(characters.join('').length + length - characters.length)
-        : characters.join('');
+      return characters.slice(0, length).join('');
     },
   };
 }
@@ -180,19 +198,6 @@ function dateTimeType(name: string, kind: 'date' | 'timestamp', parse: (text: st
       const parsed = typeof value === 'string' ? parse(value) : undefined;
       if (parsed === undefined) throw invalidInput(value, name);
       return parsed;
-    },
-  };
-}
-
-function intervalType(name: string): SqlType {
-  return {
-    name,
-    kind: INTERVAL_KIND,
-    coerce: (value) => {
-      if (typeof value === 'string' && /\.\d{7}/.test(value)) throw unsupported('マイクロ秒より細かい秒');
-      const parsed = typeof value === 'string' ? parseInterval(value) : undefined;
-      if (!parsed) throw invalidInput(value, name);
-      return intervalText(parsed);
     },
   };
 }

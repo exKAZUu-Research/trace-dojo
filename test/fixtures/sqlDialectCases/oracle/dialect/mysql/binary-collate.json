@@ -1,0 +1,28 @@
+{
+  "case": "dialect/mysql/binary-collate.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE words (id INTEGER PRIMARY KEY, w VARCHAR(20));\nINSERT INTO words VALUES (1, 'pen');\nINSERT INTO words VALUES (2, 'Pen');\nINSERT INTO words VALUES (3, 'PEN');\n",
+  "queries": [
+    {
+      "name": "そのまま比べる",
+      "sql": "SELECT id FROM words WHERE w = 'pen' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

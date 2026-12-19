@@ -8,14 +8,43 @@ import {
   type SqlFunctions,
   standardFunctions,
 } from '../functions';
-import { arithmetic, compareNonNull, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
+import { arithmetic, compareNonNull, isNumber, SqlDecimal, type SqlNumber, type SqlValue, toDecimal } from '../values';
 import { postgresqlDateFunctions } from './dates';
 import { divideNumeric } from './numeric';
-import { CURRENT_VALUE, NEXT_VALUE } from './sequences';
-import { codePoints, integerOf, numberOf, postgresqlText } from './values';
+import { codePoints, integerOf, numberOf, postgresqlText, roundHalfEven, strict } from './values';
+
+/**
+ * The functions that return text, whose results compare only with text: a quoted literal takes the type of what it is
+ * compared with, but `LEFT(zip, 3) = 100` has no operator in PostgreSQL.
+ */
+const TEXT_RESULTS = new Set([
+  'UPPER',
+  'LOWER',
+  'SUBSTRING',
+  'SUBSTR',
+  'TRIM',
+  'LTRIM',
+  'RTRIM',
+  'BTRIM',
+  'REPLACE',
+  'CONCAT',
+  'CONCAT_WS',
+  'LPAD',
+  'RPAD',
+  'LEFT',
+  'RIGHT',
+  'REPEAT',
+  'REVERSE',
+  'INITCAP',
+  'SPLIT_PART',
+  'TRANSLATE',
+  'REGEXP_REPLACE',
+  'REGEXP_SUBSTR',
+  'STRING_AGG',
+]);
 
 /** The standard functions as PostgreSQL computes them, with PostgreSQL's own functions. */
-export const postgresqlFunctions: SqlFunctions = {
+export const postgresqlFunctions: SqlFunctions = withTextResults({
   ...standardFunctions,
   ...postgresqlDateFunctions,
   // `round(double precision)` rounds half to even; `round(numeric, n)` rounds half away from zero.
@@ -45,6 +74,7 @@ export const postgresqlFunctions: SqlFunctions = {
   CONCAT_WS: lazy(1, Number.POSITIVE_INFINITY, ([separator, ...values]) => {
     const glue = separator?.() ?? null;
     if (glue === null) return null;
+    textArgument(glue, 'CONCAT_WS の区切り');
     return values
       .map((value) => value())
       .filter((value) => value !== null)
@@ -127,16 +157,13 @@ export const postgresqlFunctions: SqlFunctions = {
     return matches[nth - 1]?.[0] ?? null;
   }),
   SIMILAR_TO_ESCAPE: strict(1, 1, ([pattern]) => similarToRegex(postgresqlText(pattern))),
-  [NEXT_VALUE]: strict(2, 2, ([key, name], context) => context.nextValue(postgresqlText(key), postgresqlText(name))),
-  [CURRENT_VALUE]: strict(2, 2, ([key, name], context) =>
-    context.currentValue(postgresqlText(key), postgresqlText(name))
-  ),
   GREATEST: extremumOfArguments(1),
   LEAST: extremumOfArguments(-1),
+  SUM: numericAggregate('SUM'),
   AVG: aggregate(1, 1, (context) => {
     const values: SqlNumber[] = [];
     return {
-      add: ([value]) => values.push(numberOf(value ?? 0n)),
+      add: ([value]) => values.push(aggregatedNumber('AVG', value)),
       result: () => {
         if (values.length === 0) return null;
         let total: SqlNumber = values[0];
@@ -158,8 +185,8 @@ export const postgresqlFunctions: SqlFunctions = {
       return {
         add: ([value, delimiter]) => {
           if (value === null) return;
-          if (parts.length > 0 && delimiter !== null) parts.push(outputText(delimiter));
-          parts.push(outputText(value));
+          if (parts.length > 0 && delimiter !== null) parts.push(textArgument(delimiter, 'STRING_AGG の区切り'));
+          parts.push(textArgument(value, 'STRING_AGG'));
         },
         result: () => (parts.length === 0 ? null : parts.join('')),
       };
@@ -178,7 +205,7 @@ export const postgresqlFunctions: SqlFunctions = {
     },
     true
   ),
-};
+});
 
 /** PostgreSQL has `round` and `trunc` with places only for `numeric`, as learners meet when rounding an `AVG` of floats. */
 function noPlacesForFloat(name: string): never {
@@ -189,13 +216,52 @@ function thunks(values: readonly (SqlValue | undefined)[]): (() => SqlValue)[] {
   return values.filter((value) => value !== undefined).map((value) => () => value);
 }
 
+function withTextResults(functions: SqlFunctions): SqlFunctions {
+  return Object.fromEntries(
+    Object.entries(functions).map(([name, definition]) => [
+      name,
+      TEXT_RESULTS.has(name) ? { ...definition, resultKind: 'text' } : definition,
+    ])
+  );
+}
+
+/** The standard aggregate `name`, refusing values other than numbers as {@link aggregatedNumber} does. */
+function numericAggregate(name: string): AggregateFunction {
+  const definition = standardFunctions[name];
+  if (definition?.kind !== 'aggregate') throw new Error(`${name} is not a standard aggregate function`);
+  return {
+    ...definition,
+    start: (context) => {
+      const accumulator = definition.start(context);
+      return {
+        add: (args) => {
+          aggregatedNumber(name, args[0]);
+          accumulator.add(args);
+        },
+        result: accumulator.result,
+      };
+    },
+  };
+}
+
+/**
+ * A value that `SUM` or `AVG` adds up: PostgreSQL has neither of text or dates.
+ */
+function aggregatedNumber(name: string, value: SqlValue): SqlNumber {
+  if (isNumber(value)) return value;
+  throw unsupported(`数以外の値の ${name}`);
+}
+
 function standardScalar(name: string): ScalarFunction {
   const definition = standardFunctions[name];
   if (definition?.kind !== 'scalar') throw new Error(`${name} is not a standard scalar function`);
   return definition;
 }
 
-/** The text a value's output function gives, which `CONCAT` and `||` join: `t` and `f` for truth values. */
+/**
+ * The text a value's output function gives, which `CONCAT`, the values of `CONCAT_WS` and `ARRAY_AGG` join: `t` and `f`
+ * for truth values, where `||` writes `true` and `false` as a cast to text does.
+ */
 export function outputText(value: Exclude<SqlValue, null>): string {
   return typeof value === 'boolean' ? (value ? 't' : 'f') : postgresqlText(value);
 }
@@ -203,13 +269,6 @@ export function outputText(value: Exclude<SqlValue, null>): string {
 /** The number of digits after the point that an exact number shows. */
 export function scaleOf(value: SqlNumber): number {
   return typeof value === 'bigint' || typeof value === 'number' ? 0 : Math.max(value.decimalPlaces(), 0);
-}
-
-function roundHalfEven(value: number): number {
-  const floor = Math.floor(value);
-  const difference = value - floor;
-  if (difference !== 0.5) return Math.round(value);
-  return floor % 2 === 0 ? floor : floor + 1;
 }
 
 function pad(text: string, length: number, fill: Exclude<SqlValue, null> | undefined, side: 'left' | 'right'): string {
@@ -312,8 +371,18 @@ function arrayItem(value: SqlValue): string {
     : text;
 }
 
+/**
+ * An argument that PostgreSQL takes only as text, as `STRING_AGG` and the separator of `CONCAT_WS` do: other values
+ * have no such function there. Dates are text here, so they pass.
+ */
+function textArgument(value: Exclude<SqlValue, null>, name: string): string {
+  if (typeof value !== 'string') throw new SqlRuntimeError(`${name}には文字列を渡してください。`);
+  return value;
+}
+
+/** `GREATEST` or `LEAST`, whose result has the type its arguments share, as `COALESCE`'s does. */
 function extremumOfArguments(sign: 1 | -1): ScalarFunction {
-  return lazy(1, Number.POSITIVE_INFINITY, (args, context) => {
+  const extremum = lazy(1, Number.POSITIVE_INFINITY, (args, context) => {
     let best: SqlValue = null;
     for (const arg of args) {
       const value = arg();
@@ -321,6 +390,7 @@ function extremumOfArguments(sign: 1 | -1): ScalarFunction {
     }
     return best;
   });
+  return { ...extremum, resultKind: 'arguments' };
 }
 
 function booleanAggregate(all: boolean): AggregateFunction {
@@ -334,26 +404,6 @@ function booleanAggregate(all: boolean): AggregateFunction {
       result: () => result,
     };
   });
-}
-
-function strict(
-  minArguments: number,
-  maxArguments: number,
-  call: (
-    args: Exclude<SqlValue, null>[],
-    context: FunctionContext,
-    kinds: Parameters<ScalarFunction['call']>[2]
-  ) => SqlValue
-): ScalarFunction {
-  return {
-    kind: 'scalar',
-    minArguments,
-    maxArguments,
-    call: (args, context, kinds) => {
-      const values = args.map((arg) => arg());
-      return values.every((value) => value !== null) ? call(values as Exclude<SqlValue, null>[], context, kinds) : null;
-    },
-  };
 }
 
 function lazy(

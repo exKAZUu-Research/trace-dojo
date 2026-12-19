@@ -29,7 +29,11 @@ export interface SqlGrade {
   shown: SqlAttempt;
   /** `incorrectOnHidden` when the outcome equals the target on the dataset learners see but not on another. */
   verdict: 'correct' | 'incorrect' | 'incorrectOnHidden';
+  /** Under `incorrectOnHidden`, the first run on another dataset that ended in an error or a limit, if any. */
+  hiddenFailure?: SqlFailure;
 }
+
+type SqlFailure = Exclude<SqlAttempt, { kind: 'executed' }>;
 
 export interface SqlChoice {
   /** The SQL whose outcome the choice shows: the model answer or one of the problem's mistakes. */
@@ -83,7 +87,9 @@ export async function gradeAnswer(
   );
   const [shown] = attempts;
   if (!passed[0]) return { shown, verdict: 'incorrect' };
-  return { shown, verdict: passed.every(Boolean) ? 'correct' : 'incorrectOnHidden' };
+  if (passed.every(Boolean)) return { shown, verdict: 'correct' };
+  const hiddenFailure = attempts.find((attempt): attempt is SqlFailure => attempt.kind !== 'executed');
+  return { shown, verdict: 'incorrectOnHidden', hiddenFailure };
 }
 
 /**

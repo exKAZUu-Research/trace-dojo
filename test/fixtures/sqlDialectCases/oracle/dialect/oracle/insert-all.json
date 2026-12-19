@@ -1,0 +1,120 @@
+{
+  "case": "dialect/oracle/insert-all.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE a (id INTEGER PRIMARY KEY, v VARCHAR(5));\nCREATE TABLE b (id INTEGER PRIMARY KEY, v VARCHAR(5));\n",
+  "queries": [
+    {
+      "name": "INSERT ALL で1つの表に複数の行",
+      "sql": "INSERT ALL INTO a VALUES (1, 'x') INTO a VALUES (2, 'y') SELECT * FROM dual;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "A",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "V",
+              "type": "VARCHAR2(5)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "x"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "y"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "B",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "V",
+              "type": "VARCHAR2(5)"
+            }
+          ],
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "INSERT ALL で2つの表",
+      "sql": "INSERT ALL INTO a VALUES (1, 'x') INTO b VALUES (1, 'z') SELECT * FROM dual;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "A",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "V",
+              "type": "VARCHAR2(5)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "x"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "B",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "V",
+              "type": "VARCHAR2(5)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "z"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

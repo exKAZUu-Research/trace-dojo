@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each lecture independently orders its main, practice and challenge problems so authors can change one teaching plan in isolation.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../publishedRegular';
 import { problems } from './problems';
@@ -30,16 +31,18 @@ export const methods = defineLecture({
     publishedRegular('return4'),
     publishedRegular('return5'),
   ],
-  practice: [
-    'practiceEasyV1Beginner1L7LocalHelperV1',
-    'practiceEasyV1Beginner1L7LocalHelperV2',
-    'practiceEasyV1Beginner1L7LocalHelperV3',
-    'practiceEasyV1Beginner1L7CoordinateParameterV1',
-    'practiceEasyV1Beginner1L7CoordinateParameterV2',
-    'practiceEasyV1Beginner1L7CoordinateParameterV3',
-    'practiceEasyV1Beginner1L7SimpleReturnV1',
-    'practiceEasyV1Beginner1L7SimpleReturnV2',
-    'practiceEasyV1Beginner1L7SimpleReturnV3',
-  ],
+  practice: {
+    regular: [
+      'practiceEasyV1Beginner1L7LocalHelperV1',
+      'practiceEasyV1Beginner1L7LocalHelperV2',
+      'practiceEasyV1Beginner1L7LocalHelperV3',
+      'practiceEasyV1Beginner1L7CoordinateParameterV1',
+      'practiceEasyV1Beginner1L7CoordinateParameterV2',
+      'practiceEasyV1Beginner1L7CoordinateParameterV3',
+      'practiceEasyV1Beginner1L7SimpleReturnV1',
+      'practiceEasyV1Beginner1L7SimpleReturnV2',
+      'practiceEasyV1Beginner1L7SimpleReturnV3',
+    ],
+  },
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

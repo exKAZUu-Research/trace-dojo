@@ -1,6 +1,5 @@
 'use client';
 
-import { indentWithTab } from '@codemirror/commands';
 import { MySQL, PLSQL, PostgreSQL, sql, type SQLDialect, SQLite } from '@codemirror/lang-sql';
 import { type Diagnostic, setDiagnostics } from '@codemirror/lint';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
@@ -96,7 +95,6 @@ function editorExtensions(dialect: SqlDialectName, handlers: Pick<Props, 'onChan
           return true;
         },
       },
-      indentWithTab,
     ]),
     basicSetup,
     sql({ dialect: editorDialects[dialect], upperCaseKeywords: true }),

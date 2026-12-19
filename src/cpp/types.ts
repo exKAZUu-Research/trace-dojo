@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- C++ type definitions, ABI layout computation, and class-graph predicates share the ClassInfo model.
 import { type FloatName, INT_PROPERTIES, type IntName } from '../c/types';
 import type { ConstantLocation, Expr, LibraryConstant } from './expr';
 import type { ClassOperations, LibraryClass } from './library/libraryClass';
@@ -515,17 +516,18 @@ export function isLibraryClass(type: Type, name?: string): type is ClassType {
 }
 
 export function hasVacuousInitialization(type: Type): boolean {
-  return heldClassTypes(type).every(({ cls }) => {
-    if (cls.library) {
-      const array = cls.library.aggregateArray?.type;
-      return array ? array.length === 0 || hasVacuousInitialization(array.of) : cls.library.kind === 'functor';
-    }
-    return (
-      cls.constructors.length === 0 &&
-      !cls.isPolymorphic &&
-      !cls.hasUserDestructor &&
-      cls.ownFields.every((field) => !field.initializer)
-    );
+  return everyHeldType(type, {
+    nonClass: () => true,
+    emptyArray: 'stdArray',
+    class: ({ cls }) => {
+      if (cls.library) return cls.library.kind === 'functor';
+      return cls.constructors.length === 0 &&
+        !cls.isPolymorphic &&
+        !cls.hasUserDestructor &&
+        cls.ownFields.every((field) => !field.initializer)
+        ? undefined
+        : false;
+    },
   });
 }
 
@@ -746,14 +748,29 @@ export function alignOf(type: Type): number {
   }
 }
 
-export function isStandardLayout(cls: ClassInfo): boolean {
+export function isStandardLayout(cls: ClassInfo, answered = new Set<ClassInfo>()): boolean {
+  if (answered.has(cls)) return true;
   if (!cls.isComplete || cls.isPolymorphic) return false;
-  if (cls.library?.aggregateArray) return isStandardLayoutType(cls.library.aggregateArray.type);
+  const standard = cls.library?.aggregateArray
+    ? isStandardLayoutType(cls.library.aggregateArray.type, answered)
+    : hasStandardLayoutHierarchy(cls, answered);
+  if (standard) answered.add(cls);
+  return standard;
+}
+
+export function isStandardLayoutType(type: Type, answered = new Set<ClassInfo>()): boolean {
+  if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
+  if (type.kind === 'array') return isStandardLayoutType(type.of, answered);
+  return type.kind !== 'class' || isStandardLayout(type.cls, answered);
+}
+
+function hasStandardLayoutHierarchy(cls: ClassInfo, answered: Set<ClassInfo>): boolean {
   if (cls.library && cls.library.kind !== 'pair') return false;
   const first = cls.fields[0];
   if (
     cls.fields.some(
-      (field) => field.owner !== first.owner || field.access !== first.access || !isStandardLayoutType(field.type)
+      (field) =>
+        field.owner !== first.owner || field.access !== first.access || !isStandardLayoutType(field.type, answered)
     )
   )
     return false;
@@ -761,13 +778,7 @@ export function isStandardLayout(cls: ClassInfo): boolean {
   for (let base = cls.base; base; base = base.base) {
     if (firstTypes?.has(base)) return false;
   }
-  return !cls.base || isStandardLayout(cls.base);
-}
-
-export function isStandardLayoutType(type: Type): boolean {
-  if (type.kind === 'reference' || type.kind === 'void' || type.kind === 'function') return false;
-  if (type.kind === 'array') return isStandardLayoutType(type.of);
-  return type.kind !== 'class' || isStandardLayout(type.cls);
+  return !cls.base || isStandardLayout(cls.base, answered);
 }
 
 export function baseSubobjectOffset(derived: ClassInfo, base: ClassInfo): number {
@@ -925,17 +936,56 @@ function isPodForLayout(cls: ClassInfo): boolean {
 function isPodType(type: Type): boolean {
   return (
     type.kind !== 'reference' &&
-    heldClassTypes(type).every(({ cls }) => {
-      if (cls.library) return cls.library.kind === 'array' && isPodType(cls.library.args[0]);
-      if (cls.isPolymorphic || cls.constructors.length > 0 || cls.destructor) return false;
-      // A standard-layout class declares all its data members in one class of its hierarchy, with the same access.
-      if (cls.base && cls.base.fields.length > 0 && cls.ownFields.length > 0) return false;
-      const [first] = cls.fields;
-      return cls.fields.every(
-        (field) => field.access === first.access && !field.initializer && field.type.kind !== 'reference'
-      );
+    everyHeldType(type, {
+      nonClass: () => true,
+      class: ({ cls }) => {
+        if (cls.library) return false;
+        if (cls.isPolymorphic || cls.constructors.length > 0 || cls.destructor) return false;
+        // A standard-layout class declares all its data members in one class of its hierarchy, with the same access.
+        if (cls.base && cls.base.fields.length > 0 && cls.ownFields.length > 0) return false;
+        const [first] = cls.fields;
+        return cls.fields.every(
+          (field) => field.access === first.access && !field.initializer && field.type.kind !== 'reference'
+        )
+          ? undefined
+          : false;
+      },
     })
   );
+}
+
+/**
+ * Whether every class and non-class type reached through arrays, `std::array`, bases, and own fields satisfies the
+ * predicates in declaration order, checking each class at most once. Returning `undefined` from `class` recurses into
+ * the class's base and own fields.
+ */
+export function everyHeldType(
+  type: Type,
+  check: {
+    readonly nonClass: (type: Type) => boolean;
+    readonly class: (type: ClassType) => boolean | undefined;
+    readonly field?: (field: FieldInfo) => boolean;
+    readonly emptyArray?: 'all' | 'stdArray';
+  }
+): boolean {
+  const answered = new Set<ClassInfo>();
+  const visit = (current: Type): boolean => {
+    if (current.kind === 'array') return (check.emptyArray === 'all' && current.length === 0) || visit(current.of);
+    if (current.kind !== 'class') return check.nonClass(current);
+    const { cls } = current;
+    if (answered.has(cls)) return true;
+    const array = cls.library?.aggregateArray;
+    const direct = array
+      ? (check.emptyArray !== undefined && array.type.length === 0) || visit(array.type.of)
+      : check.class(current);
+    const holds =
+      direct ??
+      ((!cls.base || visit(classType(cls.base))) &&
+        cls.ownFields.every((field) => check.field?.(field) === true || visit(field.type)));
+    if (holds) answered.add(cls);
+    return holds;
+  };
+  return visit(type);
 }
 
 /**

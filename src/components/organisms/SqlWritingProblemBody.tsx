@@ -31,6 +31,7 @@ interface Feedback {
   attempt: SqlAttempt;
   /** Present when the SQL was submitted for grading rather than only run. */
   verdict?: SqlGrade['verdict'];
+  hiddenFailure?: SqlGrade['hiddenFailure'];
 }
 
 interface Props {
@@ -43,7 +44,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
   const datasets = useSqlDatasets(problem);
   const [query, setQuery] = useState('');
   const [running, setRunning] = useState(false);
-  const [feedback, setFeedback] = useImmer<Feedback | undefined>(undefined);
+  const [feedback, setFeedback] = useImmer<Feedback | 'runnerFailed' | undefined>(undefined);
 
   if (!datasets.data) return <SqlProblemPreparation error={datasets.error} />;
   const [shown] = datasets.data;
@@ -54,18 +55,21 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
     setRunning(true);
     try {
       if (grade) {
-        const { shown, verdict } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
-        setFeedback({ attempt: shown, verdict });
-        onSubmitted({ mode: 'answer', answer: query, verdict });
+        const { shown, ...graded } = await gradeAnswer(executeSqlInBrowser, problem, loaded, query);
+        setFeedback({ attempt: shown, ...graded });
+        onSubmitted({ mode: 'answer', answer: query, verdict: graded.verdict });
       } else {
         setFeedback({ attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) });
       }
+    } catch (error) {
+      console.error(error);
+      setFeedback('runnerFailed');
     } finally {
       setRunning(false);
     }
   };
-  const error =
-    feedback?.attempt.kind === 'error' && feedback.attempt.error.part === 'query' ? feedback.attempt.error : undefined;
+  const failure = typeof feedback === 'object' ? (feedback.hiddenFailure ?? feedback.attempt) : undefined;
+  const error = failure?.kind === 'error' && failure.error.part === 'query' ? failure.error : undefined;
 
   return (
     <SqlStepMode
@@ -112,8 +116,18 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
             <Heading as="h2" size="md">
               実行の結果
             </Heading>
-            <FeedbackAlert feedback={feedback} target={shown.target} />
-            <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+            {feedback === 'runnerFailed' ? (
+              <Alert status="error">
+                <AlertIcon />
+                この採点環境で SQL を実行できませんでした。ページを再読み込みしてから、もう一度試してください。
+              </Alert>
+            ) : (
+              <>
+                <FeedbackAlert feedback={feedback} target={shown.target} />
+                <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+                {feedback.hiddenFailure && <SqlAttemptView attempt={feedback.hiddenFailure} target={shown.target} />}
+              </>
+            )}
           </VStack>
         )}
       </VStack>
@@ -166,7 +180,9 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
       return (
         <Alert status="warning">
           <AlertIcon />
-          不合格です。この表では目標と同じ結果になりましたが、数値を変えたほかの表では違う結果になりました。見えている値だけに合わせた条件や並べ方になっていないか、確かめましょう。
+          {feedback.hiddenFailure
+            ? '不合格です。この表では目標と同じ結果になりましたが、数値を変えたほかの表では SQL を最後まで実行できませんでした。下のメッセージを確かめましょう。'
+            : '不合格です。この表では目標と同じ結果になりましたが、数値を変えたほかの表では違う結果になりました。見えている値だけに合わせた条件や並べ方になっていないか、確かめましょう。'}
         </Alert>
       );
     }
@@ -174,14 +190,17 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
       return (
         <Alert status="error">
           <AlertIcon />
-          {attempt.kind === 'executed'
-            ? '不合格です。目標の表と違う所を赤で示しています。'
-            : '不合格です。SQL を最後まで実行できませんでした。'}
+          {incorrectMessage(attempt)}
         </Alert>
       );
     }
   }
 };
+
+function incorrectMessage(attempt: SqlAttempt): string {
+  if (attempt.kind !== 'executed') return '不合格です。SQL を最後まで実行できませんでした。';
+  return attempt.outcome ? '不合格です。目標の表と違う所を赤で示しています。' : '不合格です。';
+}
 
 function orderNote(target: SqlOutcome): string {
   return target.kind === 'result' && target.table.ordered
