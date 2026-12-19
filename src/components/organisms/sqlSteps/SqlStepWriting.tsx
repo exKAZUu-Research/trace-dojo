@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
-import { SqlFailureAlert } from '@/components/molecules/SqlAttemptView';
+import { SqlFailureAlert, SqlRunnerFailedAlert } from '@/components/molecules/SqlAttemptView';
 import {
   Box,
   Button,
@@ -97,7 +97,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
   };
   const [assembly, setAssembly] = useImmer(() => startOf(undefined));
   const [namedAssembly, setNamedAssembly] = useImmer(() => startOf(plan.named?.kind));
-  const [grading, setGrading] = useState(false);
+  const [grading, setGrading] = useState<'running' | 'runnerFailed'>();
 
   const { current, currentIndex, viewedIndex, submit } = progress;
   const reached = plan.steps.slice(0, currentIndex + 1);
@@ -110,13 +110,16 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
   const sources = stepSources(partAssembly, step.clause, tablesOf(step.part));
 
   const grade = async (step: SqlStep): Promise<void> => {
-    if (grading || query === undefined) return;
-    setGrading(true);
+    if (grading === 'running' || query === undefined) return;
+    setGrading('running');
     try {
       const verdict = await gradeStep(executeSqlInBrowser, problem, query, step, sources);
+      setGrading(undefined);
       submit(MISTAKES[verdict], { answer: query, verdict });
-    } finally {
-      setGrading(false);
+    } catch (error) {
+      // Nothing was graded, so nothing is recorded.
+      console.error(error);
+      setGrading('runnerFailed');
     }
   };
 
@@ -130,7 +133,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     >
       {current && (
         // Parts that change while they are graded would pass or fail unseen.
-        <Box as="fieldset" display="contents" disabled={grading}>
+        <Box as="fieldset" display="contents" disabled={grading === 'running'}>
           <PartsEditor
             assembly={partAssembly}
             initialTables={tablesOf(current.part)}
@@ -155,11 +158,12 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
             alignSelf="flex-start"
             colorScheme="brand"
             isDisabled={query === undefined}
-            isLoading={grading}
+            isLoading={grading === 'running'}
             onClick={() => void grade(current)}
           >
             提出
           </Button>
+          {grading === 'runnerFailed' && <SqlRunnerFailedAlert />}
         </Box>
       )}
     </StepFrame>
@@ -407,7 +411,10 @@ interface PreviewProps {
 
 const Preview: React.FC<PreviewProps> = ({ problem, step, query, sources }) => {
   const { data, error } = useSqlStepPreview(problem, query, step, sources);
-  if (error) throw error;
+  if (error) {
+    console.error(error);
+    return <SqlRunnerFailedAlert />;
+  }
   if (query === undefined) {
     return <Text color="gray.600">部品をそろえると、ここに表が表示されます。</Text>;
   }

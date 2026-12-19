@@ -29,6 +29,14 @@ export const SqlAttemptView: React.FC<Props> = ({ attempt, target }) => {
   );
 };
 
+/** Shown when the runner in the browser itself stopped, so that SQL could not be run at all. */
+export const SqlRunnerFailedAlert: React.FC = () => (
+  <Alert status="error">
+    <AlertIcon />
+    この採点環境で SQL を実行できませんでした。ページを再読み込みしてから、もう一度試してください。
+  </Alert>
+);
+
 /** Why SQL did not run to its end. */
 export const SqlFailureAlert: React.FC<{
   failure: Exclude<SqlExecution, { kind: 'executed' }>;

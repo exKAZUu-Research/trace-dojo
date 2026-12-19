@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useImmer } from 'use-immer';
 
-import { SqlAttemptView } from '@/components/molecules/SqlAttemptView';
+import { SqlAttemptView, SqlRunnerFailedAlert } from '@/components/molecules/SqlAttemptView';
 import { SqlEditor } from '@/components/molecules/SqlEditor';
 import { SqlOutcomeView } from '@/components/molecules/SqlOutcomeView';
 import {
@@ -117,10 +117,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
               実行の結果
             </Heading>
             {feedback === 'runnerFailed' ? (
-              <Alert status="error">
-                <AlertIcon />
-                この採点環境で SQL を実行できませんでした。ページを再読み込みしてから、もう一度試してください。
-              </Alert>
+              <SqlRunnerFailedAlert />
             ) : (
               <>
                 <FeedbackAlert feedback={feedback} target={shown.target} />
