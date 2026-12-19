@@ -28,6 +28,7 @@ interface Feedback {
   attempt: SqlAttempt;
   /** Present when the SQL was submitted for grading rather than only run. */
   verdict?: SqlGrade['verdict'];
+  hiddenFailure?: SqlGrade['hiddenFailure'];
 }
 
 export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = ({ problem }) => {
@@ -46,9 +47,9 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
     try {
       setFeedback(
         grade
-          ? await gradeAnswer(executeSqlInBrowser, problem, loaded, query).then(({ shown, verdict }) => ({
+          ? await gradeAnswer(executeSqlInBrowser, problem, loaded, query).then(({ shown, ...grade }) => ({
               attempt: shown,
-              verdict,
+              ...grade,
             }))
           : { attempt: await runAnswer(executeSqlInBrowser, problem, loaded, query) }
       );
@@ -59,10 +60,8 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
       setRunning(false);
     }
   };
-  const error =
-    typeof feedback === 'object' && feedback.attempt.kind === 'error' && feedback.attempt.error.part === 'query'
-      ? feedback.attempt.error
-      : undefined;
+  const failure = typeof feedback === 'object' ? (feedback.hiddenFailure ?? feedback.attempt) : undefined;
+  const error = failure?.kind === 'error' && failure.error.part === 'query' ? failure.error : undefined;
 
   return (
     <VStack align="stretch" spacing={8}>
@@ -124,6 +123,7 @@ export const SqlWritingProblemBody: React.FC<{ problem: SqlWritingProblem }> = (
             <>
               <FeedbackAlert feedback={feedback} target={shown.target} />
               <SqlAttemptView attempt={feedback.attempt} target={shown.target} />
+              {feedback.hiddenFailure && <SqlAttemptView attempt={feedback.hiddenFailure} target={shown.target} />}
             </>
           )}
         </VStack>
@@ -157,7 +157,9 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
       return (
         <Alert status="warning">
           <AlertIcon />
-          不合格です。この表では目標と同じ結果になりましたが、数値を変えたほかの表では違う結果になりました。見えている値だけに合わせた条件や並べ方になっていないか、確かめましょう。
+          {feedback.hiddenFailure
+            ? '不合格です。この表では目標と同じ結果になりましたが、数値を変えたほかの表では SQL を最後まで実行できませんでした。下のメッセージを確かめましょう。'
+            : '不合格です。この表では目標と同じ結果になりましたが、数値を変えたほかの表では違う結果になりました。見えている値だけに合わせた条件や並べ方になっていないか、確かめましょう。'}
         </Alert>
       );
     }
