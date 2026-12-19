@@ -114,7 +114,7 @@
     "jsonwebtoken": "9.0.3",
     "jwks-rsa": "4.1.0",
     "moment-timezone": "0.6.6",
-    "motion": "14.14.0",
+    "motion": "15.0.2",
     "next": "16.4.6",
     "nextjs-cors": "2.2.1",
     "nextjs-toploader": "3.9.17",
