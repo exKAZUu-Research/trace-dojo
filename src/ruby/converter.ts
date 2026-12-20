@@ -734,9 +734,13 @@ export class Converter {
     const parts: StrPart[] = [];
     let literal = '';
     for (const child of namedChildren(node)) {
-      if (child.type === 'string_content') {
-        literal += child.text;
-      } else if (child.type === 'escape_sequence') {
+      if (child.type === 'string_content' || child.type === 'escape_sequence') {
+        if (
+          child.type === 'escape_sequence' &&
+          (node.type === 'bare_string' || node.type === 'bare_symbol') &&
+          /\\(?:c|C-|M-)\\?[\r\n]/.test(child.text)
+        )
+          this.unsupported(child, '単語配列の制御文字の改行エスケープ');
         literal += child.text;
       } else if (child.type === 'interpolation') {
         if (literal) {

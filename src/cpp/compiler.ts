@@ -1208,12 +1208,7 @@ export class Compiler extends CoroutineCompiler {
       rest.every((param) => param.defaultValue !== undefined)
     )
       this.error(node.row, 'コピーコンストラクタの引数には参照を使ってください。');
-    const defaultValue = this.defaultValueOf(node, declarator);
-    if (defaultValue) {
-      if (defaultValue.text !== '0' || !fn.isVirtual)
-        this.error(node.row, '= 0 は virtual のメンバ関数にしか付けられません。');
-      fn.isPure = true;
-    }
+    fn.isPure = this.isPureVirtual(node, declarator, fn.isVirtual);
     const clause = isDefinition ? specialDefinition(node) : undefined;
     if (clause === 'delete') {
       fn.isDeleted = true;
@@ -1271,6 +1266,14 @@ export class Compiler extends CoroutineCompiler {
       cls.methods.set(rawName, overloads);
     }
     return fn;
+  }
+
+  private isPureVirtual(node: Syntax, declarator: Syntax, isVirtual: boolean): boolean {
+    const value = this.defaultValueOf(node, declarator);
+    if (!value && !node.children.some((child) => child.type === 'pure_virtual_clause')) return false;
+    if (!isVirtual || (value && value.text !== '0'))
+      this.error(node.row, '= 0 は virtual のメンバ関数にしか付けられません。');
+    return true;
   }
 
   /**
