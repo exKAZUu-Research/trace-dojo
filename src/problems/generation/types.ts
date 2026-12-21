@@ -24,6 +24,8 @@ export type Selector =
   | 'throw'
   | 'break'
   | 'continue'
+  | 'type'
+  | 'typeArgument'
   | 'modifier';
 export type ChallengeFormat = 'fillInBlank' | 'bugFix';
 export const contextualRules = [

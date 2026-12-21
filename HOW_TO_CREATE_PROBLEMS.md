@@ -1,6 +1,6 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript and C++ self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
@@ -87,6 +87,19 @@ Do not write blank markers, starter programs, or per-problem replacement edits i
 
 The browser worker generates a new practice or challenge exercise from the offered sources. Start and Next check the session again when the browser returns the display and target. The browser grades submissions against the saved target and sends the verdict to the server. Generated practice and challenge sessions persist their displayed source and judging target in `ExerciseSession.generatedProblem`. Resuming or grading a challenge uses this snapshot even after a source or policy change; resuming or continuing practice also requires the session's source to remain in the lecture's current practice list for that format. When learners return to an unfinished blank or bug repair session that predates snapshots, they start a new exercise. Their earlier submissions and completion records remain in the database. Submissions remain separate from ordinary progress in `ExerciseSubmission`.
 
+## C++ chapters and edits
+
+In `src/problems/catalog/cpp/basics/`, use `program(body, headers, declarations)` for the contents of `main`, optional standard headers and any preceding definitions. Keep a Turtle alive in `main` through the final step. To draw on that turtle from a function or a scope guard, pass it by reference. Use `chapter(problems, ...)` in the chapter manifest. List the three main formats in teaching order and choose three basic, four applied and three advanced challenge sources shared by all formats.
+
+Use `edits(blankSelector, repairSelector)` for generation. One selector serves both formats when the second argument is omitted. The generator uses the C++ syntax tree and tests each proposed repair against the interpreter.
+
+- `call` edits Japanese movement methods and exchanges `min` and `max`. Use `argumentPairs` for both formats or `{ selector: 'call', context: 'argumentList' }` for a pair of function arguments. Use identifiers or numeric literals whose order matters. `construction` covers these pairs and two arguments to a non-Turtle constructor.
+- Arithmetic, comparison, logical, compound assignment and standalone update operators have separate selectors. Keep loop counters out of update edits and use small bounds that allow one more iteration. Use `break` and `continue` only in counted loops where either keyword and an empty statement are safe.
+- `array` exchanges fixed indices 0 and 1. Keep both positions valid throughout the program, including each nested row. `literal` edits Boolean values or keys of `at`, `count` and `erase` using literal keys on the same named collection. Keep lookup keys present and check the effect of every possible deletion.
+- `member` exchanges `x` and `y` or `first` and `second`. It can also blank `size` or `length`. `type` and `assignment` change between a named object type and its reference type on a parameter or a copy from an identifier.
+- `variableReference` selects direct copies, pointer targets, method receivers or string operands. `return` changes a returned identifier. Use initialized variables with distinct values in the same function and keep all referenced objects alive.
+- `typeArgument` and `modifier` switch a single template argument between `int` and `double`. Choose values that are exactly representable through all intermediate calculations and that yield valid coordinates for both types. Use standard library templates because the interpreter rejects template definitions.
+
 ## Trace annotations
 
 Add `// atomic` at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
@@ -110,5 +123,7 @@ The interpreter records traces using these rules:
 ## Validation
 
 Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
+
+For C++, run `test/unit/cppBasics.test.ts` and `test/unit/cppAdvancedLessons.test.ts` for the entire catalog and its observable learning outcomes. Check browser worker behavior in `test/unit/browserProblems.test.ts`.
 
 Open the applicable lecture and check each format you published in its mode (main assignments, tracing or generated practice, and challenges). Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.

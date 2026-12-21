@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import { FaJava, FaJsSquare } from 'react-icons/fa';
+import { TbBrandCpp } from 'react-icons/tb';
 
 import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
 import {
@@ -21,6 +22,7 @@ type Language = CourseManifest['language'];
 const languages = {
   java: { label: 'Java', icon: FaJava },
   javascript: { label: 'JavaScript', icon: FaJsSquare },
+  cpp: { label: 'C++', icon: TbBrandCpp },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 
 interface Props {

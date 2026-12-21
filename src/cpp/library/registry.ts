@@ -41,6 +41,7 @@ import { exceptionPointerFunctions } from './exceptionPointers';
 import { exceptionClasses } from './exceptions';
 import { FLAGS, ManipulatorValue, skipWhitespace, Streams, type StreamValue } from './iostream';
 import {
+  ASSERT_FAILURE,
   conflictsWithLibcGlobal,
   conflictsWithStdName,
   isLibcFunctionMacro,
@@ -630,8 +631,6 @@ function callHandler(frame: Frame, handler: unknown, row: number): void {
 }
 
 const INTERNAL_PREFIX = '__builtin_';
-
-export const ASSERT_FAILURE = '__assert_rtn';
 
 /** The function the macOS SDK's `assert` calls with the caller's name, the file, the line, and the condition's text. */
 function assertFailure(): FunctionInfo {

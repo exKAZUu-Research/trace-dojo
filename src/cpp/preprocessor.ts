@@ -3,8 +3,7 @@ import { evaluatePreprocessorCondition } from '../c/preprocessorCondition';
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { ExecutionBudget, isHostStackOverflow } from '../interpreter/limits';
 import { unsupported } from './errors';
-import { isLibcHeaderMacro } from './library/libcGlobals';
-import { ASSERT_FAILURE } from './library/registry';
+import { ASSERT_FAILURE, isLibcHeaderMacro } from './library/libcGlobals';
 
 interface Token {
   kind: 'identifier' | 'number' | 'string' | 'char' | 'punctuator' | 'other';

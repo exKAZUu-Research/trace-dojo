@@ -44,6 +44,10 @@ async function generateTemplate(
 async function loadGenerator(
   language: MainGenerationInput['language']
 ): Promise<(input: GenerationInput) => TurtleExercise | undefined> {
+  if (language === 'cpp') {
+    const { generateCppExercise } = await import('./languages/cpp/generate');
+    return generateCppExercise;
+  }
   if (language === 'javascript') {
     const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
     return generateJavaScriptExercise;
