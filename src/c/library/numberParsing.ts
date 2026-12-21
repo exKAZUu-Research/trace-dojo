@@ -74,7 +74,9 @@ export function parseFloatPrefix(
     sign = bytes[index] === 0x2d ? -1 : 1;
     index++;
   }
-  const rest = new TextDecoder('latin1').decode(bytes.subarray(index, limit)).toLowerCase();
+  const rest = new TextDecoder('latin1')
+    .decode(bytes.subarray(index, floatPrefixEnd(bytes, index, limit)))
+    .toLowerCase();
   if (rest.startsWith('inf')) {
     const length = rest.startsWith('infinity') ? 8 : 3;
     return {
@@ -120,6 +122,37 @@ export function parseFloatPrefix(
     isInfinityText: false,
     isNonzeroText: /[1-9]/.test(matched.replace(/e.*$/, '')),
   };
+}
+
+/** Bounds the byte slice `parseFloatPrefix` decodes so scanning N numbers does not decode O(N²) unread bytes. */
+function floatPrefixEnd(bytes: Uint8Array, start: number, limit: number): number {
+  if (start >= limit) return start;
+  const first = bytes[start] | 0x20;
+  if (first === 0x69) return Math.min(limit, start + 8);
+  if (first === 0x6e) return nanPrefixEnd(bytes, start, limit);
+  const isHex = bytes[start] === 0x30 && start + 1 < limit && (bytes[start + 1] | 0x20) === 0x78;
+  const radix = isHex ? 16 : 10;
+  let end = scanDigits(bytes, isHex ? start + 2 : start, limit, radix);
+  if (end < limit && bytes[end] === 0x2e) end = scanDigits(bytes, end + 1, limit, radix);
+  if (end < limit && (bytes[end] | 0x20) === (isHex ? 0x70 : 0x65)) {
+    end++;
+    if (end < limit && (bytes[end] === 0x2b || bytes[end] === 0x2d)) end++;
+    end = scanDigits(bytes, end, limit, 10);
+  }
+  return end;
+}
+
+function nanPrefixEnd(bytes: Uint8Array, start: number, limit: number): number {
+  if (start + 3 >= limit || bytes[start + 3] !== 0x28) return Math.min(limit, start + 3);
+  let end = start + 4;
+  while (end < limit && (digitValue(bytes[end]) < 36 || bytes[end] === 0x5f)) end++;
+  return end < limit && bytes[end] === 0x29 ? end + 1 : end;
+}
+
+function scanDigits(bytes: Uint8Array, start: number, limit: number, radix: number): number {
+  let end = start;
+  while (end < limit && digitValue(bytes[end]) < radix) end++;
+  return end;
 }
 
 /**

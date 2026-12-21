@@ -13,7 +13,6 @@ export const manifestSessionCourse: CourseManifest = {
   problemIdPrefix: 'drawingFixture-',
   mainDefaults: { title: 'withFormat', seed: 'exerciseId' },
   linkAvailability: 'always',
-  challengeAccess: 'currentList',
   regularChallengeResume: 'currentList',
   lectures: [
     {

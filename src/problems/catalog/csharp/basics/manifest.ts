@@ -20,7 +20,6 @@ export const bindCsharpBasics = (): CourseManifest<'csharpBasics'> =>
     problemIdPrefix: 'csharpBasics-',
     mainDefaults: { title: 'original', seed: 'exerciseId' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
     lectures: [
       movement,

@@ -8,12 +8,15 @@ import {
   type InferenceVariable,
   isNothing,
   isNullable,
+  isPlatform,
   type KType,
+  mayBeNull,
   nonNull,
   NOTHING,
   nullable,
   type ParameterType,
   physicalType,
+  platform,
   resolved,
   substitute,
   type TypeArgument,
@@ -149,7 +152,8 @@ export function projectedWriteType(type: KType): KType {
 
 function qualifiedCaptureBound(capture: ParameterType, bound: KType): KType {
   if (capture.definitelyNonNull) return nonNull(bound);
-  return capture.nullable ? nullable(bound) : bound;
+  if (capture.nullable) return nullable(bound);
+  return capture.platform ? platform(bound) : bound;
 }
 
 const projectedReadParameters = new WeakMap<TypeParameterSymbol, TypeParameterSymbol>();
@@ -201,7 +205,8 @@ function sameClassifier(first: ClassType, second: ClassType): boolean {
 function classBoundsOf(type: KType): KType[] {
   if (type.kind === 'param') {
     const bounds = type.param.bounds.length > 0 ? type.param.bounds : [anyType(true)];
-    return type.nullable ? bounds.map(nullable) : bounds;
+    if (type.nullable) return bounds.map(nullable);
+    return type.platform ? bounds.map(platform) : bounds;
   }
   return [type];
 }
@@ -211,7 +216,6 @@ function classBoundsOf(type: KType): KType[] {
  * makes the check succeed; {@link checkVariableBounds} later rejects bounds no type satisfies.
  */
 // code-gauge-allow functionCognitiveComplexity -- One case per pair of kinds of types.
-// code-gauge-allow functionNcss -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
 export function isSubtype(subType: KType, superType: KType): boolean {
   const sub = resolved(subType);
   const sup = resolved(superType);
@@ -219,7 +223,7 @@ export function isSubtype(subType: KType, superType: KType): boolean {
   if (sup.kind === 'param' && sup.param.projectionLowerBound && (sub.kind !== 'param' || sub.param !== sup.param)) {
     return isSubtype(sub, qualifiedCaptureBound(sup, sup.param.projectionLowerBound));
   }
-  if (isNullable(sub) && !isNullable(sup)) return false;
+  if (isNullable(sub) && !mayBeNull(sup)) return false;
   if (sub.kind === 'nothing') return true;
   if (sup.kind === 'class' && sup.cls === coreClasses().any && !sup.commonContract) return true;
   if (sub.kind === 'param') {
@@ -259,6 +263,7 @@ export function functionInterfaceOf(type: FunctionType): ClassType | undefined {
     cls,
     args: [...params, type.returnType].map((argument) => ({ variance: 'inv', type: argument })),
     nullable: type.nullable,
+    platform: type.platform,
   };
 }
 
@@ -267,22 +272,25 @@ export function functionInterfaceForArity(arity: number): ClassSymbol | undefine
 }
 
 function functionSupertype(type: FunctionType): ClassType {
-  return classType(type.reflectiveInterface ?? coreClasses().function, [type.returnType], type.nullable);
+  const base = classType(type.reflectiveInterface ?? coreClasses().function, [type.returnType], type.nullable);
+  return type.platform ? platform(base) : base;
 }
 
 function constrainSubtype(sub: KType, sup: KType): boolean {
-  if (sup.kind === 'variable') {
-    if (sup.definitelyNonNull && isNullable(sub)) return false;
-    if (sub.kind === 'variable') {
-      if (sub.variable === sup.variable) return true;
-      addBound(sub.variable, 'upper', sub.definitelyNonNull ? nullable(sup) : sup);
-    }
-    addBound(sup.variable, 'lower', sup.nullable ? nonNull(sub) : sub);
-    return true;
-  }
+  if (sup.kind === 'variable') return constrainSuperVariable(sub, sup);
   if (sub.kind !== 'variable') throw new Error('A subtype constraint needs an inference variable');
   addBound(sub.variable, 'upper', sub.definitelyNonNull ? nullable(sup) : sup);
-  return !sub.nullable || isNullable(sup);
+  return !sub.nullable || mayBeNull(sup);
+}
+
+function constrainSuperVariable(sub: KType, sup: Extract<KType, { kind: 'variable' }>): boolean {
+  if (sup.definitelyNonNull && isNullable(sub)) return false;
+  if (sub.kind === 'variable') {
+    if (sub.variable === sup.variable) return true;
+    addBound(sub.variable, 'upper', sub.definitelyNonNull ? nullable(sup) : sup);
+  }
+  addBound(sup.variable, 'lower', sup.nullable || sup.definitelyNonNull ? nonNull(sub) : sub);
+  return true;
 }
 
 function isFunctionSubtype(sub: FunctionType, sup: FunctionType): boolean {
@@ -353,19 +361,27 @@ function addBound(variable: InferenceVariable, side: 'lower' | 'upper', type: KT
 export function commonSupertype(types: KType[]): KType {
   const candidates = types.map(resolved).filter((type) => !isNothing(type));
   if (candidates.length === 0) return types.some((type) => type.nullable) ? nullable(NOTHING) : NOTHING;
-  const parameter = candidates.find((type) => type.kind === 'param');
-  if (
-    parameter &&
-    candidates.every((type) => type.kind === 'nothing' || (type.kind === 'param' && type.param === parameter.param))
-  ) {
-    if (candidates.some((type) => type.nullable)) return nullable(parameter);
-    return candidates.find((type) => type.kind === 'param' && !type.definitelyNonNull) ?? parameter;
-  }
+  const parameterResult = commonParameterSupertype(candidates);
+  if (parameterResult) return parameterResult;
   const isAnyNullable = types.some((type) => isNullable(resolved(type)));
+  const isAnyPlatform = !isAnyNullable && types.some((type) => isPlatform(resolved(type)));
   const nonNullTypes = candidates.filter((type) => !(type.kind === 'nothing')).map((type) => nonNull(type));
   if (nonNullTypes.length === 0) return nullable(NOTHING);
   const result = nonNullCommonSupertype(nonNullTypes);
-  return isAnyNullable ? nullable(result) : result;
+  if (isAnyNullable) return nullable(result);
+  return isAnyPlatform ? platform(result) : result;
+}
+
+function commonParameterSupertype(candidates: KType[]): KType | undefined {
+  const parameter = candidates.find((type) => type.kind === 'param');
+  if (
+    !parameter ||
+    !candidates.every((type) => type.kind === 'nothing' || (type.kind === 'param' && type.param === parameter.param))
+  )
+    return undefined;
+  if (candidates.some((type) => type.nullable)) return nullable(parameter);
+  if (candidates.some((type) => isPlatform(type))) return platform(parameter);
+  return candidates.find((type) => type.kind === 'param' && !type.definitelyNonNull) ?? parameter;
 }
 
 /**
@@ -500,7 +516,8 @@ export function callableParameterType(type: KType): KType {
   if (type.kind !== 'param') return type;
   const bound = callableBound(type, new Set());
   if (bound?.kind !== 'function') return type;
-  return isNullable(type) ? nullable(bound) : nonNull(bound);
+  if (isNullable(type)) return nullable(bound);
+  return isPlatform(type) ? platform(bound) : nonNull(bound);
 }
 
 function callableBound(type: KType, seen: Set<TypeParameterSymbol>): KType | undefined {
@@ -527,6 +544,7 @@ function invocationType(type: KType): FunctionType | undefined {
     params: args.slice(0, -1),
     returnType: args.at(-1) as KType,
     nullable: type.nullable,
+    platform: type.platform,
   };
 }
 
@@ -738,9 +756,7 @@ export function branchHint(earlier: KType, expected: KType | undefined, isBareCa
 export function withDeterminedVariables(type: KType): KType {
   switch (type.kind) {
     case 'variable': {
-      if (type.variable.fixed) return withDeterminedVariables(resolved(type));
-      const determined = determinedType(type);
-      return determined ? withNullability(determined, type.nullable || isNullable(determined)) : type;
+      return determinedVariableType(type);
     }
     case 'class': {
       return {
@@ -763,4 +779,12 @@ export function withDeterminedVariables(type: KType): KType {
       return type;
     }
   }
+}
+
+function determinedVariableType(type: Extract<KType, { kind: 'variable' }>): KType {
+  if (type.variable.fixed) return withDeterminedVariables(resolved(type));
+  const determined = determinedType(type);
+  if (!determined) return type;
+  if (type.nullable || isNullable(determined)) return nullable(determined);
+  return type.platform || isPlatform(determined) ? platform(determined) : determined;
 }

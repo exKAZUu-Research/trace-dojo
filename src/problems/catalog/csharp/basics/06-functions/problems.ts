@@ -1,4 +1,4 @@
-import { generation } from '../generation';
+import { argumentPairs, generation } from '../generation';
 
 export const problems = {
   drawCorner: {
@@ -112,7 +112,7 @@ int Margin()
 }`,
   },
   passSteps: {
-    generation: generation('call'),
+    generation: argumentPairs,
     title: '引数の順序を調べよう',
     program: `int x = Distance(5, 2);
 Turtle 亀 = new Turtle(x, 1);
@@ -168,7 +168,7 @@ bool IsEven(int value)
 }`,
   },
   orderLengths: {
-    generation: generation('call'),
+    generation: argumentPairs,
     title: '引数と戻り値を追おう',
     program: `int x = Endpoint(2, 1);
 Turtle 亀 = new Turtle(x, 1);
@@ -254,7 +254,7 @@ int End()
 }`,
   },
   repeatOffset: {
-    generation: generation('call'),
+    generation: argumentPairs,
     title: '引数で位置を決めよう',
     program: `int y = End(1, 2);
 Turtle 亀 = new Turtle(2, y);

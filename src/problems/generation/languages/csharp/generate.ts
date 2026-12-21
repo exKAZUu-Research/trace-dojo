@@ -17,10 +17,11 @@ export function generateCSharpExercise(input: GenerationInput): TurtleExercise |
   return generateTurtleExercise(input, interpreter, {
     canonicalize: (source) => removeAnnotations(source, interpreter.findTraceAnnotations(source)),
     collect: (source, rules) => {
-      const selectors = new Set(rules.map(({ selector }) => selector));
+      const selectors = new Set(rules.filter((rule) => rule.context === undefined).map((rule) => rule.selector));
+      const pairs = rules.some((rule) => rule.context === 'argumentList');
       return withCSharpSyntaxTree(source, (root) => {
-        const candidates = basicCandidates(root, selectors, input.format === 'fillInBlank');
-        candidates.push(...advancedCandidates(root, selectors));
+        const candidates = basicCandidates(root, selectors, input.format === 'fillInBlank', pairs);
+        candidates.push(...advancedCandidates(root, selectors, pairs));
         if (selectors.has('call'))
           candidates.push(...root.descendantsOfType('invocation_expression').flatMap(movementCalls));
         return candidates;

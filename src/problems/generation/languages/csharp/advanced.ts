@@ -3,11 +3,12 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import type { Candidate, Selector } from '../../types';
 import { argumentPair, candidate, names } from './candidates';
 
-export function advancedCandidates(root: Node, selectors: ReadonlySet<Selector>): Candidate[] {
+export function advancedCandidates(root: Node, selectors: ReadonlySet<Selector>, pairs: boolean): Candidate[] {
   const candidates: Candidate[] = [];
-  if (selectors.has('assignment')) candidates.push(...dataTypes(root), ...bindings(root));
+  if (selectors.has('assignment') || selectors.has('typeDeclarationKeyword')) candidates.push(...dataTypes(root));
+  if (selectors.has('assignment')) candidates.push(...bindings(root));
   if (selectors.has('construction')) candidates.push(...constructors(root));
-  if (selectors.has('call')) candidates.push(...delegateCalls(root));
+  if (selectors.has('call') || pairs) candidates.push(...delegateCalls(root, selectors.has('call')));
   if (selectors.has('member')) candidates.push(...members(root));
   if (selectors.has('modifier')) {
     for (const modifier of root.descendantsOfType('modifier')) {
@@ -44,7 +45,7 @@ function constructors(root: Node): Candidate[] {
   });
 }
 
-function delegateCalls(root: Node): Candidate[] {
+function delegateCalls(root: Node, includeNames: boolean): Candidate[] {
   const types = root.descendantsOfType('delegate_declaration').flatMap(names);
   if (types.length === 0) return [];
   const declarations = root.descendantsOfType('variable_declaration');
@@ -59,7 +60,9 @@ function delegateCalls(root: Node): Candidate[] {
       )
       .flatMap((declaration) => declaration.descendantsOfType('variable_declarator').flatMap(names));
     if (!variables.includes(fn.text)) return [];
-    return [argumentPair(args) ?? candidate(fn, variables)];
+    const pair = argumentPair(args);
+    if (pair) return [pair];
+    return includeNames ? [candidate(fn, variables)] : [];
   });
 }
 

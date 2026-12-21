@@ -201,13 +201,14 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
 
   return (
     <>
-      <Flex alignItems="stretch" gap={6}>
+      <Flex alignItems="stretch" direction={{ base: 'column', lg: 'row' }} gap={6}>
         <VStack align="stretch" flexBasis={0} flexGrow={1} minW={0} spacing={4}>
           <VStack align="stretch" as={Card} overflow="hidden" spacing={0}>
             <VStack align="stretch" borderBottomWidth="1px" p={5}>
               <Heading size="md">問題</Heading>
               <Box>
-                プログラムを実行した後の盤面と亀の位置・向きが右側のようになるように、{languageNames[props.language]}
+                プログラムを実行した後の盤面と亀の位置・向きが「実行後の盤面」と一致するように、
+                {languageNames[props.language]}
                 のコードを編集して提出してください。
                 {props.problem.problemFormat === 'bugFix'
                   ? 'プログラムには誤りが1か所あります。授業で学んだ構文や処理を確認して修正してください。プログラム全体を書き換えられます。'
@@ -300,7 +301,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
 
         <VStack align="stretch" bgColor="gray.50" flexBasis={0} flexGrow={1} p={5} rounded="md" spacing={4}>
           <Heading size="md">実行後の盤面</Heading>
-          <Center>
+          <Center overflowX="auto" justifyContent="safe center">
             <BoardViewer board={props.problem.finalBoard} turtles={props.problem.finalTurtles} />
           </Center>
         </VStack>

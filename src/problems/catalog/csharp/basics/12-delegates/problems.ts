@@ -1,4 +1,4 @@
-import { generation } from '../generation';
+import { argumentPairs, generation } from '../generation';
 
 const turns = `void Clockwise()
 {
@@ -169,7 +169,7 @@ ${transform}`,
   },
   twoInputs: {
     title: '二つの引数を使おう',
-    generation: generation('call'),
+    generation: argumentPairs,
     program: `Calculate combine = Subtract;
 int y = combine(4, 1);
 Turtle 亀 = new Turtle(1, y);

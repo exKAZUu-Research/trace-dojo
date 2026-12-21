@@ -232,9 +232,7 @@ test.each([2, 3])('cyclic constructors with %i children display truncated refere
   expect(recording.stdout).toBe('1\n');
   expect(recording.traceItems.find((item) => item.referenceVars.x)?.referenceVars.x).toEqual({
     kind: 'object',
-    entries: Object.fromEntries(
-      Array.from({ length: arity }, (_, index) => [String(index), { kind: 'value', value: '…' }])
-    ),
+    entries: Array.from({ length: arity }, (_, index) => [String(index), { kind: 'value', value: '…' }]),
   });
 });
 
@@ -295,10 +293,10 @@ main=do
     .map(({ referenceVars }) => referenceVars.x)
     .filter((node) => node?.kind === 'object');
   expect(boxes).toEqual([
-    { kind: 'object', entries: { 0: { kind: 'value', value: '' } } },
-    { kind: 'object', entries: { 0: { kind: 'array', entries: {} } } },
-    { kind: 'object', entries: { 0: { kind: 'value', value: '' } } },
-    { kind: 'object', entries: { 0: { kind: 'value', value: 0.1 } } },
+    { kind: 'object', entries: [['0', { kind: 'value', value: '' }]] },
+    { kind: 'object', entries: [['0', { kind: 'array', entries: [] }]] },
+    { kind: 'object', entries: [['0', { kind: 'value', value: '' }]] },
+    { kind: 'object', entries: [['0', { kind: 'value', value: 0.1 }]] },
   ]);
   const fields = recording.traceItems.map(({ vars }) => vars.x);
   expect(fields).toContain('');
@@ -361,16 +359,16 @@ test('constructor fields retain declared String and Float display types', () => 
   const recording = traceProgram('haskell', source, source);
   expect(recording.traceItems.at(-1)?.referenceVars.box).toEqual({
     kind: 'object',
-    entries: {
-      empty: { kind: 'value', value: '' },
-      nested: { kind: 'value', value: '' },
-      number: { kind: 'value', value: 0.1 },
-    },
+    entries: [
+      ['empty', { kind: 'value', value: '' }],
+      ['nested', { kind: 'value', value: '' }],
+      ['number', { kind: 'value', value: 0.1 }],
+    ],
   });
   expect(recording.traceItems.at(-1)?.vars.xs).toEqual([0.1]);
   expect(recording.traceItems.at(-1)?.referenceVars.xs).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 0.1 } },
+    entries: [['0', { kind: 'value', value: 0.1 }]],
   });
 });
 
@@ -397,12 +395,12 @@ test.each([
   ['Box (""::String)', { kind: 'value', value: '' }],
   ['Box (Just "")', { kind: 'value', value: '' }],
   ['Box (0.1::Float)', { kind: 'value', value: 0.1 }],
-  ['Box [0.1::Float]', { kind: 'array', entries: { 0: { kind: 'value', value: 0.1 } } }],
+  ['Box [0.1::Float]', { kind: 'array', entries: [['0', { kind: 'value', value: 0.1 }]] }],
 ])('polymorphic calls preserve concrete display types: %s', (value, node) => {
   const source = `data Box a=Box a deriving Show\nf::Show a=>a->IO ()\nf x=do\n  print x\nmain=f(${value})`;
   const recording = traceProgram('haskell', source, source);
   const item = recording.traceItems.find(({ referenceVars }) => referenceVars.x?.kind === 'object');
-  expect(item?.referenceVars.x).toEqual({ kind: 'object', entries: { 0: node } });
+  expect(item?.referenceVars.x).toEqual({ kind: 'object', entries: [['0', node]] });
 });
 
 test('display types survive generic constructors, forwarding and list cases', () => {
@@ -412,8 +410,8 @@ test('display types survive generic constructors, forwarding and list cases', ()
   const nodes = recording.traceItems
     .filter(({ referenceVars }) => referenceVars.x?.kind === 'object')
     .map(({ referenceVars }) => referenceVars.x);
-  expect(nodes).toContainEqual({ kind: 'object', entries: { 0: { kind: 'value', value: '' } } });
-  expect(nodes).toContainEqual({ kind: 'object', entries: { 0: { kind: 'value', value: 0.1 } } });
+  expect(nodes).toContainEqual({ kind: 'object', entries: [['0', { kind: 'value', value: '' }]] });
+  expect(nodes).toContainEqual({ kind: 'object', entries: [['0', { kind: 'value', value: 0.1 }]] });
 });
 
 test('shared polymorphic values keep each call display instantiation separate', () => {
@@ -424,8 +422,8 @@ test('shared polymorphic values keep each call display instantiation separate', 
     .filter(({ referenceVars }) => referenceVars.x?.kind === 'object')
     .map(({ referenceVars }) => referenceVars.x);
   expect(nodes).toEqual([
-    { kind: 'object', entries: { 0: { kind: 'value', value: '' } } },
-    { kind: 'object', entries: { 0: { kind: 'array', entries: {} } } },
+    { kind: 'object', entries: [['0', { kind: 'value', value: '' }]] },
+    { kind: 'object', entries: [['0', { kind: 'array', entries: [] }]] },
   ]);
 });
 
@@ -665,7 +663,7 @@ test.each(['toString', 'valueOf', '__proto__', 'constructor', 'hasOwnProperty'])
     expect(Object.entries(result.finalVars)).toContainEqual([name, 'x']);
     expect(result.traceItems.at(-1)?.referenceVars.box).toEqual({
       kind: 'object',
-      entries: { [name]: { kind: 'value', value: 7 } },
+      entries: [[name, { kind: 'value', value: 7 }]],
     });
     expect(result.traceItems).toHaveLength(4);
   }
@@ -1226,7 +1224,13 @@ main=do
         break;
       }
       case 'record': {
-        expected = { kind: 'object', entries: { first: traceValue(i), second: traceValue(total) } };
+        expected = {
+          kind: 'object',
+          entries: [
+            ['first', traceValue(i)],
+            ['second', traceValue(total)],
+          ],
+        };
         break;
       }
       case 'map': {
@@ -1245,7 +1249,7 @@ main=do
 const traceValue = (value: number): DisplayNode => ({ kind: 'value', value });
 const traceArray = (values: DisplayNode[]): DisplayNode => ({
   kind: 'array',
-  entries: Object.fromEntries(values.map((node, index) => [index, node])),
+  entries: values.map((node, index) => [String(index), node]),
 });
 
 test('aborted previews leave later cheap loop answers available', () => {
@@ -1308,7 +1312,7 @@ main=do
   expect(recording.finalVars.colors).toEqual([value]);
   expect(recording.traceItems.at(-1)?.referenceVars?.colors).toMatchObject({
     kind: 'array',
-    entries: { 0: { kind: 'value', value } },
+    entries: [['0', { kind: 'value', value }]],
   });
 });
 
@@ -1455,11 +1459,17 @@ main=do
   const last = recording.traceItems.at(-1)?.referenceVars.m;
   expect(last?.kind).toBe('array');
   if (last?.kind !== 'array') return;
-  expect(Object.keys(last.entries)).toHaveLength(100);
-  expect(last.entries[99]).toEqual({
-    kind: 'array',
-    entries: { 0: { kind: 'value', value: 100 }, 1: { kind: 'value', value: 200 } },
-  });
+  expect(last.entries).toHaveLength(100);
+  expect(last.entries[99]).toEqual([
+    '99',
+    {
+      kind: 'array',
+      entries: [
+        ['0', { kind: 'value', value: 100 }],
+        ['1', { kind: 'value', value: 200 }],
+      ],
+    },
+  ]);
 });
 
 const nested = (value: string): string => `${'Just('.repeat(20)}${value}${')'.repeat(20)}`;
@@ -1482,7 +1492,10 @@ test.each([true, false])('shared list views preserve depth truncation, shallow f
   expect(recording.traceItems.at(-1)?.referenceVars?.nested).toEqual(isolated.traceItems.at(-1)?.referenceVars?.nested);
   expect(recording.traceItems.at(-1)?.referenceVars?.xs).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 2 } },
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
   });
 });
 

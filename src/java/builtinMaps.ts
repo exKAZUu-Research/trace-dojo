@@ -26,6 +26,28 @@ import {
 } from './builtinCollectionSupport';
 import { callFunction } from './builtinFunctions';
 import { accessedEntry, defineLinkedHashMapOrder, evictionOf, recordAccess } from './builtinLinkedHashMap';
+import {
+  backingOf,
+  backingStoreOf,
+  checkInRange,
+  clearNavigableView,
+  comparatorSuperType,
+  createNavigableView,
+  defineNavigableMapViews,
+  defineNavigableSetViews,
+  defineSortedMapInterfaces,
+  deriveDescendingView,
+  firstEntryOf,
+  hasEntries,
+  inRange,
+  linkSortedComparators,
+  type NavigableView,
+  navigableViews,
+  nearestEntryOf,
+  orderedEntriesOf,
+  replaceMethod,
+  viewStateOf,
+} from './builtinNavigable';
 import { stringify } from './builtins';
 import {
   addAbstractMethod,
@@ -38,16 +60,7 @@ import {
   type Registry,
 } from './builtinSupport';
 import { type Frame, throwBuiltin } from './runtime';
-import {
-  BOOLEAN,
-  type ClassInfo,
-  createClass,
-  INT,
-  type JavaType,
-  type NativeMethod,
-  type TypeVariable,
-  VOID,
-} from './types';
+import { BOOLEAN, type ClassInfo, INT, type JavaType, type NativeMethod, type TypeVariable, VOID } from './types';
 import { HashStore, JavaArray, JavaObject, toInt32, type Value } from './values';
 
 /**
@@ -58,10 +71,11 @@ export function defineSets(
   context: Context,
   setClass: ClassInfo,
   collectionClass: ClassInfo,
-  itrClass: ClassInfo
+  itrClass: ClassInfo,
+  sorted: { sortedSetClass: ClassInfo; navigableSetClass: ClassInfo }
 ): { immutableSet: ClassInfo; emptySet: ClassInfo; singletonSet: ClassInfo } {
   for (const name of ['HashSet', 'LinkedHashSet', 'TreeSet'])
-    defineSetClass(context, name, setClass, collectionClass, itrClass);
+    defineSetClass(context, name, setClass, collectionClass, itrClass, sorted);
   defineEnumSet(context, defineSetClass(context, 'EnumSet', setClass, collectionClass, itrClass), collectionClass);
   const collectionsSet = (name: string): ClassInfo =>
     restrictToImmutable(
@@ -89,14 +103,16 @@ function defineSetClass(
   name: string,
   setClass: ClassInfo,
   collectionClass: ClassInfo,
-  itrClass: ClassInfo
+  itrClass: ClassInfo,
+  sorted?: { sortedSetClass: ClassInfo; navigableSetClass: ClassInfo }
 ): ClassInfo {
   const cls = context.registry.define(name, context.objectClass, 'java.util');
   const [element] = addTypeParameters(cls, ['E'], context.objectType);
-  addInterface(cls, classType(setClass, element));
+  const isTreeSet = name === 'TreeSet' && sorted !== undefined;
+  addInterface(cls, classType(isTreeSet ? sorted.navigableSetClass : setClass, element));
   addConstructor(cls, [], (_, receiver) => createStore(receiver));
-  if (name === 'TreeSet') {
-    addSortedConstructor(cls, element);
+  if (isTreeSet) {
+    addTreeSetConstructors(cls, element, sorted.sortedSetClass);
     defineNavigation(cls, element, false);
   } else {
     addConstructor(cls, [INT], (_, receiver, [capacity]) => createStore(receiver, tableSizeFor(capacity as number)));
@@ -112,16 +128,7 @@ function defineSetClass(
       return;
     }
   );
-  addMethod(cls, 'size', [], INT, false, (_, receiver) => storeOf(receiver).entries.length);
-  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (_, receiver) => storeOf(receiver).entries.length === 0);
-  addMethod(
-    cls,
-    'contains',
-    [context.objectType],
-    BOOLEAN,
-    false,
-    (frame, receiver, [value]) => findEntry(frame, receiver, value) !== undefined
-  );
+  defineSharedSetMethods(cls, element, context, setClass, itrClass);
   addMethod(
     cls,
     'add',
@@ -130,18 +137,6 @@ function defineSetClass(
     false,
     (frame, receiver, [value]) => putEntry(frame, receiver, value, true) === NO_ENTRY
   );
-  addMethod(
-    cls,
-    'remove',
-    [context.objectType],
-    BOOLEAN,
-    false,
-    (frame, receiver, [value]) => removeEntry(frame, receiver, value) !== NO_ENTRY
-  );
-  addMethod(cls, 'clear', [], VOID, false, (_, receiver) => {
-    storeOf(receiver).entries = [];
-    touch(receiver);
-  });
   addMethod(
     cls,
     'addAll',
@@ -155,38 +150,57 @@ function defineSetClass(
       return changed;
     }
   );
-  addMethod(cls, 'iterator', [], { kind: 'class', cls: itrClass, args: [element] }, false, (frame, receiver) => {
-    const items = keysOf(receiver);
-    return createIterator(
-      frame,
-      itrClass,
-      receiver as JavaObject,
-      () => items,
-      (removeFrame, index) => {
-        checkModifiable(removeFrame, receiver, true);
-        removeEntry(removeFrame, receiver, items[index]);
-      },
-      true
+  if (isTreeSet) {
+    defineNavigableSetViews(
+      cls,
+      element,
+      { sortedSetClass: sorted.sortedSetClass, navigableSetClass: sorted.navigableSetClass, itrClass },
+      (frame, _, view) => createNavigableView(frame, cls, view),
+      (frame, receiver, key) => {
+        checkModifiable(frame, receiver, true);
+        removeEntry(frame, receiver, key);
+      }
     );
-  });
-  addMethod(cls, 'toString', [], context.stringType, false, (frame, receiver) =>
-    newString(
-      frame,
-      `[${keysOf(receiver)
-        .map((item) => describe(frame, item, receiver))
-        .join(', ')}]`
-    )
-  );
-  defineSetEquality(cls, context, setClass);
-  linkOverrides(cls);
+  } else {
+    linkOverrides(cls);
+  }
   return cls;
+}
+
+function addTreeSetConstructors(cls: ClassInfo, element: JavaType, sortedSetClass: ClassInfo): void {
+  addSortedConstructor(cls, element);
+  addConstructor(cls, [classType(sortedSetClass, element)], (frame, receiver, [source]) => {
+    if (!(source instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
+    const comparator = frame.runtime.invokeVirtual(frame, sortedSetClass, 'comparator', source, []);
+    createStore(receiver, 16, comparator);
+    for (const item of itemsOf(frame, source)) putEntry(frame, receiver, item, true);
+    return;
+  });
 }
 
 // code-gauge-allow functionNcss -- One registration per map class and view, each a short call.
 export function defineHashMap(
   context: Context,
-  views: { setClass: ClassInfo; collectionClass: ClassInfo; snapshotSet: ClassInfo; snapshotCollection: ClassInfo }
-): { mapClass: ClassInfo; immutableMap: ClassInfo; emptyMap: ClassInfo; singletonMap: ClassInfo } {
+  views: {
+    setClass: ClassInfo;
+    collectionClass: ClassInfo;
+    snapshotSet: ClassInfo;
+    snapshotCollection: ClassInfo;
+    itrClass: ClassInfo;
+    sortedSetClass: ClassInfo;
+    navigableSetClass: ClassInfo;
+  }
+): {
+  mapClass: ClassInfo;
+  sortedMapClass: ClassInfo;
+  navigableMapClass: ClassInfo;
+  ascendingSubMap: ClassInfo;
+  descendingSubMap: ClassInfo;
+  treeMapKeySet: ClassInfo;
+  immutableMap: ClassInfo;
+  emptyMap: ClassInfo;
+  singletonMap: ClassInfo;
+} {
   const { registry, objectType } = context;
   const mapClass = defineInterface(registry, 'Map', 'java.util');
   const [mapKey, mapValue] = addTypeParameters(mapClass, ['K', 'V'], objectType);
@@ -203,15 +217,64 @@ export function defineHashMap(
   for (const [name, parameters, returnType] of mapSignatures(mapKey, mapValue, context, entryClass, views)) {
     addAbstractMethod(mapClass, name, parameters, returnType);
   }
-  const defineClass = (name: string, qualifiedName = name): ClassInfo => {
+  const { sortedMapClass, navigableMapClass } = defineSortedMapInterfaces(context, {
+    mapClass,
+    entryClass,
+    navigableSetClass: views.navigableSetClass,
+  });
+  const defineClass = (name: string, qualifiedName = name, isHidden = false): ClassInfo => {
     const cls = registry.define(qualifiedName, context.objectClass, 'java.util');
+    if (isHidden) {
+      registry.classes.delete(qualifiedName);
+      cls.name = name;
+    }
     const [key, value] = addTypeParameters(cls, ['K', 'V'], objectType);
-    addInterface(cls, classType(mapClass, key, value));
-    defineMapMethods(cls, name, key, value, context, { ...views, entryClass, nodeClass, mapClass });
+    const isNavigable = name === 'TreeMap' || name === 'AscendingSubMap' || name === 'DescendingSubMap';
+    addInterface(cls, classType(isNavigable ? navigableMapClass : mapClass, key, value));
+    defineMapMethods(cls, name, key, value, context, {
+      ...views,
+      entryClass,
+      nodeClass,
+      mapClass,
+      sortedMapClass,
+    });
     defineMapEquality(cls, context, mapClass);
     return cls;
   };
   for (const name of ['HashMap', 'LinkedHashMap', 'TreeMap']) defineClass(name);
+  const ascendingSubMap = defineClass('AscendingSubMap', 'TreeMap$AscendingSubMap', true);
+  const descendingSubMap = defineClass('DescendingSubMap', 'TreeMap$DescendingSubMap', true);
+  ascendingSubMap.constructors = [];
+  descendingSubMap.constructors = [];
+  const createSubMap = (frame: Frame, view: NavigableView): JavaObject =>
+    createNavigableView(frame, view.descending ? descendingSubMap : ascendingSubMap, view);
+  const treeMapKeySet = defineTreeMapKeySet(context, views, createSubMap);
+  const navigableInterfaces = {
+    sortedMapClass,
+    navigableMapClass,
+    navigableSetClass: views.navigableSetClass,
+  };
+  const keySetOf = (frame: Frame, receiver: Value): JavaObject =>
+    cachedView(receiver, 'keySet', () =>
+      createTreeMapKeySet(frame, treeMapKeySet, receiver as JavaObject, viewStateOf(receiver))
+    );
+  const descendingMapOf = (frame: Frame, receiver: Value): JavaObject =>
+    cachedView(receiver, 'descendingMap', () => createSubMap(frame, deriveDescendingView(receiver)));
+  for (const cls of [registry.classes.get('TreeMap') as ClassInfo, ascendingSubMap, descendingSubMap]) {
+    const [key, value] = cls.typeParameters.map((variable): JavaType => ({ kind: 'typeVar', variable }));
+    replaceMethod(
+      cls,
+      addMethod(cls, 'keySet', [], classType(views.setClass, key), false, (frame, receiver) =>
+        keySetOf(frame, receiver)
+      )
+    );
+    defineNavigableMapViews(cls, key, value, navigableInterfaces, {
+      subMap: createSubMap,
+      descendingMap: descendingMapOf,
+      keySet: keySetOf,
+      descendingKeySet: (frame, receiver) => keySetOf(frame, descendingMapOf(frame, receiver)),
+    });
+  }
   defineLinkedHashMapOrder(registry.classes.get('LinkedHashMap') as ClassInfo, entryClass, nodeClass);
   defineEnumMap(defineClass('EnumMap'), registry.classes.get('Class') as ClassInfo);
   defineMapEntry(mapClass, entryClass, nodeClass, objectType);
@@ -220,10 +283,133 @@ export function defineHashMap(
     restrictToImmutable(registry, defineClass(name, `Collections$${name}`), name, true);
   return {
     mapClass,
+    sortedMapClass,
+    navigableMapClass,
+    ascendingSubMap,
+    descendingSubMap,
+    treeMapKeySet,
     immutableMap: restrictToImmutable(registry, immutableMap, 'MapN'),
     emptyMap: collectionsMap('EmptyMap'),
     singletonMap: collectionsMap('SingletonMap'),
   };
+}
+
+/** `TreeMap$KeySet`, the live `NavigableSet` view returned by `TreeMap` and sub-map `keySet` / `navigableKeySet`. */
+function defineTreeMapKeySet(
+  context: Context,
+  views: {
+    setClass: ClassInfo;
+    collectionClass: ClassInfo;
+    itrClass: ClassInfo;
+    sortedSetClass: ClassInfo;
+    navigableSetClass: ClassInfo;
+  },
+  createSubMap: (frame: Frame, view: NavigableView) => JavaObject
+): ClassInfo {
+  const cls = context.registry.define('TreeMap$KeySet', context.objectClass, 'java.util');
+  context.registry.classes.delete('TreeMap$KeySet');
+  cls.name = 'KeySet';
+  const [element] = addTypeParameters(cls, ['E'], context.objectType);
+  addInterface(cls, classType(views.navigableSetClass, element));
+  defineSharedSetMethods(cls, element, context, views.setClass, views.itrClass);
+  for (const [name, parameter] of [
+    ['add', element],
+    ['addAll', classType(views.collectionClass, { kind: 'wildcard', bound: element, isSuper: false })],
+  ] as const) {
+    addMethod(cls, name, [parameter], BOOLEAN, false, (frame) => throwBuiltin(frame, 'UnsupportedOperationException'));
+  }
+  defineNavigation(cls, element, false);
+  defineNavigableSetViews(
+    cls,
+    element,
+    { sortedSetClass: views.sortedSetClass, navigableSetClass: views.navigableSetClass, itrClass: views.itrClass },
+    (frame, _, view) => createTreeMapKeySet(frame, cls, createSubMap(frame, view), view),
+    (frame, receiver, key) => {
+      checkModifiable(frame, receiver, true);
+      removeEntry(frame, receiver, key);
+    }
+  );
+  return cls;
+}
+
+/** Shared read, removal, iteration, string, and equality methods of store-backed sets and `TreeMap$KeySet`. */
+function defineSharedSetMethods(
+  cls: ClassInfo,
+  element: JavaType,
+  context: Context,
+  setClass: ClassInfo,
+  itrClass: ClassInfo
+): void {
+  addMethod(cls, 'size', [], INT, false, (frame, receiver) =>
+    navigableViews.has(receiver as JavaObject)
+      ? orderedEntriesOf(frame, receiver).length
+      : storeOf(receiver).entries.length
+  );
+  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (frame, receiver) =>
+    navigableViews.has(receiver as JavaObject)
+      ? firstEntryOf(frame, receiver, false) === undefined
+      : storeOf(receiver).entries.length === 0
+  );
+  addMethod(
+    cls,
+    'contains',
+    [context.objectType],
+    BOOLEAN,
+    false,
+    (frame, receiver, [value]) => findEntry(frame, receiver, value) !== undefined
+  );
+  addMethod(
+    cls,
+    'remove',
+    [context.objectType],
+    BOOLEAN,
+    false,
+    (frame, receiver, [value]) => removeEntry(frame, receiver, value) !== NO_ENTRY
+  );
+  addMethod(cls, 'clear', [], VOID, false, (frame, receiver) => {
+    clearNavigableView(frame, receiver);
+  });
+  addMethod(cls, 'iterator', [], { kind: 'class', cls: itrClass, args: [element] }, false, (frame, receiver) => {
+    const items = keysOf(frame, receiver);
+    return createIterator(
+      frame,
+      itrClass,
+      receiver as JavaObject,
+      () => items,
+      (removeFrame, index) => {
+        checkModifiable(removeFrame, receiver, true);
+        removeEntry(removeFrame, receiver, items[index]);
+      },
+      true
+    );
+  });
+  addMethod(cls, 'toString', [], context.stringType, false, (frame, receiver) =>
+    newString(
+      frame,
+      `[${keysOf(frame, receiver)
+        .map((item) => describe(frame, item, receiver))
+        .join(', ')}]`
+    )
+  );
+  defineSetEquality(cls, context, setClass);
+}
+
+function createTreeMapKeySet(frame: Frame, cls: ClassInfo, map: JavaObject, view: NavigableView): JavaObject {
+  const keySet = createNavigableView(frame, cls, view);
+  keySet.retained = [...(keySet.retained ?? []), map];
+  mapViewSources.set(keySet, {
+    map,
+    store: () => backingStoreOf(map),
+    entries: (callFrame) => orderedEntriesOf(callFrame, keySet),
+    elementOf: (entry) => entry.key,
+    isKeySet: true,
+    lookup: 'containsKey',
+    remove: (removeFrame, entry) => {
+      checkModifiable(removeFrame, map, true);
+      removeEntry(removeFrame, keySet, entry.key);
+    },
+  });
+  return keySet;
 }
 
 /** The views each map has given, which `keySet`, `values`, and `entrySet` return again, as the JDK's maps do. */
@@ -252,21 +438,12 @@ function mapView(
   { isKeySet = false, lookup, containsEntry }: Pick<MapViewSource, 'isKeySet' | 'lookup' | 'containsEntry'> = {}
 ): JavaObject {
   const view = frame.runtime.allocateObject(frame, viewClass);
-  // A view reads the map's entries whenever it is used, so that it follows every later change to the map.
-  Object.defineProperties(view, {
-    elements: {
-      get: () =>
-        storeOf(map)
-          .ordered()
-          .map((entry) => elementOf(entry)),
-    },
-    modCount: { get: () => (map as JavaObject).modCount, set: () => {} },
-  });
+  Object.defineProperty(view, 'modCount', { get: () => (map as JavaObject).modCount, set: () => {} });
   view.retained = [map];
   mapViewSources.set(view, {
     map: map as JavaObject,
-    store: () => storeOf(map),
-    entries: () => storeOf(map).ordered(),
+    store: () => backingStoreOf(map),
+    entries: (callFrame) => orderedEntriesOf(callFrame, map),
     elementOf,
     isKeySet,
     lookup,
@@ -369,7 +546,7 @@ function defineEnumSet(context: Context, cls: ClassInfo, collectionClass: ClassI
     'complementOf',
     (e) => [classType(cls, e)],
     (frame, _, [other]) => {
-      const present = keysOf(other);
+      const present = keysOf(frame, other);
       const [first] = present;
       if (first === undefined) throwBuiltin(frame, 'IllegalArgumentException', 'Collection is empty');
       const all = constantsOf(frame, classObjectOf((first as JavaObject).cls, classClass));
@@ -444,11 +621,12 @@ function defineMapEquality(cls: ClassInfo, context: Context, mapClass: ClassInfo
     // An unmodifiable wrapper compares as its backing map does.
     const map = unwrapped(receiver as JavaObject);
     if (other === map) return true;
-    if (!(other instanceof JavaObject) || !other.store || !frame.runtime.isInstance(other, mapClass)) return false;
-    const entries = storeOf(map).ordered();
+    if (!(other instanceof JavaObject) || !hasEntries(other) || !frame.runtime.isInstance(other, mapClass))
+      return false;
+    const entries = orderedEntriesOf(frame, map);
     const expectedModCount = map.modCount;
     return (
-      entries.length === other.store.entries.length &&
+      entries.length === orderedEntriesOf(frame, other).length &&
       // AbstractMap.equals reads each key, in iteration order, through the other map's get, which an access-ordered
       // map records, while its entry iterator fails once a read through a view of the same map reorders it.
       entries.every((entry) => {
@@ -460,7 +638,7 @@ function defineMapEquality(cls: ClassInfo, context: Context, mapClass: ClassInfo
   });
   addMethod(cls, 'hashCode', [], INT, false, (frame, receiver) => {
     let sum = 0;
-    for (const entry of storeOf(receiver).entries) {
+    for (const entry of orderedEntriesOf(frame, receiver)) {
       const valueHash = entry.value === undefined ? 0 : javaHash(frame, entry.value);
       sum = toInt32(sum + ((entry.key === undefined ? 0 : javaHash(frame, entry.key)) ^ valueHash));
     }
@@ -529,9 +707,9 @@ export function restrictToImmutable(
 /** A map's copy constructor, which fills a table for the entries in the source's order, as `putMapEntries` does. */
 function copyMap(frame: Frame, receiver: Value, [source]: Value[]): Value {
   if (!(source instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
-  // Like the other builtins, it reads only the builtin maps, which keep a store.
-  if (!source.store) return throwBuiltin(frame, 'UnsupportedOperationException');
-  const entries = source.store.ordered();
+  // Like the other builtins, it reads only the builtin maps, which keep a store or a navigable view of one.
+  if (!hasEntries(source)) return throwBuiltin(frame, 'UnsupportedOperationException');
+  const entries = orderedEntriesOf(frame, source);
   createStore(receiver, entries.length === 0 ? 16 : tableSizeFor(Math.ceil(entries.length / 0.75)));
   // As the JDK's constructor does, the copy asks no `removeEldestEntry` override to evict.
   for (const entry of entries) putEntry(frame, receiver, entry.key, true, entry.value, false, false);
@@ -659,6 +837,7 @@ export function createEntryNode(
 }
 
 // code-gauge-allow functionNcss -- One registration per builtin method, each a small native.
+// code-gauge-allow functionCognitiveComplexity -- One registration per builtin method, each a small native.
 export function defineMapMethods(
   cls: ClassInfo,
   name: string,
@@ -671,14 +850,15 @@ export function defineMapMethods(
     nodeClass: ClassInfo;
     entryClass: ClassInfo;
     mapClass: ClassInfo;
+    sortedMapClass: ClassInfo;
     setClass: ClassInfo;
     collectionClass: ClassInfo;
   }
 ): void {
   const { objectType } = context;
   addConstructor(cls, [], (_, receiver) => createStore(receiver));
-  if (name === 'TreeMap') {
-    addSortedConstructor(cls, key);
+  if (name === 'TreeMap' || name === 'AscendingSubMap' || name === 'DescendingSubMap') {
+    if (name === 'TreeMap') addTreeMapConstructors(cls, key, value, views.sortedMapClass);
     defineNavigation(cls, key, true);
     defineEntryNavigation(cls, key, classType(views.entryClass, key, value), views.nodeClass);
   } else {
@@ -727,17 +907,24 @@ export function defineMapMethods(
     (frame, receiver, [keyValue]) => findEntry(frame, receiver, keyValue) !== undefined
   );
   addMethod(cls, 'containsValue', [objectType], BOOLEAN, false, (frame, receiver, [target]) =>
-    storeOf(receiver).entries.some((entry) => javaEquals(frame, target, entry.value))
+    orderedEntriesOf(frame, receiver).some((entry) => javaEquals(frame, target, entry.value))
   );
   addMethod(cls, 'remove', [objectType], value, false, (frame, receiver, [keyValue]) => {
     const removed = removeEntry(frame, receiver, keyValue);
     return removed === NO_ENTRY ? undefined : removed;
   });
-  addMethod(cls, 'size', [], INT, false, (_, receiver) => storeOf(receiver).entries.length);
-  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (_, receiver) => storeOf(receiver).entries.length === 0);
-  addMethod(cls, 'clear', [], VOID, false, (_, receiver) => {
-    storeOf(receiver).entries = [];
-    touch(receiver);
+  addMethod(cls, 'size', [], INT, false, (frame, receiver) =>
+    navigableViews.has(receiver as JavaObject)
+      ? orderedEntriesOf(frame, receiver).length
+      : storeOf(receiver).entries.length
+  );
+  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (frame, receiver) =>
+    navigableViews.has(receiver as JavaObject)
+      ? firstEntryOf(frame, receiver, false) === undefined
+      : storeOf(receiver).entries.length === 0
+  );
+  addMethod(cls, 'clear', [], VOID, false, (frame, receiver) => {
+    clearNavigableView(frame, receiver);
   });
   addMethod(cls, 'keySet', [], classType(views.setClass, key), false, (frame, receiver) =>
     cachedView(receiver, 'keySet', () =>
@@ -761,8 +948,7 @@ export function defineMapMethods(
   addMethod(cls, 'toString', [], context.stringType, false, (frame, receiver) =>
     newString(
       frame,
-      `{${storeOf(receiver)
-        .ordered()
+      `{${orderedEntriesOf(frame, receiver)
         .map((entry) => `${describe(frame, entry.key, receiver)}=${describe(frame, entry.value, receiver)}`)
         .join(', ')}}`
     )
@@ -770,39 +956,39 @@ export function defineMapMethods(
   linkOverrides(cls);
 }
 
+function addTreeMapConstructors(cls: ClassInfo, key: JavaType, value: JavaType, sortedMapClass: ClassInfo): void {
+  addSortedConstructor(cls, key);
+  addConstructor(
+    cls,
+    [classType(sortedMapClass, key, { kind: 'wildcard', bound: value, isSuper: false })],
+    (frame, receiver, [source]) => {
+      if (!(source instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
+      if (!hasEntries(source)) return throwBuiltin(frame, 'UnsupportedOperationException');
+      const comparator = frame.runtime.invokeVirtual(frame, sortedMapClass, 'comparator', source, []);
+      createStore(receiver, 16, comparator);
+      for (const entry of orderedEntriesOf(frame, source)) {
+        putEntry(frame, receiver, entry.key, true, entry.value, false, false);
+      }
+      return;
+    }
+  );
+}
+
 export const NO_ENTRY = Symbol('noEntry');
 
 /** `TreeMap(Comparator)` and `TreeSet(Comparator)`, which order the keys with the comparator. */
 export function addSortedConstructor(cls: ClassInfo, key: JavaType): void {
-  // The functions are defined after the collections, so the comparator's type is looked up when the class is used.
-  const comparatorType: JavaType = {
-    kind: 'class',
-    cls: lazyComparator,
-    args: [{ kind: 'wildcard', bound: key, isSuper: true }],
-  };
-  addConstructor(cls, [comparatorType], (_, receiver, [comparator]) => createStore(receiver, 16, comparator));
+  addConstructor(cls, [comparatorSuperType(key)], (_, receiver, [comparator]) => createStore(receiver, 16, comparator));
 }
 
-/** A placeholder for `Comparator`, which `linkComparator` replaces once the functional interfaces exist. */
-export const lazyComparator = createClass('Comparator', undefined, true);
+export { lazyComparator } from './builtinNavigable';
 
-/** Points the sorted collections' constructors at the real `Comparator` interface. */
+/** Points the sorted collections' constructors and `comparator()` methods at the real `Comparator` interface. */
 export function linkComparator(collections: { sortedClasses: ClassInfo[] }, comparatorClass: ClassInfo): void {
-  for (const cls of collections.sortedClasses) {
-    for (const constructor of cls.constructors) {
-      constructor.parameterTypes = constructor.parameterTypes.map((type) =>
-        type.kind === 'class' && type.cls === lazyComparator ? { ...type, cls: comparatorClass } : type
-      );
-    }
-  }
-}
-
-export function sortedKeys(receiver: Value): Value[] {
-  return storeOf(receiver).entries.map((entry) => entry.key);
+  linkSortedComparators(collections.sortedClasses, comparatorClass);
 }
 
 /** The navigation methods of `TreeMap` (on keys) and `TreeSet`: the first and last keys and the nearest ones. */
-// code-gauge-allow functionCognitiveComplexity -- One registration per builtin method, each a small native.
 export function defineNavigation(cls: ClassInfo, key: JavaType, isMap: boolean): void {
   const suffix = isMap ? 'Key' : '';
   for (const [name, isFirst] of [
@@ -810,24 +996,19 @@ export function defineNavigation(cls: ClassInfo, key: JavaType, isMap: boolean):
     ['last', false],
   ] as const) {
     addMethod(cls, `${name}${suffix}`, [], key, false, (frame, receiver) => {
-      const all = sortedKeys(receiver);
-      if (all.length === 0) throwBuiltin(frame, 'NoSuchElementException');
-      return isFirst ? all[0] : all.at(-1);
+      const entry = firstEntryOf(frame, receiver, !isFirst);
+      if (!entry) throwBuiltin(frame, 'NoSuchElementException');
+      return entry.key;
     });
   }
-  for (const [name, accepts, fromEnd] of [
-    ['floor', (order: number) => order <= 0, true],
-    ['lower', (order: number) => order < 0, true],
-    ['ceiling', (order: number) => order >= 0, false],
-    ['higher', (order: number) => order > 0, false],
-  ] as const) {
+  for (const name of ['floor', 'lower', 'ceiling', 'higher'] as const) {
     addMethod(
       cls,
       `${name}${suffix}`,
       [key],
       key,
       false,
-      (frame, receiver, [target]) => storeOf(receiver).nearest(frame, target, accepts, fromEnd)?.key
+      (frame, receiver, [target]) => nearestEntryOf(frame, receiver, target, name)?.key
     );
   }
   if (isMap) return;
@@ -836,11 +1017,11 @@ export function defineNavigation(cls: ClassInfo, key: JavaType, isMap: boolean):
     ['pollLast', false],
   ] as const) {
     addMethod(cls, name, [], key, false, (frame, receiver) => {
-      const store = storeOf(receiver);
-      const entry = isFirst ? store.entries[0] : store.entries.at(-1);
+      const entry = firstEntryOf(frame, receiver, !isFirst);
       if (!entry) return;
-      store.remove(entry);
-      touch(receiver);
+      const owner = backingOf(receiver as JavaObject);
+      storeOf(owner).remove(entry);
+      touch(owner);
       return entry.key;
     });
   }
@@ -859,24 +1040,18 @@ function defineEntryNavigation(cls: ClassInfo, key: JavaType, entryType: JavaTyp
     ['pollLastEntry', false, true],
   ] as const) {
     addMethod(cls, name, [], entryType, false, (frame, receiver) => {
-      const store = storeOf(receiver);
-      const ordered = store.ordered();
-      const entry = isFirst ? ordered[0] : ordered.at(-1);
+      const entry = firstEntryOf(frame, receiver, !isFirst);
       if (entry && removes) {
-        store.remove(entry);
-        touch(receiver);
+        const owner = backingOf(receiver as JavaObject);
+        storeOf(owner).remove(entry);
+        touch(owner);
       }
       return snapshot(frame, entry);
     });
   }
-  for (const [name, accepts, fromEnd] of [
-    ['floorEntry', (order: number) => order <= 0, true],
-    ['lowerEntry', (order: number) => order < 0, true],
-    ['ceilingEntry', (order: number) => order >= 0, false],
-    ['higherEntry', (order: number) => order > 0, false],
-  ] as const) {
-    addMethod(cls, name, [key], entryType, false, (frame, receiver, [target]) =>
-      snapshot(frame, storeOf(receiver).nearest(frame, target, accepts, fromEnd))
+  for (const name of ['floor', 'lower', 'ceiling', 'higher'] as const) {
+    addMethod(cls, `${name}Entry`, [key], entryType, false, (frame, receiver, [target]) =>
+      snapshot(frame, nearestEntryOf(frame, receiver, target, name))
     );
   }
 }
@@ -921,10 +1096,8 @@ export function createStore(receiver: Value, capacity = 16, comparator?: Value):
   return undefined;
 }
 
-export function keysOf(receiver: Value): Value[] {
-  return storeOf(receiver)
-    .ordered()
-    .map((entry) => entry.key);
+export function keysOf(frame: Frame, receiver: Value): Value[] {
+  return orderedEntriesOf(frame, receiver).map((entry) => entry.key);
 }
 
 export function entryOf(receiver: Value): { key: Value; value: Value } {
@@ -936,10 +1109,16 @@ export function storeOf(receiver: Value): HashStore {
 }
 
 export function findEntry(frame: Frame, receiver: Value, key: Value): HashStore['entries'][number] | undefined {
+  const view = navigableViews.get(receiver as JavaObject);
+  if (view) {
+    if (!inRange(frame, view, key, true)) return undefined;
+    return findEntry(frame, view.backing, key);
+  }
   if (enumCollectionClasses.has(builtinClassOf((receiver as JavaObject).cls)) && !isEnumMember(receiver, key))
     return undefined;
   const store = storeOf(receiver);
   if (store.compare) {
+    if (store.comparator === undefined && key === undefined) throwBuiltin(frame, 'NullPointerException');
     const { index, isFound } = store.positionOf(frame, key);
     return isFound ? store.entries[index] : undefined;
   }
@@ -958,6 +1137,11 @@ export function putEntry(
   atBucketHead = false,
   evicts = true
 ): Value | typeof NO_ENTRY {
+  const view = navigableViews.get(receiver as JavaObject);
+  if (view) {
+    checkInRange(frame, receiver, key);
+    return putEntry(frame, view.backing, key, keepsExisting, value, atBucketHead, evicts);
+  }
   if (key === undefined && enumMapClasses.has(builtinClassOf((receiver as JavaObject).cls))) {
     throwBuiltin(frame, 'NullPointerException', 'Cannot invoke "Object.getClass()" because "key" is null');
   }
@@ -977,15 +1161,31 @@ export function putEntry(
     return previous;
   }
   frame.runtime.allocateArray(frame, 2);
-  if (position) store.insertAt(position.index, { key, value, hash: 0 });
-  else if (atBucketHead) store.addAtBucketHead({ key, value, hash: javaHash(frame, key) });
-  else store.add({ key, value, hash: javaHash(frame, key) });
+  insertNewEntry(frame, store, position, key, value, atBucketHead);
   touch(receiver);
   if (evicts) evictionOf((receiver as JavaObject).cls)?.(frame, receiver as JavaObject);
   return NO_ENTRY;
 }
 
+function insertNewEntry(
+  frame: Frame,
+  store: HashStore,
+  position: { index: number; isFound: boolean } | undefined,
+  key: Value,
+  value: Value,
+  atBucketHead: boolean
+): void {
+  if (position) store.insertAt(position.index, { key, value, hash: 0 });
+  else if (atBucketHead) store.addAtBucketHead({ key, value, hash: javaHash(frame, key) });
+  else store.add({ key, value, hash: javaHash(frame, key) });
+}
+
 export function removeEntry(frame: Frame, receiver: Value, key: Value): Value | typeof NO_ENTRY {
+  const view = navigableViews.get(receiver as JavaObject);
+  if (view) {
+    if (!inRange(frame, view, key, true)) return NO_ENTRY;
+    return removeEntry(frame, view.backing, key);
+  }
   const entry = findEntry(frame, receiver, key);
   if (!entry) return NO_ENTRY;
   const store = storeOf(receiver);

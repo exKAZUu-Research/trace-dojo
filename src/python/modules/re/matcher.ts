@@ -729,10 +729,10 @@ function category(code: number, char: number): boolean {
       return !unicodeIsSpace(char);
     }
     case CATEGORY.UNI_WORD: {
-      return unicodeIsWord(char) || char === 0x5f;
+      return unicodeIsWord(char);
     }
     default: {
-      return !(unicodeIsWord(char) || char === 0x5f);
+      return !unicodeIsWord(char);
     }
   }
 }

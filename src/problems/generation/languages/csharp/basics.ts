@@ -9,11 +9,16 @@ const comparisons = [
   ['>', '>='],
 ];
 
-export function basicCandidates(root: Node, selectors: ReadonlySet<Selector>, blank: boolean): Candidate[] {
+export function basicCandidates(
+  root: Node,
+  selectors: ReadonlySet<Selector>,
+  blank: boolean,
+  pairs: boolean
+): Candidate[] {
   const results = [...operatorCandidates(root, selectors), ...loopCandidates(root, selectors)];
   if (selectors.has('literal')) results.push(...literals(root));
   if (selectors.has('variableReference')) results.push(...references(root));
-  if (selectors.has('call')) results.push(...calls(root));
+  if (selectors.has('call') || pairs) results.push(...calls(root, selectors.has('call')));
   if (selectors.has('array')) results.push(...arrayIndices(root));
   if (blank && selectors.has('member')) results.push(...collectionSizes(root));
   if (blank && selectors.has('return')) results.push(...returnKeywords(root));
@@ -165,7 +170,7 @@ function isReference(node: Node, parent: Node): boolean {
   }
 }
 
-function calls(root: Node): Candidate[] {
+function calls(root: Node, includeNames: boolean): Candidate[] {
   const results: Candidate[] = [];
   const functions = root.descendantsOfType('local_function_statement');
   const parameterless = functions
@@ -179,8 +184,9 @@ function calls(root: Node): Candidate[] {
     const args = call.childForFieldName('arguments');
     if (!fn || !args) continue;
     const method = fn.childForFieldName('name');
-    if (method) results.push(...collectionMethod(method));
-    if (args.namedChildCount === 0 && parameterless.includes(fn.text)) results.push(candidate(fn, parameterless));
+    if (includeNames && method) results.push(...collectionMethod(method));
+    if (includeNames && args.namedChildCount === 0 && parameterless.includes(fn.text))
+      results.push(candidate(fn, parameterless));
     if (pairs.has(fn.text)) {
       const pair = argumentPair(args);
       if (pair) results.push(pair);

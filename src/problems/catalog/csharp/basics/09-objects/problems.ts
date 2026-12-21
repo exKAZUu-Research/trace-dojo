@@ -93,7 +93,7 @@ ${valuePoint}`,
   },
   moveCopy: {
     title: '代入後の二つの座標を比べよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 2, Y = 3 };
 Point copy = original;
 copy.X = copy.Y;
@@ -145,7 +145,7 @@ ${referencePoint}`,
   },
   copyOffset: {
     title: '代入した値を変更しよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 2, Y = 5 };
 Point copy = original;
 original.X += 1;
@@ -155,7 +155,7 @@ ${valuePoint}`,
   },
   markOffset: {
     title: '代入後の座標の変化を追おう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 3, Y = 1 };
 Point copy = original;
 copy.Y += 2;
@@ -165,7 +165,7 @@ ${referencePoint}`,
   },
   adjustMarker: {
     title: '引数を変更した後の値を調べよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point origin = new Point { X = 3, Y = 2 };
 int next = Shift(origin);
 Turtle 亀 = new Turtle(origin.X, next);
@@ -197,7 +197,7 @@ ${valuePoint}`,
   },
   trackAlias: {
     title: '代入した後の位置を追おう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 4, Y = 1 };
 Point copy = original;
 copy.X = 2;
@@ -207,7 +207,7 @@ ${referencePoint}`,
   },
   translateCopy: {
     title: '移動前と移動後を比べよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 1, Y = 3 };
 Point copy = original;
 copy.X += copy.Y;
@@ -229,7 +229,7 @@ ${referencePoint}`,
   },
   passOffset: {
     title: '戻り値と呼び出し元を比べよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point origin = new Point { X = 4, Y = 1 };
 int next = Shift(origin);
 Turtle 亀 = new Turtle(origin.X, next);
@@ -259,7 +259,7 @@ ${referencePoint}`,
   },
   combinePoints: {
     title: '二つの座標を順に更新しよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 2, Y = 3 };
 Point copy = original;
 copy.Y += original.X;
@@ -270,7 +270,7 @@ ${valuePoint}`,
   },
   sharedOffsets: {
     title: '二つの変数から位置を更新しよう',
-    generation: generation('assignment'),
+    generation: generation('typeDeclarationKeyword'),
     program: `Point original = new Point { X = 1, Y = 2 };
 Point copy = original;
 copy.X += original.Y;
