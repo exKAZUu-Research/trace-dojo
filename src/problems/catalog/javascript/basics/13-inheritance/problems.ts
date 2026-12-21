@@ -102,7 +102,7 @@ const flag = new Flag();
 const 亀 = new Turtle(flag.x, flag.y);`,
   },
   inheritParent: {
-    generation: { fillInBlank: members },
+    generation: { fillInBlank: [{ selector: 'member', context: 'super' }] },
     title: '親のコンストラクタに値を渡そう',
     program: `class Trip {
   constructor(steps) {
