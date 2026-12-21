@@ -110,6 +110,7 @@ INSERT INTO scores (student_id) SELECT id FROM students;`,
         'INSERT INTO scores (student_id) VALUES (1000);',
         "UPDATE scores SET score = 'あ';",
       ],
+      checks: ['UPDATE scores SET score = DEFAULT;\nSELECT * FROM scores;'],
     },
   ],
 };

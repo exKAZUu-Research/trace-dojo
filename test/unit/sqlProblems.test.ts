@@ -16,6 +16,39 @@ const execute: ExecuteSql = async (dialect, setups, query) => {
 
 const problems = postgresqlProblems.map(({ problem }) => problem);
 
+// SQL that a problem statement rules out but that gives the target on the dataset that learners see, so that only the
+// other datasets, the column names, or the checks of the problem fail it.
+const WRONG_ANSWERS: Record<string, string[]> = {
+  'like-name-ends': ["SELECT name FROM members WHERE name LIKE '%藤%';"],
+  'where-stock-below-10': ['SELECT * FROM products WHERE stock <= 10;'],
+  'arithmetic-tax': ['SELECT name, price * 1.1 FROM products;'],
+  'subquery-max-price': ['SELECT name, price FROM products ORDER BY price DESC LIMIT 1;'],
+  'subquery-exists': ['SELECT b.title FROM books b JOIN orders o ON o.book_id = b.id WHERE o.quantity >= 2;'],
+  'case-stock-status': [
+    `SELECT name,
+  CASE WHEN stock = 0 THEN '売り切れ' WHEN stock <= 10 THEN '残りわずか' ELSE '在庫あり' END AS status
+FROM products;`,
+  ],
+  'update-restock': ['UPDATE products SET stock = stock + 10 WHERE stock <= 10;'],
+  'create-table-references': [
+    `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER);
+INSERT INTO scores SELECT id, 0 FROM students;`,
+  ],
+  'view-drinks': [
+    `CREATE TABLE drinks AS SELECT name, price FROM products WHERE category = '飲み物';
+SELECT * FROM drinks WHERE price >= 150;`,
+    "SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;",
+  ],
+  'view-category-stock': [
+    'SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;',
+  ],
+  'transaction-commit': ['BEGIN;\nUPDATE products SET price = price - 20 WHERE stock >= 20;'],
+  'window-row-number': ['SELECT name, price, ROW_NUMBER() OVER (ORDER BY price) AS no FROM products;'],
+  'window-rank-partition': [
+    'SELECT name, category, price, ROW_NUMBER() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
+  ],
+};
+
 test('gives every problem set problem its own URL', () => {
   const ids = postgresqlProblems.map(({ problem }) => problem.id);
   expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
@@ -29,11 +62,20 @@ describe.each(problems.map((problem) => [problem.id, problem] as const))('%s', (
     }
   });
 
-  if (problem.kind === 'writeSql' && problem.refusedStatements) {
-    test('passes its own answer, whose tables refuse every refused statement', async () => {
+  if (problem.kind === 'writeSql' && (problem.refusedStatements || problem.checks)) {
+    test('passes its own answer, which refuses every refused statement and runs every check', async () => {
       const datasets = await prepareDatasets(execute, problem);
       const { verdict } = await gradeAnswer(execute, problem, datasets, problem.answer);
       expect(verdict).toBe('correct');
+    });
+  }
+
+  const wrongAnswers = problem.kind === 'writeSql' ? WRONG_ANSWERS[problem.id] : undefined;
+  if (problem.kind === 'writeSql' && wrongAnswers) {
+    test.each(wrongAnswers)('fails %s', async (query) => {
+      const datasets = await prepareDatasets(execute, problem);
+      const { verdict } = await gradeAnswer(execute, problem, datasets, query);
+      expect(verdict).not.toBe('correct');
     });
   }
 

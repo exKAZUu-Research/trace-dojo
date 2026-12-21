@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
 import { BOOKSTORE, PRODUCTS } from './tables';
 
@@ -42,6 +41,12 @@ export const lesson11: SqlLesson = {
       statement:
         '商品の表 products から、価格 price が最も高い商品の名前 name と価格 price を、価格の最大値を求める副問い合わせを使って取り出してください。',
       ...PRODUCTS,
+      // マンゴー ties with メロン at the highest price, which SQL taking only the first row in price order misses.
+      datasets: [
+        ...PRODUCTS.datasets.slice(0, 2),
+        `${PRODUCTS.datasets[2]}
+INSERT INTO products VALUES (9, 'マンゴー', '果物', 800, 4);`,
+      ],
       answer: 'SELECT name, price FROM products WHERE price = (SELECT MAX(price) FROM products);',
     },
     {
