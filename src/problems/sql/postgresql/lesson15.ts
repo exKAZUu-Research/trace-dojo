@@ -84,6 +84,10 @@ SELECT * FROM category_stock WHERE total >= 20;`,
 UPDATE products SET price = price - 20 WHERE stock >= 20;
 COMMIT;`,
       checks: ['ROLLBACK;\nSELECT * FROM products;'],
+      requiredSyntax: [
+        { pattern: String.raw`\bBEGIN\b`, label: 'BEGIN' },
+        { pattern: String.raw`\bCOMMIT\b`, label: 'COMMIT' },
+      ],
     },
   ],
 };

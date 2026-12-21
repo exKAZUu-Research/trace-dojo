@@ -16,14 +16,31 @@ const execute: ExecuteSql = async (dialect, setups, query) => {
 
 const problems = postgresqlProblems.map(({ problem }) => problem);
 
+// Right SQL that writes the required syntax otherwise than the model answer.
+const RIGHT_ANSWERS: Record<string, string[]> = {
+  'between-price': ['select name, price from products where price between 100 and 200'],
+  'left-join-no-orders': [
+    'SELECT c.name FROM customers c LEFT OUTER JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL;',
+  ],
+};
+
 // SQL that a problem statement rules out but that gives the target on the dataset that learners see, so that only the
-// other datasets, the column names, or the checks of the problem fail it.
+// other datasets, the column names, the checks, or the required syntax of the problem fail it.
 const WRONG_ANSWERS: Record<string, string[]> = {
+  'between-price': [
+    'SELECT name, price FROM products WHERE price >= 100 AND price <= 200;',
+    'SELECT name, price FROM products WHERE price >= 100 AND price <= 200; -- BETWEEN',
+  ],
+  'in-cities': ["SELECT name, city FROM members WHERE city = '東京' OR city = '大阪';"],
+  'left-join-no-orders': ['SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders);'],
   'like-name-ends': ["SELECT name FROM members WHERE name LIKE '%藤%';"],
   'where-stock-below-10': ['SELECT * FROM products WHERE stock <= 10;'],
   'arithmetic-tax': ['SELECT name, price * 1.1 FROM products;'],
   'subquery-max-price': ['SELECT name, price FROM products ORDER BY price DESC LIMIT 1;'],
-  'subquery-exists': ['SELECT b.title FROM books b JOIN orders o ON o.book_id = b.id WHERE o.quantity >= 2;'],
+  'subquery-exists': [
+    'SELECT b.title FROM books b JOIN orders o ON o.book_id = b.id WHERE o.quantity >= 2;',
+    'SELECT DISTINCT b.title FROM books b JOIN orders o ON o.book_id = b.id WHERE o.quantity >= 2;',
+  ],
   'case-stock-status': [
     `SELECT name,
   CASE WHEN stock = 0 THEN '売り切れ' WHEN stock <= 10 THEN '残りわずか' ELSE '在庫あり' END AS status
@@ -55,6 +72,11 @@ test('gives every problem set problem its own URL', () => {
 });
 
 describe.each(problems.map((problem) => [problem.id, problem] as const))('%s', (_, problem) => {
+  test('passes from the server to client components as plain data', () => {
+    // oxlint-disable-next-line unicorn/prefer-structured-clone -- structuredClone keeps a RegExp, which client components refuse.
+    expect(JSON.parse(JSON.stringify(problem))).toEqual(problem);
+  });
+
   test('runs its SQL on every dataset, each giving a different target', async () => {
     const datasets = await prepareDatasets(execute, problem);
     for (const [index, dataset] of datasets.entries()) {
@@ -62,10 +84,19 @@ describe.each(problems.map((problem) => [problem.id, problem] as const))('%s', (
     }
   });
 
-  if (problem.kind === 'writeSql' && (problem.refusedStatements || problem.checks)) {
-    test('passes its own answer, which refuses every refused statement and runs every check', async () => {
+  if (problem.kind === 'writeSql' && (problem.refusedStatements || problem.checks || problem.requiredSyntax)) {
+    test('passes its own answer, which refuses every refused statement, runs every check, and has the required syntax', async () => {
       const datasets = await prepareDatasets(execute, problem);
       const { verdict } = await gradeAnswer(execute, problem, datasets, problem.answer);
+      expect(verdict).toBe('correct');
+    });
+  }
+
+  const rightAnswers = problem.kind === 'writeSql' ? RIGHT_ANSWERS[problem.id] : undefined;
+  if (problem.kind === 'writeSql' && rightAnswers) {
+    test.each(rightAnswers)('passes %s', async (query) => {
+      const datasets = await prepareDatasets(execute, problem);
+      const { verdict } = await gradeAnswer(execute, problem, datasets, query);
       expect(verdict).toBe('correct');
     });
   }

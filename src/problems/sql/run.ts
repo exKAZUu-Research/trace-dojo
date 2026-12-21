@@ -3,6 +3,7 @@ import seedrandom from 'seedrandom';
 import type { SqlDialectName } from '../../sql/dialects';
 import type { SqlExecution, SqlRunOptions, SqlTableContents } from '../../sql/execute';
 import { outcomeLike, outcomesMatch, type SqlOutcome, targetOf } from './outcome';
+import { missingSyntax } from './syntax';
 import type { SqlChoiceProblem, SqlProblem, SqlWritingProblem } from './types';
 
 /** Runs `query` after each of `setups`, each against a new database, as `executeSql` of the interpreter runner does. */
@@ -35,6 +36,8 @@ export interface SqlGrade {
   accepted?: string;
   /** Under `incorrect` for SQL whose outcome equals the target, one of the problem's `checks` that returned otherwise. */
   differing?: string;
+  /** Under `incorrect` for SQL whose outcome equals the target, the label of a `requiredSyntax` that the SQL lacks. */
+  missing?: string;
 }
 
 type SqlFailure = Exclude<SqlAttempt, { kind: 'executed' }>;
@@ -92,6 +95,8 @@ export async function gradeAnswer(
   const [shown] = attempts;
   if (!passed[0]) return { shown, verdict: 'incorrect' };
   if (passed.every(Boolean)) {
+    const missing = missingSyntax(problem, query);
+    if (missing !== undefined) return { shown, verdict: 'incorrect', missing };
     const accepted = await acceptedStatement(execute, problem, query);
     if (accepted !== undefined) return { shown, verdict: 'incorrect', accepted };
     const differing = await differingCheck(execute, problem, query);

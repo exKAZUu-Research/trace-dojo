@@ -74,6 +74,7 @@ FROM products;`,
       answer: `WITH totals AS (SELECT customer_id, SUM(quantity) AS total FROM orders GROUP BY customer_id)
 SELECT c.name, t.total FROM totals t JOIN customers c ON t.customer_id = c.id;`,
       columnNames: true,
+      requiredSyntax: [{ pattern: String.raw`\bWITH\b`, label: 'WITH で名前を付けた問い合わせ' }],
     },
   ],
 };

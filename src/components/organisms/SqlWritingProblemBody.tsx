@@ -35,6 +35,7 @@ interface Feedback {
   hiddenFailure?: SqlGrade['hiddenFailure'];
   accepted?: SqlGrade['accepted'];
   differing?: SqlGrade['differing'];
+  missing?: SqlGrade['missing'];
 }
 
 interface Props {
@@ -199,7 +200,9 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
   }
 };
 
-function incorrectMessage({ attempt, accepted, differing }: Feedback): string {
+function incorrectMessage({ attempt, accepted, differing, missing }: Feedback): string {
+  if (missing !== undefined)
+    return `不合格です。表の中身は目標と同じですが、問題文の求める書き方（${missing}）になっていません。`;
   if (accepted !== undefined)
     return `不合格です。表の中身は目標と同じですが、問題文の求める制約が足りません。次の SQL が、エラーにならずに実行できてしまいます。\n${accepted}`;
   if (differing !== undefined)
