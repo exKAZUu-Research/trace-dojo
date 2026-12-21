@@ -197,7 +197,7 @@ test('retired fixed sessions are retained as history but never regenerated or su
 
 test('unsuccessful source is skipped and complete exhaustion inserts no session', async () => {
   offerGenerated('test3');
-  expect(await start({ ...location, problemFormat: 'fillInBlank' })).toEqual({ status: 'noProblems' });
+  expect(await start({ ...location, problemFormat: 'fillInBlank' })).toBeUndefined();
   expect(db.$client.prepare('SELECT * FROM ExerciseSession').all()).toHaveLength(0);
   offerGenerated('test3', 'test1');
   expect(await start({ ...location, problemFormat: 'fillInBlank' })).toMatchObject({

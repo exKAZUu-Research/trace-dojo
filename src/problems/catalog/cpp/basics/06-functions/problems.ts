@@ -1,4 +1,4 @@
-import { edits } from '../edits';
+import { argumentPairs, edits } from '../edits';
 import { program } from '../program';
 
 export const problems = {
@@ -121,7 +121,7 @@ Turtle 亀(3, y);`,
   return total;
 }`
     ),
-    generation: edits('construction'),
+    generation: argumentPairs,
   },
   useResult: {
     title: '呼び出し元で使う値を選ぼう',
@@ -177,7 +177,7 @@ Turtle 亀(x, 1);`,
   return length;
 }`
     ),
-    generation: edits('construction'),
+    generation: argumentPairs,
   },
   scaledInput: {
     title: '引数に応じた計算を追おう',
@@ -333,7 +333,7 @@ Turtle 亀(x, y);`,
   return length;
 }`
     ),
-    generation: edits('construction'),
+    generation: argumentPairs,
   },
   chainedCalls: {
     title: '関数の結果を次の引数にしよう',

@@ -59,6 +59,7 @@ minimumReleaseAgeExcludes = [
   "@willbooster/tree-sitter-python",
   "@willbooster/tree-sitter-ruby",
   "@willbooster/tree-sitter-rust",
+  "@willbooster/tree-sitter-sql",
   "@willbooster/tree-sitter-typescript",
   "@willbooster/tree-sitter-xml",
   "@willbooster/tree-sitter-zig",

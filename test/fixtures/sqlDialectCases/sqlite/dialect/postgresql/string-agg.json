@@ -1,0 +1,64 @@
+{
+  "case": "dialect/postgresql/string-agg.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, team VARCHAR(5), name VARCHAR(10));\nINSERT INTO members VALUES (1, 'A', 'Chiba');\nINSERT INTO members VALUES (2, 'A', 'Aoki');\nINSERT INTO members VALUES (3, 'B', 'Baba');\nINSERT INTO members VALUES (4, 'B', NULL);\nINSERT INTO members VALUES (5, 'A', 'Aoki');\n",
+  "queries": [
+    {
+      "name": "STRING_AGG（ORDER BY つき）",
+      "sql": "SELECT team, STRING_AGG(name, ',' ORDER BY name) AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "VARCHAR(5)"
+          },
+          {
+            "name": "names",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki,Aoki,Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "すべて NULL の STRING_AGG",
+      "sql": "SELECT STRING_AGG(name, ',') AS names FROM members WHERE name IS NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "names",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

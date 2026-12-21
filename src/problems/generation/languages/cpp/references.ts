@@ -3,7 +3,10 @@ import type { Candidate, Selector } from '../../types';
 import { edit } from './operators';
 
 export function references(node: Syntax, selectors: Set<Selector>): Candidate[] {
-  if (selectors.has('assignment') && ['parameter_declaration', 'declaration'].includes(node.type))
+  if (
+    (selectors.has('assignment') || selectors.has('type')) &&
+    ['parameter_declaration', 'declaration'].includes(node.type)
+  )
     return copiedType(node);
   if (node.type !== 'function_definition') return [];
   const result: Candidate[] = [];

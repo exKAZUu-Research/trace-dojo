@@ -7051,6 +7051,7 @@
     ["valarray"]
   ],
   "declarations": {
+    "_Exit": [[23, "function", "void (int)"]],
     "a64l": [[23, "function", "long (const char *)"]],
     "abort": [[23, "function", "void ()"]],
     "abs": [
@@ -9613,6 +9614,7 @@
   },
   "standard": {
     "FILE": [[71, "other"]],
+    "_Exit": [[24, "function"]],
     "abort": [[24, "function"]],
     "abs": [
       [19, "function"],

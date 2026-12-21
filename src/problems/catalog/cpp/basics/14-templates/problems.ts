@@ -71,7 +71,7 @@ Turtle 亀(position, 3);`,
 Turtle 亀(1, distance * 2);`,
       ['algorithm']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
   pairedValuesByType: {
     title: '組の中の値を選ぼう',
@@ -91,7 +91,7 @@ double half = values[0] / 2;
 Turtle 亀(half * 2, values[1]);`,
       ['vector']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
   pairList: {
     title: '組を順番にたどって集計しよう',
@@ -122,7 +122,7 @@ Turtle 亀(2, length * 2);`,
 Turtle 亀(half * 2, 3);`,
       ['algorithm']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
   pairFields: {
     title: '組の値と計算結果を確かめよう',
@@ -142,7 +142,7 @@ double half = values[1] / 2;
 Turtle 亀(values[0], half * 2);`,
       ['vector']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
   pairSum: {
     title: '組の集計結果を確かめよう',
@@ -173,7 +173,7 @@ Turtle 亀(1, y);`,
 Turtle 亀(half * 2, 2);`,
       ['algorithm']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
   singlePair: {
     title: '組の値で座標を決めよう',
@@ -203,7 +203,7 @@ double right = widths[1] / 2;
 Turtle 亀(left * 2, right * 2);`,
       ['vector']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
   changedPair: {
     title: '組の片方を更新しよう',
@@ -266,6 +266,6 @@ for (auto width : widths) {
 Turtle 亀(total, widths.size());`,
       ['vector']
     ),
-    generation: edits('modifier'),
+    generation: edits('typeArgument'),
   },
 } as const;

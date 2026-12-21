@@ -4,7 +4,7 @@ import { interpreter } from '../../../../interpreter/languages/cpp';
 import { removeAnnotations } from '../../../../interpreter/traceAnnotations';
 import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtleExercise';
 import { supportsRule } from '../../rules';
-import type { Candidate, GenerationInput, Selector } from '../../types';
+import type { Candidate, GenerationInput, GenerationRule, Selector } from '../../types';
 import { edit, operation } from './operators';
 import { references } from './references';
 
@@ -20,12 +20,13 @@ export function generateCppExercise(input: GenerationInput): TurtleExercise | un
   if (!input.selectors.every((rule) => supportsRule('cpp', rule))) return;
   return generateTurtleExercise(input, interpreter, {
     canonicalize: (source) => removeAnnotations(source, interpreter.findTraceAnnotations(source)),
-    collect: (source, rules) => collect(parseCpp(source), new Set(rules.map(({ selector }) => selector))),
+    collect: (source, rules) => collect(parseCpp(source), rules),
     acceptsRepairFailure: () => false,
   });
 }
 
-function collect(root: Syntax, selectors: Set<Selector>): Candidate[] {
+function collect(root: Syntax, rules: readonly GenerationRule[]): Candidate[] {
+  const selectors = new Set(rules.filter((rule) => rule.context === undefined).map((rule) => rule.selector));
   const candidates: Candidate[] = [];
   const keys = new Map<string, Syntax[]>();
   const lookups = new Set<Syntax>();
@@ -35,10 +36,16 @@ function collect(root: Syntax, selectors: Set<Selector>): Candidate[] {
     ['construction', argumentsOf],
     ['member', members],
     ['modifier', templateTypes],
+    ['typeArgument', templateTypes],
   ]);
   const selected = [...selectors].flatMap((selector) => sites.get(selector) ?? []);
+  if (rules.some((rule) => rule.context === 'argumentList'))
+    selected.push((node) => (node.type === 'call_expression' ? argumentsOf(node) : []));
   const includeReferences =
-    selectors.has('variableReference') || selectors.has('assignment') || selectors.has('return');
+    selectors.has('variableReference') ||
+    selectors.has('assignment') ||
+    selectors.has('type') ||
+    selectors.has('return');
   visit(root);
   for (const group of keys.values()) candidates.push(...keyEdits(group, lookups));
   return candidates;

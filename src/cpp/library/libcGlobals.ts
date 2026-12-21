@@ -2,6 +2,8 @@ import { type ClassInfo, type FunctionInfo, type Type, typeName, unqualified } f
 import sdk from './libcGlobalDeclarations.json';
 import members from './libcMembers.json';
 
+export const ASSERT_FAILURE = '__assert_rtn';
+
 const declarations: Readonly<Record<string, (string | number)[][]>> = sdk.declarations;
 const types: Readonly<Record<string, number>> = sdk.types;
 const macros: Readonly<Record<string, number>> = sdk.macros;

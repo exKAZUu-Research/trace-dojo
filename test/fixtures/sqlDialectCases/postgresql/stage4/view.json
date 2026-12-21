@@ -1,0 +1,1097 @@
+{
+  "case": "stage4/view.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), category VARCHAR(10), price INTEGER);\nINSERT INTO items VALUES (1, 'pen', 'office', 120);\nINSERT INTO items VALUES (2, 'note', 'office', 250);\nINSERT INTO items VALUES (3, 'cup', 'kitchen', 300);\n",
+  "queries": [
+    {
+      "name": "ビューを作って検索",
+      "sql": "CREATE VIEW cheap AS SELECT id, name, price FROM items WHERE price < 200;\nSELECT * FROM cheap ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "集計のビュー",
+      "sql": "CREATE VIEW by_category AS SELECT category, COUNT(*) AS n, SUM(price) AS total FROM items GROUP BY category;\nSELECT category, n, total FROM by_category ORDER BY category;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "category",
+            "type": "varchar"
+          },
+          {
+            "name": "n",
+            "type": "int8"
+          },
+          {
+            "name": "total",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "kitchen"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "office"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "370"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "もとの表の変更がビューに出る",
+      "sql": "CREATE VIEW cheap AS SELECT id, name, price FROM items WHERE price < 200;\nUPDATE items SET price = 100 WHERE id = 2;\nSELECT id FROM cheap ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューの列名を指定",
+      "sql": "CREATE VIEW v (item_name, yen) AS SELECT name, price FROM items;\nSELECT item_name, yen FROM v ORDER BY yen;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "item_name",
+            "type": "varchar"
+          },
+          {
+            "name": "yen",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "note"
+            },
+            {
+              "type": "integer",
+              "value": "250"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューと表の結合",
+      "sql": "CREATE VIEW cheap AS SELECT id, price FROM items WHERE price < 200;\nSELECT i.name, c.price FROM items i JOIN cheap c ON i.id = c.id;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "price",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューを消す",
+      "sql": "CREATE VIEW cheap AS SELECT id FROM items;\nDROP VIEW cheap;\nSELECT COUNT(*) AS c FROM items;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "同じ名前のビューを作る",
+      "sql": "CREATE VIEW cheap AS SELECT id FROM items;\nCREATE VIEW cheap AS SELECT name FROM items;",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "42P07",
+        "message": "relation \"cheap\" already exists"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CREATE OR REPLACE VIEW",
+      "sql": "CREATE VIEW cheap AS SELECT id FROM items WHERE price < 200;\nCREATE OR REPLACE VIEW cheap AS SELECT id FROM items WHERE price < 500;\nSELECT id FROM cheap ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "もとの表を消してからビューを使う",
+      "sql": "CREATE VIEW cheap AS SELECT id FROM items;\nDROP TABLE items;\nSELECT * FROM cheap;",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "2BP01",
+        "message": "cannot drop table items because other objects depend on it"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ORDER BY のあるビュー",
+      "sql": "CREATE VIEW sorted AS SELECT id, price FROM items ORDER BY price DESC;\nSELECT id FROM sorted ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "category",
+              "type": "varchar"
+            },
+            {
+              "name": "price",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

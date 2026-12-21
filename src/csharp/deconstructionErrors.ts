@@ -1,3 +1,17 @@
+import type { MethodCandidate } from './lookup';
+import type { Type } from './types';
+
+/**
+ * The extension `Deconstruct` methods that can deconstruct a type: `TupleExtensions.Deconstruct` only for a `Tuple`,
+ * since for another type `missingDeconstruct` gives the error that Roslyn's overload resolution reports, naming it.
+ */
+export function deconstructExtensions(type: Type, extensions: MethodCandidate[]): MethodCandidate[] {
+  const isTuple = type.kind === 'named' && type.symbol.isLibrary && type.symbol.fullName.startsWith('System.Tuple`');
+  return isTuple
+    ? extensions
+    : extensions.filter((candidate) => candidate.method.owner.fullName !== 'System.TupleExtensions');
+}
+
 /**
  * Roslyn's error for a type without a `Deconstruct` of a count: its own take other counts (CS1501), or, without one,
  * .NET's `TupleExtensions.Deconstruct` of that count, which the implicit `using System` brings, cannot infer its type

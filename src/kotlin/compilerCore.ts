@@ -60,6 +60,7 @@ import {
   NOTHING,
   nullable,
   physicalType,
+  platform,
   resolved,
   substitute,
   type Substitution,
@@ -548,7 +549,6 @@ export abstract class CompilerCore {
   // Types.
 
   /** @param allowsBareClass Whether a generic class may be written without arguments, as `is List` may. */
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
   resolveType(scope: Scope, ref: TypeRef, allowsBareClass = false): KType {
     if (ref.annotations?.length)
       this.checkAnnotationAfterHeaders(
@@ -556,6 +556,12 @@ export abstract class CompilerCore {
         ref.annotations,
         annotationSite(['TYPE'], ref.isExtensionReceiver ? ['receiver'] : [])
       );
+    const type = this.resolveUnannotatedType(scope, ref, allowsBareClass);
+    return this.file.isLibrary && ref.annotations?.some(({ name }) => name === 'Platform') ? platform(type) : type;
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
+  private resolveUnannotatedType(scope: Scope, ref: TypeRef, allowsBareClass: boolean): KType {
     if (ref.kind === 'function') {
       return {
         kind: 'function',
@@ -632,7 +638,6 @@ export abstract class CompilerCore {
     });
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- The qualified type walk tracks outer arguments and the common declaration together.
   private resolveClassType(
     scope: Scope,
     ref: NamedTypeRef,
@@ -891,7 +896,6 @@ export abstract class CompilerCore {
       : undefined;
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- The order of local, explicit, package, and wildcard lookup controls precedence.
   private findClassifier(scope: Scope | undefined, name: string): ClassifierBinding | undefined {
     const local = this.findScopedClassifier(scope, name);
     if (local) return { symbol: local };
@@ -1158,8 +1162,6 @@ export abstract class CompilerCore {
   // Members.
 
   /** The members of a name on a receiver type, those of subclasses hiding the ones they override. */
-  // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
-  // code-gauge-allow functionNcss -- Member selection follows the same inherited type and substitution through the whole traversal.
   protected membersOf<T extends MemberSymbol>(type: KType, name: string, kind: T['kind']): MemberRef<T>[] {
     const actual = resolved(type);
     if (actual.kind === 'param') {

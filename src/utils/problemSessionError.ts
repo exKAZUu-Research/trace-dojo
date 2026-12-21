@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
-const expiredSessionErrorSchema = z.object({ data: z.object({ code: z.literal('NOT_FOUND') }) });
+const staleProblemSessionErrorSchema = z.object({ data: z.object({ code: z.enum(['NOT_FOUND', 'CONFLICT']) }) });
 
-export function isProblemSessionExpired(error: unknown): boolean {
-  return expiredSessionErrorSchema.safeParse(error).success;
+export function isProblemSessionStale(error: unknown): boolean {
+  return staleProblemSessionErrorSchema.safeParse(error).success;
 }
 
 const staleChallengeSessionErrorSchema = z.object({

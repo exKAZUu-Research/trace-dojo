@@ -19,7 +19,6 @@ export const bindTuBeginner2 = (configuredLectureIds: ConfiguredLectureIds): Cou
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'afterFirstVisit',
     regularChallengeResume: 'currentList',
-    challengeAccess: 'savedProgramOrSnapshot',
     lectures: [
       { ...references, id: ids?.[0] },
       { ...classes, id: ids?.[1] },

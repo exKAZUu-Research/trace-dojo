@@ -22,7 +22,6 @@ export const bindCppBasics = (): CourseManifest<'cppBasics'> =>
     problemIdPrefix: 'cppBasics-',
     mainDefaults: { title: 'original', seed: 'exerciseId' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
     lectures: [
       movement,

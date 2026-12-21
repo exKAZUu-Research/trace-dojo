@@ -116,7 +116,7 @@ Turtle 亀(first.y, next.y);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   pointAlias: {
     title: '二つの名前で値を追おう',
@@ -128,7 +128,7 @@ Turtle 亀(position.x, target.y);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   pointFunction: {
     title: '関数を通して座標を動かそう',
@@ -139,7 +139,7 @@ Turtle 亀(position.x, position.y);`,
       [],
       adjust
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   pointMembers: {
     title: '構造体の二つの値を取り出そう',
@@ -173,7 +173,7 @@ Turtle 亀(origin.y, current.x);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   pointIndependence: {
     title: '二つの地点を比べよう',
@@ -185,7 +185,7 @@ Turtle 亀(goal.x, mark.x);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   pointParameter: {
     title: '関数の内外の値を比べよう',
@@ -196,7 +196,7 @@ Turtle 亀(x, origin.x);`,
       [],
       offset
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   markFields: {
     title: '地点の値で位置を決めよう',
@@ -229,7 +229,7 @@ Turtle 亀(mark.x, mark.y);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   offsetPoint: {
     title: '関数の戻り値と元の地点を調べよう',
@@ -240,7 +240,7 @@ Turtle 亀(start.x, y);`,
       [],
       offset
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   pairChanges: {
     title: '二つの地点を更新しよう',
@@ -253,7 +253,7 @@ Turtle 亀(goal.x, home.y);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   coordinateSum: {
     title: '別の地点の値を加えよう',
@@ -277,7 +277,7 @@ Turtle 亀(stop.y, stop.x);`,
       [],
       adjust
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   linkedUpdates: {
     title: '複数の名前で更新を追おう',
@@ -291,7 +291,7 @@ Turtle 亀(start.y, next.y);`,
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   recordChanges: {
     title: '関数を呼ぶ前後の値を記録しよう',
@@ -304,7 +304,7 @@ Turtle 亀(before.y, mark.y);`,
       [],
       adjust
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
   moveFromPoint: {
     title: '地点の変化に応じて進もう',
@@ -320,6 +320,6 @@ if (origin.x == next.x) {
       [],
       point
     ),
-    generation: edits('assignment'),
+    generation: edits('type'),
   },
 } as const;
