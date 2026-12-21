@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { getCourseLanguage, getMainEntry, sourcesById } from '../../src/problems/courses/mainEntries';
+import { getCourseLanguage, getLecture, getMainEntry, sourcesById } from '../../src/problems/courses/mainEntries';
 import type { MainGenerationInput } from '../../src/problems/generation/types';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { browserEngines, openBrowserInterpreterPage } from '../helpers/browserInterpreterSession';
@@ -192,3 +192,70 @@ function productJobs(): ProblemJob[] {
     return seeds.map((seed) => ({ template: program, language: getCourseLanguage(courseId), seed }));
   });
 }
+
+test.each(browserEngines)(
+  '%s grades seeded C# main and challenge edits in browser workers',
+  async (engine) => {
+    const courseId = 'csharpBasics';
+    const chapter = getLecture(courseId, 'movement');
+    if (!chapter) throw new Error('Missing C# movement chapter');
+    const session = await openBrowserInterpreterPage(
+      'test/helpers/browserProblemPage.ts',
+      'generateMainProblem',
+      engine
+    );
+    try {
+      for (const format of ['fillInBlank', 'bugFix'] as const) {
+        const entry = chapter.main
+          .map((id) => getMainEntry(courseId, 'movement', id))
+          .find((e) => e?.format === format);
+        if (!entry?.seed) throw new Error('Missing seeded C# entry');
+        const source = chapter.challenge[format][0]!;
+        const results = await session.page.evaluate(
+          async ({ input, source, courseId, model }) => {
+            const main = await globalThis.generateMainProblem(input);
+            const challenge = await globalThis.generateProblem({
+              status: 'generate',
+              candidates: [source],
+              format: input.format,
+              seed: 'browser',
+              ticket: 'test',
+              predecessor: 0,
+              courseId,
+              lectureIndex: 0,
+            });
+            const verdicts = [];
+            for (const [target, solution] of [
+              [main, input.programTemplate],
+              [challenge?.snapshot, model],
+            ] as const) {
+              if (!target) throw new Error('Missing C# generated exercise');
+              const starter = target.displayProgram.replace('【1】', '');
+              const wrong = await globalThis.gradeAnswer(target, starter, input.language);
+              const right = await globalThis.gradeAnswer(target, solution, input.language);
+              verdicts.push(wrong.status, right.status);
+            }
+            return verdicts;
+          },
+          {
+            input: {
+              kind: 'main',
+              language: entry.language,
+              programTemplate: entry.program,
+              format,
+              selectors: entry.selectors,
+              seed: entry.seed,
+            } satisfies MainGenerationInput,
+            source,
+            courseId,
+            model: sourcesById.get(source)!.program,
+          }
+        );
+        expect(results).toEqual(['incorrect', 'correct', 'incorrect', 'correct']);
+      }
+    } finally {
+      await session.close();
+    }
+  },
+  60_000
+);

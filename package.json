@@ -62,6 +62,7 @@
     "@codemirror/lang-javascript": "6.2.5",
     "@codemirror/lang-sql": "6.10.0",
     "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
     "@codemirror/lint": "6.9.8",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",

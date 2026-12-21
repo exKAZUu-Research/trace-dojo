@@ -87,6 +87,10 @@ function maskWithCalls(source: string): string {
   }
 }
 
+export function withCSharpSyntaxTree<T>(source: string, convert: (root: Node) => T): T {
+  return parseSource(parser, source, MISSING_TOKEN_NAMES, convert);
+}
+
 const MISSING_TOKEN_NAMES = { identifier: '識別子' };
 
 /** Roslyn's codes and messages for the tokens a program may leave out. */

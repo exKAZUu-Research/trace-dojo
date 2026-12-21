@@ -13,6 +13,7 @@ export type Selector =
   | 'updateOperator'
   | 'literal'
   | 'variableReference'
+  | 'typeDeclarationKeyword'
   | 'declarationKeyword'
   | 'variableDeclaration'
   | 'assignment'
