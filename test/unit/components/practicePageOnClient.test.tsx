@@ -14,8 +14,12 @@ const transport = vi.hoisted(() => ({
   submitBlank: vi.fn(),
   end: vi.fn(),
 }));
+const generate = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/problems/generation/generateInBrowser', () => ({ generateInBrowser: generate }));
 const navigation = vi.hoisted(() => ({
   push: vi.fn(),
+  replace: vi.fn(),
+  reload: vi.fn(),
   courseId: 'test',
   lectureId: '8d692b48-8c19-4679-8d8f-3f27a051d44d',
 }));
@@ -23,6 +27,10 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ courseId: navigation.courseId, lectureId: navigation.lectureId }),
   useRouter: () => navigation,
 }));
+vi.mock(
+  import('../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/ReloadNotice'),
+  async (importOriginal) => ({ ...(await importOriginal()), reloadPage: navigation.reload })
+);
 vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
   backendTrpcReact: {
     submitExercise: { useMutation: () => ({ mutateAsync: transport.submitBlank }) },
@@ -43,6 +51,7 @@ import { PracticePageOnClient } from '../../../src/app/(withAuth)/courses/[cours
 import { AuthContextProvider } from '../../../src/contexts/AuthContext';
 import { courseIdToLectureIds } from '../../../src/problems/problemData';
 import type { RegularExerciseDisplay } from '../../../src/problems/regular/exerciseProblem';
+import { replaceJavaSource } from '../../helpers/javaEditor';
 import { getProgramTemplate } from '../../helpers/nodeProblems';
 import { waitForProblemPreparation } from '../../helpers/problemPreparation';
 
@@ -60,7 +69,7 @@ const page = (): React.ReactNode => (
   <ChakraProvider>
     <StrictMode>
       <AuthContextProvider currentUserId="user-1">
-        <PracticePageOnClient />
+        <PracticePageOnClient availableFormats={['regular']} initialFormat="regular" />
       </AuthContextProvider>
     </StrictMode>
   </ChakraProvider>
@@ -283,7 +292,7 @@ test('a late practice Next response cannot replace the challenge page or its ans
     <ChakraProvider>
       <StrictMode>
         <AuthContextProvider currentUserId="user-1">
-          <ChallengePageOnClient initialFormat="regular" />
+          <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="regular" />
         </AuthContextProvider>
       </StrictMode>
     </ChakraProvider>
@@ -347,4 +356,95 @@ test('a stale step draft is discarded when reloading the practice route into its
   expect(screen.queryByText('ステップ実行モード', { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(transport.start).toHaveBeenCalledTimes(2);
+});
+
+test('generated practice grades in the browser, sends practice mode payloads, and falls back to remaining options or lecture when withdrawn', async () => {
+  const blankPractice = {
+    problemFormat: 'fillInBlank' as const,
+    sessionId: 31,
+    problemId: 'practiceEasyV1TestL1ScalarUpdateV1',
+    displayProgram: 'class Main { public static void main(String[] args) { int x = 【1】; } }',
+    finalBoard: '.......\n.......\n.......\n.......\n.......\n.......\n.......',
+    finalTurtles: [],
+    completed: false,
+  };
+  transport.start.mockResolvedValueOnce(blankPractice);
+  transport.submitBlank.mockResolvedValue(undefined);
+  const user = userEvent.setup();
+
+  const rendered = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  const editor = await screen.findByRole('textbox', { name: /Java/ });
+  expect(transport.start).toHaveBeenCalledWith({
+    courseId: 'test',
+    lectureId: navigation.lectureId,
+    learningMode: 'practice',
+    problemFormat: 'fillInBlank',
+    generatesInBrowser: true,
+  });
+  const solution = 'class Main { public static void main(String[] args) { int x = 1; } }';
+  await replaceJavaSource(editor, solution);
+  await user.click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解');
+  expect(transport.submitBlank).toHaveBeenCalledExactlyOnceWith({
+    courseId: 'test',
+    lectureId: navigation.lectureId,
+    learningMode: 'practice',
+    problemFormat: 'fillInBlank',
+    sessionId: 31,
+    code: solution,
+    status: 'correct',
+  });
+  rendered.unmount();
+
+  // When a practice format is withdrawn while browser generation is running, confirmation returns noProblems and reloads.
+  transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce({ status: 'noProblems' });
+  generate.mockResolvedValueOnce({ ticket: 't'.repeat(64), predecessor: 0, seed: 's', problemId: 'p', snapshot: {} });
+  const withdrawnDuringGeneration = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['regular', 'fillInBlank']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  await waitFor(() => expect(navigation.reload).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog', { name: '練習形式を選択' })).not.toBeInTheDocument();
+  withdrawnDuringGeneration.unmount();
+
+  // Initial server noProblems also reloads instead of presenting stale cached choices.
+  navigation.reload.mockReset();
+  transport.start.mockResolvedValueOnce({ status: 'noProblems' });
+  const staleInitial = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  await waitFor(() => expect(navigation.reload).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('dialog', { name: '練習形式を選択' })).not.toBeInTheDocument();
+  staleInitial.unmount();
+
+  // Browser generation exhaustion on a sole practice format keeps it retryable without reloading.
+  navigation.reload.mockReset();
+  transport.start.mockResolvedValueOnce({ status: 'generate' }).mockResolvedValueOnce(blankPractice);
+  generate.mockResolvedValueOnce(undefined);
+  const exhausted = render(
+    <ChakraProvider>
+      <AuthContextProvider currentUserId="user-1">
+        <PracticePageOnClient availableFormats={['fillInBlank']} initialFormat="fillInBlank" />
+      </AuthContextProvider>
+    </ChakraProvider>
+  );
+  const status = await screen.findByRole('status');
+  expect(status).toHaveTextContent(/穴埋め問題.*もう一度お試しください/);
+  expect(navigation.reload).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: /穴埋め問題/ }));
+  expect(await screen.findByRole('textbox', { name: /Java/ })).toBeVisible();
+  exhausted.unmount();
 });

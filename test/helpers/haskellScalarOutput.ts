@@ -30,7 +30,7 @@ const results = scenarios
     const source = `import Control.Monad
 data Record=Record{payload::[[Int]],small::Int}
 main=do
- let xs=replicate ${outer} (${text ? `replicate 4 ${JSON.stringify('x'.repeat(10_000))}` : strings ? `replicate ${inner} '${escaped ? String.raw`\n` : 'x'}'` : `[1..${inner}::Int]`})
+ let xs=replicate ${outer} (${text ? `let {s=${JSON.stringify('x'.repeat(1000))};t1=(s,s);t2=(t1,t1);t3=(t2,t2)} in [t3,t3,t3,t3]` : strings ? `replicate ${inner} '${escaped ? String.raw`\n` : 'x'}'` : `[1..${inner}::Int]`})
  ${binding}
  let cheap=42::Int
  print(length xs)
@@ -53,8 +53,9 @@ main=do
       assert.deepEqual(recording.finalVars.xs, last.vars.xs);
     }
     if (text) {
+      // 1000 * 4 * 8 shared 1000-char strings stay under MAX_DISPLAY_NODES (61,001 <= 125,000) but exceed MAX_DISPLAY_CHARACTERS (32M).
       assert.equal(Object.hasOwn(last.vars, 'xs'), false);
-      assert.equal(last.referenceVars.xs?.kind, 'value');
+      assert.deepEqual(last.referenceVars.xs, { kind: 'value', value: '…' });
       assert.ok(JSON.stringify(last).length < 1_000_000);
     }
     assert.equal(last.vars.cheap, 42);

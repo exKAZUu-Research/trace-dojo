@@ -14,7 +14,6 @@ import {
   tupleCon,
   tupleType,
   TYPE_KIND,
-  unboxedSumType,
   unboxedTupleType,
   UNIT_CON,
   UNIT_TYPE,
@@ -90,7 +89,9 @@ import type {
   Import,
   ImportItem,
   Module,
+  Multiplicity,
   Name,
+  NamedMultiplicity,
   Operator,
   OverlapMode,
   Pat,
@@ -878,7 +879,11 @@ class Renamer {
     }
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Constructor multiplicities and existential variables share the data declaration scope.
   private renameData(decl: Extract<Decl, { kind: 'data' }>): void {
+    for (const con of decl.cons) {
+      for (const multiplicity of con.namedMultiplicities ?? []) this.resolveMultiplicity(multiplicity);
+    }
     if (decl.instanceOf) {
       this.renameDataInstance(decl, decl.instanceOf);
       return;
@@ -2360,6 +2365,8 @@ class Renamer {
     return this.renameType(kind, vars);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- Each type form resolves names in the current binder scope.
+  // code-gauge-allow functionNcss -- Keep the exhaustive type dispatch together.
   renameType(type: TypeExpr, vars: ReadonlySet<string>): RType {
     const { span } = type;
     switch (type.kind) {
@@ -2379,12 +2386,7 @@ class Renamer {
         return { k: 'app', fn: this.renameType(type.fn, vars), arg: this.renameType(type.arg, vars), span };
       }
       case 'tfun': {
-        const multiplicity: RType | undefined =
-          type.multiplicity?.kind === 'one'
-            ? { k: 'con', entity: ONE_TYPE, span }
-            : type.multiplicity?.kind === 'var'
-              ? this.renameType({ kind: 'tvar', name: type.multiplicity.name, span: type.multiplicity.span }, vars)
-              : undefined;
+        const multiplicity = this.renameMultiplicity(type.multiplicity, vars, span);
         return {
           k: 'fun',
           from: this.renameType(type.from, vars),
@@ -3660,6 +3662,36 @@ class Renamer {
     return items;
   }
 
+  private renameMultiplicity(
+    multiplicity: Multiplicity | undefined,
+    vars: ReadonlySet<string>,
+    span: Span
+  ): RType | undefined {
+    if (!multiplicity) return undefined;
+    if (multiplicity.kind === 'var')
+      return this.renameType({ kind: 'tvar', name: multiplicity.name, span: multiplicity.span }, vars);
+    if (multiplicity.kind === 'named' && this.resolveMultiplicity(multiplicity) === 'Many') return undefined;
+    return { k: 'con', entity: ONE_TYPE, span };
+  }
+
+  private resolveMultiplicity({ name, promoted }: NamedMultiplicity): string {
+    const constructors = this.options.modules.get('GHC.Exts')?.types.get('Multiplicity')?.children;
+    const candidates = this.valuesNamed(name);
+    const shadowed = !promoted && this.typeExists(name);
+    if (
+      !promoted &&
+      !shadowed &&
+      !name.qualifier &&
+      candidates.length === 0 &&
+      (name.name === 'One' || name.name === 'Many')
+    )
+      return name.name;
+    if (shadowed || candidates.length !== 1 || !constructors?.includes(candidates[0]))
+      throw compileError(name.span, `${describeName(name)} は多重度の構成子ではありません。`);
+    return candidates[0].name;
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Keep the lookup order for user names and built-in type names visible together.
   private renameTypeName(name: QName): RType {
     let builtin: TypeEntity | undefined;
     if (!name.qualifier && name.name === '~') return { k: 'class', entity: EQUALITY_CLASS, span: name.span };
@@ -3674,8 +3706,6 @@ class Renamer {
         const tuple = /^\((,+)\)$/.exec(name.name);
         if (tuple) builtin = tupleType(tuple[1].length + 1);
         builtin ??= unboxedConstructor(name.name)?.type;
-        const sum = /^\(#(\|+)#\)$/.exec(name.name);
-        if (sum) builtin = unboxedSumType(sum[1].length + 1);
       }
     }
     if (builtin) return { k: 'con', entity: builtin, span: name.span };
@@ -4391,14 +4421,11 @@ function specialTypeName(name: string): [string, string] | undefined {
   return tuple ? ['GHC.Internal.Tuple', `Tuple${tuple[1].length + 1}`] : undefined;
 }
 
-/** The constructor of an unboxed tuple, `(#,#)`, or of an alternative of an unboxed sum, `(#_|#)`. */
 function unboxedConstructor(name: string): ConInfo | undefined {
   if (name === '(# #)') return unboxedTupleType(0).cons[0];
   if (name === '(#_#)') return unboxedTupleType(1).cons[0];
   const tuple = /^\(#(,+)#\)$/.exec(name);
   if (tuple) return unboxedTupleType(tuple[1].length + 1).cons[0];
-  const sum = /^\(#(\|*)_(\|*)#\)$/.exec(name);
-  if (sum) return unboxedSumType(sum[1].length + sum[2].length + 1).cons[sum[1].length];
   return undefined;
 }
 

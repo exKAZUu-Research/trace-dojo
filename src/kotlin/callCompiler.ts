@@ -12,6 +12,8 @@ import {
 import type { Expression, LambdaExpression, ReferenceCall } from './ast';
 import {
   type CallArguments,
+  checkNotNull,
+  checkPlatformNotNull,
   type Compiled,
   type Eval,
   FunctionContext,
@@ -72,6 +74,7 @@ import {
   type InferenceVariable,
   isNonNullClass,
   isNullable,
+  isPlatform,
   type KType,
   mentionsVariable,
   nonNull,
@@ -2467,7 +2470,7 @@ export abstract class CallCompiler extends CompilerCore {
           return {
             index,
             paramIndex,
-            eval: compiled.eval,
+            eval: isPlatform(resolved(compiled.type)) ? checkNotNull(compiled.eval) : compiled.eval,
             isSpread,
             expectedType: arrayType,
             preparedSpread: args[index].preparedSpread,
@@ -2483,12 +2486,13 @@ export abstract class CallCompiler extends CompilerCore {
         const target =
           !param.isVararg && actual.kind === 'class' && actual.cls === this.core.array ? param.type : elementType;
         const converted = this.convertTo(value, target, args[index].row);
+        const checked = checkPlatformNotNull(converted, value.type, param.type, reprOf(this.core, target));
         const declaredRepr = param.isVararg ? reprOf(this.core, param.type) : reprs[paramIndex];
         const fromRepr = reprOf(this.core, elementType);
         return {
           index,
           paramIndex,
-          eval: this.reprConvert(converted, fromRepr, declaredRepr),
+          eval: this.reprConvert(checked, fromRepr, declaredRepr),
           isSpread,
           expectedType: elementType,
         };

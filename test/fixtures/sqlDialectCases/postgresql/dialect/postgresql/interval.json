@@ -1,0 +1,200 @@
+{
+  "case": "dialect/postgresql/interval.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE logs (id INTEGER PRIMARY KEY, started TIMESTAMP, ended TIMESTAMP);\nINSERT INTO logs VALUES (1, '2024-01-31 09:00:00', '2024-02-01 10:30:00');\nINSERT INTO logs VALUES (2, '2024-03-01 00:00:00', '2024-03-01 00:00:00');\n",
+  "queries": [
+    {
+      "name": "時刻どうしの引き算",
+      "sql": "SELECT id, ended - started AS d FROM logs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "d",
+            "type": "interval"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "interval",
+              "value": "1 day 01:30:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "interval",
+              "value": "00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "INTERVAL の表記",
+      "sql": "SELECT INTERVAL '25 hours' AS a, INTERVAL '1 year 13 months' AS b, INTERVAL '2 weeks' AS c, INTERVAL '-1 day' AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "interval"
+          },
+          {
+            "name": "b",
+            "type": "interval"
+          },
+          {
+            "name": "c",
+            "type": "interval"
+          },
+          {
+            "name": "d",
+            "type": "interval"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "interval",
+              "value": "25:00:00"
+            },
+            {
+              "type": "interval",
+              "value": "2 years 1 mon"
+            },
+            {
+              "type": "interval",
+              "value": "14 days"
+            },
+            {
+              "type": "interval",
+              "value": "-1 days"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "時刻に INTERVAL を足す",
+      "sql": "SELECT id, started + INTERVAL '1 month 2 hours' AS a, started - INTERVAL '1 day' AS b FROM logs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "a",
+            "type": "timestamp"
+          },
+          {
+            "name": "b",
+            "type": "timestamp"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-29 11:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-01-30 09:00:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-04-01 02:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "月末に1か月を足す",
+      "sql": "SELECT DATE '2024-01-31' + INTERVAL '1 month' AS a, DATE '2024-03-31' - INTERVAL '1 month' AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "timestamp"
+          },
+          {
+            "name": "b",
+            "type": "timestamp"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "AGE（年をまたぐ）",
+      "sql": "SELECT AGE(DATE '2025-03-15', DATE '2023-12-20') AS a, AGE(DATE '2023-12-20', DATE '2025-03-15') AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "interval"
+          },
+          {
+            "name": "b",
+            "type": "interval"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "interval",
+              "value": "1 year 2 mons 26 days"
+            },
+            {
+              "type": "interval",
+              "value": "-1 years -2 mons -26 days"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

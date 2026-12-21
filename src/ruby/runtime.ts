@@ -255,6 +255,7 @@ export class Runtime implements TracedRuntime<Frame> {
   }
   /** The row of the statement running now, which a call records as its frame's call row. */
   currentRow = 0;
+  overflowDepth: number | undefined;
   containerVersion = 0;
   userCallVersion = 0;
   /** The fake addresses `inspect` shows for objects, assigned in the order the program shows them. */

@@ -9,7 +9,7 @@ import {
   traceItemBaseCost,
   type TraceVariables,
 } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItem, TraceItemVariable, TraceScalar } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItem, TraceItemVariable, TraceScalar } from '../problems/trace';
 import type { ClassInfo, FieldMember } from './classes';
 import type { CompiledProgram } from './compiler';
 import { newRuntime, runProgram } from './execute';
@@ -117,7 +117,7 @@ class Snapshotter {
       if (typeof node.value === 'string') this.charge(node.value.length);
       return;
     }
-    for (const [name, child] of Object.entries(node.entries)) {
+    for (const [name, child] of node.entries) {
       this.charge(node.kind === 'array' ? 8 : 16 + name.length);
       this.chargeReference(child);
     }
@@ -331,7 +331,10 @@ function displayNodeOf(value: Value, budget: SnapshotBudget, previous?: DisplayN
     if (!object.turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: object.turtle.x }, y: { kind: 'value', value: object.turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: object.turtle.x }],
+        ['y', { kind: 'value', value: object.turtle.y }],
+      ],
     };
   }
   if (seen.has(object)) return CYCLE_NODE;
@@ -349,13 +352,13 @@ function displayNodeOf(value: Value, budget: SnapshotBudget, previous?: DisplayN
     if (object instanceof DartRecord) return entriesNode('object', recordFields(object), budget);
     const store = object.native as unknown as HashStore | undefined;
     if (store && typeof store.positions === 'function') return storeNodeOf(store, budget);
-    const entries = traceEntries<DisplayNode>();
+    const entries = new Map<string, DisplayNode>();
     for (const field of allFields(object.cls)) {
       const node = displayNodeOf(object.fields[field.slot], budget);
-      if (node) entries[field.name] = node;
+      if (node) entries.set(field.name, node);
       if (node === TRUNCATED_NODE) break;
     }
-    return { kind: 'object', entries };
+    return { kind: 'object', entries: [...entries] };
   } finally {
     seen.delete(object);
   }
@@ -363,14 +366,14 @@ function displayNodeOf(value: Value, budget: SnapshotBudget, previous?: DisplayN
 
 function listDisplayNode(list: TraceList, budget: SnapshotBudget): DisplayNode {
   const previous = budget.lists.display.get(list);
-  const entries = traceEntries<DisplayNode>();
+  const entries: DisplayEntry[] = [];
   let unchanged = previous !== undefined;
   let count = 0;
   for (const [position, item] of list.entries()) {
-    const prior = previous?.node.entries[position];
+    const prior = previous?.node.entries[position]?.[1];
     const node = displayNodeOf(item, budget, prior) ?? NULL_NODE;
     if (node !== prior) unchanged = false;
-    entries[position] = node;
+    entries.push([String(position), node]);
     count++;
     if (node === TRUNCATED_NODE) break;
   }
@@ -385,10 +388,10 @@ function entriesNode(
   fields: Iterable<readonly [string | number, Value]>,
   budget: SnapshotBudget
 ): DisplayNode {
-  const entries = traceEntries<DisplayNode>();
+  const entries: DisplayEntry[] = [];
   for (const [name, item] of fields) {
     const node = displayNodeOf(item, budget) ?? NULL_NODE;
-    entries[name] = node;
+    entries.push([String(name), node]);
     if (node === TRUNCATED_NODE) break;
   }
   return { kind, entries };
@@ -402,29 +405,31 @@ function* recordFields(record: DartRecord): Iterable<readonly [string, Value]> {
 /** Sets show as arrays of their elements, and maps as objects keyed by their keys' text. */
 function storeNodeOf(store: HashStore, budget: SnapshotBudget): DisplayNode {
   if (!store.isMap) {
-    const entries = traceEntries<DisplayNode>();
+    const entries: DisplayEntry[] = [];
     let position = 0;
     for (const key of store.values()) {
       const node = displayNodeOf(key, budget) ?? NULL_NODE;
-      entries[position++] = node;
+      entries.push([String(position++), node]);
       if (node === TRUNCATED_NODE) break;
     }
     return { kind: 'array', entries };
   }
-  const entries = traceEntries<DisplayNode>();
+  const entries: DisplayEntry[] = [];
+  const used = new Set<string>();
   for (const position of store.positions()) {
     if (budget.remaining === 0) {
-      entries[TRUNCATED] = TRUNCATED_NODE;
+      entries.push([TRUNCATED, TRUNCATED_NODE]);
       break;
     }
     const key = store.keyAt(position);
     const node = displayNodeOf(key, budget);
     const label = node?.kind === 'value' ? String(node.value) : `#${(key as DartObject).identity}`;
     let unique = label;
-    for (let suffix = 2; unique === TRUNCATED || Object.hasOwn(entries, unique); suffix++) {
+    for (let suffix = 2; unique === TRUNCATED || used.has(unique); suffix++) {
       unique = `${label} (${suffix})`;
     }
-    entries[unique] = displayNodeOf(store.entryValues[position], budget) ?? NULL_NODE;
+    used.add(unique);
+    entries.push([unique, displayNodeOf(store.entryValues[position], budget) ?? NULL_NODE]);
   }
   return { kind: 'object', entries };
 }

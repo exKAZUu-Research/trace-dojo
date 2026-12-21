@@ -1,4 +1,5 @@
 // code-gauge-allow-file fileNcss -- Keeps template control evaluation and its shared callback context together.
+import { isHostStackOverflow } from '../../interpreter/limits';
 import { Printer } from '../fmt';
 import { compareMapKeys } from '../mapOrder';
 import { addMethod, currentRuntime, fn, namedType, nativeFunc } from '../native';
@@ -370,7 +371,7 @@ class State {
     try {
       state.walk(dot, tmpl.tree.root as Node);
     } catch (error) {
-      if (error instanceof RangeError && error.message.includes('call stack')) {
+      if (isHostStackOverflow(error)) {
         this.node = node;
         throw new DepthExceeded(this);
       }

@@ -1,4 +1,4 @@
-import { BINARY, UNARY } from '../../c/library/mathFunctions';
+import { BINARY, MATH_FUNCTIONS, UNARY } from '../../c/library/mathFunctions';
 import { fma } from '../../interpreter/binaryFloat';
 import { convertNumeric, type NumericValue } from '../arithmetic';
 import { overflowError } from '../errors';
@@ -56,6 +56,23 @@ export function mathFunctions(): Map<string, FunctionInfo[]> {
     native('abs', [LLONG], LLONG, ([x]) => integerAbs(x, LLONG)),
     ...FLOAT_TYPES.map((type) => native('abs', [type], type, ([x]) => copyFloatSign(x, 0))),
   ]);
+  for (const name of ['ldexp', 'scalbn', 'scalbln']) {
+    const exponent = name === 'scalbln' ? LONG : INT;
+    const overload = (type: ArithmeticType, result: FloatType): FunctionInfo =>
+      native(name, [type, exponent], result, ([x, e], { frame }) =>
+        (result === FLOAT ? MATH_FUNCTIONS.ldexpf : MATH_FUNCTIONS.ldexp)(
+          frame.runtime as never,
+          [asNumber(x), Number(e)],
+          [],
+          0
+        )
+      );
+    functions.set(name, [
+      ...FLOAT_TYPES.map((type) => overload(type, type)),
+      integerOverload(name, 2, (type) => overload(type, DOUBLE)),
+    ]);
+  }
+  functions.set('ilogb', [...FLOAT_TYPES.map(ilogbOverload), integerOverload('ilogb', 1, ilogbOverload)]);
   for (const name of ['labs', 'llabs'])
     functions.set(name, [
       native(name, [name === 'labs' ? LONG : LLONG], name === 'labs' ? LONG : LLONG, ([x]) =>
@@ -83,6 +100,21 @@ function classification(name: string, test: (x: unknown) => boolean, templateOnl
   if (templateOnly) return [template];
   const ordinary = FLOAT_TYPES.map((type) => native(name, [type], BOOL, ([x]) => (test(x) ? 1 : 0)));
   return [...ordinary, template];
+}
+
+function ilogbOverload(type: ArithmeticType): FunctionInfo {
+  return native('ilogb', [type], INT, ([x], { frame }) =>
+    MATH_FUNCTIONS.ilogb(frame.runtime as never, [asNumber(x)], [], 0)
+  );
+}
+
+/** The overload libc++ adds for an integer first argument, which it converts to `double`. */
+function integerOverload(name: string, arity: number, overload: (type: IntType) => FunctionInfo): FunctionInfo {
+  return generic(name, (args) => {
+    if (args.length !== arity) return;
+    const type = unqualified(nonReference(args[0].type));
+    if (type.kind === 'int' && !type.enumeration) return overload(type);
+  });
 }
 
 function floatingOverload(

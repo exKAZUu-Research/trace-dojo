@@ -20,11 +20,13 @@ import {
   storedSnapshot,
   validMode,
 } from './ordinarySessions';
+import { sqlSubmissionProcedures } from './sqlSubmissions';
 
 const generatedIdentity = z.object({ problemId: z.string().min(1), problemFormat: z.enum(['fillInBlank', 'bugFix']) });
 
 export const backendRouter = router({
   ...exerciseProcedures,
+  ...sqlSubmissionProcedures,
   getSession: procedure
     .use(authorize)
     .output(z.object({ userId: z.string() }))
@@ -45,6 +47,11 @@ export const backendRouter = router({
       const updated = db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, id, ctx.session.superTokensUserId, now);
         const entry = sessionEntry(session);
+        if (session.completedAt) {
+          if (data.problemType !== undefined || data.traceItemIndex !== undefined)
+            throw new TRPCError({ code: 'CONFLICT' });
+          return session;
+        }
         const type = data.problemType ?? session.problemType;
         const index = data.traceItemIndex ?? session.traceItemIndex;
         if (type === 'step' && index === 0) throw new TRPCError({ code: 'BAD_REQUEST' });
@@ -100,12 +107,13 @@ export const backendRouter = router({
       db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
         const entry = sessionEntry(session);
+        if (entry.format !== 'regular') throw new TRPCError({ code: 'BAD_REQUEST' });
         if (
-          entry.format !== 'regular' ||
+          session.completedAt ||
           input.problemType !== session.problemType ||
           input.traceItemIndex !== session.traceItemIndex
         )
-          throw new TRPCError({ code: 'BAD_REQUEST' });
+          throw new TRPCError({ code: 'CONFLICT' });
 
         const updatedSession = tx
           .update(problemSessions)
