@@ -58,22 +58,6 @@ func main() {
 	}
 }`,
   },
-  goWhile5: {
-    title: '条件だけのfor文を使おう(5)',
-    program: `package main
-
-func main() {
-	亀 := NewTurtle(<0-4>, <0-4>)
-	i := <0-2>
-	for i < 3 {
-		亀.前に進む()
-		亀.右を向く()
-		亀.前に進む()
-		亀.左を向く()
-		i++
-	}
-}`,
-  },
   goFor1: {
     title: 'for文を使おう(1)',
     program: `package main

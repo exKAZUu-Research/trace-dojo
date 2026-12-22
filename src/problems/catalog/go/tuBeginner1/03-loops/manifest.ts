@@ -22,7 +22,6 @@ export const loops = defineLecture({
     publishedRegular('goWhile2'),
     publishedRegular('goWhile3'),
     publishedRegular('goWhile4'),
-    publishedRegular('goWhile5'),
     publishedRegular('goFor1'),
     publishedRegular('goFor2'),
     publishedRegular('goFor4'),
