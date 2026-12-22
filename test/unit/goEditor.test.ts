@@ -42,6 +42,11 @@ test.each([
   ['a name bound after another', 'func main() {\n\ta, 亀 := NewTurtle(1, 2), 3\n\t亀.', undefined],
   ['a turtle bound with another name', 'func main() {\n\t亀, n := NewTurtle(1, 2), 3\n\t亀.', turtleMethods],
   ['a turtle bound after another name', 'func main() {\n\tn, 亀 := 3, NewTurtle(1, 2)\n\t亀.', turtleMethods],
+  [
+    'a turtle bound beside a composite literal',
+    'func main() {\n\tn, 亀 := []int{1, 2}, NewTurtle(1, 2)\n\t亀.',
+    turtleMethods,
+  ],
   ['a reassigned name', 'func main() {\n\t亀 := NewTurtle(1, 2)\n\t亀.前に進む()\n\t亀 = nil\n\t亀.', undefined],
 ])('completes turtle methods only after %s', async (_, doc, expected) => {
   expect(await completionsAfter(doc)).toEqual(expected);

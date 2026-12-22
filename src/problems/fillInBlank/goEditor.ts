@@ -104,13 +104,13 @@ function isTurtle(name: string, code: string): boolean {
   return parts.length === position + after.split(',').length && !!parts[position]?.trim().startsWith('NewTurtle(');
 }
 
-/** `text` split at the commas outside parentheses. */
+/** `text` split at the commas outside brackets. */
 function topLevelParts(text: string): string[] {
   const parts = [''];
   let depth = 0;
   for (const character of text) {
-    if (character === '(') depth++;
-    if (character === ')') depth--;
+    if ('([{'.includes(character)) depth++;
+    if (')]}'.includes(character)) depth--;
     if (character === ',' && depth === 0) parts.push('');
     else parts[parts.length - 1] += character;
   }
