@@ -87,32 +87,13 @@ const word = String.raw`[\p{L}_][\p{L}_\d]*`;
 /**
  * Whether the latest binding of `name` in the function that `code` ends in, its signature included, is
  * `name := NewTurtle(...)`, `name = NewTurtle(...)` or a `*Turtle` declaration. Other receivers, such as fields,
- * aliases and slice elements, are not followed, and blocks inside a function are not told apart.
+ * aliases, slice elements and names bound together with others, are not followed, and blocks inside a function are
+ * not told apart.
  */
 function isTurtle(name: string, code: string): boolean {
-  const others = String.raw`(?:[ \t]*,[ \t]*${word})*`;
-  const bindings = new RegExp(
-    String.raw`(?<![\p{L}_\d.])((?:${word}[ \t]*,[ \t]*)*)${name}(?:(${others})[ \t]*(?::=|=(?!=))[ \t]*([^\n;]*)|${others}[ \t]+(\*?${word}))`,
-    'gu'
-  );
-  const [, before = '', after = '', values, type] =
-    [...code.slice(code.lastIndexOf('\nfunc ') + 1).matchAll(bindings)].at(-1) ?? [];
-  if (values === undefined) return type === '*Turtle';
-  // `a, t := x, NewTurtle(...)` gives `t` the value at its own position.
-  const position = before.split(',').length - 1;
-  const parts = topLevelParts(values);
-  return parts.length === position + after.split(',').length && !!parts[position]?.trim().startsWith('NewTurtle(');
-}
-
-/** `text` split at the commas outside brackets. */
-function topLevelParts(text: string): string[] {
-  const parts = [''];
-  let depth = 0;
-  for (const character of text) {
-    if ('([{'.includes(character)) depth++;
-    if (')]}'.includes(character)) depth--;
-    if (character === ',' && depth === 0) parts.push('');
-    else parts[parts.length - 1] += character;
-  }
-  return parts;
+  const assignment = String.raw`(?<![\p{L}_\d.]|,[ \t]*)${name}[ \t]*(?::=|=(?!=))[ \t]*(\S*)`;
+  const declaration = String.raw`(?<![\p{L}_\d.])${name}(?:[ \t]*,[ \t]*${word})*[ \t]+(\*?${word})`;
+  const bindings = new RegExp(`${assignment}|${declaration}`, 'gu');
+  const [, value, type] = [...code.slice(code.lastIndexOf('\nfunc ') + 1).matchAll(bindings)].at(-1) ?? [];
+  return value?.startsWith('NewTurtle(') === true || type === '*Turtle';
 }
