@@ -1,8 +1,7 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
 import { type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
+import { indentUnit, StreamLanguage } from '@codemirror/language';
 import { go } from '@codemirror/legacy-modes/mode/go';
-import type { EditorState } from '@codemirror/state';
 
 import { completionSite, hasIncompletePlaceholdersIn, turtleCreation } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
@@ -59,12 +58,11 @@ export const goEditor = {
 function complete(context: CompletionContext): CompletionResult | null {
   const site = completionSite(context);
   if (!site) return null;
-  const { state } = context;
   const { from, to, before, call } = site;
   if (!before.endsWith('.')) {
     if (!site.typed && !context.explicit) return null;
     const construction = turtleCreation(site, turtle, '${亀} := #');
-    return { from, to, options: [...keywords, construction, turtleType, ...programNames(state, from, to)] };
+    return { from, to, options: [...keywords, construction, turtleType] };
   }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
   if (!receiver || !isTurtle(receiver, before)) return null;
@@ -78,25 +76,4 @@ function isTurtle(name: string, before: string): boolean {
     new RegExp(`${unprefixed}\\s*(?::=|=)\\s*NewTurtle\\s*\\(`, 'u').test(before) ||
     new RegExp(`${unprefixed}\\s+\\*Turtle(?![\\p{L}_\\d])`, 'u').test(before)
   );
-}
-
-// An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
-function programNames(state: EditorState, from: number, to: number): Completion[] {
-  const names = new Set<string>();
-  syntaxTree(state).iterate({
-    enter(node) {
-      if (node.name !== 'variableName' || (node.to >= from && node.from <= to)) return;
-      // A name after a dot belongs to the value before it, so it is no name to write on its own.
-      if (
-        !state
-          .sliceDoc(Math.max(0, node.from - 20), node.from)
-          .trimEnd()
-          .endsWith('.')
-      )
-        names.add(state.sliceDoc(node.from, node.to));
-    },
-  });
-  for (const label of ['_', ...[...keywords, turtle, turtleType, ...methods].map(({ label }) => label)])
-    names.delete(label);
-  return [...names].map((label) => ({ label, type: 'variable' }));
 }
