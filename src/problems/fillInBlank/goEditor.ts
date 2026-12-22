@@ -86,7 +86,8 @@ function programNames(state: EditorState, from: number, to: number): Completion[
   const names = new Set<string>();
   syntaxTree(state).iterate({
     enter(node) {
-      if (node.name === 'variable' && (node.to < from || node.from > to)) names.add(state.sliceDoc(node.from, node.to));
+      if (node.name === 'variableName' && (node.to < from || node.from > to))
+        names.add(state.sliceDoc(node.from, node.to));
     },
   });
   for (const { label } of [...keywords, turtle, turtleType, ...methods]) names.delete(label);
