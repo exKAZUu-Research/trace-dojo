@@ -1,6 +1,6 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
 import { type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { indentUnit, StreamLanguage } from '@codemirror/language';
+import { indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
 import { go } from '@codemirror/legacy-modes/mode/go';
 import type { EditorState } from '@codemirror/state';
 
@@ -82,25 +82,75 @@ function isTurtle(name: string, before: string): boolean {
 }
 
 const name = String.raw`[\p{L}_][\p{L}_\d]*`;
+const leadingNames = new RegExp(String.raw`^\s*(${name}(?:\s*,\s*${name})*)`, 'u');
 // The legacy Go mode tags every identifier alike, fields and methods included, so names come from declarations.
 const declarations = [
   // `a, b := ...` and `for i, v := range ...`
   new RegExp(String.raw`(${name}(?:\s*,\s*${name})*)\s*:=`, 'gu'),
   // `var a, b int`, `const c = 1`, and functions, but not methods
   new RegExp(String.raw`\b(?:var|const|func)\s+(${name}(?:\s*,\s*${name})*)`, 'gu'),
-  // parameters and receivers: `func (w *Walker) ...`, `func f(a, b int, t *Turtle)`
-  new RegExp(String.raw`\bfunc\b[^{]*?\(([^()]*)\)`, 'gu'),
-  new RegExp(String.raw`\bfunc\b[^{(]*\([^()]*\)\s*${name}\s*\(([^()]*)\)`, 'gu'),
 ];
 
 // An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
 function programNames(state: EditorState, from: number, to: number): Completion[] {
-  const source = state.sliceDoc(0, from) + ' '.repeat(to - from) + state.sliceDoc(to);
-  const names = new Set<string>();
-  for (const declaration of declarations)
-    for (const [, list = ''] of source.matchAll(declaration))
-      for (const part of list.split(',')) names.add(new RegExp(name, 'u').exec(part.trim())?.[0] ?? '');
+  const source = codeOnly(state, from, to);
+  const lists = [
+    ...declarations.flatMap((declaration) => [...source.matchAll(declaration)].map(([, list = '']) => list)),
+    ...[...source.matchAll(/\b(?:var|const)\s*\(([^)]*)\)/gu)].flatMap(([, group = '']) =>
+      group.split(/[\n;]/u).map((spec) => leadingNames.exec(spec)?.[1] ?? '')
+    ),
+    ...[...source.matchAll(/\bfunc\b/gu)].flatMap(({ index }) => signatureNames(source, index + 'func'.length)),
+  ];
+  const names = new Set(lists.flatMap((list) => list.split(',').map((part) => part.trim())));
   for (const label of ['', '_', ...[...keywords, turtle, turtleType, ...methods].map(({ label }) => label)])
     names.delete(label);
   return [...names].map((label) => ({ label, type: 'variable' }));
+}
+
+/** The source with comments, strings and the name being typed blanked out, keeping every offset. */
+function codeOnly(state: EditorState, from: number, to: number): string {
+  const characters = state.doc.toString().split('');
+  const blank = (start: number, end: number): void => {
+    for (let index = start; index < end; index++) if (characters[index] !== '\n') characters[index] = ' ';
+  };
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (/string|comment/iu.test(node.name)) blank(node.from, node.to);
+    },
+  });
+  blank(from, to);
+  return characters.join('');
+}
+
+/** The receiver, parameter and result names of the signature after a `func` keyword. */
+function signatureNames(source: string, start: number): string[] {
+  const lists: string[] = [];
+  let depth = 0;
+  let groupStart = 0;
+  for (let index = start; index < source.length; index++) {
+    const character = source[index];
+    if (depth === 0 && (character === '{' || character === '\n')) break;
+    if (character === '(' && depth++ === 0) groupStart = index + 1;
+    if (character === ')' && --depth === 0) lists.push(...parameterNames(source.slice(groupStart, index)));
+  }
+  return lists;
+}
+
+/** In a list such as `a, b int, g func(int) int`, the names, or none when the list holds only types. */
+function parameterNames(list: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let partStart = 0;
+  for (let index = 0; index < list.length; index++) {
+    const character = list[index];
+    if (character === '(') depth++;
+    else if (character === ')') depth--;
+    else if (character === ',' && depth === 0) {
+      parts.push(list.slice(partStart, index));
+      partStart = index + 1;
+    }
+  }
+  parts.push(list.slice(partStart));
+  const named = parts.some((part) => new RegExp(String.raw`^\s*${name}\s+\S`, 'u').test(part));
+  return named ? parts.map((part) => leadingNames.exec(part)?.[1] ?? '') : [];
 }
