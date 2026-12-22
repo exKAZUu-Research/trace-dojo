@@ -122,15 +122,22 @@ class Types {
     const ranged = /^range[ \t]+(\S+)/u.exec(values)?.[1];
     // `for i, t := range ts` gives `t` an element of `ts`, and `i` an index.
     if (ranged) return position === 1 ? elementOf(this.valueType(ranged, name, start)) : undefined;
-    const parts = topLevelParts(values.replace(/[ \t]*\{[ \t]*$/u, ''));
+    const parts = topLevelParts(values);
     if (parts.length === count) return this.valueType(parts[position]?.trim() ?? '', name, start);
   }
 
-  field(owner: string | undefined, name: string): string | undefined {
+  /** The type of the field `name` of `owner`, declared in its struct or promoted from a struct it embeds. */
+  field(owner: string | undefined, name: string, depth = 0): string | undefined {
     const struct = owner?.replace(/^\*/u, '');
-    if (!struct || !identifier.test(struct)) return;
-    const body = new RegExp(String.raw`\btype[ \t]+${struct}[ \t]+struct[ \t]*\{([^}]*)\}`, 'u').exec(this.source)?.[1];
-    return new RegExp(String.raw`^[ \t]*${name}[ \t]+(\S+)`, 'mu').exec(body ?? '')?.[1];
+    if (!struct || !identifier.test(struct) || depth > 3) return;
+    const body =
+      new RegExp(String.raw`\btype[ \t]+${struct}[ \t]+struct[ \t]*\{([^}]*)\}`, 'u').exec(this.source)?.[1] ?? '';
+    const declared = new RegExp(String.raw`^[ \t]*${name}[ \t]+(\S+)`, 'mu').exec(body)?.[1];
+    if (declared) return declared;
+    for (const [, embedded] of body.matchAll(new RegExp(String.raw`^[ \t]*\*?(${word})[ \t]*$`, 'gmu'))) {
+      const promoted = this.field(embedded, name, depth + 1);
+      if (promoted) return promoted;
+    }
   }
 
   private valueType(value: string, name: string, end: number): string | undefined {

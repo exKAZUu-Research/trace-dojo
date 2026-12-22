@@ -48,6 +48,16 @@ test.each([
     `type Other struct {\n\tt Walker\n}\n${myTurtle}\nfunc (m *MyTurtle) turn() {\n\tm.t.`,
     turtleMethods,
   ],
+  [
+    'a turtle taken from a slice literal that spans lines',
+    'func main() {\n\tts := []*Turtle{\n\t\tNewTurtle(1, 2),\n\t}\n\tt := ts[0]\n\tt.',
+    turtleMethods,
+  ],
+  [
+    'a turtle field promoted from an embedded struct',
+    `${myTurtle}\ntype CurveTurtle struct {\n\t*MyTurtle\n}\n\nfunc (c *CurveTurtle) curve() {\n\tc.t.`,
+    turtleMethods,
+  ],
   ['a value from another constructor', 'func main() {\n\tw := NewWalker(1)\n\tw.', undefined],
   [
     'a name declared as a turtle only in a comment',
@@ -71,8 +81,9 @@ test.each(
 )(
   '$sourceId offers turtle methods after exactly the receivers it calls them on, and after no other selector',
   async ({ program }) => {
-    for (const call of program.matchAll(/[\p{L}_][\p{L}_\d]*\.([\p{L}_][\p{L}_\d]*)/gu)) {
-      const doc = program.slice(0, call.index + call[0].length - call[1].length);
+    // Each dot of a chain such as `c.t.右を向く` is checked.
+    for (const call of program.matchAll(/(?<=[\p{L}_\d])\.([\p{L}_][\p{L}_\d]*)/gu)) {
+      const doc = program.slice(0, call.index + 1);
       expect([doc, await completionsAfter(doc)]).toEqual([
         doc,
         turtleMethods.includes(call[1]) ? turtleMethods : undefined,
