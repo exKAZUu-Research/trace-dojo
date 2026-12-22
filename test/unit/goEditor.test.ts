@@ -26,6 +26,21 @@ test.each([
     `${myTurtle}\nfunc main() {\n\tt := &MyTurtle{t: NewTurtle(1, 2), speed: 2}\n\tt.`,
     undefined,
   ],
+  [
+    'a turtle assigned from another',
+    'func main() {\n\tt1 := NewTurtle(1, 1)\n\tt2 := NewTurtle(2, 4)\n\tt2 = t1\n\tt2.',
+    turtleMethods,
+  ],
+  [
+    'a name declared as a turtle only in a comment',
+    'func main() {\n\tt := Walker{}\n\t// t := NewTurtle(1, 2)\n\tt.',
+    undefined,
+  ],
+  [
+    'a name declared as a turtle only in a string',
+    'func main() {\n\tt := Walker{}\n\tlabel := "t := NewTurtle(1, 2)"\n\tt.',
+    undefined,
+  ],
   ['a reassigned name', 'func main() {\n\t亀 := NewTurtle(1, 2)\n\t亀.前に進む()\n\t亀 = nil\n\t亀.', undefined],
 ])('completes turtle methods only after %s', async (_, doc, expected) => {
   const state = EditorState.create({ doc, extensions: goEditor.extensions });

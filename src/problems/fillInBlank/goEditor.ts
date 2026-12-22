@@ -1,7 +1,8 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
 import { type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { indentUnit, StreamLanguage } from '@codemirror/language';
+import { indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
 import { go } from '@codemirror/legacy-modes/mode/go';
+import type { EditorState } from '@codemirror/state';
 
 import { completionSite, hasIncompletePlaceholdersIn, turtleCreation } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
@@ -65,20 +66,40 @@ function complete(context: CompletionContext): CompletionResult | null {
     return { from, to, options: [...keywords, construction, turtleType] };
   }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
-  if (!receiver || !isTurtle(receiver, before)) return null;
+  if (!receiver || !isTurtle(receiver, codeBefore(context.state, before.length))) return null;
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
+/** The document before `end` with comments and strings blanked out, so that only code declares a turtle. */
+function codeBefore(state: EditorState, end: number): string {
+  const characters = state.sliceDoc(0, end).split('');
+  syntaxTree(state).iterate({
+    to: end,
+    enter({ name, from, to }) {
+      if (/string|comment/iu.test(name)) characters.fill(' ', from, Math.min(to, end));
+    },
+  });
+  return characters.join('');
+}
+
 /**
- * Whether the latest declaration or assignment of `name` before the cursor gives it a turtle:
- * `t := NewTurtle(...)`, `t = NewTurtle(...)` or `t *Turtle`, but not `t := &Walker{...}` or `var t Walker`.
+ * Whether the latest declaration or assignment of `name` in `code` gives it a turtle: `t := NewTurtle(...)`,
+ * `t *Turtle`, or `t = u` where `u` holds a turtle there, but not `t := &Walker{...}` or `var t Walker`.
+ * Blocks are not tracked: no problem declares a name again inside a nested block.
  */
-function isTurtle(name: string, before: string): boolean {
+function isTurtle(name: string, code: string): boolean {
   const unprefixed = String.raw`(?<![\p{L}_\d.])${name}`;
   const declarations = new RegExp(
     String.raw`${unprefixed}(?:[ \t]*(?::=|=(?!=))[ \t]*(\S+)|[ \t]+(\*?[\p{L}_][\p{L}_\d]*))`,
     'gu'
   );
-  const [, value, type] = [...before.matchAll(declarations)].at(-1) ?? [];
-  return value?.startsWith('NewTurtle(') === true || type === '*Turtle';
+  const latest = [...code.matchAll(declarations)].at(-1);
+  if (!latest) return false;
+  const [, value = '', type] = latest;
+  const source = new RegExp(String.raw`^[\p{L}_][\p{L}_\d]*$`, 'u').exec(value)?.[0];
+  return (
+    value.startsWith('NewTurtle(') ||
+    type === '*Turtle' ||
+    (!!source && source !== name && isTurtle(source, code.slice(0, latest.index)))
+  );
 }
