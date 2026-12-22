@@ -69,11 +69,16 @@ function complete(context: CompletionContext): CompletionResult | null {
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
-/** Whether a name holds a turtle: `t := NewTurtle(...)`, `var t = NewTurtle(...)`, or `t *Turtle` in a declaration. */
+/**
+ * Whether the latest declaration or assignment of `name` before the cursor gives it a turtle:
+ * `t := NewTurtle(...)`, `t = NewTurtle(...)` or `t *Turtle`, but not `t := &Walker{...}` or `var t Walker`.
+ */
 function isTurtle(name: string, before: string): boolean {
-  const unprefixed = `(?<![\\p{L}_\\d])${name}`;
-  return (
-    new RegExp(`${unprefixed}\\s*(?::=|=)\\s*NewTurtle\\s*\\(`, 'u').test(before) ||
-    new RegExp(`${unprefixed}\\s+\\*Turtle(?![\\p{L}_\\d])`, 'u').test(before)
+  const unprefixed = String.raw`(?<![\p{L}_\d.])${name}`;
+  const declarations = new RegExp(
+    String.raw`${unprefixed}(?:[ \t]*(?::=|=(?!=))[ \t]*(\S+)|[ \t]+(\*?[\p{L}_][\p{L}_\d]*))`,
+    'gu'
   );
+  const [, value, type] = [...before.matchAll(declarations)].at(-1) ?? [];
+  return value?.startsWith('NewTurtle(') === true || type === '*Turtle';
 }
