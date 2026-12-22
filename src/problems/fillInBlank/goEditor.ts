@@ -65,11 +65,8 @@ function complete(context: CompletionContext): CompletionResult | null {
     const construction = turtleCreation(site, turtle, '${亀} := #');
     return { from, to, options: [...keywords, construction, turtleType] };
   }
-  const [, owner, receiver] = /(?:([\p{L}_][\p{L}_\d]*)\.)?([\p{L}_][\p{L}_\d]*)\.$/u.exec(before) ?? [];
-  if (!receiver) return null;
-  const types = new Types(codeBefore(context.state, before.length), context.state.doc.toString());
-  const type = owner === undefined ? types.of(receiver) : types.field(types.of(owner), receiver);
-  if (type !== '*Turtle') return null;
+  const [, selected, receiver] = /(\.\s*)?([\p{L}_][\p{L}_\d]*)\.$/u.exec(before) ?? [];
+  if (!receiver || selected || !isTurtle(receiver, codeBefore(context.state, before.length))) return null;
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
@@ -86,94 +83,17 @@ function codeBefore(state: EditorState, end: number): string {
 }
 
 const word = String.raw`[\p{L}_][\p{L}_\d]*`;
-const identifier = new RegExp(`^${word}$`, 'u');
 
 /**
- * The types of names, as far as the text shows them: `t *Turtle`, `t := NewTurtle(...)`, `w := &Walker{...}`,
- * `w := NewWalker(...)`, `t = u`, `t := ts[i]`, `t := w.t` and `for _, t := range ts` give one, and any other value
- * (a call, a multiple assignment) none. A name's latest binding in the function that the code ends in counts, or
- * else its latest one in the file. Blocks inside a function are not told apart: no problem declares a name again
- * inside a nested block.
+ * Whether the latest binding of `name` in the function that `code` ends in, its signature included, is
+ * `name := NewTurtle(...)`, `name = NewTurtle(...)` or a `*Turtle` declaration. Other receivers, such as fields,
+ * aliases and slice elements, are not followed, and blocks inside a function are not told apart.
  */
-class Types {
-  constructor(
-    /** The code before the cursor, without comments and strings. */
-    private readonly code: string,
-    /** The whole document, whose struct declarations may follow the cursor. */
-    private readonly source: string
-  ) {}
-
-  of(name: string, end = this.code.length): string | undefined {
-    const code = this.code.slice(0, end);
-    const bindings = new RegExp(
-      String.raw`(?<![\p{L}_\d.])((?:${word}[ \t]*,[ \t]*)*)${name}((?:[ \t]*,[ \t]*${word})*)(?:[ \t]*(?::=|=(?!=))[ \t]*([^\n;]*)|[ \t]+((?:\[\]|\.\.\.|\*)*${word}))`,
-      'gu'
-    );
-    const functionStart = code.lastIndexOf('\nfunc ') + 1;
-    const latest =
-      [...code.slice(functionStart).matchAll(bindings)].map((match) => ({ match, start: functionStart })).at(-1) ??
-      [...code.matchAll(bindings)].map((match) => ({ match, start: 0 })).at(-1);
-    if (!latest) return;
-    const [, before = '', after = '', values = '', type] = latest.match;
-    if (type) return type.replace(/^\.\.\./u, '[]');
-    const start = latest.start + latest.match.index;
-    const position = before.split(',').length - 1;
-    const count = position + after.split(',').length;
-    const ranged = /^range[ \t]+(\S+)/u.exec(values)?.[1];
-    // `for i, t := range ts` gives `t` an element of `ts`, and `i` an index.
-    if (ranged) return position === 1 ? elementOf(this.valueType(ranged, name, start)) : undefined;
-    const parts = topLevelParts(values);
-    if (parts.length === count) return this.valueType(parts[position]?.trim() ?? '', name, start);
-  }
-
-  /** The type of the field `name` of `owner`, declared in its struct or promoted from a struct it embeds. */
-  field(owner: string | undefined, name: string, depth = 0): string | undefined {
-    const struct = owner?.replace(/^\*/u, '');
-    if (!struct || !identifier.test(struct) || depth > 3) return;
-    const body =
-      new RegExp(String.raw`\btype[ \t]+${struct}[ \t]+struct[ \t]*\{([^}]*)\}`, 'u').exec(this.source)?.[1] ?? '';
-    const declared = new RegExp(String.raw`^[ \t]*${name}[ \t]+(\S+)`, 'mu').exec(body)?.[1];
-    if (declared) return declared;
-    for (const [, embedded] of body.matchAll(new RegExp(String.raw`^[ \t]*\*?(${word})[ \t]*$`, 'gmu'))) {
-      const promoted = this.field(embedded, name, depth + 1);
-      if (promoted) return promoted;
-    }
-  }
-
-  private valueType(value: string, name: string, end: number): string | undefined {
-    if (identifier.test(value)) return value === name ? undefined : this.of(value, end);
-    if (value.startsWith('NewTurtle(')) return '*Turtle';
-    const [, address, composite] = new RegExp(String.raw`^(&?)((?:\[\])*\*?${word})\{`, 'u').exec(value) ?? [];
-    if (composite) return `${address ? '*' : ''}${composite}`;
-    const made = new RegExp(String.raw`^make\(((?:\[\])+\*?${word})`, 'u').exec(value)?.[1];
-    if (made) return made;
-    const constructed = new RegExp(String.raw`^New(${word})\(`, 'u').exec(value)?.[1];
-    if (constructed) return `*${constructed}`;
-    const [, indexed] = new RegExp(String.raw`^(${word})\[`, 'u').exec(value) ?? [];
-    if (indexed) return elementOf(this.of(indexed, end));
-    const [, owner = '', field = ''] = new RegExp(`^(${word})\\.(${word})(?![\\p{L}_\\d(])`, 'u').exec(value) ?? [];
-    if (field) return this.field(this.of(owner, end), field);
-  }
-}
-
-/** `text` split at the commas outside brackets. */
-function topLevelParts(text: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let partStart = 0;
-  for (let index = 0; index < text.length; index++) {
-    const character = text[index] ?? '';
-    if ('([{'.includes(character)) depth++;
-    else if (')]}'.includes(character)) depth--;
-    else if (character === ',' && depth === 0) {
-      parts.push(text.slice(partStart, index));
-      partStart = index + 1;
-    }
-  }
-  parts.push(text.slice(partStart));
-  return parts;
-}
-
-function elementOf(type: string | undefined): string | undefined {
-  return type?.startsWith('[]') ? type.slice(2) : undefined;
+function isTurtle(name: string, code: string): boolean {
+  const bindings = new RegExp(
+    String.raw`(?<![\p{L}_\d.])${name}(?:[ \t]*(?::=|=(?!=))[ \t]*(\S+)|(?:[ \t]*,[ \t]*${word})*[ \t]+(\*?${word}))`,
+    'gu'
+  );
+  const [, value, type] = [...code.slice(code.lastIndexOf('\nfunc ') + 1).matchAll(bindings)].at(-1) ?? [];
+  return value?.startsWith('NewTurtle(') === true || type === '*Turtle';
 }
