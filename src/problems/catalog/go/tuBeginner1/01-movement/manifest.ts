@@ -21,7 +21,6 @@ export const movement = defineLecture({
     publishedRegular('goTurnRight'),
     publishedRegular('goTurnLeftAndRight'),
     publishedRegular('goTurnAndStepBack'),
-    publishedRegular('goTurnAround'),
   ],
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

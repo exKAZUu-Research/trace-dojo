@@ -60,19 +60,6 @@ func main() {
 	亀.後に戻る()
 }`,
   },
-  goTurnAround: {
-    title: '線を描こう(6)',
-    program: `package main
-
-func main() {
-	亀 := NewTurtle(<0-7>, <0-4>)
-	亀.前に進む()
-	亀.前に進む()
-	亀.右を向く()
-	亀.右を向く()
-	亀.前に進む()
-}`,
-  },
   goChallengeI1ForkReturn: {
     title: '道順をたどろう(1)',
     program: `package main
