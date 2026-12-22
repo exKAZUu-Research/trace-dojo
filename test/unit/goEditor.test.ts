@@ -13,11 +13,17 @@ type Walker struct {
 
 func (w *Walker) Walk(t *Turtle, count int) {}
 
-func split(total int, apply func(int) int) (left int, err error) { return }
+func split(total int, apply func(x int) int) (left int, err error) { return }
 
 const (
 	forward = 1
 	turnRight, turnLeft = 2, 3
+)
+
+var (
+	start = NewTurtle(1, 2)
+	limit int
+	choose func(a int) int
 )
 
 func main() {
@@ -26,6 +32,7 @@ func main() {
 	for i, value := range []int{1} {}
 	_ = strings.Repeat(label, 2)
 	亀 := NewTurtle(1, 2)
+	_, _ = split(1, func(n int) int { return n })
 	`;
 
 test.each([
@@ -49,6 +56,10 @@ test.each([
       'forward',
       'turnRight',
       'turnLeft',
+      'start',
+      'limit',
+      'choose',
+      'n',
     ],
   ],
   ['walker.', undefined],

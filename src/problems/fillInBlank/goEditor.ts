@@ -96,10 +96,14 @@ function programNames(state: EditorState, from: number, to: number): Completion[
   const source = codeOnly(state, from, to);
   const lists = [
     ...declarations.flatMap((declaration) => [...source.matchAll(declaration)].map(([, list = '']) => list)),
-    ...[...source.matchAll(/\b(?:var|const)\s*\(([^)]*)\)/gu)].flatMap(([, group = '']) =>
-      group.split(/[\n;]/u).map((spec) => leadingNames.exec(spec)?.[1] ?? '')
+    ...[...source.matchAll(/\b(?:var|const)\s*\(/gu)].flatMap(({ index, 0: keyword }) =>
+      bracketedLists(source, index + keyword.length - 1, 1).flatMap((group) =>
+        topLevelParts(group, /[\n;]/u).map((spec) => leadingNames.exec(spec)?.[1] ?? '')
+      )
     ),
-    ...[...source.matchAll(/\bfunc\b/gu)].flatMap(({ index }) => signatureNames(source, index + 'func'.length)),
+    ...[...source.matchAll(/\bfunc\b/gu)]
+      .filter(({ index }) => !isFunctionType(source.slice(0, index)))
+      .flatMap(({ index }) => bracketedLists(source, index + 'func'.length).flatMap(parameterNames)),
   ];
   const names = new Set(lists.flatMap((list) => list.split(',').map((part) => part.trim())));
   for (const label of ['', '_', ...[...keywords, turtle, turtleType, ...methods].map(({ label }) => label)])
@@ -122,35 +126,52 @@ function codeOnly(state: EditorState, from: number, to: number): string {
   return characters.join('');
 }
 
-/** The receiver, parameter and result names of the signature after a `func` keyword. */
-function signatureNames(source: string, start: number): string[] {
+/**
+ * Whether the `func` after `before` names a function type, as in `g func(a int)`, `[]func()` or a result type,
+ * whose parameter names declare nothing.
+ */
+function isFunctionType(before: string): boolean {
+  const previous = /(\S+)[ \t]*$/u.exec(before)?.[1] ?? '';
+  return (
+    /[)\]*]$/u.test(previous) || (new RegExp(`${name}$`, 'u').test(previous) && !/\b(?:return|defer)$/u.test(previous))
+  );
+}
+
+/** The contents of the parenthesized lists from `start` up to the body, the line's end, or the `limit`-th list. */
+function bracketedLists(source: string, start: number, limit = Infinity): string[] {
   const lists: string[] = [];
   let depth = 0;
-  let groupStart = 0;
-  for (let index = start; index < source.length; index++) {
-    const character = source[index];
+  let listStart = 0;
+  for (let index = start; index < source.length && lists.length < limit; index++) {
+    const character = source[index] ?? '';
     if (depth === 0 && (character === '{' || character === '\n')) break;
-    if (character === '(' && depth++ === 0) groupStart = index + 1;
-    if (character === ')' && --depth === 0) lists.push(...parameterNames(source.slice(groupStart, index)));
+    if ('([{'.includes(character) && depth++ === 0) listStart = index + 1;
+    if (')]}'.includes(character) && --depth === 0) lists.push(source.slice(listStart, index));
   }
   return lists;
 }
 
 /** In a list such as `a, b int, g func(int) int`, the names, or none when the list holds only types. */
 function parameterNames(list: string): string[] {
+  const parts = topLevelParts(list, /,/u);
+  const named = parts.some((part) => new RegExp(String.raw`^\s*${name}\s+\S`, 'u').test(part));
+  return named ? parts.map((part) => leadingNames.exec(part)?.[1] ?? '') : [];
+}
+
+/** `text` split at the separators outside brackets. */
+function topLevelParts(text: string, separator: RegExp): string[] {
   const parts: string[] = [];
   let depth = 0;
   let partStart = 0;
-  for (let index = 0; index < list.length; index++) {
-    const character = list[index];
-    if (character === '(') depth++;
-    else if (character === ')') depth--;
-    else if (character === ',' && depth === 0) {
-      parts.push(list.slice(partStart, index));
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index] ?? '';
+    if ('([{'.includes(character)) depth++;
+    else if (')]}'.includes(character)) depth--;
+    else if (depth === 0 && separator.test(character)) {
+      parts.push(text.slice(partStart, index));
       partStart = index + 1;
     }
   }
-  parts.push(list.slice(partStart));
-  const named = parts.some((part) => new RegExp(String.raw`^\s*${name}\s+\S`, 'u').test(part));
-  return named ? parts.map((part) => leadingNames.exec(part)?.[1] ?? '') : [];
+  parts.push(text.slice(partStart));
+  return parts;
 }
