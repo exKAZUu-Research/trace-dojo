@@ -90,10 +90,29 @@ const word = String.raw`[\p{L}_][\p{L}_\d]*`;
  * aliases and slice elements, are not followed, and blocks inside a function are not told apart.
  */
 function isTurtle(name: string, code: string): boolean {
+  const others = String.raw`(?:[ \t]*,[ \t]*${word})*`;
   const bindings = new RegExp(
-    String.raw`(?<![\p{L}_\d.])${name}(?:[ \t]*(?::=|=(?!=))[ \t]*(\S+)|(?:[ \t]*,[ \t]*${word})*[ \t]+(\*?${word}))`,
+    String.raw`(?<![\p{L}_\d.])((?:${word}[ \t]*,[ \t]*)*)${name}(?:(${others})[ \t]*(?::=|=(?!=))[ \t]*([^\n;]*)|${others}[ \t]+(\*?${word}))`,
     'gu'
   );
-  const [, value, type] = [...code.slice(code.lastIndexOf('\nfunc ') + 1).matchAll(bindings)].at(-1) ?? [];
-  return value?.startsWith('NewTurtle(') === true || type === '*Turtle';
+  const [, before = '', after = '', values, type] =
+    [...code.slice(code.lastIndexOf('\nfunc ') + 1).matchAll(bindings)].at(-1) ?? [];
+  if (values === undefined) return type === '*Turtle';
+  // `a, t := x, NewTurtle(...)` gives `t` the value at its own position.
+  const position = before.split(',').length - 1;
+  const parts = topLevelParts(values);
+  return parts.length === position + after.split(',').length && !!parts[position]?.trim().startsWith('NewTurtle(');
+}
+
+/** `text` split at the commas outside parentheses. */
+function topLevelParts(text: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const character of text) {
+    if (character === '(') depth++;
+    if (character === ')') depth--;
+    if (character === ',' && depth === 0) parts.push('');
+    else parts[parts.length - 1] += character;
+  }
+  return parts;
 }
