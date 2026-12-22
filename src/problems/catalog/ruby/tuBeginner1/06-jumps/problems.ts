@@ -133,7 +133,7 @@ t.前に進む`,
     generation: generation.jumps,
   },
   rubyChallengeI6TurnAtWall: {
-    title: '壁の手前で向きを変えて抜ける',
+    title: '前に進めるかの判定で抜ける',
     program: `t = Turtle.new(<2-6>, <1-6>)
 t.右を向く
 5.times do

@@ -378,7 +378,7 @@ c.choose(saved)`,
     generation: generation.modifiers,
   },
   rubyChallengeII3ThresholdPulse: {
-    title: '二回の要求で一度だけ進む',
+    title: '要求を溜めてから動く',
     program: `class Pending
   def initialize(x, y)
     @t = Turtle.new(x, y)
