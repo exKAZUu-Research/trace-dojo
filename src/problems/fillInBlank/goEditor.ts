@@ -65,8 +65,10 @@ function complete(context: CompletionContext): CompletionResult | null {
     const construction = turtleCreation(site, turtle, '${亀} := #');
     return { from, to, options: [...keywords, construction, turtleType] };
   }
-  const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
-  if (!receiver || !isTurtle(receiver, codeBefore(context.state, before.length))) return null;
+  const [, selector, receiver] = /(\.\s*)?([\p{L}_][\p{L}_\d]*)\.$/u.exec(before) ?? [];
+  if (!receiver) return null;
+  const code = codeBefore(context.state, before.length);
+  if (!(selector ? isTurtleField(receiver, context.state.doc.toString()) : isTurtle(receiver, code))) return null;
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
@@ -82,24 +84,49 @@ function codeBefore(state: EditorState, end: number): string {
   return characters.join('');
 }
 
+const word = String.raw`[\p{L}_][\p{L}_\d]*`;
+const identifier = new RegExp(`^${word}$`, 'u');
+// Literals, composite literals, functions and other types' constructors: values that cannot hold a turtle.
+const nonTurtleValue = new RegExp(
+  String.raw`^(?:[&\[\d"'\x60-]|map\[|func\b|nil\b|New(?!Turtle\()|[\p{L}_][\p{L}_\d]*\{)`,
+  'u'
+);
+
+/** Whether the field `name`, as in `m.t.`, is declared `t *Turtle`, or is declared nowhere the editor can see. */
+function isTurtleField(name: string, source: string): boolean {
+  const declaration = new RegExp(String.raw`^[ \t]*\*?${name}(?:[ \t]+(\*?${word}))?[ \t]*$`, 'mu').exec(source);
+  // An embedded field such as `MyTurtle` is a struct, not a turtle.
+  return !declaration || declaration[1] === '*Turtle';
+}
+
 /**
- * Whether the latest declaration or assignment of `name` in `code` gives it a turtle: `t := NewTurtle(...)`,
- * `t *Turtle`, or `t = u` where `u` holds a turtle there, but not `t := &Walker{...}` or `var t Walker`.
- * Blocks are not tracked: no problem declares a name again inside a nested block.
+ * Whether `name` may hold a turtle, or with `collection` a slice of turtles, by its latest declaration or assignment
+ * in the function that `code` ends in, or else at package level. `t *Turtle`, `t := NewTurtle(...)` and
+ * `for _, t := range turtles` do, `t = u` does when `u` does there, and a value whose type the editor cannot see, such
+ * as `pair[1]`, `m.t` or a call, is taken to; another declared type, a literal or another constructor does not. Blocks
+ * inside a function are not told apart: no problem declares a name again inside a nested block.
  */
-function isTurtle(name: string, code: string): boolean {
+function isTurtle(name: string, code: string, collection = false): boolean {
   const unprefixed = String.raw`(?<![\p{L}_\d.])${name}`;
   const declarations = new RegExp(
-    String.raw`${unprefixed}(?:[ \t]*(?::=|=(?!=))[ \t]*(\S+)|[ \t]+(\*?[\p{L}_][\p{L}_\d]*))`,
+    String.raw`${unprefixed}((?:[ \t]*,[ \t]*${word})*)(?:[ \t]*(?::=|=(?!=))[ \t]*(?:range[ \t]+(\S+)|(\S+))|[ \t]+((?:\[\]|\.\.\.|\*)*${word}))`,
     'gu'
   );
-  const latest = [...code.matchAll(declarations)].at(-1);
+  const functionStart = code.lastIndexOf('\nfunc ') + 1;
+  const latest =
+    [...code.slice(functionStart).matchAll(declarations)].map((match) => ({ match, start: functionStart })).at(-1) ??
+    [...code.matchAll(declarations)].map((match) => ({ match, start: 0 })).at(-1);
   if (!latest) return false;
-  const [, value = '', type] = latest;
-  const source = new RegExp(String.raw`^[\p{L}_][\p{L}_\d]*$`, 'u').exec(value)?.[0];
-  return (
-    value.startsWith('NewTurtle(') ||
-    type === '*Turtle' ||
-    (!!source && source !== name && isTurtle(source, code.slice(0, latest.index)))
-  );
+  const [, others, ranged, value = '', type] = latest.match;
+  if (type) return collection ? /^(?:\[\]|\.\.\.)\*Turtle$/u.test(type) : type === '*Turtle';
+  const prefix = code.slice(0, latest.start + latest.match.index);
+  if (ranged) return !collection && holdsTurtle(ranged, name, prefix, true);
+  // The value of `a, b := ...` is not written beside the name.
+  return !!others || holdsTurtle(value, name, prefix, collection);
+}
+
+function holdsTurtle(value: string, name: string, code: string, collection: boolean): boolean {
+  if (identifier.test(value)) return value !== name && isTurtle(value, code, collection);
+  if (!collection) return !nonTurtleValue.test(value);
+  return /^(?:make\()?\[\]\*Turtle\b/u.test(value) || !/^(?:make\(|[&[\d"'\u0060-]|map\[|nil\b)/u.test(value);
 }

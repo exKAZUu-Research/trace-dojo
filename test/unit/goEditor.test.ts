@@ -2,6 +2,7 @@ import { CompletionContext, type CompletionSource } from '@codemirror/autocomple
 import { EditorState } from '@codemirror/state';
 import { expect, test } from 'vitest';
 
+import { sourcesById } from '../../src/problems/courses/mainEntries';
 import { goEditor } from '../../src/problems/fillInBlank/goEditor';
 
 const turtleMethods = ['前に進む', '後に戻る', '右を向く', '左を向く', '前に進めるか', '前のマスが塗られているか'];
@@ -32,6 +33,14 @@ test.each([
     turtleMethods,
   ],
   [
+    'a turtle taken from a slice',
+    'func main() {\n\ta := NewTurtle(1, 2)\n\tpair := []*Turtle{a}\n\tselected := pair[0]\n\tselected.',
+    turtleMethods,
+  ],
+  ['a turtle taken from a field', `${myTurtle}\nfunc (m *MyTurtle) turn() {\n\tt := m.t\n\tt.`, turtleMethods],
+  ['a slice of turtles', 'func main() {\n\ta := NewTurtle(1, 2)\n\tpair := []*Turtle{a}\n\tpair.', undefined],
+  ['a value from another constructor', 'func main() {\n\tw := NewWalker(1)\n\tw.', undefined],
+  [
     'a name declared as a turtle only in a comment',
     'func main() {\n\tt := Walker{}\n\t// t := NewTurtle(1, 2)\n\tt.',
     undefined,
@@ -43,8 +52,26 @@ test.each([
   ],
   ['a reassigned name', 'func main() {\n\t亀 := NewTurtle(1, 2)\n\t亀.前に進む()\n\t亀 = nil\n\t亀.', undefined],
 ])('completes turtle methods only after %s', async (_, doc, expected) => {
+  expect(await completionsAfter(doc)).toEqual(expected);
+});
+
+test.each(
+  [...sourcesById.values()]
+    .filter(({ courseId }) => courseId.startsWith('go'))
+    .map(({ sourceId, program }) => ({ sourceId, program: program.replaceAll(/<(\d+)-\d+>/g, '$1') }))
+)('$sourceId offers turtle methods after exactly the receivers it calls them on', async ({ program }) => {
+  for (const call of program.matchAll(/[\p{L}_][\p{L}_\d]*\.([\p{L}_][\p{L}_\d]*)\(/gu)) {
+    const doc = program.slice(0, call.index + call[0].length - call[1].length - 1);
+    expect([doc, await completionsAfter(doc)]).toEqual([
+      doc,
+      turtleMethods.includes(call[1]) ? turtleMethods : undefined,
+    ]);
+  }
+});
+
+async function completionsAfter(doc: string): Promise<string[] | undefined> {
   const state = EditorState.create({ doc, extensions: goEditor.extensions });
   const [complete] = state.languageDataAt<CompletionSource>('autocomplete', doc.length);
   const result = await complete?.(new CompletionContext(state, doc.length, false));
-  expect(result?.options.map(({ label }) => label)).toEqual(expected);
-});
+  return result?.options.map(({ label }) => label);
+}
