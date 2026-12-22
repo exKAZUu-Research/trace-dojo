@@ -1,6 +1,6 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
 import { type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
+import { indentUnit, StreamLanguage } from '@codemirror/language';
 import { go } from '@codemirror/legacy-modes/mode/go';
 import type { EditorState } from '@codemirror/state';
 
@@ -68,7 +68,7 @@ function complete(context: CompletionContext): CompletionResult | null {
   }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
   if (!receiver) return null;
-  if (!isTurtle(receiver, before)) return { from, to, options: programNames(state, from, to) };
+  if (!isTurtle(receiver, before)) return null;
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
@@ -81,15 +81,26 @@ function isTurtle(name: string, before: string): boolean {
   );
 }
 
+const name = String.raw`[\p{L}_][\p{L}_\d]*`;
+// The legacy Go mode tags every identifier alike, fields and methods included, so names come from declarations.
+const declarations = [
+  // `a, b := ...` and `for i, v := range ...`
+  new RegExp(String.raw`(${name}(?:\s*,\s*${name})*)\s*:=`, 'gu'),
+  // `var a, b int`, `const c = 1`, and functions, but not methods
+  new RegExp(String.raw`\b(?:var|const|func)\s+(${name}(?:\s*,\s*${name})*)`, 'gu'),
+  // parameters and receivers: `func (w *Walker) ...`, `func f(a, b int, t *Turtle)`
+  new RegExp(String.raw`\bfunc\b[^{]*?\(([^()]*)\)`, 'gu'),
+  new RegExp(String.raw`\bfunc\b[^{(]*\([^()]*\)\s*${name}\s*\(([^()]*)\)`, 'gu'),
+];
+
 // An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
 function programNames(state: EditorState, from: number, to: number): Completion[] {
+  const source = state.sliceDoc(0, from) + ' '.repeat(to - from) + state.sliceDoc(to);
   const names = new Set<string>();
-  syntaxTree(state).iterate({
-    enter(node) {
-      if (node.name === 'variableName' && (node.to < from || node.from > to))
-        names.add(state.sliceDoc(node.from, node.to));
-    },
-  });
-  for (const { label } of [...keywords, turtle, turtleType, ...methods]) names.delete(label);
+  for (const declaration of declarations)
+    for (const [, list = ''] of source.matchAll(declaration))
+      for (const part of list.split(',')) names.add(new RegExp(name, 'u').exec(part.trim())?.[0] ?? '');
+  for (const label of ['', '_', ...[...keywords, turtle, turtleType, ...methods].map(({ label }) => label)])
+    names.delete(label);
   return [...names].map((label) => ({ label, type: 'variable' }));
 }
