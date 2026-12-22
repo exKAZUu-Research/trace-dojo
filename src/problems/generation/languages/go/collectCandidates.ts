@@ -91,7 +91,7 @@ const rules: Rule[] = [
     selector,
     nodeTypes: [...OPERATOR_NODES],
     collect: (node: Node, emit: Emit) => {
-      // A loop's own update stays intact, so that no edit makes the loop run forever.
+      // A loop update's operators are no candidates: changing `++` to `--` would make the loop run forever.
       if (node.parent?.type === 'for_clause' && node.parent.childForFieldName('update')?.id === node.id) return;
       for (const child of node.children)
         if (child && !child.isNamed && operatorFamily(child.text) === selector) emit(child, 'operator');
