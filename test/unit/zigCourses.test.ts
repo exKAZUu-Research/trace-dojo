@@ -51,7 +51,7 @@ function topicCounts(ids: readonly string[]): Map<string, number> {
 }
 
 test.each(lectures.map(({ lecture }) => ({ id: lecture.id, lecture })))(
-  '$id has no two programs that differ only in their numbers or their turning direction',
+  '$id has no two programs that differ only in their numbers, their turning direction or their statement order',
   ({ lecture }) => {
     const ids = [...lecture.main, ...lecture.challenge.regular];
     const shapes = new Map<string, string>();
@@ -59,7 +59,11 @@ test.each(lectures.map(({ lecture }) => ({ id: lecture.id, lecture })))(
       const shape = sourcesById
         .get(id)!
         .program.replaceAll(/<\d+-\d+>|\d+/g, '#')
-        .replaceAll(/@"[右左]を向く"/g, 'turn');
+        .replaceAll(/@"[右左]を向く"/g, 'turn')
+        .split('\n')
+        .map((line) => line.trim())
+        .toSorted()
+        .join('\n');
       expect(shapes.get(shape), id).toBeUndefined();
       shapes.set(shape, id);
     }

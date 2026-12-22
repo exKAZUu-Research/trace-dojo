@@ -106,23 +106,8 @@ export const problems = {
 }`,
     generation: generation.basics,
   },
-  zigChallengeI1OpenArch: {
-    title: '道順をたどろう(3)',
-    program: `pub fn main() void {
-    const t = Turtle.init(<0-4>, <0-6>);
-    t.@"前に進む"();
-    t.@"右を向く"();
-    t.@"前に進む"();
-    t.@"右を向く"();
-    t.@"前に進む"();
-    t.@"右を向く"();
-    t.@"後に戻る"();
-    t.@"後に戻る"();
-}`,
-    generation: generation.basics,
-  },
   zigChallengeI1OffsetNotch: {
-    title: '道順をたどろう(4)',
+    title: '道順をたどろう(3)',
     program: `pub fn main() void {
     const t = Turtle.init(<0-4>, <0-4>);
     t.@"前に進む"();
@@ -139,7 +124,7 @@ export const problems = {
     generation: generation.basics,
   },
   zigChallengeI1ReverseHook: {
-    title: '道順をたどろう(5)',
+    title: '道順をたどろう(4)',
     program: `pub fn main() void {
     const t = Turtle.init(<0-5>, <0-4>);
     t.@"前に進む"();
@@ -154,23 +139,8 @@ export const problems = {
 }`,
     generation: generation.basics,
   },
-  zigChallengeI1OpposedArms: {
-    title: '道順をたどろう(6)',
-    program: `pub fn main() void {
-    const t = Turtle.init(<2-5>, <0-6>);
-    t.@"右を向く"();
-    t.@"前に進む"();
-    t.@"前に進む"();
-    t.@"後に戻る"();
-    t.@"後に戻る"();
-    t.@"右を向く"();
-    t.@"右を向く"();
-    t.@"前に進む"();
-}`,
-    generation: generation.basics,
-  },
   zigChallengeI1BackwardCorner: {
-    title: '道順をたどろう(7)',
+    title: '道順をたどろう(5)',
     program: `pub fn main() void {
     const t = Turtle.init(<1-5>, <0-4>);
     t.@"右を向く"();
