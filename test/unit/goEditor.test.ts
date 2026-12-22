@@ -39,6 +39,15 @@ test.each([
   ],
   ['a turtle taken from a field', `${myTurtle}\nfunc (m *MyTurtle) turn() {\n\tt := m.t\n\tt.`, turtleMethods],
   ['a slice of turtles', 'func main() {\n\ta := NewTurtle(1, 2)\n\tpair := []*Turtle{a}\n\tpair.', undefined],
+  ['a call result', 'func main() {\n\tparts := strings.Split("a,b", ",")\n\tparts.', undefined],
+  ['an error value', 'func main() {\n\te := errors.New("x")\n\te.', undefined],
+  ['a comma-ok value', 'func main() {\n\tn, ok := m["k"]\n\tn.', undefined],
+  ['an undeclared field', `${myTurtle}\nfunc (m *MyTurtle) turn() {\n\tm.bogus.`, undefined],
+  [
+    'a turtle field that another struct declares with another type',
+    `type Other struct {\n\tt Walker\n}\n${myTurtle}\nfunc (m *MyTurtle) turn() {\n\tm.t.`,
+    turtleMethods,
+  ],
   ['a value from another constructor', 'func main() {\n\tw := NewWalker(1)\n\tw.', undefined],
   [
     'a name declared as a turtle only in a comment',
@@ -59,15 +68,18 @@ test.each(
   [...sourcesById.values()]
     .filter(({ courseId }) => courseId.startsWith('go'))
     .map(({ sourceId, program }) => ({ sourceId, program: program.replaceAll(/<(\d+)-\d+>/g, '$1') }))
-)('$sourceId offers turtle methods after exactly the receivers it calls them on', async ({ program }) => {
-  for (const call of program.matchAll(/[\p{L}_][\p{L}_\d]*\.([\p{L}_][\p{L}_\d]*)\(/gu)) {
-    const doc = program.slice(0, call.index + call[0].length - call[1].length - 1);
-    expect([doc, await completionsAfter(doc)]).toEqual([
-      doc,
-      turtleMethods.includes(call[1]) ? turtleMethods : undefined,
-    ]);
+)(
+  '$sourceId offers turtle methods after exactly the receivers it calls them on, and after no other selector',
+  async ({ program }) => {
+    for (const call of program.matchAll(/[\p{L}_][\p{L}_\d]*\.([\p{L}_][\p{L}_\d]*)/gu)) {
+      const doc = program.slice(0, call.index + call[0].length - call[1].length);
+      expect([doc, await completionsAfter(doc)]).toEqual([
+        doc,
+        turtleMethods.includes(call[1]) ? turtleMethods : undefined,
+      ]);
+    }
   }
-});
+);
 
 async function completionsAfter(doc: string): Promise<string[] | undefined> {
   const state = EditorState.create({ doc, extensions: goEditor.extensions });

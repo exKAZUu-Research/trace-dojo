@@ -65,10 +65,11 @@ function complete(context: CompletionContext): CompletionResult | null {
     const construction = turtleCreation(site, turtle, '${亀} := #');
     return { from, to, options: [...keywords, construction, turtleType] };
   }
-  const [, selector, receiver] = /(\.\s*)?([\p{L}_][\p{L}_\d]*)\.$/u.exec(before) ?? [];
+  const [, owner, receiver] = /(?:([\p{L}_][\p{L}_\d]*)\.)?([\p{L}_][\p{L}_\d]*)\.$/u.exec(before) ?? [];
   if (!receiver) return null;
-  const code = codeBefore(context.state, before.length);
-  if (!(selector ? isTurtleField(receiver, context.state.doc.toString()) : isTurtle(receiver, code))) return null;
+  const types = new Types(codeBefore(context.state, before.length), context.state.doc.toString());
+  const type = owner === undefined ? types.of(receiver) : types.field(types.of(owner), receiver);
+  if (type !== '*Turtle') return null;
   return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 
@@ -86,47 +87,86 @@ function codeBefore(state: EditorState, end: number): string {
 
 const word = String.raw`[\p{L}_][\p{L}_\d]*`;
 const identifier = new RegExp(`^${word}$`, 'u');
-// Literals, composite literals, functions and other types' constructors: values that cannot hold a turtle.
-const nonTurtleValue = new RegExp(
-  String.raw`^(?:[&\[\d"'\x60-]|map\[|func\b|nil\b|New(?!Turtle\()|[\p{L}_][\p{L}_\d]*\{)`,
-  'u'
-);
-
-/** Whether the field `name`, as in `m.t.`, is declared `t *Turtle`, or is declared nowhere the editor can see. */
-function isTurtleField(name: string, source: string): boolean {
-  const declaration = new RegExp(String.raw`^[ \t]*\*?${name}(?:[ \t]+(\*?${word}))?[ \t]*$`, 'mu').exec(source);
-  // An embedded field such as `MyTurtle` is a struct, not a turtle.
-  return !declaration || declaration[1] === '*Turtle';
-}
 
 /**
- * Whether `name` may hold a turtle, or with `collection` a slice of turtles, by its latest declaration or assignment
- * in the function that `code` ends in, or else at package level. `t *Turtle`, `t := NewTurtle(...)` and
- * `for _, t := range turtles` do, `t = u` does when `u` does there, and a value whose type the editor cannot see, such
- * as `pair[1]`, `m.t` or a call, is taken to; another declared type, a literal or another constructor does not. Blocks
- * inside a function are not told apart: no problem declares a name again inside a nested block.
+ * The types of names, as far as the text shows them: `t *Turtle`, `t := NewTurtle(...)`, `w := &Walker{...}`,
+ * `w := NewWalker(...)`, `t = u`, `t := ts[i]`, `t := w.t` and `for _, t := range ts` give one, and any other value
+ * (a call, a multiple assignment) none. A name's latest binding in the function that the code ends in counts, or
+ * else its latest one in the file. Blocks inside a function are not told apart: no problem declares a name again
+ * inside a nested block.
  */
-function isTurtle(name: string, code: string, collection = false): boolean {
-  const unprefixed = String.raw`(?<![\p{L}_\d.])${name}`;
-  const declarations = new RegExp(
-    String.raw`${unprefixed}((?:[ \t]*,[ \t]*${word})*)(?:[ \t]*(?::=|=(?!=))[ \t]*(?:range[ \t]+(\S+)|(\S+))|[ \t]+((?:\[\]|\.\.\.|\*)*${word}))`,
-    'gu'
-  );
-  const functionStart = code.lastIndexOf('\nfunc ') + 1;
-  const latest =
-    [...code.slice(functionStart).matchAll(declarations)].map((match) => ({ match, start: functionStart })).at(-1) ??
-    [...code.matchAll(declarations)].map((match) => ({ match, start: 0 })).at(-1);
-  if (!latest) return false;
-  const [, others, ranged, value = '', type] = latest.match;
-  if (type) return collection ? /^(?:\[\]|\.\.\.)\*Turtle$/u.test(type) : type === '*Turtle';
-  const prefix = code.slice(0, latest.start + latest.match.index);
-  if (ranged) return !collection && holdsTurtle(ranged, name, prefix, true);
-  // The value of `a, b := ...` is not written beside the name.
-  return !!others || holdsTurtle(value, name, prefix, collection);
+class Types {
+  constructor(
+    /** The code before the cursor, without comments and strings. */
+    private readonly code: string,
+    /** The whole document, whose struct declarations may follow the cursor. */
+    private readonly source: string
+  ) {}
+
+  of(name: string, end = this.code.length): string | undefined {
+    const code = this.code.slice(0, end);
+    const bindings = new RegExp(
+      String.raw`(?<![\p{L}_\d.])((?:${word}[ \t]*,[ \t]*)*)${name}((?:[ \t]*,[ \t]*${word})*)(?:[ \t]*(?::=|=(?!=))[ \t]*([^\n;]*)|[ \t]+((?:\[\]|\.\.\.|\*)*${word}))`,
+      'gu'
+    );
+    const functionStart = code.lastIndexOf('\nfunc ') + 1;
+    const latest =
+      [...code.slice(functionStart).matchAll(bindings)].map((match) => ({ match, start: functionStart })).at(-1) ??
+      [...code.matchAll(bindings)].map((match) => ({ match, start: 0 })).at(-1);
+    if (!latest) return;
+    const [, before = '', after = '', values = '', type] = latest.match;
+    if (type) return type.replace(/^\.\.\./u, '[]');
+    const start = latest.start + latest.match.index;
+    const position = before.split(',').length - 1;
+    const count = position + after.split(',').length;
+    const ranged = /^range[ \t]+(\S+)/u.exec(values)?.[1];
+    // `for i, t := range ts` gives `t` an element of `ts`, and `i` an index.
+    if (ranged) return position === 1 ? elementOf(this.valueType(ranged, name, start)) : undefined;
+    const parts = topLevelParts(values.replace(/[ \t]*\{[ \t]*$/u, ''));
+    if (parts.length === count) return this.valueType(parts[position]?.trim() ?? '', name, start);
+  }
+
+  field(owner: string | undefined, name: string): string | undefined {
+    const struct = owner?.replace(/^\*/u, '');
+    if (!struct || !identifier.test(struct)) return;
+    const body = new RegExp(String.raw`\btype[ \t]+${struct}[ \t]+struct[ \t]*\{([^}]*)\}`, 'u').exec(this.source)?.[1];
+    return new RegExp(String.raw`^[ \t]*${name}[ \t]+(\S+)`, 'mu').exec(body ?? '')?.[1];
+  }
+
+  private valueType(value: string, name: string, end: number): string | undefined {
+    if (identifier.test(value)) return value === name ? undefined : this.of(value, end);
+    if (value.startsWith('NewTurtle(')) return '*Turtle';
+    const [, address, composite] = new RegExp(String.raw`^(&?)((?:\[\])*\*?${word})\{`, 'u').exec(value) ?? [];
+    if (composite) return `${address ? '*' : ''}${composite}`;
+    const made = new RegExp(String.raw`^make\(((?:\[\])+\*?${word})`, 'u').exec(value)?.[1];
+    if (made) return made;
+    const constructed = new RegExp(String.raw`^New(${word})\(`, 'u').exec(value)?.[1];
+    if (constructed) return `*${constructed}`;
+    const [, indexed] = new RegExp(String.raw`^(${word})\[`, 'u').exec(value) ?? [];
+    if (indexed) return elementOf(this.of(indexed, end));
+    const [, owner = '', field = ''] = new RegExp(`^(${word})\\.(${word})(?![\\p{L}_\\d(])`, 'u').exec(value) ?? [];
+    if (field) return this.field(this.of(owner, end), field);
+  }
 }
 
-function holdsTurtle(value: string, name: string, code: string, collection: boolean): boolean {
-  if (identifier.test(value)) return value !== name && isTurtle(value, code, collection);
-  if (!collection) return !nonTurtleValue.test(value);
-  return /^(?:make\()?\[\]\*Turtle\b/u.test(value) || !/^(?:make\(|[&[\d"'\u0060-]|map\[|nil\b)/u.test(value);
+/** `text` split at the commas outside brackets. */
+function topLevelParts(text: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let partStart = 0;
+  for (let index = 0; index < text.length; index++) {
+    const character = text[index] ?? '';
+    if ('([{'.includes(character)) depth++;
+    else if (')]}'.includes(character)) depth--;
+    else if (character === ',' && depth === 0) {
+      parts.push(text.slice(partStart, index));
+      partStart = index + 1;
+    }
+  }
+  parts.push(text.slice(partStart));
+  return parts;
+}
+
+function elementOf(type: string | undefined): string | undefined {
+  return type?.startsWith('[]') ? type.slice(2) : undefined;
 }
