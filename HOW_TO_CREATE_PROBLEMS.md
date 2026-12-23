@@ -29,6 +29,23 @@ The Python courses in `src/problems/catalog/python/` give the Java university co
 - Avoid values of type `float`: learners would have to enter `2.0` as `2`.
 - Vary the final board of every ordinary and challenge problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty, and make every choice run the same lines, so that no draw skips what the problem teaches.
 
+## PHP problems
+
+The PHP courses in `src/problems/catalog/php/` give the Java university courses' lectures PHP counterparts with the same learning content and a similar number of trace steps, and `src/problems/publicProblemSets.ts` lists them under 「公開問題」. Prefix every key with `php`. Where PHP has no counterpart of a Java construct, teach the nearest PHP one in its place: `foreach` for the enhanced `for`, `switch` and `match` for `switch`, namespaces for packages, and default, named and variable-length arguments and passing by reference for overloading. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the PHP generator reads `for` as `for` or `foreach`, `switch` as `switch` or `match`, and `variableDeclaration` as an assignment to a plain variable.
+
+- Give a lecture no more ordinary or challenge problems than its Java counterpart, and do not add problems only to match its count: give every Java learning item (the title before its number) at least two ordinary problems, and every lecture at least five challenge sources, because the challenge mode draws from them at random.
+- Never put two problems in one lecture that differ only in their numbers, in the order of their statements, or in the directions the turtle turns. Each problem must practise something that no other problem of its lecture does.
+- Title an ordinary problem with the topic it practises and its number in the lecture (e.g. `foreach文を使おう(2)`), a challenge source with the concept it exercises, and a movement-lecture challenge `道順をたどろう(n)`. A title must not state the turtle's steps, turns, the shape it draws, or where it stops.
+- Start every program with `<?php`, write its statements at the top level instead of in a `main` function, and declare the types of parameters and return values. Follow PSR-12 for indentation and braces.
+- Vary the final board of every problem with `<min-max>` placeholders that replace existing start positions, counts, arguments and initial values, without adding statements. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `phpTuBeginner1`, and at most 1/2 in its movement lecture and in `phpTuBeginner2`. Every choice must run the same lines.
+- Use only black turtles, never put two turtles on one cell, and use integers: divide with `intdiv`, because `/` returns a float when the division leaves a remainder. Compare with `===`, and do not rely on type juggling.
+- Do not store an empty string in a variable: step mode asks for it, but its form does not accept an empty answer. Do not leave gaps in the keys of an array, which the variable table would then show as an object.
+- Write `catch (SomeException)` without a variable unless the program reads the exception. The variable would stay in the table after the `catch` and keep the turtles passed to the failed call on the board.
+- Do not discard a turtle in a statement of its own, such as `new Turtle(1, 1);` or `array_pop($turtles);`: the trace removes it from the board one step late.
+- Put `// atomic` at the end of the line that declares the function, after the return type (`function advance(Turtle $t, int $n): void // atomic`).
+
+`test/unit/phpCourses.test.ts` checks these counts, the absence of problems that differ only in their numbers, every choice of the placeholders, and the generated challenges.
+
 ## Generated exercises
 
 In `problems.ts`, add `generation` to each source published as a blank or a repair. Give every generated format you offer a nonempty list of rules. A regular-only source may omit `generation`. For example, this source asks the learner to fill in an arithmetic operator or repair a logical operator.

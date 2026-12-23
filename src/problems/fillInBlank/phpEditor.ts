@@ -1,0 +1,157 @@
+/* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  snippetCompletion,
+} from '@codemirror/autocomplete';
+import { indentUnit, StreamLanguage, type StringStream, syntaxTree } from '@codemirror/language';
+import { clike } from '@codemirror/legacy-modes/mode/clike';
+import type { EditorState } from '@codemirror/state';
+
+import { placeholderCheck } from './placeholders';
+import { turtleMethodHints } from './turtleMethodHints';
+
+const blockWords = [
+  'if',
+  'elseif',
+  'else',
+  'while',
+  'for',
+  'foreach',
+  'do',
+  'switch',
+  'case',
+  'try',
+  'catch',
+  'finally',
+];
+const typeWords = ['int', 'string', 'bool', 'array', 'void'];
+const literalWords = ['true', 'false', 'null'];
+const otherWords = [
+  'as',
+  'break',
+  'continue',
+  'default',
+  'match',
+  'function',
+  'return',
+  'new',
+  'class',
+  'extends',
+  'implements',
+  'interface',
+  'abstract',
+  'instanceof',
+  'public',
+  'private',
+  'protected',
+  'static',
+  'self',
+  'parent',
+  'throw',
+  'namespace',
+  'use',
+];
+const language = StreamLanguage.define(
+  clike({
+    name: 'php',
+    keywords: wordSet([...blockWords, ...otherWords]),
+    blockKeywords: wordSet(blockWords),
+    types: wordSet(typeWords),
+    atoms: wordSet(literalWords),
+    multiLineStrings: true,
+    dontAlignCalls: true,
+    hooks: {
+      // Read as code, the opening tag would start a statement that the first line of the program continues.
+      '<': (stream: StringStream) => (stream.match('?php') ? 'meta' : false),
+      '#': (stream: StringStream) => {
+        stream.skipToEnd();
+        return 'comment';
+      },
+    },
+  })
+);
+const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
+  label,
+  type: 'method',
+  detail: `${label}(): ${result === 'boolean' ? 'bool' : 'void'}`,
+  info,
+}));
+const keywords = [...blockWords, ...otherWords, ...typeWords, ...literalWords].map((label) => ({
+  label,
+  type: 'keyword',
+}));
+const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
+
+export const phpEditor = {
+  extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
+  hasIncompletePlaceholders: placeholderCheck(language),
+};
+
+function complete(context: CompletionContext): CompletionResult | null {
+  const { state, pos } = context;
+  const prefix = context.matchBefore(/\$?[\p{L}\d_]*/u);
+  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
+  const { from } = prefix;
+  const before = state.sliceDoc(0, from);
+  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
+  if (before.endsWith('->')) {
+    if (before.endsWith('$this->')) return { from, to, options: memberNames(state) };
+    if (!isTurtle(before, state.doc.toString())) return null;
+    return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
+  }
+  if (!prefix.text && !context.explicit) return null;
+  const names = programNames(state, from, to);
+  if (prefix.text.startsWith('$')) return { from, to, options: names.filter(({ label }) => label.startsWith('$')) };
+  const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
+  const construction = startsStatement
+    ? snippetCompletion(`$\${亀} = new Turtle${call};`, turtle)
+    : { ...turtle, apply: `${/\bnew\s+\\?$/.test(before) ? '' : 'new '}Turtle${call}` };
+  return { from, to, options: [...keywords, construction, ...names] };
+}
+
+/** Whether the variable or property before the final `->` is declared as a turtle or assigned a new one. */
+function isTurtle(before: string, program: string): boolean {
+  const name = /\$(?:this->)?([\p{L}_][\p{L}_\d]*)->$/u.exec(before)?.[1];
+  return (
+    !!name &&
+    new RegExp(
+      `\\bTurtle\\s+&?\\$${name}(?![\\p{L}_\\d])|(?:\\$|->)${name}\\s*=\\s*new\\s+\\\\?Turtle(?![\\p{L}_\\d])`,
+      'u'
+    ).test(program)
+  );
+}
+
+function memberNames(state: EditorState): Completion[] {
+  const declarations = state.doc
+    .toString()
+    .matchAll(
+      /(?:public|private|protected)\s+(?:readonly\s+)?[?\\\p{L}_\d]+\s+\$(?<property>[\p{L}_\d]+)|(?:public|private|protected)\s+function\s+(?<method>[\p{L}_\d]+)/gu
+    );
+  const names = new Map<string, Completion>();
+  for (const { groups } of declarations) {
+    const label = groups?.property ?? groups?.method;
+    if (label && label !== '__construct') names.set(label, { label, type: groups?.method ? 'method' : 'property' });
+  }
+  return [...names.values()];
+}
+
+// An exact name outranks the keywords it prefixes (e.g. `form` and `for`), so Enter keeps what the learner typed.
+function programNames(state: EditorState, from: number, to: number): Completion[] {
+  const names = new Set<string>();
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (!node.name.startsWith('variableName') || (node.to >= from && node.from <= to)) return;
+      if (!state.sliceDoc(0, node.from).endsWith('->')) names.add(state.sliceDoc(node.from, node.to));
+    },
+  });
+  names.delete(turtle.label);
+  names.delete('$');
+  return [...names].filter((name) => !name.includes('【')).map((label) => ({ label, type: 'variable' }));
+}
+
+function wordSet(words: readonly string[]): Record<string, true> {
+  return Object.fromEntries(words.map((word) => [word, true]));
+}
