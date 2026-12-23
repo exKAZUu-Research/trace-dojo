@@ -4,6 +4,8 @@ import { descendants, isPatternBinding } from './sourceFacts';
 
 interface Variable {
   mutable: boolean;
+  /** Whether the variable may be a reference, so that a write to a part of it reaches another variable. */
+  borrowed: boolean;
   mutated: boolean;
   /** The offset after which each value assigned to the variable must be read, and the loops around it. */
   assignments: { index: number; loops: readonly Node[] }[];
@@ -128,6 +130,7 @@ export class VariableUsage {
       if (!isPatternBinding(name) || name.text.startsWith('_') || name.parent?.type === 'scoped_identifier') continue;
       const variable: Variable = {
         mutable: mutable || name.previousSibling?.type === 'mutable_specifier',
+        borrowed: mayBorrow(declaration),
         mutated: false,
         assignments: [{ index: name.endIndex, loops: [] }],
         reads: [],
@@ -150,8 +153,7 @@ export class VariableUsage {
   private assign(assignment: Node, target: Node): void {
     const variable = this.lookup(target);
     if (!variable) {
-      this.visit(target);
-      this.mutate(target);
+      this.assignPart(assignment, target);
       return;
     }
     const block = blockOf(assignment);
@@ -165,6 +167,20 @@ export class VariableUsage {
     variable.assignments.push({ index: assignment.endIndex, loops: this.loops });
   }
 
+  /** Records a write to a field or an element, which like one to the whole variable is no read of it. */
+  private assignPart(assignment: Node, target: Node): void {
+    const owner = ownerOf(target);
+    const variable = this.lookup(owner);
+    if (!variable || variable.borrowed) {
+      this.visit(target);
+      return;
+    }
+    for (let part = target; part.id !== owner.id; part = part.namedChildren[0]!)
+      if (part.type === 'index_expression') this.visit(part.namedChildren[1]);
+    variable.mutated = true;
+    variable.assignments.push({ index: assignment.endIndex, loops: this.loops });
+  }
+
   /** Marks what `&mut` borrows, or the receiver of a method that changes it. */
   private mutateOperand(node: Node): void {
     if (node.type === 'reference_expression' && isMutable(node)) this.mutate(node.childForFieldName('value'));
@@ -173,11 +189,9 @@ export class VariableUsage {
       this.mutate(callee.childForFieldName('value'));
   }
 
-  /** Marks the variable that owns a changed place, such as `w` of `w.t`; a place behind a `*` belongs to another. */
+  /** Marks the variable that owns a changed place. */
   private mutate(place: Node | null): void {
-    let owner = place;
-    while (owner && ['field_expression', 'index_expression'].includes(owner.type)) owner = owner.namedChildren[0];
-    const variable = owner && this.lookup(owner);
+    const variable = place && this.lookup(ownerOf(place));
     if (variable) variable.mutated = true;
   }
 
@@ -185,6 +199,20 @@ export class VariableUsage {
     if (!['identifier', 'shorthand_field_initializer'].includes(name.type)) return;
     return this.scopes.findLast((scope) => scope.has(name.text))?.get(name.text);
   }
+}
+
+/** The start of a place, such as `w` of `w.t`; a place behind a `*` belongs to no variable of its own. */
+function ownerOf(place: Node): Node {
+  let owner = place;
+  while (['field_expression', 'index_expression'].includes(owner.type)) owner = owner.namedChildren[0]!;
+  return owner;
+}
+
+function mayBorrow(declaration: Node): boolean {
+  if (declaration.type === 'parameter') return declaration.childForFieldName('type')?.type === 'reference_type';
+  return (
+    declaration.type !== 'let_declaration' || declaration.childForFieldName('value')?.type === 'reference_expression'
+  );
 }
 
 function isMutable(node: Node): boolean {
