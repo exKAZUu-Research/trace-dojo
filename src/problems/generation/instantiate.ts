@@ -33,6 +33,10 @@ async function generateTemplate(
     const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
     return generateJavaScriptExercise(input);
   }
+  if (language === 'rust') {
+    const { generateRustExercise } = await import('./languages/rust/generate');
+    return generateRustExercise(input);
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise(input);
 }

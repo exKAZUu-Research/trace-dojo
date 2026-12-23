@@ -133,7 +133,8 @@ const appendReferenceRows = (
     return;
   }
 
-  const expanded = expandedPaths[path] ?? path === (programmingLanguageId === 'python' ? 'self' : 'this');
+  const expanded =
+    expandedPaths[path] ?? path === (['python', 'rust'].includes(programmingLanguageId) ? 'self' : 'this');
   rows.push({ kind: 'reference', path, node, depth, expanded });
   if (!expanded) return;
   for (const [key, child] of Object.entries(node.entries)) {
