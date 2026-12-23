@@ -11,6 +11,7 @@ import {
   stepTableOf,
 } from './columns';
 import type { NamedQueryKind } from './namedQuery';
+import { selectRows } from './operations';
 import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
 /** A part of the model answer whose table learners make. */
@@ -99,6 +100,15 @@ export function planSteps(
       },
     ];
   });
+  // SQLite gives a column beside `MAX` the value of one row of the group, which learners could not pick from the group.
+  const selecting = steps.find(({ clause }) => clause === 'select');
+  if (
+    selecting &&
+    selectRows(selecting, selected)
+      .flat()
+      .some(({ kind }) => kind === 'ambiguous')
+  )
+    return 'unsupported';
   return { sources, steps, selected, hiddenSortKeys, assigned: [] };
 }
 
@@ -114,7 +124,7 @@ function readParts(
   );
   if (!from || !select || !readsColumnsOf(from, sources)) return undefined;
   const selected = parseSelectItems(answer.slice(select.start, select.end), sources);
-  if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown))) return undefined;
+  if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown, sources))) return undefined;
   if (grouping && !groupsByColumns(answer.slice(grouping.start, grouping.end), sources)) return undefined;
   const hiddenSortKeys = ordering
     ? parseHiddenSortKeys(answer.slice(ordering.start, ordering.end), sources, selected, select.columns)
@@ -169,9 +179,27 @@ function parseHiddenSortKeys(
   return columns.every((column) => column !== undefined) ? columns : undefined;
 }
 
-/** Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases or `DISTINCT`. */
-function canAssemble({ answer, columnNames }: SqlProblem, clauses: readonly SqlClauseTable[]): boolean {
-  return (
-    !columnNames && answer.match(/\bSELECT\b/gi)?.length === 1 && clauses.every(({ clause }) => clause !== 'distinct')
+/**
+ * Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases, `DISTINCT`,
+ * joins on several conditions, `GLOB`, or conditions that compare two columns.
+ */
+function canAssemble(
+  { answer, columnNames }: SqlProblem,
+  clauses: readonly SqlClauseTable[],
+  sources: readonly SqlSource[]
+): boolean {
+  if (columnNames || answer.match(/\bSELECT\b/gi)?.length !== 1) return false;
+  return clauses.every(({ clause, start, end }) => {
+    const sql = answer.slice(start, end);
+    if (clause === 'from') return !/\bAND\b/i.test(sql);
+    if (clause === 'where') return !/\bGLOB\b/i.test(sql) && !comparesWithColumn(sql, sources);
+    return clause !== 'distinct';
+  });
+}
+
+/** Whether a condition compares with a column rather than a value, as in `salary > average`. */
+function comparesWithColumn(condition: string, sources: readonly SqlSource[]): boolean {
+  return [...condition.matchAll(/[=<>]\s*([\w.]+)/g)].some(
+    ([, operand]) => parseColumn(operand, sources) !== undefined
   );
 }

@@ -1,6 +1,7 @@
 import type { SqlClause, SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
 import { executedOf, type ExecuteSql, setupsOf, type SqlDataset, type SqlGrade } from '../run';
-import type { SqlProblem } from '../types';
+import { missingSyntax } from '../syntax';
+import type { SqlProblem, SqlWritingProblem } from '../types';
 import { columnIdsOf, sourceOf, type SqlSource, type SqlStepClause, type StepTable, stepTableOf } from './columns';
 import { stepTablesMatch } from './compare';
 import { combinedOf, isCompound, parseCompound } from './compound';
@@ -79,22 +80,28 @@ export async function runStep(
   return stepAttemptOf(execution, step, sources);
 }
 
-/** Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. */
+/**
+ * Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. The
+ * syntax that the problem requires is due in the step whose clause has it, as learners cannot change a finished step.
+ */
 export async function gradeStep(
   execute: ExecuteSql,
-  problem: SqlProblem,
+  problem: SqlWritingProblem,
   query: string,
   step: SqlStep,
   sources: readonly SqlSource[]
-): Promise<SqlGrade['verdict']> {
+): Promise<Pick<SqlGrade, 'verdict' | 'missing'>> {
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
-  const { expected } = step;
+  const { expected, part, start, end } = step;
   const passed = executions.map((execution, index) => {
     const attempt = stepAttemptOf(execution, step, sources);
     return attempt.kind === 'executed' && stepTablesMatch(expected[index], attempt.table);
   });
-  if (!passed[0]) return 'incorrect';
-  return passed.every(Boolean) ? 'correct' : 'incorrectOnHidden';
+  if (!passed[0]) return { verdict: 'incorrect' };
+  if (!passed.every(Boolean)) return { verdict: 'incorrectOnHidden' };
+  // The query that the SELECT reads runs without the `EXISTS` around it.
+  const missing = part ? undefined : missingSyntax(problem, query, problem.answer.slice(start, end));
+  return missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing };
 }
 
 /**
@@ -249,8 +256,11 @@ async function planNamedQuery(
   executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
 ): Promise<SqlStepPlan | SqlStepsAbsence> {
   const namedQuery = parseNamedQuery(problem.answer);
-  if (!namedQuery) return 'unsupported';
+  // Only the steps of `planWindow` offer the parts of a window function, so learners could not finish this query's `SELECT`.
+  if (!namedQuery || hasWindow(namedQuery.query)) return 'unsupported';
   const { kind, name, query, main } = namedQuery;
+  // SQLite cannot name the columns of a subquery in `FROM` after its alias, as `namedQueryFrame` does.
+  if (kind === 'from' && problem.dialect === 'sqlite') return 'unsupported';
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const runs = executions.map((execution) => executedOf(problem, query, execution));
   const result = runs[0].result;

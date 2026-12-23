@@ -3,6 +3,7 @@ import {
   type Condition,
   type Conditions,
   emptyCondition,
+  LIST_OPERATORS,
   type Operator,
   OPERATORS,
   SINGLE_VALUE_OPERATORS,
@@ -21,6 +22,7 @@ const OPERATOR_LABELS: Record<Operator, string> = {
   '<=': '<= 以下',
   BETWEEN: 'BETWEEN 範囲に入る',
   IN: 'IN どれかと等しい',
+  'NOT IN': 'NOT IN どれとも等しくない',
   LIKE: 'LIKE 形が合う',
   'IS NULL': 'IS NULL 値がない',
   'IS NOT NULL': 'IS NOT NULL 値がある',
@@ -104,14 +106,15 @@ const COMPARED_LABELS: Record<(typeof COMPARED)[number], string> = {
 const ConditionEditor: React.FC<ConditionEditorProps> = ({ sources, aggregates, subquery, condition, onChange }) => {
   const { operand, operator, values } = condition;
   const comparesWithSubquery = condition.subquery && SINGLE_VALUE_OPERATORS.has(operator);
+  const listsValues = LIST_OPERATORS.has(operator);
   const valueInput = (index: 0 | 1, label: string): React.ReactNode => (
     <Input
       aria-label={label}
       bg="white"
-      placeholder={operator === 'IN' ? '値, 値, …' : '値'}
+      placeholder={listsValues ? '値, 値, …' : '値'}
       size="sm"
       value={values[index]}
-      w={operator === 'IN' ? 48 : 28}
+      w={listsValues ? 48 : 28}
       onChange={({ target: { value } }) =>
         onChange({ ...condition, values: index === 0 ? [value, values[1]] : [values[0], value] })
       }

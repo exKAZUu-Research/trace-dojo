@@ -1,15 +1,23 @@
 import type { SqlWritingProblem } from './types';
 
-/** The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. */
-export function missingSyntax(problem: SqlWritingProblem, query: string): string | undefined {
-  const code = codeOf(query).toUpperCase();
-  return problem.requiredSyntax?.find(({ pattern }) => !new RegExp(pattern).test(code))?.label;
-}
+/**
+ * The comments, string literals, and quoted identifiers of SQL, which are blanked so that a word in them does not count
+ * as syntax. A block comment ends at its first closing mark, as in PostgreSQL when it holds no nested comment.
+ */
+const NON_CODE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g;
+/** MySQL also has `#` comments, backslash escapes, and backticks, and needs a space after the `--` of a comment. */
+const MYSQL_NON_CODE =
+  /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g;
 
 /**
- * The SQL with its comments, string literals, and quoted identifiers blanked, so that a word in them does not count as
- * syntax. A block comment ends at its first closing mark, as in PostgreSQL when it holds no nested comment.
+ * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. For SQL up to a step, only the syntax
+ * in the part of the model answer that the step makes is due.
  */
-function codeOf(sql: string): string {
-  return sql.replaceAll(/--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g, ' ');
+export function missingSyntax(problem: SqlWritingProblem, query: string, part?: string): string | undefined {
+  const codeOf = (sql: string): string =>
+    sql.replaceAll(problem.dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, ' ').toUpperCase();
+  return problem.requiredSyntax?.find(({ pattern }) => {
+    const syntax = new RegExp(pattern);
+    return (part === undefined || syntax.test(codeOf(part))) && !syntax.test(codeOf(query));
+  })?.label;
 }
