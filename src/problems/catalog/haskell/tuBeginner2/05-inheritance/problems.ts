@@ -180,7 +180,7 @@ main = do
     generation: generation.modifiers,
   },
   haskellChallengeII5AfterDefault: {
-    title: '共通の動作の後で一歩戻る',
+    title: '共通の動作に付け足す',
     program: `data Walker = Walker Turtle
 
 data Returner = Returner Turtle

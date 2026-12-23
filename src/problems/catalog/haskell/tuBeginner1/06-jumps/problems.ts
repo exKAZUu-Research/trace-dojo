@@ -117,7 +117,7 @@ addUntil t i total limit = when (total < limit) $ do
     generation: generation.jumps,
   },
   haskellChallengeI6StopBeforeAction: {
-    title: '進む前に終了',
+    title: '判定してから動く再帰',
     program: `import Control.Monad
 
 main :: IO ()
@@ -134,7 +134,7 @@ walk t i stop = when (i /= stop) $ do
     generation: generation.jumps,
   },
   haskellChallengeI6StopAfterAction: {
-    title: '進んだ後に終了',
+    title: '動いてから判定する再帰',
     program: `import Control.Monad
 
 main :: IO ()
@@ -188,7 +188,7 @@ walk t n = do
     generation: generation.jumps,
   },
   haskellChallengeI6TurnAtWall: {
-    title: '壁で向きを変えて終了',
+    title: '終わりの処理がある再帰',
     program: `main :: IO ()
 main = do
   亀 <- newTurtleAt <0-6> <0-6>

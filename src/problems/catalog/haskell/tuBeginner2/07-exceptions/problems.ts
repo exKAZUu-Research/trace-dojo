@@ -112,7 +112,7 @@ main = do
   前に進む t`,
   },
   haskellChallengeII7ThrowBeforeMove: {
-    title: '進む前の例外',
+    title: '先に投げる例外',
     program: `import Control.Exception
 import Control.Monad
 
@@ -134,7 +134,7 @@ step t n = do
     generation: generation.exceptions,
   },
   haskellChallengeII7ThrowPartway: {
-    title: '途中まで進んだ後の例外',
+    title: '途中で投げる例外',
     program: `import Control.Exception
 import Control.Monad
 

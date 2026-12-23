@@ -109,7 +109,7 @@ main = do
     generation: generation.arrays,
   },
   haskellChallengeII1SwappedNames: {
-    title: '名前を交換した後の進路',
+    title: '名前を交換した後の動き',
     program: `main :: IO ()
 main = do
   a <- newTurtleAt <0-3> <0-5>
@@ -137,7 +137,7 @@ main = do
     generation: generation.arrays,
   },
   haskellChallengeII1VanishedBlocker: {
-    title: '消えた亀の先へ進む',
+    title: '消えた亀と前に進めるか',
     program: `main :: IO ()
 main = do
   let x = <1-6>

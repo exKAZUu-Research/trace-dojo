@@ -78,7 +78,7 @@ main = do
   mapM_ (\\i -> 前に進む 亀) [<1-4> .. 5]`,
   },
   haskellChallengeI3CountdownRetreat: {
-    title: '数えながら戻る',
+    title: '減っていく範囲',
     program: `import Control.Monad
 
 main :: IO ()
