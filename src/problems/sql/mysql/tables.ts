@@ -1,10 +1,10 @@
 // code-gauge-allow-file duplicateLines -- Each problem set owns its tables, whose values differ.
 import type { SqlTables } from '../lesson';
 
-// Each dataset has a salary of exactly 300000 and one of exactly 330000, no two employees share a salary or a day, and
-// 青木 works in a department of its own in each. The second has days on the bounds of the conditions on `hired_on` and
-// 小野田, which tells `LIKE '_田'` from `LIKE '%田'`. The salaries of the first average to an integer, as learners work
-// the average out by hand in step mode.
+// Each dataset has a salary of exactly 300000 and one of exactly 330000, and no two employees share a salary or a day.
+// 青木 has a colleague in the same department, and that department differs between the datasets. The second has days on
+// the bounds of the conditions on `hired_on` and 小野田, which tells `LIKE '_田'` from `LIKE '%田'`. The salaries of the
+// first average to an integer, as learners work the average out by hand in step mode.
 export const EMPLOYEES: SqlTables = {
   schema: `CREATE TABLE employees (
   id INT PRIMARY KEY,
