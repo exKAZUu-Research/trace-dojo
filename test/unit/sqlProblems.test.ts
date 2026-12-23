@@ -6,16 +6,17 @@ import { postgresqlProblemSet } from '../../src/problems/sql/postgresql/problemS
 import { numberedProblems, type SqlProblemSet } from '../../src/problems/sql/problemSet';
 import { sqlProblemSets } from '../../src/problems/sql/problemSets';
 import { type ExecuteSql, gradeAnswer, prepareChoices, prepareDatasets } from '../../src/problems/sql/run';
+import { gradeStep, prepareSteps } from '../../src/problems/sql/steps/run';
 import type { SqlProblem } from '../../src/problems/sql/types';
 import { loadSqlInterpreter } from '../../src/sql/dialects';
 
 // Problem authors only see a broken definition when its page fails to prepare, so every definition is run here.
 const MIN_CHOICES = 3;
 
-const execute: ExecuteSql = async (dialect, setups, query) => {
+const execute: ExecuteSql = async (dialect, setups, query, options) => {
   const interpreter = await loadSqlInterpreter(dialect);
   const prepared = interpreter.prepare(query);
-  return setups.map((setup) => prepared.run(setup));
+  return setups.map((setup) => prepared.run(setup, options));
 };
 
 const problemsOf = (problemSet: SqlProblemSet): SqlProblem[] =>
@@ -214,3 +215,20 @@ test.each(mysqlWritingProblems.map((problem) => [problem.id, problem] as const))
     }
   }
 );
+
+// Step mode grades the SQL up to a step, whose table can be right although the SQL lacks the required syntax.
+test.each([
+  ['not-in-departments', "SELECT * FROM employees WHERE department NOT IN ('営業', '総務');", undefined],
+  ['not-in-departments', "SELECT * FROM employees WHERE department <> '営業' AND department <> '総務';", 'NOT IN'],
+  ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200;', 'BETWEEN'],
+  // The first step makes the query of `EXISTS`, which the next step puts into it.
+  ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2;', undefined],
+])('grades the syntax of the first step of %s: %s', async (id, query, missing) => {
+  const problem = problems.find((candidate) => candidate.id === id);
+  if (problem?.kind !== 'writeSql') throw new Error(`${id} asks for no SQL.`);
+  const plan = await prepareSteps(execute, problem, await prepareDatasets(execute, problem));
+  if (typeof plan === 'string') throw new TypeError(`${id} has no steps: ${plan}`);
+  const [step] = plan.steps;
+  const grade = await gradeStep(execute, problem, query, step, step.query?.sources ?? plan.sources);
+  expect(grade).toEqual(missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing });
+});

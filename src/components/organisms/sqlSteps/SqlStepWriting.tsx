@@ -113,9 +113,13 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     if (grading === 'running' || query === undefined) return;
     setGrading('running');
     try {
-      const verdict = await gradeStep(executeSqlInBrowser, problem, query, step, sources);
+      const { verdict, missing } = await gradeStep(executeSqlInBrowser, problem, query, step, sources);
       setGrading(undefined);
-      submit(MISTAKES[verdict], { answer: query, verdict });
+      const mistake =
+        missing === undefined
+          ? MISTAKES[verdict]
+          : `不正解です。この句の後の表は合っていますが、問題文の求める書き方（${missing}）になっていません。`;
+      submit(mistake, { answer: query, verdict });
     } catch (error) {
       // Nothing was graded, so nothing is recorded.
       console.error(error);

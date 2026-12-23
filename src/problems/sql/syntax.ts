@@ -9,8 +9,16 @@ const NON_CODE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|
 const MYSQL_NON_CODE =
   /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g;
 
-/** The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. */
-export function missingSyntax(problem: SqlWritingProblem, query: string): string | undefined {
-  const code = query.replaceAll(problem.dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, ' ').toUpperCase();
-  return problem.requiredSyntax?.find(({ pattern }) => !new RegExp(pattern).test(code))?.label;
+/**
+ * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks, among those that a part of the model
+ * answer has, which is the whole answer by default.
+ */
+export function missingSyntax(problem: SqlWritingProblem, query: string, part = problem.answer): string | undefined {
+  const [code, partCode] = [query, part].map((sql) =>
+    sql.replaceAll(problem.dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, ' ').toUpperCase()
+  );
+  return problem.requiredSyntax?.find(({ pattern }) => {
+    const syntax = new RegExp(pattern);
+    return syntax.test(partCode) && !syntax.test(code);
+  })?.label;
 }

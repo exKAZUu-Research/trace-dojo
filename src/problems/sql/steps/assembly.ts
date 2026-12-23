@@ -8,17 +8,32 @@ import { itemSql, type SelectItem } from './selectItems';
 import type { TransactionEnd } from './transaction';
 import { windowLinesQuery } from './window';
 
-export const OPERATORS = ['=', '<>', '>', '>=', '<', '<=', 'BETWEEN', 'IN', 'LIKE', 'IS NULL', 'IS NOT NULL'] as const;
+export const OPERATORS = [
+  '=',
+  '<>',
+  '>',
+  '>=',
+  '<',
+  '<=',
+  'BETWEEN',
+  'IN',
+  'NOT IN',
+  'LIKE',
+  'IS NULL',
+  'IS NOT NULL',
+] as const;
 export type Operator = (typeof OPERATORS)[number];
 /** The operators that compare with one value, which a subquery can give. */
 export const SINGLE_VALUE_OPERATORS: ReadonlySet<Operator> = new Set(['=', '<>', '>', '>=', '<', '<=']);
+/** The operators that compare with a list of values. */
+export const LIST_OPERATORS: ReadonlySet<Operator> = new Set(['IN', 'NOT IN']);
 
 export interface Condition {
   operand?: SelectItem;
   operator: Operator;
   /** Whether the condition compares with the value of the subquery rather than with `values`. */
   subquery?: true;
-  /** What learners typed: the second is for `BETWEEN` only, and the first of `IN` lists its values with commas. */
+  /** What learners typed: the second is for `BETWEEN` only, and the first of `LIST_OPERATORS` lists its values with commas. */
   values: [string, string];
 }
 
@@ -390,7 +405,8 @@ function conditionSql(
       const [low, high] = values.map((value) => literal(value));
       return low && high && `${left} ${low} AND ${high}`;
     }
-    case 'IN': {
+    case 'IN':
+    case 'NOT IN': {
       const literals = values[0].split(/[,、，]/).map((value) => literal(value));
       return literals.includes(undefined) ? undefined : `${left} (${literals.join(', ')})`;
     }
