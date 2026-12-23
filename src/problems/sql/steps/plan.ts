@@ -169,9 +169,18 @@ function parseHiddenSortKeys(
   return columns.every((column) => column !== undefined) ? columns : undefined;
 }
 
-/** Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases or `DISTINCT`. */
+/** A comparison with a column rather than a value, as in `salary > average`. */
+const COLUMN_COMPARISON = /[=<>]\s*[a-z_]/i;
+
+/**
+ * Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases, `DISTINCT`,
+ * joins on several conditions, or conditions that compare two columns.
+ */
 function canAssemble({ answer, columnNames }: SqlProblem, clauses: readonly SqlClauseTable[]): boolean {
-  return (
-    !columnNames && answer.match(/\bSELECT\b/gi)?.length === 1 && clauses.every(({ clause }) => clause !== 'distinct')
-  );
+  if (columnNames || answer.match(/\bSELECT\b/gi)?.length !== 1) return false;
+  return clauses.every(({ clause, start, end }) => {
+    const sql = answer.slice(start, end);
+    if (clause === 'from') return !/\bAND\b/i.test(sql);
+    return clause !== 'distinct' && !(clause === 'where' && COLUMN_COMPARISON.test(sql));
+  });
 }

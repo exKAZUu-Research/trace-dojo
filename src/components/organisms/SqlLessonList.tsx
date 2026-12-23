@@ -15,17 +15,17 @@ import {
   Text,
   VStack,
 } from '@/infrastructures/useClient/chakra';
-import { POSTGRESQL_PROBLEM_SET_ID, postgresqlLessons } from '@/problems/sql/postgresql/lessons';
+import type { SqlProblemSet } from '@/problems/sql/problemSet';
 import { useSqlProblemRecord } from '@/problems/sql/useSqlProblemRecord';
 
 import { SqlProblemRecordLoadAlert } from './SqlProblemRecordLoadAlert';
 
-export const PostgresqlLessonList: React.FC = () => {
-  const { solved, loadFailed } = useSqlProblemRecord(POSTGRESQL_PROBLEM_SET_ID);
+export const SqlLessonList: React.FC<{ problemSet: SqlProblemSet }> = ({ problemSet: { id, path, lessons } }) => {
+  const { solved, loadFailed } = useSqlProblemRecord(id);
   return (
     <VStack align="stretch" spacing={6}>
       {loadFailed && <SqlProblemRecordLoadAlert />}
-      {postgresqlLessons.map((lesson, index) => {
+      {lessons.map((lesson, index) => {
         const solvedCount = lesson.problems.filter(({ id }) => solved.has(id)).length;
         return (
           <Card key={lesson.title} variant="outline">
@@ -52,7 +52,7 @@ export const PostgresqlLessonList: React.FC = () => {
                       color={solved.has(problem.id) ? 'brand.500' : 'gray.300'}
                       fontSize="xl"
                     />
-                    <Link as={NextLinkWithoutPrefetch} href={`/postgresql-problems/${problem.id}`}>
+                    <Link as={NextLinkWithoutPrefetch} href={`${path}/${problem.id}`}>
                       {index + 1}-{problemIndex + 1}. {problem.title}
                     </Link>
                   </HStack>

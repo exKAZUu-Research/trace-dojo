@@ -249,7 +249,8 @@ async function planNamedQuery(
   executed: readonly Extract<SqlExecution, { kind: 'executed' }>[]
 ): Promise<SqlStepPlan | SqlStepsAbsence> {
   const namedQuery = parseNamedQuery(problem.answer);
-  if (!namedQuery) return 'unsupported';
+  // The steps of a window function are those of `planWindow`, which reads no other query.
+  if (!namedQuery || hasWindow(namedQuery.query)) return 'unsupported';
   const { kind, name, query, main } = namedQuery;
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const runs = executions.map((execution) => executedOf(problem, query, execution));
