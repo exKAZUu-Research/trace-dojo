@@ -97,6 +97,7 @@ INSERT INTO wishes (name) VALUES ('オリーブ'), ('ラベンダー');`,
         "INSERT INTO wishes (name) VALUES ('オリーブ');",
         "INSERT INTO wishes (name, price) VALUES ('もみじ', NULL);",
       ],
+      requiredSyntax: [{ pattern: String.raw`\bINTO\s+WISHES\s*\(\s*NAME\s*\)`, label: 'name だけを指定した INSERT' }],
       checks: ["INSERT INTO wishes (name) VALUES ('もみじ');\nSELECT * FROM wishes;"],
     },
     {

@@ -44,6 +44,11 @@ WHERE amount = (SELECT MAX(amount) FROM expenses WHERE category = e.category);`,
     `INSERT OR IGNORE INTO bikes VALUES (5, 'こまどり', '電動', 550);
 UPDATE bikes SET hourly_fee = 550 WHERE id = 5;`,
   ],
+  'create-table-wishes': [
+    `CREATE TABLE wishes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, price INTEGER NOT NULL DEFAULT 0);
+INSERT INTO wishes(name) VALUES ('オリーブ');
+INSERT INTO wishes(name) VALUES ('ラベンダー');`,
+  ],
   'create-table-unique-pair': [
     `CREATE TABLE waterings (plant_id INTEGER NOT NULL, watered_on TEXT NOT NULL, PRIMARY KEY (plant_id, watered_on));
 INSERT INTO waterings SELECT id, '2026-04-01' FROM plants WHERE place = '室内';`,
@@ -139,6 +144,8 @@ INSERT INTO pots VALUES (1, 12), (2, 18);`,
   ],
   'create-table-wishes': [
     `CREATE TABLE wishes (id INT PRIMARY KEY, name TEXT NOT NULL UNIQUE, price INTEGER NOT NULL DEFAULT 0);
+INSERT INTO wishes (id, name) VALUES (1, 'オリーブ'), (2, 'ラベンダー');`,
+    `CREATE TABLE wishes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, price INTEGER NOT NULL DEFAULT 0);
 INSERT INTO wishes (id, name) VALUES (1, 'オリーブ'), (2, 'ラベンダー');`,
   ],
   'create-table-unique-pair': [
