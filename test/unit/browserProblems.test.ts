@@ -71,6 +71,11 @@ describe.each(browserEngines)('%s', (engine) => {
       programTemplate: javascriptSessionCourse.lectures[0].problems.corner.program.replace('3, 3', '<2-4>, 3'),
     },
     { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
+    {
+      name: 'Haskell',
+      language: 'haskell',
+      programTemplate: 'main :: IO ()\nmain = do\n  t <- newTurtleAt <1-3> 2\n  前に進む t\n  右を向く t',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {
