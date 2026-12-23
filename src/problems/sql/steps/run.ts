@@ -14,6 +14,7 @@ import {
   targetsQuery,
 } from './modification';
 import { isNamedQuery, parseNamedQuery, partAlone } from './namedQuery';
+import { namesAsStored } from './names';
 import { partitionRows } from './operations';
 import {
   MIN_STEPS,
@@ -48,9 +49,10 @@ const TRACED_CLAUSES: Partial<Record<SqlStepClause, SqlClause>> = {
 /** How learners solve a problem one part at a time, or why the problem has no such steps. */
 export async function prepareSteps(
   execute: ExecuteSql,
-  problem: SqlProblem,
+  definition: SqlProblem,
   datasets: SqlDataset[]
 ): Promise<SqlStepPlan | SqlStepsAbsence> {
+  const problem = { ...definition, answer: namesAsStored(definition.dialect, definition.answer) };
   const executions = await execute(problem.dialect, setupsOf(problem), problem.answer, TRACED);
   const executed = executions.map((execution) => executedOf(problem, problem.answer, execution));
   const { initialTables } = datasets[0];
@@ -259,8 +261,8 @@ async function planNamedQuery(
   // Only the steps of `planWindow` offer the parts of a window function, so learners could not finish this query's `SELECT`.
   if (!namedQuery || hasWindow(namedQuery.query)) return 'unsupported';
   const { kind, name, query, main } = namedQuery;
-  // SQLite cannot name the columns of a subquery in `FROM` after its alias, as `namedQueryFrame` does.
-  if (kind === 'from' && problem.dialect === 'sqlite') return 'unsupported';
+  // SQLite and Oracle cannot name the columns of a subquery in `FROM` after its alias, as `namedQueryFrame` does.
+  if (kind === 'from' && (problem.dialect === 'sqlite' || problem.dialect === 'oracle')) return 'unsupported';
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const runs = executions.map((execution) => executedOf(problem, query, execution));
   const result = runs[0].result;
