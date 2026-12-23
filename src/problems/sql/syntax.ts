@@ -10,15 +10,14 @@ const MYSQL_NON_CODE =
   /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g;
 
 /**
- * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks, among those that a part of the model
- * answer has, which is the whole answer by default.
+ * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. For SQL up to a step, only the syntax
+ * in the part of the model answer that the step makes is due.
  */
-export function missingSyntax(problem: SqlWritingProblem, query: string, part = problem.answer): string | undefined {
-  const [code, partCode] = [query, part].map((sql) =>
-    sql.replaceAll(problem.dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, ' ').toUpperCase()
-  );
+export function missingSyntax(problem: SqlWritingProblem, query: string, part?: string): string | undefined {
+  const codeOf = (sql: string): string =>
+    sql.replaceAll(problem.dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, ' ').toUpperCase();
   return problem.requiredSyntax?.find(({ pattern }) => {
     const syntax = new RegExp(pattern);
-    return syntax.test(partCode) && !syntax.test(code);
+    return (part === undefined || syntax.test(codeOf(part))) && !syntax.test(codeOf(query));
   })?.label;
 }
