@@ -140,7 +140,7 @@ function complete(context: CompletionContext): CompletionResult | null {
   const { from } = prefix;
   const to = pos + (/^[\p{L}\p{N}_']*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
   const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
-  const construction = startsStatement ? snippetCompletion('${亀} <- newTurtleAt ${0} ${0}', newTurtleAt) : newTurtleAt;
+  const construction = startsStatement ? snippetCompletion('${亀} <- newTurtleAt ${} ${}', newTurtleAt) : newTurtleAt;
   return {
     from,
     to,
