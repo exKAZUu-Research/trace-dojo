@@ -114,7 +114,7 @@ function readParts(
   );
   if (!from || !select || !readsColumnsOf(from, sources)) return undefined;
   const selected = parseSelectItems(answer.slice(select.start, select.end), sources);
-  if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown))) return undefined;
+  if (!selected || (problem.kind === 'writeSql' && !canAssemble(problem, shown, sources))) return undefined;
   if (grouping && !groupsByColumns(answer.slice(grouping.start, grouping.end), sources)) return undefined;
   const hiddenSortKeys = ordering
     ? parseHiddenSortKeys(answer.slice(ordering.start, ordering.end), sources, selected, select.columns)
@@ -169,18 +169,26 @@ function parseHiddenSortKeys(
   return columns.every((column) => column !== undefined) ? columns : undefined;
 }
 
-/** A comparison with a column rather than a value, as in `salary > average`. */
-const COLUMN_COMPARISON = /[=<>]\s*[a-z_]/i;
-
 /**
  * Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases, `DISTINCT`,
  * joins on several conditions, or conditions that compare two columns.
  */
-function canAssemble({ answer, columnNames }: SqlProblem, clauses: readonly SqlClauseTable[]): boolean {
+function canAssemble(
+  { answer, columnNames }: SqlProblem,
+  clauses: readonly SqlClauseTable[],
+  sources: readonly SqlSource[]
+): boolean {
   if (columnNames || answer.match(/\bSELECT\b/gi)?.length !== 1) return false;
   return clauses.every(({ clause, start, end }) => {
     const sql = answer.slice(start, end);
     if (clause === 'from') return !/\bAND\b/i.test(sql);
-    return clause !== 'distinct' && !(clause === 'where' && COLUMN_COMPARISON.test(sql));
+    return clause !== 'distinct' && !(clause === 'where' && comparesWithColumn(sql, sources));
   });
+}
+
+/** Whether a condition compares with a column rather than a value, as in `salary > average`. */
+function comparesWithColumn(condition: string, sources: readonly SqlSource[]): boolean {
+  return [...condition.matchAll(/[=<>]\s*([\w.]+)/g)].some(
+    ([, operand]) => parseColumn(operand, sources) !== undefined
+  );
 }
