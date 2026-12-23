@@ -27,7 +27,7 @@ const challengeIds = lectures.flatMap(({ lecture }) => lecture.challenge.regular
 const randomNumber = /<(\d+)-(\d+)>/;
 
 test.each(lectures.map(({ courseId, lecture, java }) => ({ courseId, id: lecture.id, lecture, java })))(
-  '$courseId $id practises every topic of its Java lecture without exceeding its problem counts',
+  '$courseId $id has as many topics as its Java lecture, each with two or more problems, without exceeding its problem counts',
   ({ courseId, lecture, java }) => {
     expect(getCourseLanguage(courseId)).toBe('haskell');
     const topics = topicCounts(lecture.main);
