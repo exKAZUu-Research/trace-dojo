@@ -16,7 +16,7 @@ const TURTLE_FUNCTIONS = [
   ['forward', 'backward', 'turnLeft', 'turnRight'],
   ['前に進む', '後に戻る', '左を向く', '右を向く'],
 ];
-export type Role = 'expression' | 'operator' | 'keyword' | 'type' | 'name' | 'field' | 'arguments' | 'statement';
+export type Role = 'expression' | 'operator' | 'keyword' | 'type' | 'name' | 'field' | 'statement';
 
 export const operatorFamilies = {
   arithmeticOperator: ['+', '-', '*', '`div`', '`mod`'],
@@ -60,7 +60,6 @@ export function replacementsFor(node: Node, role: Role, text: string, learned: r
   if (role === 'field') return fieldChanges(node, text, learned);
   if (!operatorsLearned(node, learned)) return [];
   if (role === 'statement') return [];
-  if (role === 'arguments') return argumentChanges(node);
   return [...new Set(expressionChanges(node, learned))].filter((value) => value !== text);
 }
 
