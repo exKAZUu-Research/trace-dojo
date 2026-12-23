@@ -145,7 +145,6 @@ export class Runtime {
   // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- PHP returns this canonical encoding name.
   mbEncoding = 'UTF-8';
   readonly activeErrorHandlers = new Set<Value>();
-  readonly budget = new ExecutionBudget();
   readonly io: ProgramIO;
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
@@ -267,7 +266,10 @@ export class Runtime {
   lastPregError = 0;
   internalCounters = { anonymous: 0 };
 
-  constructor(input?: ProgramInput) {
+  constructor(
+    input?: ProgramInput,
+    readonly budget = new ExecutionBudget()
+  ) {
     this.io = new ProgramIO(this.budget, input);
     this.globalFrame = new Frame(undefined, undefined, false);
     this.frames.push(this.globalFrame);
