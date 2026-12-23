@@ -259,6 +259,8 @@ async function planNamedQuery(
   // Only the steps of `planWindow` offer the parts of a window function, so learners could not finish this query's `SELECT`.
   if (!namedQuery || hasWindow(namedQuery.query)) return 'unsupported';
   const { kind, name, query, main } = namedQuery;
+  // SQLite cannot name the columns of a subquery in `FROM` after its alias, as `namedQueryFrame` does.
+  if (kind === 'from' && problem.dialect === 'sqlite') return 'unsupported';
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const runs = executions.map((execution) => executedOf(problem, query, execution));
   const result = runs[0].result;

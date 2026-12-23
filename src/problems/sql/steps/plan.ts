@@ -11,6 +11,7 @@ import {
   stepTableOf,
 } from './columns';
 import type { NamedQueryKind } from './namedQuery';
+import { selectRows } from './operations';
 import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
 /** A part of the model answer whose table learners make. */
@@ -99,6 +100,15 @@ export function planSteps(
       },
     ];
   });
+  // SQLite gives a column beside `MAX` the value of one row of the group, which learners could not pick from the group.
+  const selecting = steps.find(({ clause }) => clause === 'select');
+  if (
+    selecting &&
+    selectRows(selecting, selected)
+      .flat()
+      .some(({ kind }) => kind === 'ambiguous')
+  )
+    return 'unsupported';
   return { sources, steps, selected, hiddenSortKeys, assigned: [] };
 }
 
@@ -171,7 +181,7 @@ function parseHiddenSortKeys(
 
 /**
  * Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases, `DISTINCT`,
- * joins on several conditions, or conditions that compare two columns.
+ * joins on several conditions, `GLOB`, or conditions that compare two columns.
  */
 function canAssemble(
   { answer, columnNames }: SqlProblem,
@@ -182,7 +192,8 @@ function canAssemble(
   return clauses.every(({ clause, start, end }) => {
     const sql = answer.slice(start, end);
     if (clause === 'from') return !/\bAND\b/i.test(sql);
-    return clause !== 'distinct' && !(clause === 'where' && comparesWithColumn(sql, sources));
+    if (clause === 'where') return !/\bGLOB\b/i.test(sql) && !comparesWithColumn(sql, sources);
+    return clause !== 'distinct';
   });
 }
 

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 
-import { mysqlProblemSet } from '../../src/problems/sql/mysql/problemSet';
 import { outcomesMatch } from '../../src/problems/sql/outcome';
 import { postgresqlProblemSet } from '../../src/problems/sql/postgresql/problemSet';
 import { numberedProblems, type SqlProblemSet } from '../../src/problems/sql/problemSet';
@@ -203,9 +202,12 @@ describe.each(problems.map((problem) => [problem.id, problem] as const))('%s', (
 });
 
 const postgresqlAnswers = problemsOf(postgresqlProblemSet).map(({ answer }) => answer);
-const mysqlWritingProblems = problemsOf(mysqlProblemSet).filter((problem) => problem.kind === 'writeSql');
+const problemsForOtherDialects = sqlProblemSets
+  .filter((problemSet) => problemSet !== postgresqlProblemSet)
+  .flatMap((problemSet) => problemsOf(problemSet))
+  .filter((problem) => problem.kind === 'writeSql');
 
-test.each(mysqlWritingProblems.map((problem) => [problem.id, problem] as const))(
+test.each(problemsForOtherDialects.map((problem) => [problem.id, problem] as const))(
   'fails every answer of the PostgreSQL problem set for %s',
   async (_, problem) => {
     const datasets = await prepareDatasets(execute, problem);
