@@ -4,6 +4,7 @@ import { ExecutionBudget } from '../../../../interpreter/limits';
 import { removeAnnotations } from '../../../../interpreter/traceAnnotations';
 import { executePhpProgram } from '../../../../php/run';
 import { isSameTurtleState } from '../../../fillInBlank/javaProgram';
+import { findPhpWarning } from '../../../fillInBlank/phpWarning';
 import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtleExercise';
 import { supportsRule } from '../../rules';
 import type { Candidate, GenerationInput } from '../../types';
@@ -15,13 +16,12 @@ import { collectPhpCandidates } from './collectCandidates';
  */
 const MAX_OPERATIONS = 20_000;
 
-/** Treats a warning as an error: PHP runs on after one, such as for an index out of range or into an integer. */
 const strictInterpreter: Interpreter = {
   ...interpreter,
   execute: (source, input) => {
     const result = executePhpProgram(source, input, new ExecutionBudget(undefined, MAX_OPERATIONS));
     if (result.kind !== 'executed' || result.uncaughtException !== undefined) return result;
-    return { ...result, uncaughtException: /^(?:Warning|Deprecated): .+$/m.exec(result.stdout)?.[0] };
+    return { ...result, uncaughtException: findPhpWarning(result.stdout) };
   },
 };
 

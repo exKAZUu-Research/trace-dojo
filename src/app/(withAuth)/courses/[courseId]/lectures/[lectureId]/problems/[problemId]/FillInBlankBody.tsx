@@ -386,6 +386,9 @@ function toIncorrectMessage(detail: string): string {
   if (detail.startsWith('The program threw an exception')) {
     return 'プログラムが実行中にエラーで停止しました。亀が盤面の外に出ていないか確認してください。';
   }
+  if (detail.startsWith('PHP printed a warning')) {
+    return 'PHPの警告が出ました。値を代入していない変数や、配列にない添字を使っていないか確認してください。';
+  }
   if (detail.includes('too much output')) {
     return 'プログラムを最後まで実行できませんでした。出力の量を減らしてください。';
   }

@@ -140,3 +140,14 @@ test.each(challengeIds)(
   },
   120_000
 );
+
+test('an answer that reaches the final board only past a PHP warning is incorrect', async () => {
+  const exercise = await instantiateGeneratedChallenge('phpChallengeI3StrideCounter', 'seed-1', 'fillInBlank');
+  assert.isDefined(exercise);
+  const answer = exercise.correctProgram.replace('$i = 0;', '$i = $i;');
+  expect(answer).not.toBe(exercise.correctProgram);
+  expect(await gradeFillInBlankCode(nodeRunner, exercise, answer, 'php')).toEqual({
+    status: 'incorrect',
+    detail: 'PHP printed a warning.',
+  });
+});
