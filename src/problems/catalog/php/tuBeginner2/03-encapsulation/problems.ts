@@ -272,7 +272,7 @@ class MyTurtle
 }`,
   },
   phpChallengeII3RejectRequest: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: '範囲外の設定を受け付けない',
     program: `<?php
 $v = new Vault(<1-4>, <1-4>);
@@ -310,7 +310,7 @@ class Vault
 }`,
   },
   phpChallengeII3SpendRequest: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: 'まとめて使える残り回数',
     program: `<?php
 $v = new Vault(<1-4>, <1-4>);
@@ -340,7 +340,7 @@ class Vault
 }`,
   },
   phpChallengeII3ToggleMode: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: '切り替えメソッド',
     program: `<?php
 $v = new Vault(<1-4>, <2-5>);
@@ -378,7 +378,7 @@ class Vault
 }`,
   },
   phpChallengeII3ResetCounter: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: 'カウンターだけを戻す',
     program: `<?php
 $v = new Vault(<0-4>, <2-5>);
@@ -413,7 +413,7 @@ class Vault
 }`,
   },
   phpChallengeII3SavedGetter: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: '取得した値と現在の値',
     program: `<?php
 $v = new Vault(<1-4>, <1-4>);
@@ -456,7 +456,7 @@ class Vault
 }`,
   },
   phpChallengeII3ThresholdPulse: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: '要求がたまると動く',
     program: `<?php
 $v = new Vault(<0-4>, <0-4>);
@@ -486,7 +486,7 @@ class Vault
 }`,
   },
   phpChallengeII3ConsumeOldValue: {
-    generation: generation.objects,
+    generation: generation.modifiers,
     title: '古い値を返してから更新',
     program: `<?php
 $v = new Vault(<0-3>, <1-3>);
