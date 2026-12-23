@@ -63,16 +63,16 @@ impl Pair {
     program: `fn main() {
     let mut o = Operator {
         t: Turtle::new(<2-5>, <0-3>),
-        operation: "FFRF",
+        operation: String::from("FFRF"),
     };
     o.operate();
-    o.operation = "LFL";
+    o.operation = String::from("LFL");
     o.operate();
 }
 
 struct Operator {
     t: Turtle,
-    operation: &'static str,
+    operation: String,
 }
 
 impl Operator {
