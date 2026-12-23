@@ -28,6 +28,32 @@ const RIGHT_ANSWERS: Record<string, string[]> = {
   'left-join-no-orders': [
     'SELECT c.name FROM customers c LEFT OUTER JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL;',
   ],
+  'song-quoted-aliases': ["SELECT artist AS 'artist name', title AS 'song title' FROM songs;"],
+  'total-medical': ["SELECT IFNULL(SUM(amount), 0) FROM expenses WHERE category = '医療費';"],
+  'most-expensive-by-category': [
+    `SELECT category, item, amount FROM expenses e
+WHERE amount = (SELECT MAX(amount) FROM expenses WHERE category = e.category);`,
+  ],
+  'left-join-unused-bikes': [
+    'SELECT b.name, b.kind FROM bikes b LEFT OUTER JOIN rentals t ON t.bike_id = b.id WHERE t.id IS NULL;',
+  ],
+  'subquery-average-of-totals': [
+    'SELECT AVG(total) FROM (SELECT category, SUM(amount) AS total FROM expenses GROUP BY category);',
+  ],
+  'upsert-bike': [
+    `INSERT OR IGNORE INTO bikes VALUES (5, 'こまどり', '電動', 550);
+UPDATE bikes SET hourly_fee = 550 WHERE id = 5;`,
+  ],
+  'create-table-unique-pair': [
+    `CREATE TABLE waterings (plant_id INTEGER NOT NULL, watered_on TEXT NOT NULL, PRIMARY KEY (plant_id, watered_on));
+INSERT INTO waterings SELECT id, '2026-04-01' FROM plants WHERE place = '室内';`,
+  ],
+  'window-latest-two': [
+    `WITH numbered AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY category ORDER BY spent_on DESC) AS n FROM expenses
+)
+SELECT category, item, spent_on FROM numbered WHERE n < 3;`,
+  ],
 };
 
 // SQL that a problem statement rules out but that gives the target on the dataset that learners see, so that only the
@@ -70,6 +96,65 @@ SELECT * FROM drinks WHERE price >= 150;`,
   'window-rank-partition': [
     'SELECT name, category, price, ROW_NUMBER() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
   ],
+  'where-spent-since-may': ["SELECT item, spent_on FROM expenses WHERE spent_on > '2026-05-01';"],
+  'between-seconds': ['SELECT title, seconds FROM songs WHERE seconds >= 180 AND seconds <= 240;'],
+  'glob-capital-b': [
+    "SELECT title, artist FROM songs WHERE title LIKE 'B%';",
+    "SELECT title, artist FROM songs WHERE SUBSTR(title, 1, 1) = 'B';",
+  ],
+  'round-minutes': ['SELECT title, ROUND(seconds / 60, 1) AS minutes FROM songs;'],
+  'sum-may-expenses': ["SELECT SUM(amount) FROM expenses WHERE spent_on > '2026-05-01' AND spent_on < '2026-05-31';"],
+  'total-medical': ["SELECT SUM(amount) FROM expenses WHERE category = '医療費';"],
+  'having-ten-minutes': ['SELECT artist, COUNT(*), SUM(seconds) FROM songs GROUP BY artist HAVING SUM(seconds) > 600;'],
+  'left-join-unused-bikes': ['SELECT name, kind FROM bikes WHERE id NOT IN (SELECT bike_id FROM rentals);'],
+  'except-dinner-only': [
+    'SELECT name FROM (SELECT name, price FROM dinner_menu EXCEPT SELECT name, price FROM lunch_menu);',
+  ],
+  'union-cheapest-three': [
+    `SELECT name, price FROM lunch_menu
+UNION ALL
+SELECT name, price FROM dinner_menu
+ORDER BY price LIMIT 3;`,
+  ],
+  'subquery-longer-than-song': ['SELECT title, seconds FROM songs WHERE seconds > 215;'],
+  'subquery-exists-long-rental': [
+    'SELECT DISTINCT b.name, b.kind FROM bikes b JOIN rentals t ON t.bike_id = b.id WHERE t.hours >= 4;',
+  ],
+  'case-song-rating': [
+    `SELECT title,
+  CASE WHEN rating = 5 THEN 'お気に入り' WHEN rating >= 3 THEN '好き' ELSE 'ふつう' END AS feeling
+FROM songs;`,
+  ],
+  'with-rider-hours': [
+    `SELECT r.name, r.area, SUM(t.hours) AS total FROM rentals t JOIN riders r ON t.rider_id = r.id
+GROUP BY r.id HAVING SUM(t.hours) >= 7;`,
+  ],
+  'upsert-bike': [
+    'UPDATE bikes SET hourly_fee = 550 WHERE id = 5;',
+    "INSERT OR REPLACE INTO bikes VALUES (5, 'こまどり', '電動', 550);",
+  ],
+  'create-table-check': [
+    `CREATE TABLE pots (id INTEGER PRIMARY KEY, size INTEGER NOT NULL);
+INSERT INTO pots VALUES (1, 12), (2, 18);`,
+  ],
+  'create-table-wishes': [
+    `CREATE TABLE wishes (id INT PRIMARY KEY, name TEXT NOT NULL UNIQUE, price INTEGER NOT NULL DEFAULT 0);
+INSERT INTO wishes (id, name) VALUES (1, 'オリーブ'), (2, 'ラベンダー');`,
+  ],
+  'create-table-unique-pair': [
+    `CREATE TABLE waterings (plant_id INTEGER NOT NULL UNIQUE, watered_on TEXT NOT NULL);
+INSERT INTO waterings SELECT id, '2026-04-01' FROM plants WHERE place = '室内';`,
+  ],
+  'view-favorite-songs': [
+    `CREATE TABLE favorite_songs AS SELECT title, artist, seconds FROM songs WHERE rating >= 4;
+SELECT * FROM favorite_songs WHERE seconds < 240;`,
+  ],
+  'transaction-tidy-expenses': [
+    `BEGIN;
+UPDATE expenses SET category = '生活費' WHERE category = '日用品';
+DELETE FROM expenses WHERE amount < 500;`,
+  ],
+  'window-expense-total': ['SELECT spent_on, item, amount, SUM(amount) OVER (ORDER BY id) AS total FROM expenses;'],
 };
 
 // Recorded submissions and the queries that a page caches are told apart by the ID.
@@ -159,3 +244,13 @@ test.each([
   const grade = await gradeStep(execute, problem, query, step, step.query?.sources ?? plan.sources);
   expect(grade).toEqual(missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing });
 });
+
+// The parts of step mode cannot finish these answers, so learners who started their steps would be stuck.
+test.each(['glob-capital-b', 'most-expensive-by-category', 'subquery-average-of-totals'])(
+  'offers no steps for %s',
+  async (id) => {
+    const problem = problems.find((candidate) => candidate.id === id);
+    if (!problem) throw new Error(`There is no problem ${id}.`);
+    expect(await prepareSteps(execute, problem, await prepareDatasets(execute, problem))).toBe('unsupported');
+  }
+);
