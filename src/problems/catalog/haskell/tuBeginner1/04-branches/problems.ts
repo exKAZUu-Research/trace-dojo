@@ -140,7 +140,7 @@ main = do
     generation: generation.branches,
   },
   haskellChallengeI4NestedConditions: {
-    title: '内側まで進む判定',
+    title: '入れ子の判定',
     program: `import Control.Monad
 
 main :: IO ()

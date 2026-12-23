@@ -148,7 +148,7 @@ draw t (Corner n) = do
     前に進む t`,
   },
   haskellChallengeII5OverriddenOrder: {
-    title: '移動と回転の順を上書きする',
+    title: '上書きした動作の順序',
     program: `data Walker = Walker Turtle
 
 data Turner = Turner Turtle

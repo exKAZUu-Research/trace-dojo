@@ -213,7 +213,7 @@ moveForward m = forM_ [1 .. speed m] $ \\i -> do
     generation: generation.modifiers,
   },
   haskellChallengeII3EverySecondRequest: {
-    title: '二回の要求で一度だけ進む',
+    title: '二回目の要求で実行する',
     program: `data Mover = Mover { turtle :: Turtle, pending :: Bool }
 
 main :: IO ()
@@ -236,7 +236,7 @@ request m =
     generation: generation.modifiers,
   },
   haskellChallengeII3ToggleMode: {
-    title: '向きのモードを切り替える',
+    title: 'モードを切り替える関数',
     program: `data Mover = Mover { turtle :: Turtle, backward :: Bool }
 
 main :: IO ()

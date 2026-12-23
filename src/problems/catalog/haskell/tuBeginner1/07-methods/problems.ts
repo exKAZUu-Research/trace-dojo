@@ -129,7 +129,7 @@ advance t n = do
     generation: generation.methods,
   },
   haskellChallengeI7TurtleArgument: {
-    title: '渡した亀の向き',
+    title: '渡した亀の状態',
     program: `main :: IO ()
 main = do
   亀 <- newTurtleAt <0-4> <0-5>
@@ -147,7 +147,7 @@ corner t = do
     generation: generation.methods,
   },
   haskellChallengeI7EarlyGuard: {
-    title: 'すぐ戻る呼び出し',
+    title: '何もせずに終わる呼び出し',
     program: `main :: IO ()
 main = do
   亀 <- newTurtleAt <3-6> <0-4>
