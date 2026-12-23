@@ -1,3 +1,4 @@
+import type { SqlDialectName } from '../../../sql/dialects';
 import type { SqlCell, SqlTableContents } from '../../../sql/execute';
 import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause } from './columns';
 import type { SetOperator } from './compound';
@@ -67,6 +68,7 @@ export interface SortKey {
 
 /** The parts that learners put in each clause, from which their SQL is written. */
 export interface Assembly {
+  dialect: SqlDialectName;
   base: string;
   joins: Join[];
   where: Conditions;
@@ -96,9 +98,11 @@ const DELETE_HEADS: Record<DeleteStatement, (table: string) => string> = {
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
 const COUNT = /^\d+$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export function emptyAssembly(base: string): Assembly {
+export function emptyAssembly(dialect: SqlDialectName, base: string): Assembly {
   return {
+    dialect,
     base,
     joins: [],
     where: { connector: 'AND', list: [emptyCondition()] },
@@ -170,7 +174,7 @@ export function assembleSql(
   if (has('where'))
     lines.push({
       clause: 'where',
-      sql: conditionsSql('WHERE', assembly.where, sources, isNumeric, subquery),
+      sql: conditionsSql('WHERE', assembly.dialect, assembly.where, sources, isNumeric, subquery),
     });
   if (has('groupBy')) {
     const sql = assembly.groupBy.length > 0 ? `GROUP BY ${columns(assembly.groupBy)}` : undefined;
@@ -179,7 +183,7 @@ export function assembleSql(
   if (has('having'))
     lines.push({
       clause: 'having',
-      sql: conditionsSql('HAVING', assembly.having, sources, isNumeric),
+      sql: conditionsSql('HAVING', assembly.dialect, assembly.having, sources, isNumeric),
     });
   if (has('orderBy')) lines.push({ clause: 'orderBy', sql: orderBySql(assembly.orderBy, sources) });
   if (has('limit')) lines.push({ clause: 'limit', sql: limitSql(assembly) });
@@ -234,7 +238,7 @@ export function assembleModification(
         },
     {
       clause: 'targets',
-      sql: conditionsSql('WHERE', assembly.where, sources, (item) => isNumericItem(item, tables)),
+      sql: conditionsSql('WHERE', assembly.dialect, assembly.where, sources, (item) => isNumericItem(item, tables)),
     },
   ];
 }
@@ -377,16 +381,18 @@ function fromSql({ base, joins }: Assembly, sources: readonly SqlSource[]): stri
 
 function conditionsSql(
   keyword: string,
+  dialect: SqlDialectName,
   { connector, list }: Conditions,
   sources: readonly SqlSource[],
   isNumeric: (item: SelectItem) => boolean,
   subquery?: string
 ): string | undefined {
-  const conditions = list.map((condition) => conditionSql(condition, sources, isNumeric, subquery));
+  const conditions = list.map((condition) => conditionSql(dialect, condition, sources, isNumeric, subquery));
   return conditions.includes(undefined) ? undefined : `${keyword} ${conditions.join(` ${connector} `)}`;
 }
 
 function conditionSql(
+  dialect: SqlDialectName,
   { operand, operator, values, subquery: comparesWithSubquery }: Condition,
   sources: readonly SqlSource[],
   isNumeric: (item: SelectItem) => boolean,
@@ -395,7 +401,8 @@ function conditionSql(
   if (!operand) return undefined;
   const left = `${itemSql(operand, sources)} ${operator}`;
   if (comparesWithSubquery && SINGLE_VALUE_OPERATORS.has(operator)) return subquery && `${left} (${subquery})`;
-  const literal = (text: string): string | undefined => literalSql(text, operator !== 'LIKE' && isNumeric(operand));
+  const literal = (text: string): string | undefined =>
+    literalSql(dialect, text, operator !== 'LIKE' && isNumeric(operand));
   switch (operator) {
     case 'IS NULL':
     case 'IS NOT NULL': {
@@ -419,25 +426,32 @@ function conditionSql(
 
 /**
  * Writes a value as SQL does, quoting text whether or not learners typed the quotes, or returns `undefined` for one
- * that learners have not finished typing. Numbers may be typed in full-width digits, which Japanese input gives.
+ * that learners have not finished typing. Numbers may be typed in full-width digits, which Japanese input gives. Oracle
+ * reads text as a date by a setting of the session, which `DATE` before the text does not depend on.
  */
-function literalSql(typed: string, numeric: boolean): string | undefined {
-  const text = typed.trim().replace(/^'(.*)'$/, '$1');
+function literalSql(dialect: SqlDialectName, typed: string, numeric: boolean): string | undefined {
+  const text = typed.trim().replace(/^(?:DATE\s*)?'(.*)'$/i, '$1');
   if (numeric) {
     const number = text.normalize('NFKC');
     return NUMBER.test(number) ? number : undefined;
   }
-  return text ? `'${text.replaceAll("'", "''")}'` : undefined;
+  if (!text) return undefined;
+  const literal = `'${text.replaceAll("'", "''")}'`;
+  return dialect === 'oracle' && DATE.test(text) ? `DATE ${literal}` : literal;
 }
 
 function assignmentsSql(
-  { base, set }: Assembly,
+  { dialect, base, set }: Assembly,
   sources: readonly SqlSource[],
   tables: readonly SqlTableContents[]
 ): string | undefined {
   const written = set.map(({ column, operand, operator, value }) => {
     if (!column) return;
-    const literal = literalSql(value, operand !== undefined || isNumericItem({ kind: 'column', column }, tables));
+    const literal = literalSql(
+      dialect,
+      value,
+      operand !== undefined || isNumericItem({ kind: 'column', column }, tables)
+    );
     const computed = operand ? `${columnSql(operand, sources)} ${operator} ${literal}` : literal;
     return literal && `${columnSql(column, sources)} = ${computed}`;
   });
@@ -449,8 +463,11 @@ function orderBySql(keys: readonly SortKey[], sources: readonly SqlSource[]): st
   return written.includes(undefined) ? undefined : `ORDER BY ${written.join(', ')}`;
 }
 
-function limitSql({ limit, offset }: Assembly): string | undefined {
+function limitSql({ dialect, limit, offset }: Assembly): string | undefined {
   if (!COUNT.test(limit) || (offset && !COUNT.test(offset))) return undefined;
+  if (dialect === 'oracle') {
+    return offset ? `OFFSET ${offset} ROWS FETCH NEXT ${limit} ROWS ONLY` : `FETCH FIRST ${limit} ROWS ONLY`;
+  }
   return offset ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`;
 }
 
