@@ -40,7 +40,7 @@ main = do
 main :: IO ()
 main = do
   t <- newTurtleAt <0-3> <0-3>
-  let grid = [[1, 1, 1], [<1-3>], [2, 2]]
+  let grid = [[1, 1, 1], replicate <1-3> 1, [2, 2]]
   forM_ grid $ \\row -> do
     forM_ [1 .. length row] $ \\i -> do
       前に進む t
@@ -108,7 +108,7 @@ main = do
 main :: IO ()
 main = do
   t <- newTurtleAt <0-3> <0-3>
-  let grid = [[1, 2], [<1-3>, 1], [2, 1]]
+  let grid = [[1, 2], [1, <1-3>], [2, 1]]
   forM_ grid $ \\row -> do
     forM_ [1 .. row !! 1] $ \\i -> do
       前に進む t
