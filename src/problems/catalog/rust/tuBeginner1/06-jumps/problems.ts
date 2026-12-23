@@ -241,7 +241,7 @@ export const problems = {
     generation: generation.jumps,
   },
   rustChallengeI6GuardedExit: {
-    title: '壁に着いたら終了',
+    title: '確かめてから終了',
     program: `fn main() {
     let mut t = Turtle::new(<0-5>, <4-6>);
     for _ in 0..4 {
