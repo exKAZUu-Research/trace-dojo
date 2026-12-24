@@ -9,6 +9,12 @@ interface LegacySyntaxError {
   message: string;
 }
 
+interface ParameterList {
+  start: Node;
+  /** The bracket depth of its parameters. */
+  depth: number;
+}
+
 const STATEMENT_FUNCTIONS = new Set(['print', 'exec']);
 /** The tokens that start an expression and cannot follow a name, so that `print` before one is a Python 2 statement. */
 const OPERAND_STARTS = new Set(['identifier', 'string_start', 'integer', 'float', 'true', 'false', 'none', 'lambda']);
@@ -22,8 +28,7 @@ const CLOSERS = new Set([')', ']', '}']);
 export function python2SyntaxError(root: Node): LegacySyntaxError | undefined {
   const tokens = leafTokens(root);
   let depth = 0;
-  /** The parameter list being read: where it starts, and the bracket depth of its parameters. */
-  let parameters: { start: Node; depth: number } | undefined;
+  let parameters: ParameterList | undefined;
   for (const [index, token] of tokens.entries()) {
     const previous = index > 0 ? tokens[index - 1] : undefined;
     const message = tokenError(token, previous, tokens.at(index + 1), depth);
@@ -35,17 +40,21 @@ export function python2SyntaxError(root: Node): LegacySyntaxError | undefined {
         message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
       };
     }
-    if (token.type === 'lambda') parameters = { start: token, depth };
-    else if (token.type === 'def') parameters = { start: token, depth: depth + 1 };
-    else if (token.type === ':' && parameters?.start.type === 'lambda' && parameters.depth === depth)
-      parameters = undefined;
     if (OPENERS.has(token.type)) depth++;
-    else if (CLOSERS.has(token.type)) {
-      depth--;
-      if (parameters && depth < parameters.depth) parameters = undefined;
-    }
+    else if (CLOSERS.has(token.type)) depth--;
+    parameters = parameterListAfter(token, depth, parameters);
   }
   return undefined;
+}
+
+/** The parameter list being read after `token`, given the bracket depth after it. */
+function parameterListAfter(token: Node, depth: number, current: ParameterList | undefined): ParameterList | undefined {
+  if (token.type === 'lambda') return { start: token, depth };
+  if (token.type === 'def') return { start: token, depth: depth + 1 };
+  if (!current) return undefined;
+  const isLambdaEnd = token.type === ':' && current.start.type === 'lambda' && current.depth === depth;
+  const isClosed = CLOSERS.has(token.type) && depth < current.depth;
+  return isLambdaEnd || isClosed ? undefined : current;
 }
 
 function tokenError(

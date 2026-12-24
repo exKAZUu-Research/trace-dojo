@@ -3469,25 +3469,10 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.error(node.row, 'new の auto 型には、初期値を1つ書いてください。');
       baseType = this.deduceAuto(baseType, this.compileExpression(argsNode.children[0]), node.row);
     }
-    if (declarator) {
-      const lengths: Syntax[] = [];
-      for (
-        let current: Syntax | undefined = declarator;
-        current;
-        current = current.children.find((child) => child.type === 'new_declarator')
-      ) {
-        lengths.push(fieldOf(current, 'length') as Syntax);
-      }
-      let elementType = baseType;
-      for (const length of lengths.slice(1).toReversed())
-        elementType = { kind: 'array', of: elementType, length: this.arrayLength(length) };
+    const array = this.allocatedArray(baseType, declarator, node.row);
+    if (array) {
       if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
-      return this.newArray(elementType, this.compileExpression(lengths[0]), argsNode, node.row);
-    }
-    if (baseType.kind === 'array' && baseType.length !== undefined) {
-      if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
-      const length = constantExpr(SIZE_T, BigInt(baseType.length), node.row);
-      return this.newArray(baseType.of, length, argsNode, node.row);
+      return this.newArray(array.elementType, array.length, argsNode, node.row);
     }
     if (baseType.kind === 'void') return this.error(node.row, 'void のオブジェクトは new で作れません。');
     const type = unqualified(baseType);
@@ -3528,6 +3513,30 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         });
       },
     };
+  }
+
+  /** The array a `new` of `T[n]` or of an array type allocates, or undefined when it allocates one object. */
+  private allocatedArray(
+    type: Type,
+    declarator: Syntax | undefined,
+    row: number
+  ): { elementType: Type; length: Expr } | undefined {
+    if (!declarator) {
+      if (type.kind !== 'array' || type.length === undefined) return undefined;
+      return { elementType: type.of, length: constantExpr(SIZE_T, BigInt(type.length), row) };
+    }
+    const lengths: Syntax[] = [];
+    for (
+      let current: Syntax | undefined = declarator;
+      current;
+      current = current.children.find((child) => child.type === 'new_declarator')
+    ) {
+      lengths.push(fieldOf(current, 'length') as Syntax);
+    }
+    let elementType = type;
+    for (const length of lengths.slice(1).toReversed())
+      elementType = { kind: 'array', of: elementType, length: this.arrayLength(length) };
+    return { elementType, length: this.compileExpression(lengths[0]) };
   }
 
   /**
