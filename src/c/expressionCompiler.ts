@@ -252,16 +252,6 @@ export abstract class ExpressionCompiler extends CompilerBase {
     return this.binary(expression.operator, this.rvalue(expression.left), this.rvalue(expression.right), row);
   }
 
-  private comma(expression: Extract<Expression, { kind: 'comma' }>): Operand {
-    const left = this.rvalue(expression.left);
-    const right = this.rvalue(expression.right);
-    const leftEffect = left.effect ?? left.value;
-    return resultOperand(right.type, (frame) => {
-      leftEffect(frame);
-      return evaluate(evaluatorOf(right), frame);
-    });
-  }
-
   private alignof(expression: Extract<Expression, { kind: 'alignof' }>): Operand {
     const type = this.withoutVlaEvaluation(() => this.typeOfName(expression.typeName));
     if (type.kind !== 'void' && !isComplete(type))

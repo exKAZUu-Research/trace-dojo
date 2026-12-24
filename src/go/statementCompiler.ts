@@ -31,7 +31,7 @@ import {
 import { equalityOf } from './equality';
 import { describeMissingMethod, incomparableMessage } from './expressionCompiler';
 import { runesOf } from './literals';
-import { dynamicMethod, invokeMethod, POINTER_METHOD, receiverFor, resumeDynamicMethod, resumeMethod } from './methods';
+import { dynamicMethod, invokeMethod, receiverFor, resumeDynamicMethod, resumeMethod } from './methods';
 import { keyedFields, type Operand, type SsaConstant } from './operand';
 import { arithmetic } from './operators';
 import { RangeProtocol } from './rangeProtocol';
@@ -1871,17 +1871,6 @@ export abstract class StatementCompiler extends CallCompiler {
         [value, ...argValues]
       );
     };
-  }
-
-  private deferredPointerReceiver(receiver: Operand, path: readonly number[]): Eval {
-    if (path.length === 0 && underlying(receiver.type).kind !== 'pointer' && receiver.addressOf)
-      return receiver.addressOf();
-    const read = receiver.eval;
-    if (path.length > 0 && underlying(receiver.type).kind !== 'pointer' && receiver.addressOf) {
-      const address = receiver.addressOf();
-      return (frame) => receiverFor(address(frame), path, POINTER_METHOD);
-    }
-    return (frame) => receiverFor(read(frame), path, POINTER_METHOD);
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps statement scope, control completions and suspendable evaluation in one compiler operation.
