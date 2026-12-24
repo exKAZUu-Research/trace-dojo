@@ -76,7 +76,9 @@ FROM (
   FROM dishes
 )
 WHERE price_rank <= 2;`,
-      requiredSyntax: [{ pattern: String.raw`\bOVER\s*\(`, label: 'ウィンドウ関数' }],
+      requiredSyntax: [
+        { pattern: String.raw`\b(?:ROW_NUMBER|RANK)\s*\(\s*\)\s*OVER\b`, label: 'ROW_NUMBER() か RANK() の OVER' },
+      ],
     },
   ],
 };
