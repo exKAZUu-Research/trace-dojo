@@ -74,6 +74,7 @@ test.each([
   ['a statement', 't.|', '前に進む', '前に進む()'],
   ['a deferred call', 'defer t.|', '前に進む', '前に進む()'],
   ['an argument', 'act(1, t.|)', '前に進む', '前に進む'],
+  ['an argument in parentheses', 'act(1, (t.|))', '前に進む', '前に進む'],
   ['an assigned value', 'f := t.|', '右を向く', '右を向く'],
   ['a condition', 'if t.| {\n\t}', '前に進めるか', '前に進めるか()'],
   ['an argument with a result', 'act(t.|)', '前に進めるか', '前に進めるか()'],

@@ -83,9 +83,7 @@ const rules: Rule[] = [
   {
     selector: 'literal',
     nodeTypes: ['int_literal', 'interpreted_string_literal', 'true', 'false'],
-    collect: (node, emit) => {
-      if (node.parent?.type !== 'import_spec') emit(node);
-    },
+    collect: (node, emit) => emit(node),
   },
   {
     selector: 'variableReference',

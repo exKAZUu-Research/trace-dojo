@@ -7,7 +7,7 @@ const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm
 /** Stands for the word that the learner is typing, so that the text around it parses. */
 const WORD = '入力中';
 
-const VALUE_PARENTS = new Set(['argument_list', 'expression_list', 'literal_element']);
+const VALUE_PARENTS = new Set(['argument_list', 'expression_list', 'literal_element', 'parenthesized_expression']);
 
 /** What a program that may still have syntax errors offers at a word. */
 export interface GoCompletionSite {
