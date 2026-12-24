@@ -333,9 +333,16 @@ function repairError(
 
 /** The statement, or error node, around an index. */
 function statementAt(root: Node, index: number): Node {
-  let node = root.descendantForIndex(index) ?? root;
-  while (node.parent && node.parent.type !== 'module' && node.parent.type !== 'block') node = node.parent;
-  return node;
+  let statement = root.descendantForIndex(index) ?? root;
+  // From the root, as finding a node's parent takes time in proportion to its depth.
+  for (let node: Node | undefined = root; node;) {
+    const child: Node | undefined = node.children.find(
+      ({ startIndex, endIndex }) => startIndex <= index && index < endIndex
+    );
+    if (child && (node.type === 'module' || node.type === 'block')) statement = child;
+    node = child;
+  }
+  return statement;
 }
 
 /** The error of a construct whose repair gave `repairedRoot`, or an earlier one that is not in the tree. */

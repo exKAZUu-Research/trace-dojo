@@ -364,6 +364,7 @@ test.each([
   ['a Python 2 raise before a print statement', 'raise E, "x"; print "a"', 'raise 例外, 値'],
   ['a Python 2 print statement before an unfinished one', 'print "a"; x =', 'print は関数なので'],
   ['a keyword used twice as a name', 'def f():\n  await = 1\n  return await', '2: await はキーワードなので'],
+  ['a Python 2 print statement of deeply nested code', `print x${'.x'.repeat(30_000)}\n  pass`, 'print は関数なので'],
   [
     'a Python 2 print statement before deeply nested code',
     `print "a"\nx${'.x'.repeat(30_000)}\n  pass`,
