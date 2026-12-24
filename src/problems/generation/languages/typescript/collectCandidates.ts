@@ -291,7 +291,7 @@ function emitter(source: string, candidates: Candidate[], selectors: readonly Se
       start = node.startIndex;
       end = node.endIndex;
     }
-    const range = trimmedRange(source, start, end, true);
+    const range = trimmedRange(source, start, end);
     if (range.start >= range.end) return;
     const text = source.slice(range.start, range.end);
     candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
