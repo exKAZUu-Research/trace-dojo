@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
 import { BOOKSTORE } from './tables';
 
@@ -62,6 +61,7 @@ JOIN books b ON o.id = b.id;`,
         '顧客の表 customers と注文の表 orders を LEFT JOIN でつないで、一度も注文していない顧客の名前 name を取り出してください。',
       ...BOOKSTORE,
       answer: 'SELECT c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL;',
+      requiredSyntax: [{ pattern: String.raw`\bLEFT\s+(?:OUTER\s+)?JOIN\b`, label: 'LEFT JOIN' }],
     },
     {
       id: 'join-three-quantity',

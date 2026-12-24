@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
 import { BOOKSTORE, PRODUCTS } from './tables';
 
@@ -42,7 +41,16 @@ export const lesson11: SqlLesson = {
       statement:
         '商品の表 products から、価格 price が最も高い商品の名前 name と価格 price を、価格の最大値を求める副問い合わせを使って取り出してください。',
       ...PRODUCTS,
+      // マンゴー ties with メロン at the highest price, which SQL taking only the first row in price order misses.
+      datasets: [
+        ...PRODUCTS.datasets.slice(0, 2),
+        `${PRODUCTS.datasets[2]}
+INSERT INTO products VALUES (9, 'マンゴー', '果物', 800, 4);`,
+      ],
       answer: 'SELECT name, price FROM products WHERE price = (SELECT MAX(price) FROM products);',
+      requiredSyntax: [
+        { pattern: String.raw`\(\s*SELECT\b[^;]*\bMAX\s*\(`, label: '価格の最大値を求める副問い合わせ' },
+      ],
     },
     {
       id: 'subquery-exists',
@@ -54,6 +62,7 @@ export const lesson11: SqlLesson = {
       ...BOOKSTORE,
       answer:
         'SELECT title FROM books b WHERE EXISTS (SELECT * FROM orders o WHERE o.book_id = b.id AND o.quantity >= 2);',
+      requiredSyntax: [{ pattern: String.raw`\bEXISTS\s*\(`, label: 'EXISTS' }],
     },
     {
       id: 'subquery-from',
@@ -65,6 +74,8 @@ export const lesson11: SqlLesson = {
       ...PRODUCTS,
       answer:
         'SELECT category, total FROM (SELECT category, SUM(stock) AS total FROM products GROUP BY category) AS t WHERE total >= 20;',
+      columnNames: true,
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s*\([\s(]*(?:SELECT|WITH)\b`, label: 'FROM に書いた副問い合わせ' }],
     },
   ],
 };
