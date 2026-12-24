@@ -147,7 +147,7 @@ COMMIT;`,
   'round-hourly-salary': ['SELECT name, salary DIV 160 AS hourly FROM employees;'],
   'having-average-minutes': ['SELECT genre, AVG(minutes) FROM movies GROUP BY genre HAVING AVG(minutes) > 110;'],
   'subquery-same-department': [
-    "SELECT name, department FROM employees WHERE department = '営業';",
+    "SELECT e.name, e.department FROM employees e JOIN employees a ON e.department = a.department WHERE a.name = '青木';",
     "SELECT name, department FROM employees WHERE department = (SELECT '営業');",
   ],
   'subquery-not-exists': ['SELECT name, prefecture FROM guests WHERE id NOT IN (SELECT guest_id FROM stays);'],
@@ -221,6 +221,9 @@ UPDATE employees SET salary = salary + 5000 WHERE id = 2;
 COMMIT;`,
   ],
   'window-longest-by-genre': [
+    `SELECT genre, title, minutes
+FROM (SELECT movies.*, RANK() OVER (PARTITION BY genre ORDER BY minutes DESC, id) AS r FROM movies) AS ranked
+WHERE r = 1;`,
     `SELECT m.genre, m.title, m.minutes FROM movies m
 JOIN (SELECT genre, MAX(minutes) AS longest FROM movies GROUP BY genre) AS l
 ON m.genre = l.genre AND m.minutes = l.longest;`,

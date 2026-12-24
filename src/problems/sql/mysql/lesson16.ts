@@ -71,6 +71,12 @@ FROM employees;`,
       statement:
         '映画の表 movies から、同じジャンル genre の中で上映時間 minutes が最も長い作品の、ジャンル genre、作品名 title、上映時間 minutes を、この順に取り出してください。ジャンルの中での順位を RANK() を使って付ける問い合わせを FROM の副問い合わせか WITH に書き、順位が 1 の行を選びます。',
       ...MOVIES,
+      // 光の帯 ties with 時間の扉 as the longest of its genre, which a ranking that also orders by another column misses.
+      datasets: [
+        ...MOVIES.datasets.slice(0, 2),
+        `${MOVIES.datasets[2]}
+INSERT INTO movies VALUES (9, '光の帯', 'SF', 139, 70);`,
+      ],
       answer: `SELECT genre, title, minutes
 FROM (
   SELECT genre, title, minutes, RANK() OVER (PARTITION BY genre ORDER BY minutes DESC) AS minutes_rank
