@@ -330,7 +330,12 @@ function firstErrorIndex(node: Node): number | undefined {
     const index = firstErrorIndex(child);
     if (index !== undefined) return index;
   }
-  return node.isError || node.isMissing ? node.startIndex : undefined;
+  if (!node.isError) return node.isMissing ? node.startIndex : undefined;
+  // Recovery can put the complete statements before the error into its node.
+  const incomplete = node.children.find(
+    (child) => child.type !== ';' && !/_(?:statement|definition)$/.test(child.type)
+  );
+  return (incomplete ?? node).startIndex;
 }
 
 function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
