@@ -9,12 +9,13 @@ import {
   snippetCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { completionPath, javascriptLanguage } from '@codemirror/lang-javascript';
-import { syntaxTree } from '@codemirror/language';
-import type { EditorState } from '@codemirror/state';
+import { completionPath, javascriptLanguage, typescriptLanguage } from '@codemirror/lang-javascript';
+import { type LRLanguage, syntaxTree } from '@codemirror/language';
+import type { EditorState, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import { turtleMethodHints } from './turtleMethodHints';
+import type { isTurtleReceiver } from './typescriptReceiver';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
@@ -33,6 +34,34 @@ const keywords: Completion[] = [
   ['break', '繰り返しを終了する'],
   ['continue', '次の繰り返しに進む'],
   ['return', '関数から戻る'],
+].map(([label, detail]) => ({ label, detail, type: 'keyword' }));
+const typescriptKeywords: Completion[] = [
+  ['class', 'クラスを定義する'],
+  ['extends', 'クラスを継承する'],
+  ['implements', 'インターフェースを実装する'],
+  ['interface', 'インターフェースを定義する'],
+  ['abstract', '抽象クラス・抽象メソッドにする'],
+  ['constructor', 'コンストラクタを定義する'],
+  ['super', '親クラスを使う'],
+  ['this', 'このオブジェクト'],
+  ['private', 'クラスの外から使えなくする'],
+  ['public', 'クラスの外から使えるようにする'],
+  ['readonly', '再代入できないプロパティにする'],
+  ['static', 'クラスに属するようにする'],
+  ['number', '数値の型'],
+  ['string', '文字列の型'],
+  ['boolean', '真偽値の型'],
+  ['void', '値を返さない関数の型'],
+  ['null', '値がないことを表す'],
+  ['undefined', '値が設定されていないことを表す'],
+  ['of', '配列・文字列の要素を順に取り出す'],
+  ['switch', '値によって分岐する'],
+  ['case', 'switch の分岐先'],
+  ['default', 'どの case にも当てはまらないとき'],
+  ['throw', '例外を投げる'],
+  ['try', '例外が起きるかもしれない処理'],
+  ['catch', '例外を受け止める'],
+  ['finally', '例外の有無にかかわらず最後に実行する'],
 ].map(([label, detail]) => ({ label, detail, type: 'keyword' }));
 const statements = [
   snippetCompletion('if (${condition}) {\n\t${}\n}', { label: 'if', detail: '条件分岐', type: 'keyword' }),
@@ -61,19 +90,51 @@ const declarations = [
   }),
 ];
 
-export const javascriptEditor = {
-  extensions: [
-    javascriptLanguage,
-    javascriptLanguage.data.of({ autocomplete: javascriptCompletion }),
-    EditorView.updateListener.of(({ transactions, view }) => {
-      if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
-    }),
-    EditorView.domEventHandlers({
-      compositionend: (_event, view) => resumeMethodCompletion(view),
-    }),
-  ],
-  hasIncompletePlaceholders,
-};
+const turtleType: Completion = { label: 'Turtle', detail: '亀の型', type: 'class' };
+let checkerFilesDownloaded = false;
+
+export const javascriptEditor = scriptEditor({
+  language: javascriptLanguage,
+  keywords,
+  isTurtleReceiver: isConstructedTurtle,
+  completesClassesAfterNew: false,
+});
+export const typescriptEditor = scriptEditor({
+  language: typescriptLanguage,
+  keywords: [...keywords, ...typescriptKeywords],
+  isTurtleReceiver: isTypedTurtle,
+  completesClassesAfterNew: true,
+});
+
+interface ScriptLanguage {
+  language: LRLanguage;
+  keywords: readonly Completion[];
+  /** @param from Where the member name being completed starts. */
+  isTurtleReceiver: (context: CompletionContext, from: number) => boolean | Promise<boolean>;
+  completesClassesAfterNew: boolean;
+}
+
+interface ScriptEditor {
+  extensions: Extension[];
+  hasIncompletePlaceholders: (source: string) => boolean;
+}
+
+function scriptEditor(script: ScriptLanguage): ScriptEditor {
+  const { language } = script;
+  return {
+    extensions: [
+      language,
+      language.data.of({ autocomplete: (context: CompletionContext) => scriptCompletion(context, script) }),
+      EditorView.updateListener.of(({ transactions, view }) => {
+        if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
+      }),
+      EditorView.domEventHandlers({
+        compositionend: (_event, view) => resumeMethodCompletion(view),
+      }),
+    ],
+    hasIncompletePlaceholders: (source: string) => hasIncompletePlaceholders(language, source),
+  };
+}
 
 function resumeMethodCompletion(view: EditorView): void {
   const { doc, selection } = view.state;
@@ -84,14 +145,14 @@ function resumeMethodCompletion(view: EditorView): void {
     if (!canComplete(state, view)) return;
     const pos = selection.main.head;
     if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
-    const path = completionPath(new CompletionContext(state, pos, true, view));
-    if (path?.path.length === 1 && isTurtleBinding(state, path.path[0], pos)) startCompletion(view);
+    const context = new CompletionContext(state, pos, true, view);
+    if (followsDot(state, nameStart(context))) startCompletion(view);
   });
 }
 
-function hasIncompletePlaceholders(source: string): boolean {
+function hasIncompletePlaceholders(language: LRLanguage, source: string): boolean {
   if (!source.includes('【')) return false;
-  const tree = javascriptLanguage.parser.parse(source);
+  const tree = language.parser.parse(source);
   for (const marker of source.matchAll(/【[1-9]\d*】/g)) {
     const node = tree.resolveInner(marker.index + 1);
     if (!['String', 'TemplateString', 'RegExp', 'LineComment', 'BlockComment'].includes(node.name)) return true;
@@ -99,36 +160,68 @@ function hasIncompletePlaceholders(source: string): boolean {
   return false;
 }
 
-function javascriptCompletion(context: CompletionContext): CompletionResult | null {
+async function scriptCompletion(context: CompletionContext, script: ScriptLanguage): Promise<CompletionResult | null> {
   const { state, pos } = context;
   if (!canComplete(state, context.view)) return null;
-  const path = completionPath(context);
-  if (!path) return null;
   const tree = syntaxTree(state);
-  const from = context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? pos;
-  if (path.path.length === 1) {
-    if (!isTurtleBinding(state, path.path[0], from)) return null;
+  const from = nameStart(context);
+  if (await script.isTurtleReceiver(context, from)) {
     const result = callOptions(methods, from);
     if (!hasArgumentList(tree.resolveInner(pos, -1))) return result;
     return repairOptions(result, from, state.sliceDoc(from, pos));
   }
-  if (path.path.length > 0) return null;
+  if (completionPath(context)?.path.length !== 0) return null;
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
-    if (sourceNames(state, from).bindings.has('Turtle')) return null;
-    return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from);
+    return classCompletion(state, from, script.completesClassesAfterNew);
   }
-  return { from, options: nameOptions(state, from, pos).map((option) => replaceIdentifier(option)) };
+  return {
+    from,
+    options: nameOptions(state, from, pos, script.keywords).map((option) => replaceIdentifier(option)),
+  };
+}
+
+function nameStart(context: CompletionContext): number {
+  return context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? context.pos;
+}
+
+function followsDot(state: EditorState, from: number): boolean {
+  return /\.\s*$/.test(state.sliceDoc(0, from));
+}
+
+function classCompletion(state: EditorState, from: number, completesClasses: boolean): CompletionResult | null {
+  const { bindings } = sourceNames(state, from);
+  const classes = completesClasses ? constructibleClasses(bindings) : [];
+  if (!bindings.has('Turtle')) classes.push({ label: 'Turtle', type: 'class', detail: '亀を作る' });
+  if (completesClasses && !bindings.has('Error')) classes.push({ label: 'Error', type: 'class', detail: '例外を作る' });
+  if (classes.length === 0) return null;
+  // Without a class name, the parser does not take the parentheses after it for an argument list.
+  const hasArguments = completesClasses && /^[\p{ID_Continue}$]*\s*\(/u.test(state.sliceDoc(from));
+  return callOptions(classes, from, !hasArguments);
+}
+
+function constructibleClasses(bindings: SourceNames['bindings']): Completion[] {
+  return [...bindings]
+    .filter(([, { binding }]) => {
+      const declaration = binding.parent;
+      return declaration?.name === 'ClassDeclaration' && !declaration.getChild('abstract');
+    })
+    .map(([label]) => ({ label, type: 'class' }));
 }
 
 function canComplete(state: EditorState, view: EditorView | undefined): boolean {
   return !state.readOnly && !view?.compositionStarted && state.doc.length <= 20_000;
 }
 
-function nameOptions(state: EditorState, from: number, pos: number): Completion[] {
+function nameOptions(
+  state: EditorState,
+  from: number,
+  pos: number,
+  languageKeywords: readonly Completion[]
+): Completion[] {
   const { bindings, words } = sourceNames(state, from, pos);
-  const options = [...keywords, ...statements];
-  if (!bindings.has('Turtle')) options.push(...declarations);
+  const options = [...languageKeywords, ...statements];
+  if (!bindings.has('Turtle')) options.push(...(isInTypeAnnotation(state, pos) ? [turtleType] : declarations));
   for (const [label, { binding }] of bindings) {
     if (binding.parent?.name === 'FunctionDeclaration') {
       options.push({ label, type: 'function', detail: 'コード内の関数' });
@@ -141,11 +234,17 @@ function nameOptions(state: EditorState, from: number, pos: number): Completion[
   return options;
 }
 
-function callOptions(options: Completion[], from: number): CompletionResult {
+function isInTypeAnnotation(state: EditorState, pos: number): boolean {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1);
+  while (node && node.name !== 'TypeAnnotation') node = node.parent;
+  return node !== null;
+}
+
+function callOptions(options: Completion[], from: number, call = true): CompletionResult {
   return {
     from,
     validFor: /^[\p{ID_Continue}$]*$/u,
-    options: options.map((option) => replaceIdentifier(option, true)),
+    options: options.map((option) => replaceIdentifier(option, call)),
   };
 }
 
@@ -192,6 +291,39 @@ function hasArgumentList(node: SyntaxNode): boolean {
   const callee = node.parent?.name === 'MemberExpression' ? node.parent : node;
   const parent = callee.parent;
   return (parent?.name === 'NewExpression' || parent?.name === 'CallExpression') && !!parent.getChild('ArgList');
+}
+
+function isConstructedTurtle(context: CompletionContext, from: number): boolean {
+  const path = completionPath(context)?.path;
+  return path?.length === 1 && isTurtleBinding(context.state, path[0], from);
+}
+
+async function isTypedTurtle({ state, view }: CompletionContext, from: number): Promise<boolean> {
+  if (!followsDot(state, from)) return false;
+  const isTurtle = await loadReceiverCheck();
+  // CodeMirror closes the list on blur, but not one that a slow load opens afterwards.
+  if (!isTurtle || (view && !view.hasFocus)) return false;
+  return isTurtle(state.doc.toString(), from);
+}
+
+/** Loads the type checker, which only the TypeScript editor needs and the server, which renders it too, must not load. */
+async function loadReceiverCheck(): Promise<typeof isTurtleReceiver | undefined> {
+  try {
+    if (!checkerFilesDownloaded) {
+      // The checker's modules download these files while they are evaluated, and a module that failed stays failed until
+      // the page reloads. Filling the HTTP cache first lets a later completion retry after a lost connection.
+      const { readWasm } = await import('#interpreterWasm');
+      await Promise.all([
+        readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm'),
+        readWasm('@willbooster/tree-sitter-typescript/tree-sitter-typescript.wasm'),
+      ]);
+      checkerFilesDownloaded = true;
+    }
+    const module = await import('./typescriptReceiver');
+    return module.isTurtleReceiver;
+  } catch {
+    return;
+  }
 }
 
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
