@@ -2345,7 +2345,7 @@ export abstract class ExpressionCompiler extends SemaBase {
           ),
       };
     }
-    return this.error(span, `++ と ** は、長さが決まった配列にだけ使えます（${typeName(type)} 型です）。`);
+    return this.error(span, `++ は、長さが決まった配列にだけ使えます（${typeName(type)} 型です）。`);
   }
 
   // Initializers ----------------------------------------------------------------------------------------------------
