@@ -10867,6 +10867,8 @@ test('Dart missing semicolon diagnostics use the statement row in recovered cont
     ['void main() {\n  for (var i = 0; i < 2; i++)\n    print(i)\n  print(9);\n}', [2]],
     ['void main() {\n  print(1)\n  return;\n}', [1]],
     ['void main() {\n  print(1) print(2);\n}', [1]],
+    ['void main() {\n  print(1) /* note */ print(2);\n}', [1]],
+    ['void main() {\n  final a = [1, 2]\n  /* note */ a[0].abs();\n}', [1]],
     ['void main() {\n  print(1)\n  print(2)\n  print(3);\n}', [1, 2]],
     ['void main() {\n  final n = [2][0]\n  for (var i = 0; i < n; i++) {}\n}', [1]],
     ['void main() {\n  final a = [1, 2]\n  a[0].abs();\n}', [1]],

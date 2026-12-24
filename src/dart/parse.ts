@@ -93,8 +93,9 @@ function isBetweenStatements(operator: Node): boolean {
  * variables or uses the `:name` shorthand, or another expression that ends its line.
  */
 function isStatementPattern(operator: Node): boolean {
-  const pattern = operator.previousNamedSibling;
-  const next = operator.nextSibling;
+  const pattern = operator.parent?.firstNamedChild;
+  let next = operator.nextSibling;
+  while (next?.type === 'comment') next = next.nextSibling;
   if (!pattern || !next) return false;
   const endsLine = pattern.endPosition.row < next.startPosition.row;
   return (pattern.type === 'object_pattern' || endsLine) && isStatementWithSemicolon(pattern);
