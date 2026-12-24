@@ -169,7 +169,7 @@ for ($i = 0; $i < strlen($s); $i++) {
     generation: generation.arrays,
     title: '後ろから読む配列',
     program: `<?php
-$values = [1, 2, <2-5>];
+$values = [1, 2, <3-6>];
 $x = 0;
 for ($i = count($values) - 1; $i >= 1; $i--) {
     $x = $values[$i] - $x;
