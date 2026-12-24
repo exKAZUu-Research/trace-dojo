@@ -89,19 +89,34 @@ const declarations = [
   }),
 ];
 
-export const javascriptEditor = scriptEditor(javascriptLanguage, keywords);
-export const typescriptEditor = scriptEditor(typescriptLanguage, [...keywords, ...typescriptKeywords]);
+export const javascriptEditor = scriptEditor({
+  language: javascriptLanguage,
+  keywords,
+  completesProgramClassesAfterNew: false,
+});
+export const typescriptEditor = scriptEditor({
+  language: typescriptLanguage,
+  keywords: [...keywords, ...typescriptKeywords],
+  completesProgramClassesAfterNew: true,
+});
+
+interface ScriptLanguage {
+  language: LRLanguage;
+  keywords: readonly Completion[];
+  completesProgramClassesAfterNew: boolean;
+}
 
 interface ScriptEditor {
   extensions: Extension[];
   hasIncompletePlaceholders: (source: string) => boolean;
 }
 
-function scriptEditor(language: LRLanguage, languageKeywords: readonly Completion[]): ScriptEditor {
+function scriptEditor(script: ScriptLanguage): ScriptEditor {
+  const { language } = script;
   return {
     extensions: [
       language,
-      language.data.of({ autocomplete: (context: CompletionContext) => scriptCompletion(context, languageKeywords) }),
+      language.data.of({ autocomplete: (context: CompletionContext) => scriptCompletion(context, script) }),
       EditorView.updateListener.of(({ transactions, view }) => {
         if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
       }),
@@ -137,10 +152,7 @@ function hasIncompletePlaceholders(language: LRLanguage, source: string): boolea
   return false;
 }
 
-function scriptCompletion(
-  context: CompletionContext,
-  languageKeywords: readonly Completion[]
-): CompletionResult | null {
+function scriptCompletion(context: CompletionContext, script: ScriptLanguage): CompletionResult | null {
   const { state, pos } = context;
   if (!canComplete(state, context.view)) return null;
   const path = receiverPath(context);
@@ -155,13 +167,24 @@ function scriptCompletion(
   }
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
-    if (sourceNames(state, from).bindings.has('Turtle')) return null;
-    return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from);
+    const { bindings } = sourceNames(state, from);
+    const classes = script.completesProgramClassesAfterNew ? constructibleClasses(bindings) : [];
+    if (!bindings.has('Turtle')) classes.push({ label: 'Turtle', type: 'class', detail: '亀を作る' });
+    return classes.length > 0 ? callOptions(classes, from) : null;
   }
   return {
     from,
-    options: nameOptions(state, from, pos, languageKeywords).map((option) => replaceIdentifier(option)),
+    options: nameOptions(state, from, pos, script.keywords).map((option) => replaceIdentifier(option)),
   };
+}
+
+function constructibleClasses(bindings: SourceNames['bindings']): Completion[] {
+  return [...bindings]
+    .filter(([, { binding }]) => {
+      const declaration = binding.parent;
+      return declaration?.name === 'ClassDeclaration' && !declaration.getChild('abstract');
+    })
+    .map(([label]) => ({ label, type: 'class' }));
 }
 
 function canComplete(state: EditorState, view: EditorView | undefined): boolean {
