@@ -7,6 +7,7 @@ import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFo
 import { isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
+const COMPOUND_STATEMENTS = new Set(['if_statement', 'for_statement', 'while_statement', 'match_statement']);
 
 type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
@@ -177,6 +178,28 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
     );
     return candidates;
   });
+}
+
+/**
+ * The program with an unknown name in the range, which works for an unused loop variable or in code that never runs,
+ * and the one without the innermost statement around the range. A simple statement becomes `pass`, which also finds one
+ * that runs without mattering. A compound one becomes an error, which finds only code that never runs: the condition of
+ * a branch that is rightly skipped still matters.
+ */
+export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
+  const programs = [`${source.slice(0, start)}unknown_name${source.slice(end)}`];
+  parseSource(parser, source, { identifier: '名前' }, (root) => {
+    let node = root.descendantForIndex(start, end - 1);
+    while (node && !isStatement(node)) node = node.parent;
+    if (!node) return;
+    const replacement = COMPOUND_STATEMENTS.has(node.type) ? 'raise Exception()' : 'pass';
+    programs.push(source.slice(0, node.startIndex) + replacement + source.slice(node.endIndex));
+  });
+  return programs;
+}
+
+function isStatement(node: Node): boolean {
+  return ['module', 'block'].includes(node.parent?.type ?? '') && node.type !== 'case_clause';
 }
 
 /** Records the range of a node, or of a run of its children, with the edits that turn it into a bug. */

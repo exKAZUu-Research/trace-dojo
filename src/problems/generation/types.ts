@@ -74,8 +74,11 @@ export interface GenerationAdapter<T> {
   equals: (left: T, right: T) => boolean;
   /** Whether some edit of a source could change this final state, so that grading against it tests the learner. */
   isJudgeable: (target: T) => boolean;
-  /** Code without effect that a blank could take where deleting its text does not compile. */
-  fillersWithoutEffect?: readonly string[];
+  /**
+   * Programs that reach the target only when the text of `candidate` does not matter, besides the one without that
+   * text, which may fail to parse and so make code that never runs look needed.
+   */
+  neutralize?: (source: string, candidate: Candidate) => string[];
 }
 
 export interface MainGenerationInput {

@@ -9,6 +9,15 @@ import { calleeOf, isConstruction, isVariableUse, meaningfulChildren } from './s
 
 const parser = await loadParser('@willbooster/tree-sitter-kotlin/tree-sitter-kotlin.wasm');
 
+const COMPOUND_STATEMENTS = new Set([
+  'if_expression',
+  'when_expression',
+  'for_statement',
+  'while_statement',
+  'do_while_statement',
+  'try_expression',
+]);
+
 type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
   selector: Selector;
@@ -198,6 +207,36 @@ export function collectKotlinCandidates(source: string, selectors: readonly Sele
     );
     return candidates;
   });
+}
+
+/**
+ * The program with `Unit` in the range, which works for an unused loop variable, the one with `;`, which works for an
+ * `else` whose branch never runs, and the one without the innermost statement around the range. A simple statement
+ * becomes `Unit`, which also finds one that runs without mattering. A compound one becomes an error, which finds only
+ * code that never runs: the condition of a branch that is rightly skipped still matters.
+ */
+export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
+  const programs = ['Unit', ';'].map((filler) => source.slice(0, start) + filler + source.slice(end));
+  parseSource(parser, source, { identifier: '名前' }, (root) => {
+    let node = root.descendantForIndex(start, end - 1);
+    while (node && !isStatement(node)) node = node.parent;
+    if (!node) return;
+    const replacement = COMPOUND_STATEMENTS.has(node.type) ? 'throw Exception()' : 'Unit';
+    programs.push(source.slice(0, node.startIndex) + replacement + source.slice(node.endIndex));
+  });
+  return programs;
+}
+
+/** Whether a node is a statement of a block, or the only one of a branch or loop without braces. */
+function isStatement(node: Node): boolean {
+  const { parent } = node;
+  if (!parent || !node.isNamed || node.type === 'block') return false;
+  if (parent.type === 'block') return true;
+  if (parent.type === 'if_expression') return parent.childForFieldName('condition')?.id !== node.id;
+  return (
+    ['when_entry', 'for_statement', 'while_statement'].includes(parent.type) &&
+    meaningfulChildren(parent).at(-1)?.id === node.id
+  );
 }
 
 /** Records the range of a node, or of a run of its children, with the edits that turn it into a bug. */
