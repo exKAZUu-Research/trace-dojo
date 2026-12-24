@@ -7,16 +7,7 @@ import { operatorFamilies, operatorFamily, type OperatorSelector } from '../java
 import { argumentsOf, isArrayFactory, replacementsFor, type Role } from './mutations';
 import { calleeOf, isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
 
-const parser = await loadParser('@willbooster/tree-sitter-kotlin/tree-sitter-kotlin.wasm');
-
-const COMPOUND_STATEMENTS = new Set([
-  'if_expression',
-  'when_expression',
-  'for_statement',
-  'while_statement',
-  'do_while_statement',
-  'try_expression',
-]);
+export const kotlinParser = await loadParser('@willbooster/tree-sitter-kotlin/tree-sitter-kotlin.wasm');
 
 type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
@@ -200,45 +191,13 @@ const rules: Rule[] = [
 /** Parser nodes never escape the lifetime of parseSource. */
 export function collectKotlinCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
-  return parseSource(parser, source, { identifier: '名前' }, (root) => {
+  return parseSource(kotlinParser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) =>
       ['line_comment', 'block_comment', 'string_literal', 'character_literal'].includes(node.type)
     );
     return candidates;
   });
-}
-
-/**
- * The programs with `Unit` in the range, which works for an unused loop variable, with `;`, which works for an `else`
- * whose branch never runs, with an error in place of an expression or statement around the range, which works where
- * Kotlin never evaluates it, and without the simple statement around the range, which also finds a statement that runs
- * without mattering. An `Error` passes the handlers of the course programs, which catch exceptions.
- */
-export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
-  const replaced = (from: number, to: number, text: string): string => source.slice(0, from) + text + source.slice(to);
-  return parseSource(parser, source, { identifier: '名前' }, (root) => {
-    const programs = new Set([replaced(start, end, 'Unit'), replaced(start, end, ';')]);
-    for (let node = root.descendantForIndex(start, end - 1); node; node = node.parent) {
-      programs.add(replaced(node.startIndex, node.endIndex, '(throw Error())'));
-      if (!isStatement(node)) continue;
-      if (!COMPOUND_STATEMENTS.has(node.type)) programs.add(replaced(node.startIndex, node.endIndex, 'Unit'));
-      break;
-    }
-    return [...programs];
-  });
-}
-
-/** Whether a node is a statement of a block, or the only one of a branch or loop without braces. */
-function isStatement(node: Node): boolean {
-  const { parent } = node;
-  if (!parent || !node.isNamed || node.type === 'block') return false;
-  if (parent.type === 'block') return true;
-  if (parent.type === 'if_expression') return parent.childForFieldName('condition')?.id !== node.id;
-  return (
-    ['when_entry', 'for_statement', 'while_statement'].includes(parent.type) &&
-    meaningfulChildren(parent).at(-1)?.id === node.id
-  );
 }
 
 /** Records the range of a node, or of a run of its children, with the edits that turn it into a bug. */

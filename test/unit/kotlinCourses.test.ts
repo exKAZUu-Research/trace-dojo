@@ -183,11 +183,15 @@ test.each(
   }
 });
 
-// These seeds draw a blank in code that never runs or whose text changes nothing unless such blanks are rejected.
+// These seeds draw a blank in code that never runs or over a value that does not matter unless such blanks are rejected.
 test.each([
   { id: 'kotlinChallengeI5OverlappingRanges', seed: 'seed-3', answer: '右を向く' },
   { id: 'kotlinChallengeI4UpdatedCondition', seed: 'seed-52', answer: 'unused' },
   { id: 'kotlinChallengeI5StateCycle', seed: 'seed-30', answer: '==' },
+  { id: 'kotlinChallengeI5AssignmentPriority', seed: 'seed-22', answer: '; if (false)' },
+  { id: 'kotlinChallengeI5DefaultTransition', seed: 'seed-38', answer: '99' },
+  { id: 'kotlinChallengeI8ReverseArray', seed: 'seed-38', answer: '99' },
+  { id: 'kotlinChallengeII2DelayedRequest', seed: 'seed-1', answer: '99' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
