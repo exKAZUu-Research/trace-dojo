@@ -6,8 +6,8 @@ import { numberSyntaxError } from './numberLiterals';
 export interface Python2Candidate {
   token: Node;
   next: Node | undefined;
-  /** The end of the statement, or header of a block, on whose line the construct is. */
-  statementEnd: number;
+  /** Where the next `;` is. */
+  separatorIndex: number | undefined;
   message: string;
   /** The syntax node that must hold the repaired construct directly, when a repair elsewhere would mean another error. */
   parent?: RegExp;
@@ -21,19 +21,26 @@ interface Replacement {
 }
 
 /**
- * The candidates in adjacent statements, in source order. Only parsing the repaired source tells whether one is an
+ * The candidates in a range of the source, in source order. Only parsing the repaired source tells whether one is an
  * error, as `print` can be a name.
  */
-export function python2Candidates(statements: readonly Node[]): Python2Candidate[] {
-  const tokens = statements.flatMap(leafTokens);
-  const ends = statementEnds(tokens);
+export function python2Candidates(root: Node, start: number, end: number): Python2Candidate[] {
+  const tokens = leafTokens(root, start, end);
+  const separators = tokens.filter((token) => token.type === ';').map((token) => token.startIndex);
   const quotes = tokens.filter((token) => token.text === '`');
   const closingQuotes = new Map<Node, Node | undefined>();
   for (let index = 0; index < quotes.length; index += 2) closingQuotes.set(quotes[index], quotes.at(index + 1));
   return tokens.flatMap((token, index) => {
     const candidate = candidateAt(tokens, index, closingQuotes);
     if (!candidate) return [];
-    return [{ token, next: tokens.at(index + 1), statementEnd: ends[index], ...candidate }];
+    return [
+      {
+        token,
+        next: tokens.at(index + 1),
+        separatorIndex: separators.find((separator) => separator > token.startIndex),
+        ...candidate,
+      },
+    ];
   });
 }
 
@@ -55,20 +62,6 @@ export function repairedSource(source: string, candidates: readonly Python2Candi
 }
 
 export const INEQUALITY_ERROR = '演算子 <> は Python 3 では使えません。!= を使ってください。';
-
-/** For each token, the end of the statement, or header of a block, on whose line it is. */
-function statementEnds(tokens: readonly Node[]): number[] {
-  const ends: number[] = [];
-  let depth = 0;
-  for (const [index, { type, endIndex, endPosition }] of tokens.entries()) {
-    if ('([{'.includes(type)) depth++;
-    else if (')]}'.includes(type)) depth = Math.max(depth - 1, 0);
-    const next = tokens.at(index + 1);
-    if (next && (depth > 0 || (next.type !== ';' && next.startPosition.row === endPosition.row))) continue;
-    while (ends.length <= index) ends.push(endIndex);
-  }
-  return ends;
-}
 
 function candidateAt(
   tokens: readonly Node[],
@@ -149,10 +142,20 @@ function groupParentheses(tokens: readonly Node[], start: number): Node[] {
   return parentheses;
 }
 
-/** The tokens in source order, without comments, the insides of strings, and what error recovery inserts. */
-function leafTokens(root: Node): Node[] {
+export function hasClosedBrackets(root: Node, { start, end }: { start: number; end: number }): boolean {
+  let depth = 0;
+  for (const { type } of leafTokens(root, start, end)) {
+    if (type === '(' || type === '[' || type === '{') depth++;
+    else if (type === ')' || type === ']' || type === '}') depth--;
+  }
+  return depth <= 0;
+}
+
+/** The tokens in a range in source order, without comments, the insides of strings, and what error recovery inserts. */
+function leafTokens(root: Node, start: number, end: number): Node[] {
   const tokens: Node[] = [];
   const visit = (node: Node): void => {
+    if (node.endIndex <= start || node.startIndex >= end) return;
     if (node.childCount > 0) {
       for (const child of node.children) visit(child);
     } else if (

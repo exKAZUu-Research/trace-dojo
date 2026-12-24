@@ -10,13 +10,19 @@ import { findBlockNestingError } from './blockNesting';
 import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
 import { findFirstSyntaxError } from './headerColons';
 import { deepNestingError } from './hostStack';
-import { findIndentationError, logicalLines } from './indentation';
+import { findIndentationError, type LogicalLine, logicalLines } from './indentation';
 import { lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { leadingFutureFeatures, ProgramConverter } from './programConverter';
-import { INEQUALITY_ERROR, type Python2Candidate, python2Candidates, repairedSource } from './python2Syntax';
+import {
+  hasClosedBrackets,
+  INEQUALITY_ERROR,
+  type Python2Candidate,
+  python2Candidates,
+  repairedSource,
+} from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
@@ -277,54 +283,78 @@ function python2Cause(
   errorIndex: number,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
+  const { lines } = logicalLines(source);
+  const lineAt = (index: number): LogicalLine | undefined =>
+    lines.find(({ start, end }) => start <= index && index <= end);
+  const errorLine = lineAt(errorIndex);
+  // An unclosed bracket makes the rest of the program its line, and is reported in place of any error in there.
+  if (!errorLine || !hasClosedBrackets(root, errorLine)) return undefined;
+  const { start, end } = statementRange(root, errorIndex, errorLine);
+  const candidates = python2Candidates(root, start, end);
+  const statementOf = ({ token, separatorIndex }: Python2Candidate): string => {
+    const line = lineAt(token.startIndex);
+    const statementEnd = Math.min(separatorIndex ?? source.length, line?.end ?? source.length);
+    return source.slice(0, statementEnd) + (line?.opensBlock && statementEnd === line.end ? ' pass' : '');
+  };
   let budget = REPAIR_BUDGET;
-  for (const repairs of repairAttempts(python2Candidates(statementsAt(root, errorIndex)))) {
-    const [candidate] = repairs;
-    // An error after the statement can make recovery blame all the code around it, so the code up to there counts too.
-    for (const text of [source, source.slice(0, candidate.statementEnd)]) {
-      budget -= 2 * text.length;
-      if (budget < 0) return undefined;
-      const cause = repairError(text, repairs, futureFeatures);
-      if (cause) return cause;
-    }
+  for (const attempt of repairAttempts(source, candidates, errorIndex, statementOf)) {
+    budget -= 2 * attempt.text.length;
+    if (budget < 0) return undefined;
+    const cause = repairError(attempt, futureFeatures);
+    if (cause) return cause;
   }
   return undefined;
 }
 
-/** The error of the first of some candidates, if repairing them moves the first error of the text past it. */
+interface RepairAttempt {
+  text: string;
+  /** The candidates to repair, whose first one is at fault when the attempt succeeds. */
+  repairs: readonly Python2Candidate[];
+  /** The index that the first error of the repaired text must be past, or undefined when it must have no error. */
+  reached?: number;
+}
+
+function* repairAttempts(
+  source: string,
+  candidates: readonly Python2Candidate[],
+  errorIndex: number,
+  statementOf: (candidate: Python2Candidate) => string
+): Generator<RepairAttempt> {
+  for (const candidate of candidates) {
+    // The repaired code must also parse past the construct: `async f()` does not use `async` as a name.
+    const reached = Math.max(errorIndex, candidate.next?.startIndex ?? 0);
+    yield { text: source, repairs: [candidate], reached };
+    // An error after the statement can make recovery blame all the code around it.
+    yield { text: statementOf(candidate), repairs: [candidate] };
+  }
+  // Several constructs of a statement can clear its error only together. The last one from which that works is the
+  // first one at fault.
+  for (let index = candidates.length - 2; index >= 0; index--)
+    yield { text: statementOf(candidates[index]), repairs: candidates.slice(index) };
+}
+
 function repairError(
-  text: string,
-  repairs: readonly Python2Candidate[],
+  { text, repairs, reached }: RepairAttempt,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
-  const errorIndex = withPythonTree(text, firstErrorIndex);
-  if (errorIndex === undefined) return undefined;
-  const [candidate] = repairs;
   const repaired = repairedSource(text, repairs);
-  // The repaired code must also parse past the construct: `async f()` does not use `async` as a name.
-  const reached = Math.max(errorIndex, candidate.next?.startIndex ?? 0);
-  return withPythonTree(repaired, (repairedRoot) =>
-    (firstErrorIndex(repairedRoot) ?? Number.POSITIVE_INFINITY) > reached
-      ? python2Error(candidate, repaired, repairedRoot, futureFeatures)
-      : undefined
-  );
+  return withPythonTree(repaired, (repairedRoot) => {
+    const errorIndex = firstErrorIndex(repairedRoot);
+    const isRepaired = errorIndex === undefined || (reached !== undefined && errorIndex > reached);
+    return isRepaired && withPythonTree(text, firstErrorIndex) !== undefined
+      ? python2Error(repairs[0], repaired, repairedRoot, futureFeatures)
+      : undefined;
+  });
 }
 
-/** The candidates to repair together in each attempt, whose first one is at fault when the attempt succeeds. */
-function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
-  for (const candidate of candidates) yield [candidate];
-  // Recovery can blame the header of a function for several constructs, which only repairing all of them shows. The
-  // last candidate from which that works is the first one at fault.
-  for (let start = candidates.length - 1; start >= 0; start--) yield candidates.slice(start);
-}
-
-/** The statement, or error node, around an index, with the neighbors that recovery may have split from it. */
-function statementsAt(root: Node, index: number): Node[] {
+/** The range of the statement, or error node, around an index, and of the line, which recovery may have split. */
+function statementRange(root: Node, index: number, line: LogicalLine): { start: number; end: number } {
   let node = root.descendantForIndex(index) ?? root;
   while (node.parent && node.parent.type !== 'module' && node.parent.type !== 'block') node = node.parent;
-  const { previousSibling, nextSibling } = node;
-  const isSplit = previousSibling?.type === 'expression_statement' || previousSibling?.isError;
-  return [...(isSplit ? [previousSibling] : []), node, ...(nextSibling ? [nextSibling] : [])];
+  return {
+    start: Math.min(node.startIndex, line.start),
+    end: Math.max(node.endIndex, line.end),
+  };
 }
 
 /** The error of a construct whose repair gave `repairedRoot`, or an earlier one that is not in the tree. */
