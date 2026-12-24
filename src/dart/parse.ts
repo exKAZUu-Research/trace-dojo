@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { Library } from './ast';
 import { Converter } from './convert';
 
@@ -46,13 +46,13 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   // The grammar can read `f(x)` without its `;` as an object pattern, alone or assigned the next statement.
-  if (node.isError && node.lastNamedChild?.type === 'object_pattern') return node.endPosition.row;
-  const isPatternAssignment = node.isMissing && node.type === '=' && node.parent?.type === 'pattern_assignment';
-  if (node.isMissing && node.type !== ';' && !isPatternAssignment) return undefined;
+  if (node.isError && isCallPattern(node.lastNamedChild)) return node.endPosition.row;
+  const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isInCallAssignment(node);
+  if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
   const previous = tokens[index];
   if (!previous) return undefined;
-  if (isPatternAssignment) return previous.endPosition.row;
+  if (joinsStatements) return previous.endPosition.row;
   if (previous.type === '}' && isRecoveredBodyLiteral(previous.parent)) {
     return tokens[recoveredBodyEnd(tokens, index - 1)].endPosition.row;
   }
@@ -61,6 +61,26 @@ function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   }
   // After a token that opens a statement body, the unread text is itself the statement lacking its `;`.
   return startsStatementBody(tokens, index) ? node.endPosition.row : previous.endPosition.row;
+}
+
+/** Whether an operator is part of an assignment that recovery made of a call and the statements after it. */
+function isInCallAssignment(operator: Node): boolean {
+  for (let node = operator.parent; node; node = node.parent) {
+    if (node.type !== 'pattern_assignment') continue;
+    return node.children.some((child) => child.isMissing && child.type === '=') && isCallPattern(node.firstNamedChild);
+  }
+  return false;
+}
+
+/** Whether an object pattern is also a call, unlike one that binds variables or uses the `:name` shorthand. */
+function isCallPattern(pattern: Node | null): boolean {
+  if (pattern?.type !== 'object_pattern') return false;
+  const tree = parseTree(parser, `void main() { ${pattern.text}; }`);
+  try {
+    return !tree.rootNode.hasError;
+  } finally {
+    tree.delete();
+  }
 }
 
 function startsStatementBody(tokens: readonly Node[], index: number): boolean {

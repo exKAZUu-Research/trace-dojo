@@ -3469,7 +3469,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.error(node.row, 'new の auto 型には、初期値を1つ書いてください。');
       baseType = this.deduceAuto(baseType, this.compileExpression(argsNode.children[0]), node.row);
     }
-    const array = this.allocatedArray(baseType, declarator, argsNode, node.row);
+    const array = this.allocatedArray(baseType, declarator, node.row);
     if (array) {
       if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
       return this.newArray(array.elementType, array.length, argsNode, node.row);
@@ -3515,18 +3515,19 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  /** The array a `new` of `T[n]` or of an array type allocates, or undefined when it allocates one object. */
+  /**
+   * The array a `new` of `T[n]` or of an array type allocates, or undefined when it allocates one object. It has no
+   * length when its initializer decides it.
+   */
   private allocatedArray(
     type: Type,
     declarator: Syntax | undefined,
-    initializer: Syntax | undefined,
     row: number
-  ): { elementType: Type; length: Expr } | undefined {
+  ): { elementType: Type; length: Expr | undefined } | undefined {
     if (!declarator) {
       if (type.kind !== 'array') return undefined;
-      const length = type.length ?? initializer?.children.length;
-      if (length === undefined) return this.error(row, 'new で作る配列の要素の数を書いてください。');
-      return { elementType: type.of, length: constantExpr(SIZE_T, BigInt(length), row) };
+      const length = type.length === undefined ? undefined : constantExpr(SIZE_T, BigInt(type.length), row);
+      return { elementType: type.of, length };
     }
     const lengths: Syntax[] = [];
     for (
@@ -3585,12 +3586,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  private newArray(elementType: Type, writtenLength: Expr, argsNode: Syntax | undefined, row: number): Expr {
+  private newArray(
+    elementType: Type,
+    writtenLength: Expr | undefined,
+    argsNode: Syntax | undefined,
+    row: number
+  ): Expr {
     this.checkAllocatedElement(elementType, row);
-    const lengthExpr = this.rvalue(this.builtinOperand(writtenLength));
-    if (!isInteger(lengthExpr.type))
-      return this.error(row, `new[] の要素の数には整数を書いてください（${typeName(lengthExpr.type)}）。`);
-    const length = convertArithmetic(lengthExpr, LONG).run;
+    if (!writtenLength && !argsNode) return this.error(row, 'new で作る配列の要素の数を書いてください。');
     // C++20 initializes the elements from parentheses as from braces, except for narrowing (C++20 [dcl.init.general]).
     const initial =
       argsNode?.type === 'initializer_list'
@@ -3598,6 +3601,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         : (argsNode?.children ?? []).map((child) =>
             this.copyInitializer(elementType, this.compileExpression(child), child.row, false)
           );
+    const lengthExpr = writtenLength
+      ? this.rvalue(this.builtinOperand(writtenLength))
+      : constantExpr(SIZE_T, BigInt(initial.length), row);
+    if (!isInteger(lengthExpr.type))
+      return this.error(row, `new[] の要素の数には整数を書いてください（${typeName(lengthExpr.type)}）。`);
+    const length = convertArithmetic(lengthExpr, LONG).run;
     if (lengthExpr.constant !== undefined && Number(lengthExpr.constant) < initial.length)
       return this.error(row, 'new[] の要素の数が足りません。');
     const badAlloc = this.library.exception('bad_alloc');

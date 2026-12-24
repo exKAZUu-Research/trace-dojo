@@ -15,13 +15,15 @@ import { lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
-import { ProgramConverter } from './programConverter';
-import { python2SyntaxError } from './python2Syntax';
+import { leadingFutureFeatures, ProgramConverter } from './programConverter';
+import { type LegacySyntaxError, python2SyntaxError } from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
+
+const FLUFL_ERROR = 'from __future__ import barry_as_FLUFL は、この採点環境では使えません。';
 
 const MISSING_TOKEN_NAMES: Record<string, string> = {
   identifier: '名前',
@@ -152,7 +154,7 @@ function parseSourceModule(
       locateErrors: (root, errors) =>
         errors.length === 0
           ? errors
-          : earlierGrammarError(root, locateStarredTargetError(root, errors), futureFeatures),
+          : earlierGrammarError(root, source, locateStarredTargetError(root, errors), futureFeatures),
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
       tooDeepMessage: deepNestingError().message,
     }
@@ -250,24 +252,48 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
     const errors = locateStarredTargetError(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
     if (converted) return converted;
-    return earlierGrammarError(root, errors, futureFeatures);
+    return earlierGrammarError(root, text, errors, futureFeatures);
   });
 }
 
 function earlierGrammarError(
   root: Node,
+  source: string,
   errors: SourceDiagnostic[],
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
+  const legacy = errors.length > 0 ? python2SyntaxError(root, source) : undefined;
+  if (!legacy) return withGrammarError(root, errors);
+  return withPythonTree(legacy.repaired, (repairedRoot) => {
+    const earlier = errorsBefore(repairedRoot, legacy, futureFeatures);
+    if (earlier) return earlier;
+    // `!=` is an error under this feature, so replacing `<>` with it would not help.
+    const isFlufl =
+      legacy.isInequality && [...futureFeatures, ...leadingFutureFeatures(repairedRoot)].includes('barry_as_FLUFL');
+    return [{ row: legacy.row, message: isFlufl ? FLUFL_ERROR : legacy.message }];
+  });
+}
+
+/** The errors of a program without its Python 2 constructs, when the first is before the first construct. */
+function errorsBefore(
+  repairedRoot: Node,
+  legacy: LegacySyntaxError,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  const errorIndex = firstErrorIndex(repairedRoot) ?? Number.POSITIVE_INFINITY;
+  const grammarIndex = firstGrammarSyntaxError(repairedRoot)?.node.startIndex ?? Number.POSITIVE_INFINITY;
+  if (Math.min(errorIndex, grammarIndex) < legacy.startIndex) {
+    const errors = collectSyntaxErrors(repairedRoot, MISSING_TOKEN_NAMES, true);
+    return withGrammarError(repairedRoot, locateStarredTargetError(repairedRoot, errors));
+  }
+  if (repairedRoot.hasError) return undefined;
+  const converted = convertedGrammarError(repairedRoot, legacy.repaired, futureFeatures);
+  return converted && converted[0].row < legacy.row ? converted : undefined;
+}
+
+function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const errorIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
   const grammar = firstGrammarSyntaxError(root);
-  const legacy = errors.length > 0 ? python2SyntaxError(root, futureFeatures) : undefined;
-  if (
-    legacy &&
-    legacy.startIndex <= Math.max(errorIndex, firstErrorIndex(root) ?? 0) &&
-    !(grammar && grammar.node.startIndex < legacy.startIndex)
-  )
-    return [{ row: legacy.row, message: legacy.message }];
   if (grammar && grammar.node.startIndex < errorIndex)
     return [{ row: grammar.node.startPosition.row, message: grammar.message }];
   return errors;

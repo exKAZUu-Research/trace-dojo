@@ -23,7 +23,7 @@ import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsu
 import { type Context, ExpressionConverter } from './expressionConverter';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
 import { literalKeyId } from './patternKeys';
-import { fail, resolveScopes, ScopeBuilder } from './scopes';
+import { fail, GrammarError, resolveScopes, ScopeBuilder } from './scopes';
 import { blocksOf, markAllSuspending, markSuspendingStatements } from './suspension';
 
 export const misplacedPythonAtomicMessage =
@@ -71,9 +71,7 @@ export class ProgramConverter extends ExpressionConverter {
 
   convert(root: Node): Module {
     const nodes = namedChildren(root);
-    const start = isDocstring(nodes[0]) ? 1 : 0;
-    const end = nodes.findIndex((node, index) => index >= start && node.type !== 'future_import_statement');
-    for (const node of nodes.slice(start, end === -1 ? undefined : end)) this.futureStatements.add(node.id);
+    for (const node of leadingFutureImports(root)) this.futureStatements.add(node.id);
     const body = this.block(nodes);
     if ([...this.importedPackages].some((name) => THREAD_PACKAGES.has(name))) markAllSuspending(body);
     if (this.module.info.isAsync) markSuspendingStatements(body);
@@ -251,7 +249,10 @@ export class ProgramConverter extends ExpressionConverter {
     const exceptionNode = namedChildren(node).find((child) => child.id !== causeNode?.id);
     if (causeNode && !exceptionNode) fail(rowOf(node), 'raise from の前に、送出する例外を書いてください。');
     if (exceptionNode?.type === 'expression_list') {
-      fail(rowOf(node), 'raise 例外, 値 の書き方は Python 3 では使えません。raise 例外(値) と書いてください。');
+      GrammarError.at(
+        rowOf(node),
+        'raise 例外, 値 の書き方は Python 3 では使えません。raise 例外(値) と書いてください。'
+      );
     }
     return {
       kind: 'raise',
@@ -751,7 +752,7 @@ export class ProgramConverter extends ExpressionConverter {
     if (!this.futureStatements.has(node.id)) fail(row, 'from __future__ import は、ファイルの先頭に書いてください。');
     const names = node.childrenForFieldName('name').map((nameNode) => {
       const aliased = nameNode.type === 'aliased_import';
-      const name = (aliased ? field(nameNode, 'name') : nameNode).text;
+      const name = importedName(nameNode);
       if (name === 'braces') fail(row, 'Python では、ブロックを { } で囲むことはありません（not a chance）。');
       if (!FUTURE_FEATURES.has(name)) fail(row, `from __future__ import で、${name} という機能はありません。`);
       this.futureFeatures.add(name);
@@ -1246,4 +1247,20 @@ function rejectReturnValues(statements: Statement[]): void {
       fail(statement.row, 'async def の中で yield を使う関数では、return に値を書けません。');
     for (const block of blocksOf(statement)) rejectReturnValues(block);
   }
+}
+
+/** The `__future__` features that the imports at the start of a module name. */
+export function leadingFutureFeatures(root: Node): string[] {
+  return leadingFutureImports(root).flatMap((node) => node.childrenForFieldName('name').map(importedName));
+}
+
+function leadingFutureImports(root: Node): Node[] {
+  const nodes = namedChildren(root);
+  const start = isDocstring(nodes[0]) ? 1 : 0;
+  const end = nodes.findIndex((node, index) => index >= start && node.type !== 'future_import_statement');
+  return nodes.slice(start, end === -1 ? undefined : end);
+}
+
+function importedName(node: Node): string {
+  return (node.type === 'aliased_import' ? field(node, 'name') : node).text;
 }
