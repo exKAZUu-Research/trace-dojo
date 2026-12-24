@@ -3,7 +3,7 @@ import type { SqlTables } from '../lesson';
 
 // Each dataset has ハナ, who is neither the oldest nor the youngest, and species with several animals. No two animals of a
 // dataset share a weight or a birthday. The values on the bounds of the problems' conditions are 100 kg in every
-// dataset, and 50 kg, 1000 kg, and 2015-01-01 in the second.
+// dataset, and 50 kg (without a sponsor), 1000 kg, and 2015-01-01 in the second.
 export const ANIMALS: SqlTables = {
   schema: `CREATE TABLE animals (
   id NUMBER PRIMARY KEY,
@@ -27,7 +27,7 @@ export const ANIMALS: SqlTables = {
   (1, 'タロウ', 'シカ', 90, DATE '2015-01-01', 'ひかり書店'),
   (2, 'ハナ', 'サル', 9.5, DATE '2014-12-31', NULL),
   (3, 'コハク', 'キリン', 1000, DATE '2008-07-07', 'みどり銀行'),
-  (4, 'レオ', 'カピバラ', 50, DATE '2019-05-05', 'みなと商店'),
+  (4, 'レオ', 'カピバラ', 50, DATE '2019-05-05', NULL),
   (5, 'ミミ', 'シカ', 100, DATE '2019-10-12', NULL),
   (6, 'ダイ', 'ゾウ', 3500, DATE '1999-03-20', 'ひかり書店'),
   (7, 'チビ', 'サル', 6, DATE '2021-02-14', 'さくら運輸');`,
