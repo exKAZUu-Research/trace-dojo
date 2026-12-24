@@ -3,7 +3,7 @@ import type { Completion, CompletionContext, CompletionResult } from '@codemirro
 import { indentUnit, StreamLanguage } from '@codemirror/language';
 import { go } from '@codemirror/legacy-modes/mode/go';
 
-import { goCompletionSite } from './goProgram';
+import { type GoCompletionSite, goCompletionSite } from './goProgram';
 import { completingEditor, completionSite, turtleCreation } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
@@ -70,28 +70,30 @@ export const goEditor = {
 function complete(context: CompletionContext): CompletionResult | null {
   const site = completionSite(context);
   if (!site) return null;
-  const { from, to, call } = site;
-  const { receiver, isValue, members, names } = goCompletionSite(context.state.sliceDoc(), from, to);
-  if (receiver) {
-    if (receiver.type === 'Turtle') {
-      // A method without a result is a value only when it is not called, as in `act(1, t.前に進む)`.
-      const options = methods.map(({ hasResult, ...method }) => ({
-        ...method,
-        apply: method.label + (isValue && !hasResult ? '' : call),
-      }));
-      return { from, to, options };
-    }
-    const functions = receiver.type ? undefined : packageFunctions.get(receiver.text);
-    const options = completionsOf(functions ?? members, functions ? 'function' : 'property');
+  const { from, to } = site;
+  const program = goCompletionSite(context.state.sliceDoc(), from, to);
+  if (program.receiver) {
+    const options = memberCompletions(program, site.call);
     return options.length > 0 ? { from, to, options } : null;
   }
   if (/(?<!\.\.)\.$/.test(site.before) || (!site.typed && !context.explicit)) return null;
   const construction = turtleCreation(site, turtle, (creation) => `\${亀} := ${creation}`);
-  const programNames = completionsOf(
-    names.filter((name) => !fixedLabels.has(name)),
+  const names = completionsOf(
+    program.names.filter((name) => !fixedLabels.has(name)),
     'variable'
   );
-  return { from, to, options: [...keywords, construction, turtleType, ...programNames] };
+  return { from, to, options: [...keywords, construction, turtleType, ...names] };
+}
+
+function memberCompletions({ receiver, isValue, members }: GoCompletionSite, call: string): Completion[] {
+  if (receiver?.type === 'Turtle')
+    // A method without a result is a value only when it is not called, as in `act(1, t.前に進む)`.
+    return methods.map(({ hasResult, ...method }) => ({
+      ...method,
+      apply: method.label + (isValue && !hasResult ? '' : call),
+    }));
+  const functions = receiver?.type ? undefined : packageFunctions.get(receiver?.text ?? '');
+  return functions ? completionsOf(functions, 'function') : completionsOf(members, 'property');
 }
 
 function completionsOf(labels: string[], type: string): Completion[] {

@@ -118,25 +118,22 @@ func main() {
 }`,
     generation: generation.basics,
   },
-  goChallengeI1InwardSpiral: {
+  goChallengeI1OffsetNotch: {
     title: '道順をたどろう(4)',
     program: `package main
 
 func main() {
-	亀 := NewTurtle(<0-4>, <0-4>)
+	亀 := NewTurtle(<0-5>, <0-4>)
 	亀.前に進む()
 	亀.前に進む()
 	亀.前に進む()
 	亀.右を向く()
 	亀.前に進む()
-	亀.前に進む()
-	亀.前に進む()
 	亀.右を向く()
 	亀.前に進む()
+	亀.左を向く()
 	亀.前に進む()
-	亀.右を向く()
-	亀.前に進む()
-	亀.右を向く()
+	亀.左を向く()
 	亀.前に進む()
 }`,
     generation: generation.basics,

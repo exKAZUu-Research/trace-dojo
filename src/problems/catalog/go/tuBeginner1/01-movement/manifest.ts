@@ -7,7 +7,7 @@ const challenges = [
   'goChallengeI1ForkReturn',
   'goChallengeI1BackwardEast',
   'goChallengeI1OpenArch',
-  'goChallengeI1InwardSpiral',
+  'goChallengeI1OffsetNotch',
   'goChallengeI1OpposedArms',
 ] as const;
 
