@@ -46,7 +46,10 @@ INSERT INTO scores SELECT id FROM students;`,
 INSERT INTO scores SELECT id FROM students ORDER BY COALESCE(grade, 0);`,
   ],
   'movie-quoted-aliases': ["SELECT title AS 'movie title', genre AS 'movie genre' FROM movies;"],
-  'not-in-departments': ["SELECT name, department FROM employees WHERE NOT department IN ('営業', '総務');"],
+  'not-in-departments': [
+    "SELECT name, department FROM employees WHERE NOT department IN ('営業', '総務');",
+    "SELECT name, department FROM employees e WHERE NOT (e.department IN ('営業', '総務'));",
+  ],
   'limit-second-to-fifth': ['SELECT name, salary FROM employees ORDER BY salary DESC LIMIT 4 OFFSET 1;'],
   'count-high-salary': [
     'SELECT department, COUNT(CASE WHEN salary >= 300000 THEN 1 END) AS high_count FROM employees GROUP BY department;',
@@ -54,6 +57,9 @@ INSERT INTO scores SELECT id FROM students ORDER BY COALESCE(grade, 0);`,
   'insert-two-employees': [
     `INSERT INTO employees VALUES (11, '相沢', '営業', 250000, '2026-04-01', NULL);
 INSERT INTO employees VALUES (12, '今野', '人事', 255000, '2026-04-01', NULL);`,
+  ],
+  'subquery-most-nights': [
+    'SELECT MAX(total) FROM ((SELECT guest_id, SUM(nights) AS total FROM stays GROUP BY guest_id)) AS t;',
   ],
   'window-longest-by-genre': [
     `WITH ranked AS (SELECT movies.*, RANK() OVER (PARTITION BY genre ORDER BY minutes DESC) AS r FROM movies)
@@ -129,6 +135,7 @@ COMMIT;`,
   'not-in-departments': [
     "SELECT name, department FROM employees WHERE department <> '営業' AND department <> '総務';",
     "SELECT name, department FROM employees WHERE department <> '営業' AND department <> '総務'; # NOT IN (",
+    "SELECT name, department FROM employees WHERE NOT department = '営業' AND department IN ('開発', '人事', '広報');",
   ],
   'between-hired-dates': [
     "SELECT name, hired_on FROM employees WHERE hired_on >= '2018-01-01' AND hired_on <= '2021-12-31';",
@@ -159,6 +166,8 @@ INSERT INTO players VALUES (1, '佐野'), (2, '関'), (3, '土屋');`,
 INSERT INTO season_points (team_id, season) SELECT id, 2026 FROM teams;`,
     `CREATE TABLE season_points (team_id INT, season INT, point INT NOT NULL, PRIMARY KEY (team_id, season));
 INSERT INTO season_points SELECT id, 2026, 0 FROM teams;`,
+    `CREATE TABLE season_points (team_id INT, season INT, point INT NOT NULL DEFAULT 0, PRIMARY KEY (team_id, season));
+INSERT INTO season_points SELECT id, 2026, 0 FROM teams;`,
   ],
   'create-table-foreign-key': [
     `CREATE TABLE coaches (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, team_id INT REFERENCES teams (id));
@@ -169,6 +178,15 @@ INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
 SELECT g.name AS guest, r.name AS room, s.nights
 FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id;
 SELECT * FROM stay_details WHERE nights >= 2;`,
+    `CREATE VIEW stay_details AS
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id WHERE s.nights >= 2;
+SELECT * FROM stay_details WHERE nights >= 2;`,
+    `CREATE VIEW stay_details AS
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id;
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id WHERE s.nights >= 2;`,
   ],
   'view-department-stats': [
     `SELECT department, COUNT(*) AS members, MAX(salary) AS top_salary FROM employees
@@ -178,6 +196,16 @@ GROUP BY department HAVING COUNT(*) >= 2;`,
     `START TRANSACTION;
 UPDATE employees SET salary = salary - 5000 WHERE id = 1;
 UPDATE employees SET salary = salary + 5000 WHERE id = 2;`,
+    `UPDATE employees SET salary = salary - 5000 WHERE id = 1;
+UPDATE employees SET salary = salary + 5000 WHERE id = 2;
+START TRANSACTION;
+COMMIT;`,
+    `START TRANSACTION;
+UPDATE employees SET salary = salary - 5000 WHERE id = 1;
+COMMIT;
+START TRANSACTION;
+UPDATE employees SET salary = salary + 5000 WHERE id = 2;
+COMMIT;`,
   ],
   'window-longest-by-genre': [
     `SELECT m.genre, m.title, m.minutes FROM movies m

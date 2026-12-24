@@ -81,8 +81,10 @@ JOIN guests g ON s.guest_id = g.id
 JOIN rooms r ON s.room_id = r.id;
 SELECT * FROM stay_details WHERE nights >= 2;`,
       columnNames: true,
-      // A table made from the same SELECT keeps the old nights, where a view shows the new ones.
-      checks: ['UPDATE stays SET nights = nights + 10;\nSELECT * FROM stay_details;'],
+      // A table made from the same SELECT keeps the old nights, and a view that takes only stays of 2 nights or more, which
+      // the statement asks of the SELECT from the view, shows no rows.
+      checks: ['UPDATE stays SET nights = 1;\nSELECT * FROM stay_details;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+STAY_DETAILS\b`, label: 'FROM stay_details' }],
     },
     {
       id: 'view-department-stats',
@@ -97,6 +99,7 @@ SELECT department, COUNT(*) AS members, MAX(salary) AS top_salary FROM employees
 SELECT * FROM department_stats WHERE members >= 2;`,
       columnNames: true,
       checks: ['UPDATE employees SET salary = salary + 100000;\nSELECT * FROM department_stats;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+DEPARTMENT_STATS\b`, label: 'FROM department_stats' }],
     },
     {
       id: 'transaction-move-salary',
@@ -112,8 +115,11 @@ UPDATE employees SET salary = salary + 5000 WHERE id = 2;
 COMMIT;`,
       checks: ['ROLLBACK;\nSELECT * FROM employees;'],
       requiredSyntax: [
-        { pattern: String.raw`\bSTART\s+TRANSACTION\b`, label: 'START TRANSACTION' },
-        { pattern: String.raw`\bCOMMIT\b`, label: 'COMMIT' },
+        {
+          // One transaction, so nothing between its ends may end it or start another.
+          pattern: String.raw`\bSTART\s+TRANSACTION\b(?:(?:(?!\b(?:BEGIN|START|COMMIT|ROLLBACK)\b)[\s\S])*?\bUPDATE\b){2}(?:(?!\b(?:BEGIN|START|ROLLBACK)\b)[\s\S])*?\bCOMMIT\b`,
+          label: 'START TRANSACTION、2 つの UPDATE、COMMIT の順',
+        },
       ],
     },
   ],

@@ -95,6 +95,13 @@ INSERT INTO season_points (team_id, season) SELECT id, 2026 FROM teams;`,
         "UPDATE season_points SET point = 'あ';",
       ],
       checks: ['INSERT INTO season_points (team_id, season) VALUES (1, 2027);\nSELECT * FROM season_points;'],
+      requiredSyntax: [
+        {
+          // No INSERT may write a 0 as a value, which comes before any FROM, while a 0 in a later clause is fine.
+          pattern: String.raw`^(?![\s\S]*\bINSERT\b(?:(?!\bFROM\b)[^;])*(?:[,(]|\bSELECT)\s*0\b)`,
+          label: '勝ち点の 0 を書かない INSERT',
+        },
+      ],
     },
     {
       id: 'create-table-foreign-key',
