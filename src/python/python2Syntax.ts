@@ -6,6 +6,8 @@ import { numberSyntaxError } from './numberLiterals';
 export interface Python2Candidate {
   token: Node;
   next: Node | undefined;
+  /** The end of the statement, or header of a block, on whose line the construct is. */
+  statementEnd: number;
   message: string;
   /** The syntax node that must hold the repaired construct directly, when a repair elsewhere would mean another error. */
   parent?: RegExp;
@@ -24,9 +26,14 @@ interface Replacement {
  */
 export function python2Candidates(statements: readonly Node[]): Python2Candidate[] {
   const tokens = statements.flatMap(leafTokens);
+  const ends = statementEnds(tokens);
+  const quotes = tokens.filter((token) => token.text === '`');
+  const closingQuotes = new Map<Node, Node | undefined>();
+  for (let index = 0; index < quotes.length; index += 2) closingQuotes.set(quotes[index], quotes.at(index + 1));
   return tokens.flatMap((token, index) => {
-    const candidate = candidateAt(tokens, index);
-    return candidate ? [{ token, next: tokens.at(index + 1), ...candidate }] : [];
+    const candidate = candidateAt(tokens, index, closingQuotes);
+    if (!candidate) return [];
+    return [{ token, next: tokens.at(index + 1), statementEnd: ends[index], ...candidate }];
   });
 }
 
@@ -40,18 +47,33 @@ export function repairedSource(source: string, candidates: readonly Python2Candi
   for (const { token, text } of replacements) {
     // The parentheses of nested tuples are in the replacements of each.
     if (token.startIndex < copied) continue;
+    if (token.endIndex > source.length) break;
     result += source.slice(copied, token.startIndex) + text;
     copied = token.endIndex;
   }
   return result + source.slice(copied);
 }
 
-export const TUPLE_PARAMETER_ERROR = 'Python 3 では、引数を ( ) で分解して受け取ることはできません。';
 export const INEQUALITY_ERROR = '演算子 <> は Python 3 では使えません。!= を使ってください。';
+
+/** For each token, the end of the statement, or header of a block, on whose line it is. */
+function statementEnds(tokens: readonly Node[]): number[] {
+  const ends: number[] = [];
+  let depth = 0;
+  for (const [index, { type, endIndex, endPosition }] of tokens.entries()) {
+    if ('([{'.includes(type)) depth++;
+    else if (')]}'.includes(type)) depth = Math.max(depth - 1, 0);
+    const next = tokens.at(index + 1);
+    if (next && (depth > 0 || (next.type !== ';' && next.startPosition.row === endPosition.row))) continue;
+    while (ends.length <= index) ends.push(endIndex);
+  }
+  return ends;
+}
 
 function candidateAt(
   tokens: readonly Node[],
-  index: number
+  index: number,
+  closingQuotes: ReadonlyMap<Node, Node | undefined>
 ): Pick<Python2Candidate, 'message' | 'parent' | 'replacements'> | undefined {
   const token = tokens[index];
   const next = tokens.at(index + 1);
@@ -73,9 +95,8 @@ function candidateAt(
       };
     }
     case '`': {
-      const isClosing = tokens.slice(0, index).filter((other) => other.text === '`').length % 2 === 1;
-      const closing = tokens.slice(index + 1).find((other) => other.text === '`');
-      if (isClosing || !closing) return undefined;
+      const closing = closingQuotes.get(token);
+      if (!closing) return undefined;
       return {
         message: 'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。',
         replacements: [
@@ -86,8 +107,10 @@ function candidateAt(
     }
     case '(': {
       if (index === 0 || !['(', ',', 'lambda'].includes(tokens[index - 1].type)) return undefined;
+      // A tuple in code that parses is no parameter, and programs can have thousands of them.
+      if (!(token.parent?.parent ?? token.parent)?.hasError) return undefined;
       return {
-        message: TUPLE_PARAMETER_ERROR,
+        message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
         parent: /parameters$/,
         replacements: groupParentheses(tokens, index).map((parenthesis) => ({ token: parenthesis, text: ' ' })),
       };

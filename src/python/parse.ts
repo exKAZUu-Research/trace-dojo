@@ -16,13 +16,7 @@ import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './litera
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { leadingFutureFeatures, ProgramConverter } from './programConverter';
-import {
-  INEQUALITY_ERROR,
-  type Python2Candidate,
-  python2Candidates,
-  repairedSource,
-  TUPLE_PARAMETER_ERROR,
-} from './python2Syntax';
+import { INEQUALITY_ERROR, type Python2Candidate, python2Candidates, repairedSource } from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
@@ -285,27 +279,40 @@ function python2Cause(
 ): SourceDiagnostic[] | undefined {
   let budget = REPAIR_BUDGET;
   for (const repairs of repairAttempts(python2Candidates(statementsAt(root, errorIndex)))) {
-    budget -= source.length;
-    if (budget < 0) return undefined;
     const [candidate] = repairs;
-    const repaired = repairedSource(source, repairs);
-    // The repaired code must also parse past the construct: `async f()` does not use `async` as a name.
-    const reached = Math.max(errorIndex, candidate.next?.startIndex ?? 0);
-    const cause = withPythonTree(repaired, (repairedRoot) =>
-      (firstErrorIndex(repairedRoot) ?? Number.POSITIVE_INFINITY) > reached
-        ? python2Error(candidate, repaired, repairedRoot, futureFeatures)
-        : undefined
-    );
-    if (cause) return cause;
+    // An error after the statement can make recovery blame all the code around it, so the code up to there counts too.
+    for (const text of [source, source.slice(0, candidate.statementEnd)]) {
+      budget -= 2 * text.length;
+      if (budget < 0) return undefined;
+      const cause = repairError(text, repairs, futureFeatures);
+      if (cause) return cause;
+    }
   }
   return undefined;
 }
 
+/** The error of the first of some candidates, if repairing them moves the first error of the text past it. */
+function repairError(
+  text: string,
+  repairs: readonly Python2Candidate[],
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  const errorIndex = withPythonTree(text, firstErrorIndex);
+  if (errorIndex === undefined) return undefined;
+  const [candidate] = repairs;
+  const repaired = repairedSource(text, repairs);
+  // The repaired code must also parse past the construct: `async f()` does not use `async` as a name.
+  const reached = Math.max(errorIndex, candidate.next?.startIndex ?? 0);
+  return withPythonTree(repaired, (repairedRoot) =>
+    (firstErrorIndex(repairedRoot) ?? Number.POSITIVE_INFINITY) > reached
+      ? python2Error(candidate, repaired, repairedRoot, futureFeatures)
+      : undefined
+  );
+}
+
 /** The candidates to repair together in each attempt, whose first one is at fault when the attempt succeeds. */
 function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
-  // Tuples are common in valid code, so the other candidates come first.
-  for (const candidate of candidates) if (candidate.message !== TUPLE_PARAMETER_ERROR) yield [candidate];
-  for (const candidate of candidates) if (candidate.message === TUPLE_PARAMETER_ERROR) yield [candidate];
+  for (const candidate of candidates) yield [candidate];
   // Recovery can blame the header of a function for several constructs, which only repairing all of them shows. The
   // last candidate from which that works is the first one at fault.
   for (let start = candidates.length - 1; start >= 0; start--) yield candidates.slice(start);
@@ -350,21 +357,6 @@ function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
   return errors;
 }
 
-const BLOCK_KEYWORDS = new Set([
-  'async',
-  'class',
-  'def',
-  'elif',
-  'else',
-  'except',
-  'finally',
-  'for',
-  'if',
-  'try',
-  'while',
-  'with',
-]);
-
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
 function firstErrorIndex(node: Node): number | undefined {
   if (!node.hasError && !node.isMissing) return undefined;
@@ -372,15 +364,7 @@ function firstErrorIndex(node: Node): number | undefined {
     const index = firstErrorIndex(child);
     if (index !== undefined) return index;
   }
-  if (!node.isError) return node.isMissing ? node.startIndex : undefined;
-  // Recovery can put the complete statements before the error, and the headers of their blocks, into its node.
-  const { children } = node;
-  let start = 0;
-  for (const [index, { type }] of children.entries()) {
-    const endsHeader = type === ':' && BLOCK_KEYWORDS.has(children[start].type);
-    if (endsHeader || (index === start && (type === ';' || /_(?:statement|definition)$/.test(type)))) start = index + 1;
-  }
-  return (children.at(start) ?? node).startIndex;
+  return node.isError || node.isMissing ? node.startIndex : undefined;
 }
 
 function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
