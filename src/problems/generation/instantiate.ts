@@ -56,6 +56,10 @@ async function loadGenerator(
     const { generateTypeScriptExercise } = await import('./languages/typescript/generate');
     return generateTypeScriptExercise;
   }
+  if (language === 'kotlin') {
+    const { generateKotlinExercise } = await import('./languages/kotlin/generate');
+    return generateKotlinExercise;
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;
 }

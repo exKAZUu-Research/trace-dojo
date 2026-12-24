@@ -6,6 +6,7 @@ export const languageNames = {
   javascript: 'JavaScript',
   python: 'Python',
   typescript: 'TypeScript',
+  kotlin: 'Kotlin',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
