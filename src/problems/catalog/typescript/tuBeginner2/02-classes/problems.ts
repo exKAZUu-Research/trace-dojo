@@ -265,7 +265,7 @@ mover.t = t2; // 参照されなくなった亀は、盤面から消えること
 mover.moveSquare(3);`,
   },
   typescriptChallengeII2LimitedRetreat: {
-    title: '上限のある後退',
+    title: '動ける回数の上限',
     program: `class Budget {
   t: Turtle;
   remaining: number;

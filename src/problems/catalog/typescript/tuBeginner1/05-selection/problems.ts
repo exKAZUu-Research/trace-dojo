@@ -202,7 +202,7 @@ for (let n = 1; n < 4; n++) {
     generation: generation.selection,
   },
   typescriptChallengeI5TotalSelector: {
-    title: '合計の余りで選ぶ',
+    title: '計算した値で選ぶ',
     program: `const 亀 = new Turtle(<2-6>, 4);
 let total = 1;
 for (let i = 1; i < 4; i++) {

@@ -316,7 +316,7 @@ walker.右を向く();`,
     generation: generation.arrays,
   },
   typescriptChallengeII1SameTurtleTwice: {
-    title: '最初と最後が同じ亀',
+    title: '配列に二度入る亀',
     program: `const shared = new Turtle(<4-6>, 3);
 const separate = new Turtle(1, <1-3>);
 const turns: Turtle[] = [shared, separate, shared];

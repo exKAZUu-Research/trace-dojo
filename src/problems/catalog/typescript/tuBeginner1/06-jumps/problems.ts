@@ -252,7 +252,7 @@ for (let i = 0; i < 5; i++) {
     generation: generation.jumps,
   },
   typescriptChallengeI6InnerSkip: {
-    title: '内側で同じ番号を飛ばす',
+    title: '内側の一回を飛ばす',
     program: `const 亀 = new Turtle(<1-5>, 4);
 for (let i = 0; i < 2; i++) {
   for (let j = 0; j < 2; j++) {

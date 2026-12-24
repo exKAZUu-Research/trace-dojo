@@ -180,7 +180,7 @@ for (const command of commands) {
 }`,
   },
   typescriptChallengeI8BackwardIndex: {
-    title: '後ろの要素から引く',
+    title: '後ろから順に使う要素',
     program: `const values: number[] = [1, 6, 4];
 let x = 0;
 for (let i = values.length - 1; i >= 1; i--) {
@@ -209,7 +209,7 @@ const 亀 = new Turtle(total, <1-5>);
     generation: generation.arrays,
   },
   typescriptChallengeI8CompareNext: {
-    title: '次の値より大きいとき',
+    title: '隣り合う要素の比較',
     program: `const 亀 = new Turtle(<2-6>, 3);
 const values: number[] = [5, 2, 4];
 for (let i = 0; i < values.length - 1; i++) {
@@ -283,7 +283,7 @@ for (let i = text.length - 1; i >= 0; i--) {
     generation: generation.arrays,
   },
   typescriptChallengeI8DifferentLabel: {
-    title: '違う名前なら次の要素',
+    title: '名前で決まる要素番号',
     program: `const label: string = "west";
 const positions: number[] = [5, 2];
 let index = 0;

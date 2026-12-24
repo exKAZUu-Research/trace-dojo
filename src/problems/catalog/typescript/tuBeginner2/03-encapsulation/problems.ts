@@ -328,7 +328,7 @@ w.spend(1);`,
     generation: generation.modifiers,
   },
   typescriptChallengeII3FlipDirection: {
-    title: '設定を反転させるメソッド',
+    title: '設定を切り替えるメソッド',
     program: `class Switch {
   private readonly t: Turtle = new Turtle(<2-5>, <2-4>);
   private left: boolean = true;
