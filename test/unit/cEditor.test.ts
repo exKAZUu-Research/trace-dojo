@@ -42,6 +42,11 @@ test.each([
     'typedef struct {\n  Walker base;\n  int size;\n} Curve;\n\nvoid draw_curve(Curve *self) {\n  ',
     'self->base.t',
   ],
+  [
+    'a member of a struct defined in another',
+    'typedef struct {\n  int size;\n  struct { Turtle *t; } base;\n} Curve;\n\nvoid draw_curve(Curve *self) {\n  ',
+    'self->base.t',
+  ],
   ['an element', 'int main(void) {\n  Turtle *turtles[2];\n  ', 'turtles[0]'],
   ['an element of a row', 'int main(void) {\n  Turtle *grid[sizes[1]][3];\n  ', 'grid[0][0]'],
   ['a constant pointer', 'void move(const Walker *const *const self, Turtle *const * const *t1) {\n  ', '**t1'],

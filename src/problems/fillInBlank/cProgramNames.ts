@@ -45,10 +45,11 @@ function nearestTurtle(root: Node, from: number, to: number): string | undefined
   );
   if (!definition) return;
   const turtleMembers = new Map<string, string>();
-  for (const struct of descendants(root, 'struct_specifier')) {
-    const [member] = descendants(struct, 'field_declaration').flatMap((declaration) =>
-      turtlesIn(declaration, turtleMembers)
-    );
+  // A struct ends after those it holds, whose turtles must be known first.
+  const structs = descendants(root, 'struct_specifier').toSorted((a, b) => a.endIndex - b.endIndex);
+  for (const struct of structs) {
+    const fields = struct.childForFieldName('body')?.namedChildren ?? [];
+    const [member] = fields.flatMap((field) => turtlesIn(field, turtleMembers));
     if (member) for (const name of structNames(struct)) turtleMembers.set(name, member);
   }
   return declarationsBefore(definition, from, to)
@@ -56,10 +57,12 @@ function nearestTurtle(root: Node, from: number, to: number): string | undefined
     .at(-1);
 }
 
+/** What a declaration may call a struct: its tag, its aliases, or its whole definition. */
 function structNames(struct: Node): string[] {
   const { parent } = struct;
   const aliases = parent?.type === 'type_definition' ? parent.childrenForFieldName('declarator') : [];
-  return [struct.childForFieldName('name'), ...aliases].flatMap((name) => declaredName(name) ?? []);
+  const names = [struct.childForFieldName('name'), ...aliases].flatMap((name) => declaredName(name) ?? []);
+  return [...names, struct.text];
 }
 
 /** The expressions for the turtles that a declaration holds, given the turtle inside each struct type. */
