@@ -113,8 +113,8 @@ INSERT INTO scores (student_id) SELECT id FROM students;`,
       checks: ['UPDATE scores SET score = DEFAULT;\nSELECT * FROM scores;'],
       requiredSyntax: [
         {
-          // No INSERT may write a 0 as a value, while a 0 elsewhere, as in `WHERE id > 0`, is fine.
-          pattern: String.raw`^(?![\s\S]*\bINSERT\b[^;]*(?:[,(]|\bSELECT)\s*0\b)`,
+          // No INSERT may write a 0 as a value, which comes before any FROM, while a 0 in a later clause is fine.
+          pattern: String.raw`^(?![\s\S]*\bINSERT\b(?:(?!\bFROM\b)[^;])*(?:[,(]|\bSELECT)\s*0\b)`,
           label: '点数の 0 を書かない INSERT',
         },
       ],

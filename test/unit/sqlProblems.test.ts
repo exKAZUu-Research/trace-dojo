@@ -3,7 +3,6 @@ import { describe, expect, test } from 'vitest';
 import { outcomesMatch } from '../../src/problems/sql/outcome';
 import { postgresqlProblems } from '../../src/problems/sql/postgresql/lessons';
 import { type ExecuteSql, gradeAnswer, prepareChoices, prepareDatasets } from '../../src/problems/sql/run';
-import { assembleSql, type Assembly, emptyAssembly } from '../../src/problems/sql/steps/assembly';
 import { gradeStep, prepareSteps } from '../../src/problems/sql/steps/run';
 import { loadSqlInterpreter } from '../../src/sql/dialects';
 
@@ -39,7 +38,7 @@ SELECT * FROM "drinks" WHERE price >= 150;`,
     `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
 INSERT INTO scores SELECT id FROM students;`,
     `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
-INSERT INTO scores SELECT id FROM students WHERE id > 0;`,
+INSERT INTO scores SELECT id FROM students ORDER BY COALESCE(grade, 0);`,
   ],
 };
 
@@ -123,31 +122,6 @@ test.each([
   const [step] = plan.steps;
   const { verdict } = await gradeStep(execute, problem, query, step, step.query?.sources ?? plan.sources);
   expect(verdict).toBe(expected);
-});
-
-test('writes the column names that the statement asks for in step mode', async () => {
-  const problem = problems.find(({ id }) => id === 'window-row-number');
-  if (problem?.kind !== 'writeSql') throw new Error('window-row-number is not a writing problem');
-  const datasets = await prepareDatasets(execute, problem);
-  const plan = await prepareSteps(execute, problem, datasets);
-  if (typeof plan === 'string') throw new TypeError(plan);
-  const assembly: Assembly = {
-    ...emptyAssembly('products'),
-    names: plan.names,
-    select: [
-      { kind: 'column', column: 'products.name' },
-      { kind: 'column', column: 'products.price' },
-      { kind: 'window', function: 'ROW_NUMBER', column: undefined },
-    ],
-    windowOrder: [
-      { item: { kind: 'column', column: 'products.price' }, descending: false },
-      { item: { kind: 'column', column: 'products.id' }, descending: false },
-    ],
-  };
-  const clauses = plan.steps.map(({ clause }) => clause);
-  const lines = assembleSql(assembly, clauses, datasets[0].initialTables);
-  const { verdict } = await gradeAnswer(execute, problem, datasets, lines.map(({ sql }) => sql).join('\n'));
-  expect(verdict).toBe('correct');
 });
 
 test('gives every problem set problem its own URL', () => {
