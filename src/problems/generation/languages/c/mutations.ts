@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentChanges, callArgumentChanges, everyNode, integerChanges } from '../../syntaxRanges';
 import type { Selector } from '../../types';
-import { interchangeableFunctions, isConstruction, isVariableUse, jumpTarget, visibleNames } from './sourceFacts';
+import { interchangeableNames, isConstruction, isVariableUse, jumpTarget } from './sourceFacts';
 
 const TURTLE_FUNCTIONS = [
   ['forward', 'backward', 'turnLeft', 'turnRight'],
@@ -91,7 +91,7 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
   const results: string[] = [];
   if (learned.includes('literal')) results.push(...literalChanges(node, learned));
   if (learned.includes('variableReference') && node.type === 'identifier' && isVariableUse(node))
-    results.push(...visibleNames(node));
+    results.push(...interchangeableNames(node));
   if (learned.includes('logicalOperator')) results.push(...logicalChanges(node));
   if (invocationLearned(node, learned)) results.push(...callArgumentChanges(node));
   if (learned.includes('array') && node.type === 'subscript_expression') results.push(...swappedIndices(node));
@@ -127,7 +127,7 @@ function nameChanges(node: Node, text: string, learned: readonly Selector[]): st
   const turtle = TURTLE_FUNCTIONS.find((group) => group.includes(text));
   if (turtle) return turtle.filter((value) => value !== text);
   if (!learned.includes('return')) return [];
-  return interchangeableFunctions(node);
+  return interchangeableNames(node);
 }
 
 /** `break` and `continue` swap in loops; the `break` of a `case` and a `static` may go missing. */

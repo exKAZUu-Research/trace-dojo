@@ -129,13 +129,27 @@ test.each([
   expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'c')).toMatchObject({ status: 'incorrect' });
 });
 
-test('a function pointer is replaced only by one that takes the same parameters', () => {
-  const text = `void run(Turtle *t, void (*callback)(Turtle *)) {
+test('a function or a pointer to one is replaced only by one that takes the same parameters', () => {
+  const text = `void corner(Turtle *t) {}
+void step(Turtle *t) {}
+void walk(Turtle *t, int n) {}
+void run(Turtle *t, void (*callback)(Turtle *), void (*step)(Turtle *, int)) {
   void (*saved)(Turtle *) = callback;
   void (*counted)(Turtle *, int) = walk;
   void (*chosen)(Turtle *) = saved;
+  callback(t);
+  step(t, 2);
+}
+int main(void) {
+  run(t, corner, walk);
 }`;
-  const start = text.lastIndexOf('saved');
-  const candidate = collectCCandidates(text, ['variableReference']).find((c) => c.start === start);
-  expect(candidate?.replacements).toEqual(['callback']);
+  const candidates = collectCCandidates(text, ['variableReference', 'call', 'return']);
+  const replacements = (before: string): string[] | undefined => {
+    const start = text.indexOf(before) + before.length;
+    return candidates.find((c) => c.start === start && /^\w+$/.test(text.slice(c.start, c.end)))?.replacements;
+  };
+  expect(replacements('(*chosen)(Turtle *) = ')).toEqual(['callback']);
+  expect(replacements('= saved;\n  ')).toEqual(['saved', 'chosen']);
+  expect(replacements('callback(t);\n  ')).toEqual(['counted']);
+  expect(replacements('run(t, ')).toEqual(['step']);
 });

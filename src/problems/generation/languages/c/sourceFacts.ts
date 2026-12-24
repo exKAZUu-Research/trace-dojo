@@ -89,20 +89,18 @@ function constructorNames(node: Node): Set<string> {
 }
 
 /**
- * The other functions the program defines that a call of `name` could confuse: those of the same signature, since C
+ * The other functions the program defines that `name` could be confused with: those of the same signature, since C
  * passes a pointer to another struct with no more than a warning.
  */
-export function interchangeableFunctions(name: Node): string[] {
+function interchangeableFunctions(name: Node): string[] {
   const constructors = constructorNames(name);
   const functions = descendants(rootOf(name), 'function_definition').flatMap((definition) => {
     const defined = declaredName(definition.childForFieldName('declarator'));
-    return defined ? [{ name: defined, signature: signatureOf(definition) }] : [];
+    return defined ? [{ name: defined, type: signatureOf(definition) }] : [];
   });
-  const signature = functions.find((candidate) => candidate.name === name.text)?.signature;
-  return functions
-    .filter((candidate) => candidate.signature === signature && candidate.name !== name.text)
-    .map((candidate) => candidate.name)
-    .filter((candidate) => candidate !== 'main' && !constructors.has(candidate));
+  return othersOfSameType(functions, name.text).filter(
+    (candidate) => candidate !== 'main' && !constructors.has(candidate)
+  );
 }
 
 function signatureOf(definition: Node): string {
@@ -161,23 +159,30 @@ interface Variable {
 }
 
 /**
- * The variables a reference could be confused with: the parameters of its function and the variables declared in it
- * before the reference, and the file-scope variables. Only those of the same type count, since C compiles a pointer
- * in place of an integer with no more than a warning.
+ * The names a reference or the callee of a call could be confused with: other variables when it names a variable,
+ * which hides a function of the same name, and other functions otherwise. Only those of the same type count, since C
+ * compiles a pointer in place of an integer with no more than a warning.
  */
-export function visibleNames(node: Node): string[] {
+export function interchangeableNames(node: Node): string[] {
+  const variables = visibleVariables(node);
+  return variables.some(({ name }) => name === node.text)
+    ? othersOfSameType(variables, node.text)
+    : interchangeableFunctions(node);
+}
+
+function othersOfSameType(declared: Variable[], name: string): string[] {
+  const type = declared.findLast((candidate) => candidate.name === name)?.type;
+  const names = new Set(declared.filter((candidate) => candidate.type === type).map((candidate) => candidate.name));
+  names.delete(name);
+  return [...names];
+}
+
+/** The parameters of the function around a reference, the variables declared in it before, and those of the file. */
+function visibleVariables(node: Node): Variable[] {
   let definition = node.parent;
   while (definition && definition.type !== 'function_definition') definition = definition.parent;
   if (!definition) return [];
-  const variables = [
-    ...fileScopeVariables(node),
-    ...parametersOf(definition),
-    ...variablesDeclaredBefore(definition, node),
-  ];
-  const type = variables.findLast(({ name }) => name === node.text)?.type;
-  const names = new Set(variables.filter((variable) => variable.type === type).map(({ name }) => name));
-  names.delete(node.text);
-  return [...names];
+  return [...fileScopeVariables(node), ...parametersOf(definition), ...variablesDeclaredBefore(definition, node)];
 }
 
 function fileScopeVariables(node: Node): Variable[] {
