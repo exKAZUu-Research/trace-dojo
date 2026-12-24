@@ -1,7 +1,13 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseTree } from '../../interpreter/treeSitter';
-import { declarationsBefore, declaratorChain, declaredName, descendants, isFunctionDeclarator } from '../cDeclarations';
+import {
+  declaratorChain,
+  declaredName,
+  descendants,
+  isFunctionDeclarator,
+  visibleDeclarations,
+} from '../cDeclarations';
 
 const parser = await loadParser('@willbooster/tree-sitter-c/tree-sitter-c.wasm');
 
@@ -11,7 +17,7 @@ export interface ProgramNames {
   /** The members of every struct, whose types the editor does not follow. */
   members: string[];
   /**
-   * The turtle that the cursor's function declares last, which the learner most likely moves next: a variable or a
+   * The turtle declared last among those the cursor can see, which the learner most likely moves next: a variable or a
    * parameter, an element of an array, or a member of a struct, such as `self->t`.
    */
   nearestTurtle: string | undefined;
@@ -40,10 +46,6 @@ export function programNames(source: string, from: number, to: number): ProgramN
 }
 
 function nearestTurtle(root: Node, from: number, to: number): string | undefined {
-  const definition = descendants(root, 'function_definition').find(
-    ({ startIndex, endIndex }) => startIndex <= from && to <= endIndex
-  );
-  if (!definition) return;
   const turtleMembers = new Map<string, string>();
   // A struct ends after those it holds, whose turtles must be known first.
   const structs = descendants(root, 'struct_specifier').toSorted((a, b) => a.endIndex - b.endIndex);
@@ -52,7 +54,7 @@ function nearestTurtle(root: Node, from: number, to: number): string | undefined
     const [member] = fields.flatMap((field) => turtlesIn(field, turtleMembers));
     if (member) for (const name of structNames(struct)) turtleMembers.set(name, member);
   }
-  return declarationsBefore(definition, from, to)
+  return visibleDeclarations(root, from, to)
     .flatMap((declaration) => turtlesIn(declaration, turtleMembers))
     .at(-1);
 }

@@ -42,7 +42,7 @@ const rules: Rule[] = [
     selector: 'for',
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
-      if (callsFunction(node.childForFieldName('body'))) fields(node, emit, ['condition', 'update']);
+      if (movesTurtle(node.childForFieldName('body'))) fields(node, emit, ['condition', 'update']);
       const initializer = node.childForFieldName('initializer');
       emit(initializer, initializer?.type === 'declaration' ? 'statement' : 'expression');
     },
@@ -203,16 +203,16 @@ function emitter(source: string, candidates: Candidate[], selectors: readonly Se
 }
 
 /**
- * Whether a loop's body calls a function, usually one that moves a turtle and so soon leaves the board when the loop
- * never ends. A loop that only computes would instead run up to the operation limit once its condition or update is
- * deleted, long enough on a slow device for the generation to time out.
+ * Whether a loop's body itself moves a turtle, which soon leaves the board when the loop never ends. Another loop would
+ * instead run up to the operation limit once its condition or update is deleted, long enough on a slow device for the
+ * generation to time out: one that only computes, or one whose functions may turn the turtle or stop it at the edge.
  */
-function callsFunction(body: Node | null): boolean {
+function movesTurtle(body: Node | null): boolean {
   return (
     !!body &&
     !everyNode(
       body,
-      (node) => node.type !== 'call_expression',
+      (node) => !/^(?:前に進む|後に戻る)$/.test(node.childForFieldName('function')?.text ?? ''),
       () => false
     )
   );

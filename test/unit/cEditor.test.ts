@@ -52,6 +52,7 @@ test.each([
   ['a constant pointer', 'void move(const Walker *const *const self, Turtle *const * const *t1) {\n  ', '**t1'],
   ['the last of several declarators', 'int main(void) {\n  Turtle *t1, *t2;\n  ', 't2'],
   ['a program with a blank', 'int main(void) {\n  Turtle *t1 = new_turtle(1, 2);\n  【1】;\n  ', 't1'],
+  ['a global variable', 'Turtle *shared;\n\nvoid corner(Turtle *t) {\n}\n\nint main(void) {\n  ', 'shared'],
   ['a variable named after a keyword', 'int main(void) {\n  Turtle *const亀 = new_turtle(1, 2);\n  ', 'const亀'],
   ['the function of the cursor', 'void corner(Turtle *t) {\n}\n\nint main(void) {\n  // Turtle *u\n  ', '亀'],
 ])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {

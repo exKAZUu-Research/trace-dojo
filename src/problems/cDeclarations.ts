@@ -5,8 +5,19 @@ import { meaningfulChildren } from './generation/syntaxRanges';
 /** The constructs whose declarations a reference outside them cannot see. */
 const ENCLOSING = new Set(['compound_statement', 'for_statement']);
 
-/** The parameters of a function, and the declarations in it that a range of its body can see. */
-export function declarationsBefore(definition: Node, start: number, end: number): Node[] {
+/** The variables and parameters that a range of a program can see, those of the innermost scope last. */
+export function visibleDeclarations(root: Node, start: number, end: number): Node[] {
+  const isBefore = (node: Node): boolean => node.type === 'declaration' && node.endIndex <= start;
+  const definition = descendants(root, 'function_definition').find(
+    ({ startIndex, endIndex }) => startIndex <= start && end <= endIndex
+  );
+  return [
+    ...meaningfulChildren(root).filter(isBefore),
+    ...(definition ? functionDeclarations(definition, start, end) : []),
+  ];
+}
+
+function functionDeclarations(definition: Node, start: number, end: number): Node[] {
   const declarator = declaratorChain(definition.childForFieldName('declarator')).find(isFunctionDeclarator);
   const declarations = parameterDeclarations(declarator);
   const stack = [definition.childForFieldName('body') ?? definition];

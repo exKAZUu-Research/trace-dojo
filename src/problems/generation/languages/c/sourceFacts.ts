@@ -1,14 +1,13 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import {
-  declarationsBefore,
   declaratorChain,
   declaredName,
   descendants,
   isFunctionDeclarator,
   parameterDeclarations,
+  visibleDeclarations,
 } from '../../../cDeclarations';
-import { meaningfulChildren } from '../../syntaxRanges';
 
 function rootOf(node: Node): Node {
   let root = node;
@@ -122,12 +121,10 @@ export function interchangeableNames(node: Node): string[] {
 
 /** The type of each function and variable visible at a node, where a name of an inner scope hides those outside. */
 function visibleTypes(node: Node): Map<string, string> {
-  let definition = node.parent;
-  while (definition && definition.type !== 'function_definition') definition = definition.parent;
+  const root = rootOf(node);
   const declared = [
-    ...descendants(rootOf(node), 'function_definition').flatMap(functionOf),
-    ...fileScopeVariables(node),
-    ...(definition ? declarationsBefore(definition, node.startIndex, node.endIndex).flatMap(variablesOf) : []),
+    ...descendants(root, 'function_definition').flatMap(functionOf),
+    ...visibleDeclarations(root, node.startIndex, node.endIndex).flatMap(variablesOf),
   ];
   return new Map(declared.map(({ name, type }) => [name, type]));
 }
@@ -136,12 +133,6 @@ function functionOf(definition: Node): Variable[] {
   const declarator = definition.childForFieldName('declarator');
   const name = declaredName(declarator);
   return name ? [{ name, type: declaredType(definition, declarator) }] : [];
-}
-
-function fileScopeVariables(node: Node): Variable[] {
-  return meaningfulChildren(rootOf(node))
-    .filter((child) => child.type === 'declaration')
-    .flatMap(variablesOf);
 }
 
 /** The variables of a declaration or a parameter, leaving out the functions that a prototype declares. */
