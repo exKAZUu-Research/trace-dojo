@@ -70,8 +70,6 @@ type Edit = Pick<GeneratedExercise<unknown>, 'displayProgram' | 'answer'>;
 
 function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | undefined {
   const { adapter, source, target, candidates } = generation;
-  const result = evaluateWithin(generation, replace(source, candidate, ''));
-  if (result.kind === 'success' && adapter.equals(target, result.target)) return;
   if (
     adapter.requiresEffectiveBlank &&
     !candidates.some(
@@ -79,6 +77,8 @@ function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | u
     )
   )
     return;
+  const result = evaluateWithin(generation, replace(source, candidate, ''));
+  if (result.kind === 'success' && adapter.equals(target, result.target)) return;
   return { displayProgram: replace(source, candidate, '【1】'), answer: source.slice(candidate.start, candidate.end) };
 }
 
