@@ -3,18 +3,8 @@
 import { useId, useState } from 'react';
 import { FaJava, FaJsSquare } from 'react-icons/fa';
 
-import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
-import {
-  Card,
-  Flex,
-  Heading,
-  HStack,
-  Icon,
-  LinkBox,
-  LinkOverlay,
-  SimpleGrid,
-  VisuallyHiddenInput,
-} from '@/infrastructures/useClient/chakra';
+import { LinkCard } from '@/components/molecules/LinkCard';
+import { Flex, HStack, Icon, SimpleGrid, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
 import type { CourseManifest } from '@/problems/courses/manifest';
 
 type Language = CourseManifest['language'];
@@ -76,20 +66,7 @@ export const CourseList: React.FC<Props> = ({ courses }) => {
         {courses
           .filter(({ language }) => selectedLanguage === 'all' || selectedLanguage === language)
           .map(({ id, title }) => (
-            <LinkBox
-              key={id}
-              _hover={{ shadow: 'md' }}
-              as={Card}
-              p={6}
-              transitionDuration="normal"
-              transitionProperty="box-shadow"
-            >
-              <Heading as="h3" size="md">
-                <LinkOverlay passHref as={NextLinkWithoutPrefetch} href={`/courses/${id}`}>
-                  {title}
-                </LinkOverlay>
-              </Heading>
-            </LinkBox>
+            <LinkCard key={id} href={`/courses/${id}`} title={title} />
           ))}
       </SimpleGrid>
     </>

@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'vitest';
 
 import { outcomesMatch } from '../../src/problems/sql/outcome';
-import { postgresqlProblems } from '../../src/problems/sql/postgresql/lessons';
+import { postgresqlProblemSet } from '../../src/problems/sql/postgresql/problemSet';
+import { numberedProblems, type SqlProblemSet } from '../../src/problems/sql/problemSet';
+import { sqlProblemSets } from '../../src/problems/sql/problemSets';
 import { type ExecuteSql, gradeAnswer, prepareChoices, prepareDatasets } from '../../src/problems/sql/run';
 import { gradeStep, prepareSteps } from '../../src/problems/sql/steps/run';
+import type { SqlProblem } from '../../src/problems/sql/types';
 import { loadSqlInterpreter } from '../../src/sql/dialects';
 
 // Problem authors only see a broken definition when its page fails to prepare, so every definition is run here.
@@ -15,7 +18,9 @@ const execute: ExecuteSql = async (dialect, setups, query, options) => {
   return setups.map((setup) => prepared.run(setup, options));
 };
 
-const problems = postgresqlProblems.map(({ problem }) => problem);
+const problemsOf = (problemSet: SqlProblemSet): SqlProblem[] =>
+  numberedProblems(problemSet).map(({ problem }) => problem);
+const problems = sqlProblemSets.flatMap((problemSet) => problemsOf(problemSet));
 
 // Right SQL that writes the required syntax otherwise than the model answer.
 const RIGHT_ANSWERS: Record<string, string[]> = {
@@ -48,6 +53,7 @@ const WRONG_ANSWERS: Record<string, string[]> = {
   'between-price': [
     'SELECT name, price FROM products WHERE price >= 100 AND price <= 200;',
     'SELECT name, price FROM products WHERE price >= 100 AND price <= 200; -- BETWEEN',
+    'SELECT name, price AS "between" FROM products WHERE price >= 100 AND price <= 200;',
   ],
   'in-cities': ["SELECT name, city FROM members WHERE city = '東京' OR city = '大阪';"],
   'left-join-no-orders': ['SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders);'],
@@ -107,25 +113,9 @@ COMMIT;`,
   ],
 };
 
-test.each([
-  ['between-price', 'SELECT * FROM products WHERE price BETWEEN 100 AND 200', 'correct'],
-  ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200', 'incorrect'],
-  ['in-cities', "SELECT * FROM members WHERE city IN ('大阪', '東京')", 'correct'],
-  ['in-cities', "SELECT * FROM members WHERE city = '東京' OR city = '大阪'", 'incorrect'],
-  // The EXISTS that the statement asks for belongs to a later step.
-  ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', 'correct'],
-])('grades the first step of %s with %s as %s', async (id, query, expected) => {
-  const problem = problems.find((problem) => problem.id === id);
-  if (problem?.kind !== 'writeSql') throw new Error(`${id} is not a writing problem`);
-  const plan = await prepareSteps(execute, problem, await prepareDatasets(execute, problem));
-  if (typeof plan === 'string') throw new TypeError(plan);
-  const [step] = plan.steps;
-  const { verdict } = await gradeStep(execute, problem, query, step, step.query?.sources ?? plan.sources);
-  expect(verdict).toBe(expected);
-});
-
-test('gives every problem set problem its own URL', () => {
-  const ids = postgresqlProblems.map(({ problem }) => problem.id);
+// Recorded submissions and the queries that a page caches are told apart by the ID.
+test('gives every problem of the problem sets its own ID', () => {
+  const ids = problems.map(({ id }) => id);
   expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
 });
 
@@ -177,4 +167,40 @@ describe.each(problems.map((problem) => [problem.id, problem] as const))('%s', (
       }
     });
   }
+});
+
+const postgresqlAnswers = problemsOf(postgresqlProblemSet).map(({ answer }) => answer);
+const problemsForOtherDialects = sqlProblemSets
+  .filter((problemSet) => problemSet !== postgresqlProblemSet)
+  .flatMap((problemSet) => problemsOf(problemSet))
+  .filter((problem) => problem.kind === 'writeSql');
+
+test.each(problemsForOtherDialects.map((problem) => [problem.id, problem] as const))(
+  'fails every answer of the PostgreSQL problem set for %s',
+  async (_, problem) => {
+    const datasets = await prepareDatasets(execute, problem);
+    for (const answer of postgresqlAnswers) {
+      const { verdict } = await gradeAnswer(execute, problem, datasets, answer);
+      expect(verdict, answer).not.toBe('correct');
+    }
+  }
+);
+
+// Step mode grades the SQL up to a step, whose table can be right although the SQL lacks the required syntax.
+test.each([
+  ['between-price', 'SELECT * FROM products WHERE price BETWEEN 100 AND 200', undefined],
+  ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200', 'BETWEEN'],
+  ['in-cities', "SELECT * FROM members WHERE city IN ('大阪', '東京')", undefined],
+  ['in-cities', "SELECT * FROM members WHERE city = '東京' OR city = '大阪'", 'IN'],
+  ['in-cities', "SELECT * FROM members WHERE city NOT IN ('名古屋', '福岡', '札幌', '仙台', '横浜')", 'IN'],
+  // The first step makes the query of `EXISTS`, which the next step puts into it.
+  ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', undefined],
+])('grades the syntax of the first step of %s: %s', async (id, query, missing) => {
+  const problem = problems.find((candidate) => candidate.id === id);
+  if (problem?.kind !== 'writeSql') throw new Error(`${id} asks for no SQL.`);
+  const plan = await prepareSteps(execute, problem, await prepareDatasets(execute, problem));
+  if (typeof plan === 'string') throw new TypeError(`${id} has no steps: ${plan}`);
+  const [step] = plan.steps;
+  const grade = await gradeStep(execute, problem, query, step, step.query?.sources ?? plan.sources);
+  expect(grade).toEqual(missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing });
 });

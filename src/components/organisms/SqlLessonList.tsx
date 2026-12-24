@@ -15,17 +15,28 @@ import {
   Text,
   VStack,
 } from '@/infrastructures/useClient/chakra';
-import { POSTGRESQL_PROBLEM_SET_ID, postgresqlLessons } from '@/problems/sql/postgresql/lessons';
+import type { SqlLesson } from '@/problems/sql/lesson';
+import type { SqlProblemSet } from '@/problems/sql/problemSet';
+import type { SqlProblem } from '@/problems/sql/types';
 import { useSqlProblemRecord } from '@/problems/sql/useSqlProblemRecord';
 
 import { SqlProblemRecordLoadAlert } from './SqlProblemRecordLoadAlert';
 
-export const PostgresqlLessonList: React.FC = () => {
-  const { solved, loadFailed } = useSqlProblemRecord(POSTGRESQL_PROBLEM_SET_ID);
+type ListedProblem = Pick<SqlProblem, 'id' | 'title' | 'kind' | 'dialect'>;
+
+interface Props {
+  problemSetId: SqlProblemSet['id'];
+  path: SqlProblemSet['path'];
+  /** Every page load carries these props, so the server passes only what the list shows of each problem. */
+  lessons: (Omit<SqlLesson, 'problems'> & { problems: ListedProblem[] })[];
+}
+
+export const SqlLessonList: React.FC<Props> = ({ problemSetId, path, lessons }) => {
+  const { solved, loadFailed } = useSqlProblemRecord(problemSetId);
   return (
     <VStack align="stretch" spacing={6}>
       {loadFailed && <SqlProblemRecordLoadAlert />}
-      {postgresqlLessons.map((lesson, index) => {
+      {lessons.map((lesson, index) => {
         const solvedCount = lesson.problems.filter(({ id }) => solved.has(id)).length;
         return (
           <Card key={lesson.title} variant="outline">
@@ -52,7 +63,7 @@ export const PostgresqlLessonList: React.FC = () => {
                       color={solved.has(problem.id) ? 'brand.500' : 'gray.300'}
                       fontSize="xl"
                     />
-                    <Link as={NextLinkWithoutPrefetch} href={`/postgresql-problems/${problem.id}`}>
+                    <Link as={NextLinkWithoutPrefetch} href={`${path}/${problem.id}`}>
                       {index + 1}-{problemIndex + 1}. {problem.title}
                     </Link>
                   </HStack>

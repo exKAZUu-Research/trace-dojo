@@ -30,7 +30,7 @@ import {
   stepSources,
 } from '@/problems/sql/steps/assembly';
 import type { SqlSource, SqlStepClause } from '@/problems/sql/steps/columns';
-import { isCompoundPlan, SET_OPERATORS, type SetOperator } from '@/problems/sql/steps/compound';
+import { isCompoundPlan, type SetOperator, setOperatorsOf } from '@/problems/sql/steps/compound';
 import { DELETE_STATEMENTS, type DeleteStatement, modificationKindOf } from '@/problems/sql/steps/modification';
 import type { NamedQueryKind } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep, SqlStepPlan } from '@/problems/sql/steps/plan';
@@ -39,6 +39,7 @@ import { TRANSACTION_ENDS, type TransactionEnd } from '@/problems/sql/steps/tran
 import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlWritingProblem } from '@/problems/sql/types';
 import { useSqlStepPreview } from '@/problems/sql/useSqlProblem';
+import type { SqlDialectName } from '@/sql/dialects';
 import type { SqlTableContents } from '@/sql/execute';
 
 import { AssignmentsEditor } from './AssignmentsEditor';
@@ -66,6 +67,7 @@ const SET_OPERATOR_LABELS: Record<SetOperator, string> = {
   'UNION ALL': 'UNION ALL 合わせる（重複も残す）',
   INTERSECT: 'INTERSECT 両方にある行',
   EXCEPT: 'EXCEPT 1つ目にだけある行',
+  MINUS: 'MINUS 1つ目にだけある行',
 };
 
 const DELETE_STATEMENT_LABELS: Record<DeleteStatement, string> = {
@@ -93,7 +95,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
   const startOf = (part: SqlStep['part']): Assembly => {
     const { sources } = plan.steps.find((step) => step.part === part)?.query ?? plan;
     // The table to start from is part of the answer when the SQL joins tables.
-    return emptyAssembly(sources.length === 1 ? sources[0].table : tablesOf(part)[0].name);
+    return emptyAssembly(problem.dialect, sources.length === 1 ? sources[0].table : tablesOf(part)[0].name);
   };
   const [assembly, setAssembly] = useImmer((): Assembly => ({ ...startOf(undefined), aliases: plan.aliases }));
   const [namedAssembly, setNamedAssembly] = useImmer(() => startOf(plan.named?.kind));
@@ -125,11 +127,12 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
 
   return (
     <StepFrame
+      dialect={problem.dialect}
       instruction="writing"
       plan={plan}
       progress={progress}
       solvedMessage="正解です！SQL が完成しました。上の SQL が、あなたの組み立てた答えです。"
-      sql={<AssembledSql framed={plan.steps[viewedIndex]} lines={lines} reached={reached} />}
+      sql={<AssembledSql dialect={problem.dialect} framed={plan.steps[viewedIndex]} lines={lines} reached={reached} />}
     >
       {current && (
         // Parts that change while they are graded would pass or fail unseen.
@@ -343,7 +346,7 @@ const ChoicePart: React.FC<ChoicePartProps> = ({ clause, assembly, onChange }) =
         <ChoiceSelect
           label="組み合わせ方"
           labels={SET_OPERATOR_LABELS}
-          options={SET_OPERATORS}
+          options={setOperatorsOf(assembly.dialect)}
           placeholder="組み合わせ方を選ぶ"
           value={assembly.setOperator}
           onChange={(setOperator) => onChange({ setOperator })}
@@ -433,6 +436,7 @@ const Preview: React.FC<PreviewProps> = ({ problem, step, query, sources }) => {
 };
 
 interface AssembledSqlProps {
+  dialect: SqlDialectName;
   lines: readonly SqlLine[];
   /** The steps that learners reached; the first line of a statement is not theirs before its step. */
   reached: readonly SqlStep[];
@@ -441,7 +445,7 @@ interface AssembledSqlProps {
 
 const HEADS: ReadonlySet<SqlStepClause> = new Set(['select', 'set', 'delete', 'secondSelect', 'setOperation']);
 
-const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, reached, framed }) => (
+const AssembledSql: React.FC<AssembledSqlProps> = ({ dialect, lines, reached, framed }) => (
   <Box
     bg="gray.50"
     borderColor="gray.200"
@@ -471,7 +475,7 @@ const AssembledSql: React.FC<AssembledSqlProps> = ({ lines, reached, framed }) =
         px={1}
         w="fit-content"
       >
-        {sql ?? placeholder ?? (clause && `${clauseTextsOf({ clause }).label} …`)}
+        {sql ?? placeholder ?? (clause && `${clauseTextsOf({ clause }, dialect).label} …`)}
         {index === lines.length - 1 && ';'}
       </Box>
     ))}
