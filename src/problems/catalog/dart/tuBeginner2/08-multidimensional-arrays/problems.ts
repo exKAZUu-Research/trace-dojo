@@ -255,11 +255,11 @@ void main() {
     program: `void main() {
   final grid = [
     [1, <0-4>],
-    [3, 1],
+    [6, 1],
   ];
   grid[1][0] = grid[0][1] + 2;
   final x = grid[1][0];
-  final y = grid[0][0] + <0-4>;
+  final y = grid[0][0] + <1-4>;
   final t = Turtle(x, y);
   t.forward();
   t.turnLeft();

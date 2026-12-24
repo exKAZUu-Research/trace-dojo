@@ -104,7 +104,7 @@ export const problems = {
 }`,
   },
   dartChallengeI5OverlappingRanges: {
-    title: '先に成り立つ条件',
+    title: '重なる条件',
     program: `void main() {
   final t = Turtle(<0-6>, <0-4>);
   for (var n = 1; n < 4; n++) {

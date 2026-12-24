@@ -115,7 +115,7 @@ export const problems = {
 }`,
   },
   dartChallengeI3StrideCounter: {
-    title: '二つずつ数える',
+    title: '飛び飛びに数える',
     program: `void main() {
   final t = Turtle(<1-5>, <1-5>);
   for (var i = 0; i < <3-7>; i += 2) {
@@ -127,7 +127,7 @@ export const problems = {
     generation: generation.loops,
   },
   dartChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: 'まとめて使う残り',
     program: `void main() {
   final t = Turtle(<0-6>, <0-3>);
   var budget = <3-8>;
@@ -141,7 +141,7 @@ export const problems = {
     generation: generation.loops,
   },
   dartChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛け算で増えるカウンター',
     program: `void main() {
   final t = Turtle(<0-6>, <0-3>);
   var n = <1-4>;
@@ -188,7 +188,7 @@ export const problems = {
     generation: generation.loops,
   },
   dartChallengeI3RemainderOrigin: {
-    title: '二倍してから足す合計',
+    title: '合計の商と余り',
     program: `void main() {
   var sum = <1-6>;
   for (var i = 1; i <= 2; i++) {
@@ -204,7 +204,7 @@ export const problems = {
     generation: generation.loops,
   },
   dartChallengeI3ZeroPassSection: {
-    title: '一度も実行されない繰り返し',
+    title: '条件が決める繰り返しの回数',
     program: `void main() {
   final t = Turtle(<0-5>, <1-6>);
   t.forward();

@@ -392,7 +392,7 @@ class Child extends Parent {
     generation: generation.modifiers,
   },
   dartChallengeII6LibraryLimit: {
-    title: '小さい方と大きい方で決まる回数',
+    title: '回数を決まった範囲に収める',
     program: `import 'dart:math';
 
 void main() {

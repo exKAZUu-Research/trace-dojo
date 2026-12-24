@@ -146,7 +146,7 @@ export const problems = {
     generation: generation.branches,
   },
   dartChallengeI4IndependentConditions: {
-    title: '続けて成り立つ二つの判定',
+    title: '続けて調べる二つの if',
     program: `void main() {
   final t = Turtle(<0-5>, <0-7>);
   var state = 0;
@@ -163,7 +163,7 @@ export const problems = {
     generation: generation.branches,
   },
   dartChallengeI4NestedConditions: {
-    title: '内側まで進む判定',
+    title: 'if の中の if',
     program: `void main() {
   final t = Turtle(<0-4>, <0-6>);
   for (var i = 0; i < 3; i++) {

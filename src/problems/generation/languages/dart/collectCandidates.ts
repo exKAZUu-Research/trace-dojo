@@ -231,6 +231,7 @@ function jumpKeyword(node: Node, emit: Emit): void {
   );
 }
 
+// code-gauge-allow duplicateLines -- The Python collector reads the same field names from its own grammar's nodes; sharing them would also change the Python generator, which keeps its own copy.
 function fields(node: Node, emit: Emit, names: string[]): void {
   for (const name of names) {
     const parts = node.childrenForFieldName(name);

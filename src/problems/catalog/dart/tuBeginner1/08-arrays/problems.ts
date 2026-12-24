@@ -176,7 +176,7 @@ void moveSteps(Turtle t, int n) {
   dartChallengeI8MutateBeforeRead: {
     title: '書き換えてから読む',
     program: `void main() {
-  final values = [1, <1-4>];
+  final values = [4, <1-4>];
   values[0] = values[1] - 1;
   var total = 0;
   for (var i = 0; i < values.length; i++) {
@@ -272,7 +272,7 @@ void moveSteps(Turtle t, int n) {
     generation: generation.arrays,
   },
   dartChallengeI8DelimiterStop: {
-    title: '区切りの前まで数える',
+    title: '区切りで止める',
     program: `void main() {
   final text = 'ab|c';
   var count = 0;

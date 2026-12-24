@@ -438,7 +438,7 @@ class Vault {
     generation: generation.modifiers,
   },
   dartChallengeII3ConsumeOldValue: {
-    title: '古い値を返してから更新する',
+    title: '更新する前の値を返す',
     program: `void main() {
   final v = Vault();
   final first = v.take();

@@ -158,7 +158,7 @@ export const problems = {
     title: '二つの値を入れ替える',
     program: `void main() {
   var x = <0-4>;
-  var y = <2-7>;
+  var y = <4-7>;
   final saved = x;
   x = y;
   y = saved;
@@ -171,7 +171,7 @@ export const problems = {
     generation: generation.variables,
   },
   dartChallengeI2OverwrittenCandidate: {
-    title: '上書きされて残らない計算',
+    title: '途中で上書きする計算',
     program: `void main() {
   var candidate = <1-5>;
   final saved = candidate + 1;
@@ -250,7 +250,7 @@ export const problems = {
     generation: generation.variables,
   },
   dartChallengeI2CompoundDependency: {
-    title: '増えた値で減らす',
+    title: '更新した値を使う',
     program: `void main() {
   var x = <0-3>;
   var y = <4-7>;

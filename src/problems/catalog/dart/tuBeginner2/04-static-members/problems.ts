@@ -312,7 +312,7 @@ class Shared {
     generation: generation.modifiers,
   },
   dartChallengeII4OffsetReturn: {
-    title: '共有の値を足して返す',
+    title: '共有の差分を使う計算',
     program: `void main() {
   final first = Offset.position(<0-3>);
   final a = Turtle(first, <0-6>);

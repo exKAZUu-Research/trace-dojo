@@ -238,7 +238,7 @@ void drawLine(int x, int y, int direction, int length) {
     generation: generation.arrays,
   },
   dartChallengeII1BlockedLane: {
-    title: '隣の亀が動くと通れる',
+    title: '他の亀がふさぐマス',
     program: `void main() {
   final x = <1-6>;
   final walker = Turtle(x, 2);
