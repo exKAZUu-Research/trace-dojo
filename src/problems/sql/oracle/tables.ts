@@ -119,6 +119,18 @@ INSERT INTO rentals VALUES (1, 1, 5, 1), (2, 2, 1, 3), (3, 2, 3, 1), (4, 1, 1, 2
   ],
 };
 
+// Two riders share a name, so that grouping by the name alone merges them, and one rider rents the same bike twice for
+// the same hours, so that DISTINCT drops a rental.
+export const RENTALS_WITH_LOOKALIKES: SqlTables = {
+  schema: RENTALS.schema,
+  datasets: [
+    ...RENTALS.datasets,
+    `INSERT INTO riders VALUES (1, '田中', '大津市'), (2, '田中', '京都市'), (3, '千葉', '草津市');
+INSERT INTO bikes VALUES (1, 'こだま', 380), (2, 'のぞみ', 700);
+INSERT INTO rentals VALUES (1, 1, 1, 2), (2, 3, 2, 3), (3, 1, 2, 4), (4, 3, 2, 3);`,
+  ],
+};
+
 // Each dataset has an item that both shops sell at one price, one that they sell at different prices, and items that
 // only one of them sells. No two items at 200 or less share a price. The first and the third have an item at exactly 200.
 export const SHOPS: SqlTables = {

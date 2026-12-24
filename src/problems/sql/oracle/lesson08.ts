@@ -1,5 +1,5 @@
 import type { SqlLesson } from '../lesson';
-import { RENTALS } from './tables';
+import { RENTALS, RENTALS_WITH_LOOKALIKES } from './tables';
 
 const STATEMENT = '貸し自転車の利用者の表 riders、自転車の表 bikes、貸し出しの表 rentals に、次の SQL を実行します。';
 
@@ -63,7 +63,7 @@ WHERE t.bike_id = b.id AND t.hours >= 3;`,
       dialect: 'oracle',
       statement:
         '貸し出しの表 rentals と自転車の表 bikes をつないで、自転車の名前 name と貸し出しの料金を、この列の順に、料金の高い順に取り出してください。料金は、自転車の 1 時間の料金 fee に借りた時間 hours を掛けた数で、列の名前は charge にします。',
-      ...RENTALS,
+      ...RENTALS_WITH_LOOKALIKES,
       answer: `SELECT b.name, b.fee * t.hours AS charge
 FROM rentals t JOIN bikes b ON t.bike_id = b.id
 ORDER BY charge DESC;`,

@@ -174,6 +174,10 @@ GROUP BY r.id, r.name;`,
     `SELECT r.name, NVL(SUM(t.hours), 0) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
 GROUP BY r.name;`,
   ],
+  'join-expensive-bikes': [
+    `SELECT DISTINCT r.city, r.name, b.name
+FROM rentals t JOIN riders r ON t.rider_id = r.id JOIN bikes b ON t.bike_id = b.id WHERE b.fee >= 500;`,
+  ],
   'full-join-shops': [
     `SELECT e.item AS item, e.price AS east_price, w.price AS west_price
 FROM east_shop e LEFT JOIN west_shop w ON e.item = w.item;`,
