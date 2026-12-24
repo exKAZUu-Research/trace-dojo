@@ -46,7 +46,9 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   // The grammar can read `f(x)` without its `;` as an object pattern, alone or assigned the next statement.
-  if (node.isError && isCallPattern(node.lastChild)) return node.endPosition.row;
+  if (node.isError && node.lastChild?.startIndex === node.startIndex && isCallPattern(node.lastChild)) {
+    return node.endPosition.row;
+  }
   const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
   if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
@@ -56,7 +58,9 @@ function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   if (previous.type === '}' && isRecoveredBodyLiteral(previous.parent)) {
     return tokens[recoveredBodyEnd(tokens, index - 1)].endPosition.row;
   }
-  if (!node.isError || previous.endPosition.row >= node.startPosition.row || STATEMENT_ENDS.has(previous.type)) {
+  // Recovery inserts a missing `;` after the comments that follow the statement.
+  if (node.isMissing) return previous.endPosition.row;
+  if (previous.endPosition.row >= node.startPosition.row || STATEMENT_ENDS.has(previous.type)) {
     return undefined;
   }
   // After a token that opens a statement body, the unread text is itself the statement lacking its `;`.

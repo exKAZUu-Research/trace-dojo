@@ -96,9 +96,10 @@ function candidateAt(
       if (!closing) return undefined;
       return {
         message: 'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。',
+        // Unlike parentheses, braces cannot be the arguments of a `print` before them.
         replacements: [
-          { token, text: '(' },
-          { token: closing, text: ')' },
+          { token, text: '{' },
+          { token: closing, text: '}' },
         ],
       };
     }
