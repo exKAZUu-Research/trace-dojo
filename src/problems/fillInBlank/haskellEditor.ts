@@ -161,7 +161,7 @@ function programNames(state: EditorState, from: number, to: number): Completion[
   const names = new Set<string>();
   syntaxTree(state).iterate({
     enter(node) {
-      if (node.name !== 'variableName' || (node.to >= from && node.from <= to)) return;
+      if (!/^(?:variable|type)Name/.test(node.name) || (node.to >= from && node.from <= to)) return;
       const name = state.sliceDoc(node.from, node.to);
       if (NAME.test(name) && !fixedNames.has(name)) names.add(name);
     },
