@@ -12,6 +12,7 @@ export const languageNames = {
   haskell: 'Haskell',
   bash: 'Bash',
   c: 'C',
+  ruby: 'Ruby',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
