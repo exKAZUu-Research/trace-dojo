@@ -159,7 +159,7 @@ t.左を向く()`,
     generation: generation.selection,
   },
   pythonChallengeI5TotalSelector: {
-    title: '合計の余りで選ぶ',
+    title: '計算した値で選ぶ',
     program: `t = Turtle(<2-6>, 4)
 total = 1
 for i in range(1, 4):

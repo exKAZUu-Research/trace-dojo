@@ -261,7 +261,7 @@ w.spend(1)`,
     generation: generation.modifiers,
   },
   pythonChallengeII3FlipDirection: {
-    title: '設定を反転させるメソッド',
+    title: '設定を切り替えるメソッド',
     program: `class Switch:
     def __init__(self):
         self._t = Turtle(<2-5>, <2-4>)
