@@ -69,12 +69,13 @@ function checkRoots(items: { referenceVars: Record<string, unknown> }[]): void {
         const node = z
           .object({
             kind: z.literal(name === 'tuples' ? 'array' : 'object'),
-            entries: z.record(z.string(), z.unknown()),
+            entries: z.array(z.tuple([z.string(), z.unknown()])),
           })
           .parse(item.referenceVars[key]);
-        z.object({ kind: z.literal('value'), value: z.literal(index) }).parse(node.entries[0]);
+        const byKey = new Map(node.entries);
+        z.object({ kind: z.literal('value'), value: z.literal(index) }).parse(byKey.get('0'));
         z.object({ kind: z.literal('value'), value: name === 'tuples' ? z.literal(true) : z.literal(index) }).parse(
-          node.entries[1]
+          byKey.get('1')
         );
       }
     }

@@ -1,0 +1,1170 @@
+{
+  "case": "stage3/modify-with-subquery.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), category VARCHAR(10), price INTEGER);\nINSERT INTO items VALUES (1, 'pen', 'office', 120);\nINSERT INTO items VALUES (2, 'note', 'office', 250);\nINSERT INTO items VALUES (3, 'cup', 'kitchen', 300);\nINSERT INTO items VALUES (4, 'dish', 'kitchen', 100);\nCREATE TABLE archive (id INTEGER PRIMARY KEY, name VARCHAR(10), price INTEGER);\nCREATE TABLE discontinued (item_id INTEGER);\nINSERT INTO discontinued VALUES (2);\nINSERT INTO discontinued VALUES (4);\n",
+  "queries": [
+    {
+      "name": "INSERT と SELECT",
+      "sql": "INSERT INTO archive (id, name, price) SELECT id, name, price FROM items WHERE category = 'kitchen';",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INSERT と SELECT（列の指定なし）",
+      "sql": "INSERT INTO archive SELECT id, name, price FROM items WHERE price > 200;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "副問い合わせの条件で DELETE",
+      "sql": "DELETE FROM items WHERE id IN (SELECT item_id FROM discontinued);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "副問い合わせの条件で UPDATE",
+      "sql": "UPDATE items SET price = price + 10 WHERE id NOT IN (SELECT item_id FROM discontinued);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "130"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "310"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "副問い合わせの値で UPDATE",
+      "sql": "UPDATE items SET price = (SELECT MAX(price) FROM archive) WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "相関副問い合わせの値で UPDATE",
+      "sql": "UPDATE items SET price = (SELECT MIN(price) FROM items j WHERE j.category = items.category) WHERE id IN (2, 3);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自分の表を参照する DELETE",
+      "sql": "DELETE FROM items WHERE price < (SELECT AVG(price) FROM items);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "自分の表から INSERT",
+      "sql": "INSERT INTO items SELECT id + 10, name, category, price FROM items WHERE id <= 2;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "archive",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "discontinued",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "category",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "11"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "12"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "text",
+                "value": "office"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "dish"
+              },
+              {
+                "type": "text",
+                "value": "kitchen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

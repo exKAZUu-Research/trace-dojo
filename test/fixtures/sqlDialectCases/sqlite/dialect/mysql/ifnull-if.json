@@ -1,0 +1,183 @@
+{
+  "case": "dialect/mysql/ifnull-if.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), phone VARCHAR(20), points INTEGER);\nINSERT INTO members VALUES (1, 'Aoki', '090-1', 10);\nINSERT INTO members VALUES (2, 'Baba', NULL, NULL);\nINSERT INTO members VALUES (3, 'Chiba', '', 0);\n",
+  "queries": [
+    {
+      "name": "IFNULL",
+      "sql": "SELECT id, IFNULL(phone, 'none') AS tel FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "tel",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "IFNULL で数",
+      "sql": "SELECT id, IFNULL(points, 0) + 1 AS p FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "p",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "11"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "IF",
+      "sql": "SELECT id, IF(points > 5, 'many', 'few') AS lv FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "lv",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "many"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "few"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "few"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "IF の条件が NULL",
+      "sql": "SELECT id, IF(points > 5, 'many', 'few') AS lv FROM members WHERE points IS NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "lv",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "few"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

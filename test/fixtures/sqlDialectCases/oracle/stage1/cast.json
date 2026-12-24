@@ -1,0 +1,314 @@
+{
+  "case": "stage1/cast.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE inputs (id INTEGER PRIMARY KEY, s VARCHAR(20), x DECIMAL(6, 2));\nINSERT INTO inputs VALUES (1, '123', 3.70);\nINSERT INTO inputs VALUES (2, ' 45 ', -3.70);\nINSERT INTO inputs VALUES (3, '12abc', 2.50);\nINSERT INTO inputs VALUES (4, '1.9', 0.00);\n",
+  "queries": [
+    {
+      "name": "文字列を整数に",
+      "sql": "SELECT id, CAST(s AS INTEGER) AS n FROM inputs WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "123"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "前後に空白のある文字列を整数に",
+      "sql": "SELECT id, CAST(s AS INTEGER) AS n FROM inputs WHERE id = 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "45"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数でない文字列を整数に",
+      "sql": "SELECT id, CAST(s AS INTEGER) AS n FROM inputs WHERE id = 3;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-01722",
+        "message": "ORA-01722: unable to convert string value containing 'a' to a number: S\nORA-03302: (ORA-01722 details) invalid string value: 12abc\nHelp: https://docs.oracle.com/error-help/db/ora-01722/"
+      }
+    },
+    {
+      "name": "小数の文字列を整数に",
+      "sql": "SELECT id, CAST(s AS INTEGER) AS n FROM inputs WHERE id = 4;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数を整数に（丸めか切り捨てか）",
+      "sql": "SELECT id, CAST(x AS INTEGER) AS n FROM inputs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "-4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CAST で INTEGER",
+      "sql": "SELECT CAST('5' AS INTEGER) AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "N",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数を文字列に",
+      "sql": "SELECT id, CAST(x AS VARCHAR(10)) AS t FROM inputs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "T",
+            "type": "VARCHAR2(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "3.7"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "-3.7"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "2.5"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列を小数に",
+      "sql": "SELECT CAST('1.25' AS DECIMAL(5, 1)) AS d, CAST('3' AS DECIMAL(5, 2)) AS e;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "D",
+            "type": "NUMBER(5,1)"
+          },
+          {
+            "name": "E",
+            "type": "NUMBER(5,2)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1.3"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数を小数に",
+      "sql": "SELECT CAST(7 AS DECIMAL(5, 2)) / 2 AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "D",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "3.5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列を日付に",
+      "sql": "SELECT CAST('2024-02-29' AS DATE) AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "D",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-02-29 00:00:00"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

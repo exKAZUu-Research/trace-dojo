@@ -1,8 +1,8 @@
 import type { CourseLanguage } from '../courses/manifest';
-import type { GenerationRule } from './types';
+import { contextualRules, type GenerationRule } from './types';
 
 export function supportsRule(language: CourseLanguage, { selector, context }: GenerationRule): boolean {
-  if (selector === 'declarationKeyword')
-    return language === 'javascript' && (context === undefined || context === 'reassignedVariable');
-  return context === undefined;
+  if (context === undefined) return selector !== 'declarationKeyword' || language === 'javascript';
+  if (!contextualRules.some((rule) => rule.selector === selector && rule.context === context)) return false;
+  return language === 'javascript';
 }

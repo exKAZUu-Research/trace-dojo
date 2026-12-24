@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { parseJava } from './parse';
@@ -61,13 +62,4 @@ function describeUncaught(runtime: Runtime, root: Frame, error: unknown): string
     if (formattingError instanceof JavaThrow || isHostStackOverflow(formattingError)) return error.value.cls.name;
     throw formattingError;
   }
-}
-
-/**
- * The host's stack can run out before the Java call depth limit when each call nests many statements. V8 and
- * JavaScriptCore report it as a RangeError about the call stack, and SpiderMonkey as its own InternalError.
- */
-function isHostStackOverflow(error: unknown): boolean {
-  if (error instanceof RangeError) return /call stack/i.test(error.message);
-  return error instanceof Error && error.name === 'InternalError' && /too much recursion/i.test(error.message);
 }
