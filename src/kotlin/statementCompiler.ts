@@ -1484,10 +1484,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
     return siblingResultType(types, expected);
   }
 
-  private isConstantTrue(compiled: Compiled): boolean {
-    return compiled.constant === true;
-  }
-
   /** The common type of the branches of an `if`, `when`, or `try` used as an expression. */
   private branchType(branches: Compiled[], expected: KType | undefined): KType {
     // A variable bound from elsewhere, as `V` of `getOrElse` on a Long map, types the literals as its bounds' integer type

@@ -1765,6 +1765,9 @@ defineNatives({
 export { stringOf };
 
 export function reverseRange(values: Value[], index: number, count: number): void {
-  for (let low = index, high = index + count - 1; low < high; low++, high--)
-    [values[low], values[high]] = [values[high], values[low]];
+  for (let low = index, high = index + count - 1; low < high; low++, high--) {
+    const value = values[low];
+    values[low] = values[high];
+    values[high] = value;
+  }
 }

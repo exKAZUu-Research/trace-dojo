@@ -344,7 +344,7 @@ export class ReferenceLoop implements LoopDriver {
 export function warnForeachSubject(statement: Extract<Stmt, { k: 'foreach' }>, value: Value | undefined): undefined {
   rt().row = statement.subject.row;
   warn(`foreach() argument must be of type array|object, ${valueName(value ?? null)} given`);
-  return undefined;
+  return;
 }
 
 export function bindForeachValue(statement: Extract<Stmt, { k: 'foreach' }>, key: Key | Value, value: Value): void {

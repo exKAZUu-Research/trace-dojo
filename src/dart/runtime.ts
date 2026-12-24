@@ -510,6 +510,7 @@ export class Runtime implements TracedRuntime<Frame> {
     return checked;
   }
 
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Called through another reference to the runtime.
   private invokeForwarder(
     receiver: Value,
     name: string,
