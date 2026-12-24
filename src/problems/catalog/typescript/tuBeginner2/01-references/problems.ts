@@ -295,7 +295,7 @@ second.右を向く();`,
     generation: generation.arrays,
   },
   typescriptChallengeII1WaitForRoom: {
-    title: '前の亀が空けるマス',
+    title: '移動の可否を二度調べる',
     program: `const row = <1-5>;
 const walker = new Turtle(1, row);
 walker.右を向く();

@@ -479,7 +479,7 @@ f.mark();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII3EveryThird: {
-    title: '回数がたまるのを待つ亀',
+    title: 'ためた回数で決まる動作',
     program: `class Collector {
   private readonly t: Turtle = new Turtle(<2-5>, <2-4>);
   private pending: number = 1;
