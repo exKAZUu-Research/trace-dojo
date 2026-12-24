@@ -42,7 +42,7 @@ The Bash courses in `src/problems/catalog/bash/` give the lectures of the Java u
 - A turtle stays on the board until `remove`, even when its variable is reassigned, unset or local to a function that ended.
 - Never leave a variable holding an empty string, because learners cannot submit an empty input. Declare a variable without a value (`local i`) rather than with an empty one.
 - Copy an argument into a variable (`local n=$2`) when learners need to see it: the variable table does not show `$1` or `$2`.
-- Start the name of a value that functions share with a capital letter (e.g. `TOTAL`). Step mode carries such a value over a function call and asks learners to enter the others again.
+- Start the name of a value that functions share with a capital letter (e.g. `TOTAL`). Step mode carries such a value over a function call and asks learners to enter the others again. An array needs no capital, because learners are never asked to enter its elements.
 - Print nothing to standard error. Bash reports a misspelled command or a broken expression there and runs on, so generation discards such a program and grading rejects it.
 - Quote every expansion that is an argument, indent by two spaces, write programs at the top level without a shebang, and keep them free of ShellCheck warnings for every choice of the placeholders. Names of variables must be ASCII.
 - Put `# atomic` on the line of the function definition that contains the opening `{`, as in `turn_twice() { # atomic`. On any other line it is a compile error.

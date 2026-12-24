@@ -34,7 +34,7 @@ const answeredProblems = bashLectures.flatMap(({ courseId, lecture, javaLecture 
 );
 
 test.each(bashLectures)(
-  '$name covers every learning item of its Java lecture without outnumbering it',
+  '$name has as many learning items as its Java lecture, enough problems of each, and no more problems in total',
   ({ courseId, lecture, javaLecture }) => {
     expect(getCourseLanguage(courseId)).toBe('bash');
     expect(lecture.main.length).toBeLessThanOrEqual(javaLecture.main.length);
