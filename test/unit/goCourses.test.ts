@@ -12,16 +12,16 @@ const goCourses = [
   { courseId: 'goTuBeginner2', javaCourseId: 'tuBeginner2' },
 ];
 /** The Java topics whose Go counterparts teach another construct or go by another name. */
-const goTopicOf: Record<string, string> = {
+const goTopicOf: Record<string, string | string[]> = {
   while文を使おう: '条件だけのfor文を使おう',
   メソッドを使おう: '関数を使おう',
   配列を使おう: 'スライスを使おう',
   複数のオブジェクトを使おう: 'ポインタを使おう',
   クラスを作ろう: '構造体を作ろう',
   コンストラクタ: 'コンストラクタ関数',
-  カプセル化: 'ゲッターとセッター',
+  カプセル化: 'フィールドを直接変えよう',
   カプセル化なし: 'フィールドを直接変えよう',
-  カプセル化あり: '範囲を確かめるメソッド',
+  カプセル化あり: ['ゲッターとセッター', '範囲を確かめるメソッド'],
   静的メソッド: 'パッケージレベルの関数',
   静的フィールド: 'パッケージレベルの変数',
   継承: '構造体の埋め込み',
@@ -59,8 +59,8 @@ test.each(lectures)('$lecture keeps its problem counts within those the requirem
 
   const goTopics = topicsOf(go.main);
   // Every topic of the Java lecture keeps a Go counterpart with at least two problems, numbered in display order.
-  const javaTopics = [...topicsOf(java.main).keys()];
-  expect(new Set(goTopics.keys())).toEqual(new Set(javaTopics.map((topic) => goTopicOf[topic] ?? topic)));
+  const expectedTopics = [...topicsOf(java.main).keys()].flatMap((topic) => goTopicOf[topic] ?? topic);
+  expect([...goTopics.keys()]).toEqual([...new Set(expectedTopics)]);
   for (const numbers of goTopics.values()) {
     expect(numbers.length).toBeGreaterThanOrEqual(2);
     expect(numbers).toEqual(numbers.map((_, index) => index + 1));
