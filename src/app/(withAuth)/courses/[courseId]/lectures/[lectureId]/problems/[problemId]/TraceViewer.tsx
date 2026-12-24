@@ -74,6 +74,7 @@ export const TraceViewer: React.FC<Props> = (props: Props) => {
         </HStack>
         <Box mt={4} w="100%">
           <Variables
+            programmingLanguageId={props.problem.language}
             traceItemVars={props.problem.traceItems[props.viewingTraceItemIndex].vars}
             referenceVars={props.problem.traceItems[props.viewingTraceItemIndex].referenceVars}
           />

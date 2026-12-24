@@ -1,0 +1,16 @@
+import type { CourseId } from './courses/registeredCourses';
+
+interface PublicProblemSet {
+  id: string;
+  title: string;
+  courseIds: readonly CourseId[];
+}
+
+/** The problem sets that the top page lists under 「公開問題」, whose courses it leaves out of 「コース」. */
+export const publicProblemSets: readonly PublicProblemSet[] = [
+  { id: 'python', title: 'Pythonの問題集', courseIds: ['pythonTuBeginner1', 'pythonTuBeginner2'] },
+];
+
+export const publicProblemSetCourseIds: ReadonlySet<string> = new Set(
+  publicProblemSets.flatMap(({ courseIds }) => courseIds)
+);

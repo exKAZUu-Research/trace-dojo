@@ -57,8 +57,16 @@ const javaEditor: EditorSupport = {
   hasIncompletePlaceholders: hasIncompleteJavaPlaceholders,
 };
 
-export const CodeEditor: React.FC<Props> = (props) =>
-  props.language === 'java' ? <MountedEditor {...props} support={javaEditor} /> : <JavaScriptEditor {...props} />;
+export const CodeEditor: React.FC<Props> = (props) => {
+  if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
+  if (props.language === 'python') return <PythonEditor {...props} />;
+  return <JavaScriptEditor {...props} />;
+};
+
+const PythonEditor = lazy(async () => {
+  const { pythonEditor } = await import('@/problems/fillInBlank/pythonEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={pythonEditor} /> };
+});
 
 const JavaScriptEditor = lazy(async () => {
   const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
@@ -142,9 +150,9 @@ const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
             { tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)], color: '#0550ae' },
             {
               tag:
-                language === 'javascript'
-                  ? [tags.function(tags.variableName), tags.function(tags.propertyName)]
-                  : tags.function(tags.variableName),
+                language === 'java'
+                  ? tags.function(tags.variableName)
+                  : [tags.function(tags.variableName), tags.function(tags.propertyName)],
               color: '#8250df',
             },
             { tag: [tags.typeName, tags.className], color: '#953800' },

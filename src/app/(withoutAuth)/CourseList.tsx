@@ -1,16 +1,17 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { FaJava, FaJsSquare } from 'react-icons/fa';
+import { FaJava, FaJsSquare, FaPython } from 'react-icons/fa';
 
-import { LinkCard } from '@/components/molecules/LinkCard';
-import { Flex, HStack, Icon, SimpleGrid, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
+import { CourseCardGrid } from '@/components/course/CourseCardGrid';
+import { Flex, HStack, Icon, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
 import type { CourseManifest } from '@/problems/courses/manifest';
 
 type Language = CourseManifest['language'];
 const languages = {
   java: { label: 'Java', icon: FaJava },
   javascript: { label: 'JavaScript', icon: FaJsSquare },
+  python: { label: 'Python', icon: FaPython },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 
 interface Props {
@@ -62,13 +63,11 @@ export const CourseList: React.FC<Props> = ({ courses }) => {
         </Flex>
       )}
 
-      <SimpleGrid columns={{ base: 1, md: 2 }} gap={4}>
-        {courses
+      <CourseCardGrid
+        courses={courses
           .filter(({ language }) => selectedLanguage === 'all' || selectedLanguage === language)
-          .map(({ id, title }) => (
-            <LinkCard key={id} href={`/courses/${id}`} title={title} />
-          ))}
-      </SimpleGrid>
+          .map(({ id, title }) => ({ href: `/courses/${id}`, name: title }))}
+      />
     </>
   );
 };

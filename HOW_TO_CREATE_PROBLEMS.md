@@ -1,6 +1,6 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript self-study lectures are always available and may be reordered. A university course sets `resetsEachTerm` so that learners see only the sessions they started in the current term. Omit it in a self-study course, whose progress and unfinished exercises stay available. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/java/`, `src/problems/catalog/javascript/`, or `src/problems/catalog/python/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript and Python lectures are always available and may be reordered. A course sets `resetsEachTerm` when learners should see only the sessions they started in the current term, as the university courses and the Python courses, which manage progress like them, do. Omit it in a self-study course, whose progress and unfinished exercises stay available. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
@@ -20,6 +20,16 @@ The universities share the same dedicated challenge list across all three format
 When withdrawing a tracing challenge, keep its original program and key in `problems.ts` and leave the key out of `practice` while learners still have open attempts. Moving the key to practice blocks those attempts. Registration rejects blank markers, empty programs and practice keys reused in main assignments or challenges. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list for that format; withdrawing a practice format sends stale attempts to the remaining practice options or back to the lecture after reload while preserving prior submissions.
 
 The lecture menu and exercise routes share one eligibility rule: a challenge choice is shown when the learner can draw a new problem from the lecture's list or resume an eligible saved session (including a completed session awaiting an explicit end) for the current learner (within the current learning period if the course sets `resetsEachTerm`) under the course's resume policy.
+
+## Python problems
+
+The Python courses in `src/problems/catalog/python/` give the Java university courses' lectures Python counterparts. They are listed on the top page under 「公開問題」 rather than 「コース」 because `src/problems/publicProblemSets.ts` names them; add a course there to move it. Prefix every key with `python`, and give each lecture as many problems as its Java counterpart. Keep the learning objective and a similar number of trace steps, but change the route and the values, so that the answer to the Java problem does not solve the Python one. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the Python generator reads `switch` as `match` and `variableDeclaration` as an assignment that binds a plain name. It blanks a range only when one of its replacements inside that range runs and changes the final state, so structural keywords such as `if` and `for` are never blanked.
+
+- Title an ordinary problem like its Java counterpart, with the topic it practices and its number within that topic (e.g. `elif文を使おう(1)`), and a challenge source with the concept it exercises. Learners see the title before tracing, so it must not state the turtle's steps, turns, the shape it draws, or where it stops. The same title heads the blanks and repairs made from the source, so it must not state a value, an index, a comparison or an expression that a learner has to fill in either. It may name the operation or the keyword the problem is about, as the Java titles do (e.g. `単語の長さの合計`, `二つのbreak`).
+- Use only black turtles, and never put two turtles on one cell: the board editor can enter neither.
+- Do not start the name of a module-level variable with an uppercase letter. Step mode takes such a name for a class variable and leaves its answer field empty whenever the step before does not show it, as a step inside a function does not.
+- Avoid values of type `float`: learners would have to enter `2.0` as `2`.
+- Vary the final board of every ordinary and challenge problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty, and make every choice run the same lines, so that no draw skips what the problem teaches.
 
 ## Generated exercises
 
@@ -89,7 +99,7 @@ The browser worker generates a new practice or challenge exercise from the offer
 
 ## Trace annotations
 
-Add `// atomic` at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. For example:
+Add `// atomic` at the end of a method or constructor declaration line, up to the line containing its opening brace, to hide its internal trace steps. In Python, add `# atomic` at the end of a line of the `def` header, from `def` to the `:` before the body. For example:
 
 ```java
 void turnTwice() { // atomic
@@ -98,7 +108,7 @@ void turnTwice() { // atomic
 }
 ```
 
-The interpreter records traces using these rules:
+The Java interpreter records traces using these rules. The interpreters of other languages differ in places; for example, Python shows a variable named `_` in the variable table:
 
 - Expression statements and initialized local variables and fields record the resulting state. Constant static field initializers do not record a step because their values are already available before class initialization.
 - A `for` loop records initialization and updates. An enhanced `for` loop records iteration-variable assignment; for reference values other than `String`, it records only when the observable board, turtles, or variables changed since the previous step.
@@ -109,6 +119,6 @@ The interpreter records traces using these rules:
 
 ## Validation
 
-Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
+Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates of the other languages than Python; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/pythonCourses.test.ts` checks the Python courses, `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
 
 Open the applicable lecture and check each format you published in its mode (main assignments, tracing or generated practice, and challenges). Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.

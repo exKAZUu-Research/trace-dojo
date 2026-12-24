@@ -305,7 +305,11 @@ class Counter {
   expect(traced.finalVars).toEqual({});
 
   const html = renderToStaticMarkup(
-    createElement(Variables, { traceItemVars: {}, referenceVars: traced.traceItems[1].referenceVars })
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: {},
+      referenceVars: traced.traceItems[1].referenceVars,
+    })
   );
   const summaries = [...html.matchAll(/<button[^>]*aria-expanded="false"[^>]*>([\s\S]*?)<\/button>/g)];
   expect(summaries.some((match) => match[1].includes('a full label with all of its text'))).toBe(true);
@@ -348,7 +352,11 @@ class Counter {
   expect(snapshot).toBeDefined();
   expect(snapshot!.vars).toEqual({ 'this.count': 2 });
   const html = renderToStaticMarkup(
-    createElement(Variables, { traceItemVars: snapshot!.vars, referenceVars: snapshot!.referenceVars })
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: snapshot!.vars,
+      referenceVars: snapshot!.referenceVars,
+    })
   );
   expect(html).toContain('this.inner');
   expect(html).toContain('label=&quot;nested&quot;');
@@ -363,14 +371,31 @@ test('the variable table appears for references alone and disappears when the sn
   const instantiated = await problem('makeClass1');
   const constructorItem = instantiated.traceItems.find((item) => item.line === 12 && item.callLines.length === 1);
   const referenceOnlyHtml = renderToStaticMarkup(
-    createElement(Variables, { traceItemVars: {}, referenceVars: constructorItem!.referenceVars })
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: {},
+      referenceVars: constructorItem!.referenceVars,
+    })
   );
-  const emptyHtml = renderToStaticMarkup(createElement(Variables, { traceItemVars: {} }));
+  const emptyHtml = renderToStaticMarkup(
+    createElement(Variables, { programmingLanguageId: 'java', traceItemVars: {} })
+  );
 
   expect(referenceOnlyHtml.match(/<table\b/g)).toHaveLength(1);
   expect(referenceOnlyHtml.match(/<thead\b/g)).toHaveLength(1);
   expect(referenceOnlyHtml).toMatch(/<button(?=[^>]*type="button")(?=[^>]*aria-expanded="true")[^>]*>/);
   expect(emptyHtml).not.toContain('<table');
+});
+
+test('Python values are shown as Python writes them', () => {
+  const program = 'ready = True\nnothing = None\nmixed = [False, None, 1]';
+  const { vars, referenceVars } = traceProgram('python', program, program).traceItems.at(-1)!;
+  const html = renderToStaticMarkup(
+    createElement(Variables, { programmingLanguageId: 'python', traceItemVars: vars, referenceVars })
+  );
+  expect(html).toContain('>True<');
+  expect(html).toContain('>None<');
+  expect(html).toContain('[0=False, 1=None, 2=1]');
 });
 
 test('long variables beyond 2^53 render as unquoted exact numbers in scalar rows and reference summaries', () => {
@@ -391,7 +416,11 @@ class Box {
   const traced = traceProgram('java', program, program);
   const last = traced.traceItems.at(-1)!;
   const html = renderToStaticMarkup(
-    createElement(Variables, { traceItemVars: last.vars, referenceVars: last.referenceVars })
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: last.vars,
+      referenceVars: last.referenceVars,
+    })
   );
   expect(html).toContain('>1000000014000000049<');
   expect(html).toContain('value=1000000014000000049');
@@ -420,7 +449,11 @@ public class Main {
     ],
   });
   const javaHtml = renderToStaticMarkup(
-    createElement(Variables, { traceItemVars: javaLast.vars, referenceVars: javaLast.referenceVars })
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: javaLast.vars,
+      referenceVars: javaLast.referenceVars,
+    })
   );
   expect(javaHtml).toContain('2=&quot;two&quot;, 1=&quot;one&quot;');
 
@@ -435,7 +468,11 @@ public class Main {
     ],
   });
   const pythonHtml = renderToStaticMarkup(
-    createElement(Variables, { traceItemVars: pythonLast.vars, referenceVars: pythonLast.referenceVars })
+    createElement(Variables, {
+      programmingLanguageId: 'python',
+      traceItemVars: pythonLast.vars,
+      referenceVars: pythonLast.referenceVars,
+    })
   );
   expect(pythonHtml).toContain('2=&quot;two&quot;, 1=&quot;one&quot;');
 });

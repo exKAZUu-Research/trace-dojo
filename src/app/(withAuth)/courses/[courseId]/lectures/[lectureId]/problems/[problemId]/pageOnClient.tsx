@@ -25,7 +25,7 @@ import type { ProblemSession } from '../../../../../../../../../db/schema';
 import { FillInBlankBody } from './FillInBlankBody';
 import { ProblemPageHeader } from './ProblemPageHeader';
 import { ProblemPreparation } from './ProblemPreparation';
-import { ProblemBody } from './ProblmBody';
+import { ProblemBody, type SubmissionOutcome } from './ProblmBody';
 import { ReloadNotice } from './ReloadNotice';
 
 interface Props {
@@ -132,16 +132,15 @@ const ProblemSessionPage: React.FC<PreparedProps> = (props) => {
   });
 
   const createSubmissionUpdatingProblemSession = useCallback(
-    async (isCorrect: boolean, isCompleted: boolean): Promise<void> => {
-      await createProblemSubmissionMutation.mutateAsync({
+    (isCorrect: boolean, isCompleted: boolean): Promise<SubmissionOutcome> =>
+      createProblemSubmissionMutation.mutateAsync({
         sessionId: problemSession.id,
         problemType: problemSession.problemType,
         traceItemIndex: problemSession.traceItemIndex,
         incrementalElapsedMilliseconds: getIncrementalElapsedMilliseconds(lastActionTimeRef),
         isCorrect,
         isCompleted,
-      });
-    },
+      }),
     [problemSession, createProblemSubmissionMutation, lastActionTimeRef]
   );
 
