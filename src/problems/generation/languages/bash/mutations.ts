@@ -104,6 +104,8 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
   if (learned.includes('logicalOperator')) results.push(...logicalChanges(node));
   if (invocationLearned(node, learned)) results.push(...invocationChanges(node));
   if (learned.includes('array')) results.push(...subscriptChanges(node, learned));
+  // A fixed status in place of the one the last command returned.
+  if (learned.includes('throw') && node.text === '$?') results.push('0', '1');
   return results;
 }
 
