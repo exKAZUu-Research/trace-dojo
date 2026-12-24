@@ -85,6 +85,10 @@ async function loadGenerator(
     const { generateRubyExercise } = await import('./languages/ruby/generate');
     return generateRubyExercise;
   }
+  if (language === 'dart') {
+    const { generateDartExercise } = await import('./languages/dart/generate');
+    return generateDartExercise;
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;
 }
