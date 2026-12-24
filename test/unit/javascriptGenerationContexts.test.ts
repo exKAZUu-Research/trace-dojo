@@ -57,7 +57,9 @@ test.each([
 });
 
 test('a call repair swaps the function arguments and leaves the movement intact', async () => {
-  const result = await generate(draw, [call], 'repair', 'bugFix');
+  const unqualified = await generate(draw, [{ selector: 'call' }], '1', 'bugFix');
+  expect(unqualified?.displayProgram).toBe(draw.replace('前に進む', '左を向く'));
+  const result = await generate(draw, [call], '1', 'bugFix');
   expect(result?.displayProgram).toBe(draw.replace('1, 3', '3, 1'));
 });
 
