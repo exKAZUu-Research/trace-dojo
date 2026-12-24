@@ -89,7 +89,9 @@ export class ListStorage {
   }
 
   swap(other: ListStorage): void {
-    [this.root, other.root] = [other.root, this.root];
+    const root = this.root;
+    this.root = other.root;
+    other.root = root;
   }
 }
 

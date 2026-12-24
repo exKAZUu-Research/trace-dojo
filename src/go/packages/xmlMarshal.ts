@@ -177,7 +177,9 @@ class BufferedWriter {
     while (p.length > 4096 - this.buf.length && this.err === undefined) {
       let n: number;
       if (this.buf.length === 0) {
-        [n, this.err] = this.writeTo(p);
+        const [written, error] = this.writeTo(p);
+        n = written;
+        this.err = error;
       } else {
         n = 4096 - this.buf.length;
         this.buf += p.slice(0, n);

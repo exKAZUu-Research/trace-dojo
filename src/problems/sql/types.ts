@@ -23,7 +23,7 @@ export interface SqlWritingProblem extends SqlProblemBase {
   /**
    * The constructs that the statement asks for (e.g. `BETWEEN`), which give the same result as other SQL. Each pattern,
    * the source of a regular expression so that the problem passes to client components, must match learners' SQL in
-   * upper case with its comments and quoted text blanked.
+   * upper case with its comments and string literals blanked.
    */
   requiredSyntax?: { pattern: string; label: string }[];
 }

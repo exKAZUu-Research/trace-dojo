@@ -32,6 +32,7 @@ const problem = {
 const body = (grade: () => Promise<FillInBlankVerdict>, key = 'first', displayProgram = source): React.ReactNode => (
   <ChakraProvider>
     <FillInBlankBody
+      language="java"
       draftContext={{
         userId: 'feedback-user',
         mode: 'challenge',
@@ -148,6 +149,7 @@ test('compiler diagnostic on the empty final CRLF learner line stays on that lin
   render(
     <ChakraProvider>
       <FillInBlankBody
+        language="java"
         draftContext={{
           userId: 'feedback-user',
           mode: 'challenge',

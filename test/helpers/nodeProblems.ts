@@ -1,5 +1,5 @@
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
-import { mainEntriesById, sourcesById } from '../../src/problems/courses/mainEntries';
+import { getCourseLanguage, mainEntriesById, sourcesById } from '../../src/problems/courses/mainEntries';
 import { type InstantiatedProblem, instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import type { ProblemRunner } from '../../src/problems/problemRunner';
 
@@ -14,11 +14,16 @@ export const nodeRunner: ProblemRunner = {
 
 /** Instantiates a problem as a browser does from the template the server sends for it. */
 export async function instantiateProblem(problemId: string, variableSeed: string): Promise<InstantiatedProblem> {
-  return await instantiateTemplate(nodeRunner, getProgramTemplate(problemId), variableSeed);
+  const entry = getProblem(problemId);
+  return await instantiateTemplate(nodeRunner, entry.program, variableSeed, getCourseLanguage(entry.courseId));
 }
 
 export function getProgramTemplate(problemId: string): string {
-  const template = mainEntriesById.get(problemId)?.program ?? sourcesById.get(problemId)?.program;
-  if (!template) throw new Error(`Unknown problem: ${problemId}`);
-  return template;
+  return getProblem(problemId).program;
+}
+
+function getProblem(problemId: string): { program: string; courseId: string } {
+  const entry = mainEntriesById.get(problemId) ?? sourcesById.get(problemId);
+  if (!entry) throw new Error(`Unknown problem: ${problemId}`);
+  return entry;
 }

@@ -433,19 +433,10 @@ function defineArrays(
   const arraysClass = registry.define('Arrays', objectClass, 'java.util');
   const objectType = objectClass.type;
   const objectArray: JavaType = { kind: 'array', element: objectType };
-  const describe = (frame: Frame, value: Value, deep: boolean): string => {
-    if (value === undefined) return 'null';
-    const array = arrayOf(frame, value);
-    frame.runtime.scanString(array.values.length);
-    const parts = array.values.map((item) =>
-      deep && item instanceof JavaArray ? describe(frame, item, true) : stringify(frame, item, array.elementType)
-    );
-    return `[${parts.join(', ')}]`;
-  };
   for (const element of [...PRIMITIVE_ELEMENTS, objectType]) {
     const arrayType: JavaType = { kind: 'array', element };
     addMethod(arraysClass, 'toString', [arrayType], stringType, true, (frame, _, [array]) =>
-      newString(frame, describe(frame, array, false))
+      newString(frame, describeArray(frame, array, false))
     );
     addMethod(arraysClass, 'fill', [arrayType, element], VOID, true, (frame, _, [array, value]) => {
       const target = arrayOf(frame, array);
@@ -482,7 +473,7 @@ function defineArrays(
     });
   }
   addMethod(arraysClass, 'deepToString', [objectArray], stringType, true, (frame, _, [array]) =>
-    newString(frame, describe(frame, array, true))
+    newString(frame, describeArray(frame, array, true))
   );
   addMethod(arraysClass, 'deepEquals', [objectArray, objectArray], BOOLEAN, true, (frame, _, [a, b]) =>
     deepEquals(frame, a, b)
@@ -510,6 +501,16 @@ function defineArrays(
     // The list shares the array's elements, so writes through either show in both.
     (frame, _, [array]) => createList(frame, collections.fixedSizeList, checkedStores(frame, arrayOf(frame, array)))
   );
+}
+
+function describeArray(frame: Frame, value: Value, deep: boolean): string {
+  if (value === undefined) return 'null';
+  const array = arrayOf(frame, value);
+  frame.runtime.scanString(array.values.length);
+  const parts = array.values.map((item) =>
+    deep && item instanceof JavaArray ? describeArray(frame, item, true) : stringify(frame, item, array.elementType)
+  );
+  return `[${parts.join(', ')}]`;
 }
 
 /**
@@ -745,7 +746,9 @@ function defineCollectionsClass(
       for (let index = values.length - 1; index > 0; index--) {
         const randomClass = (random as JavaObject).cls;
         const other = frame.runtime.invokeVirtual(frame, randomClass, 'nextInt', random, [index + 1]) as number;
-        [values[index], values[other]] = [values[other], values[index]];
+        const value = values[index];
+        values[index] = values[other];
+        values[other] = value;
       }
     }
   );

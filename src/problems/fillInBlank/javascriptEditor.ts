@@ -1,0 +1,251 @@
+/* oxlint-disable unicorn/no-null -- CodeMirror uses null when a completion source has no suggestions. */
+import {
+  type Completion,
+  CompletionContext,
+  type CompletionResult,
+  completionStatus,
+  insertCompletionText,
+  pickedCompletion,
+  snippetCompletion,
+  startCompletion,
+} from '@codemirror/autocomplete';
+import { completionPath, javascriptLanguage } from '@codemirror/lang-javascript';
+import { syntaxTree } from '@codemirror/language';
+import type { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+
+import { turtleMethodHints } from './turtleMethodHints';
+
+type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
+const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
+  label,
+  type: 'method',
+  detail: `${result} ${label}()`,
+  info,
+}));
+const keywords: Completion[] = [
+  ['let', '値を変更できる変数を宣言する'],
+  ['const', '再代入できない変数を宣言する'],
+  ['new', 'オブジェクトを作る'],
+  ['else', '条件に当てはまらないとき'],
+  ['true', '真'],
+  ['false', '偽'],
+  ['break', '繰り返しを終了する'],
+  ['continue', '次の繰り返しに進む'],
+  ['return', '関数から戻る'],
+].map(([label, detail]) => ({ label, detail, type: 'keyword' }));
+const statements = [
+  snippetCompletion('if (${condition}) {\n\t${}\n}', { label: 'if', detail: '条件分岐', type: 'keyword' }),
+  snippetCompletion('for (let ${index} = 0; ${index} < ${bound}; ${index}++) {\n\t${}\n}', {
+    label: 'for',
+    detail: '回数を指定して繰り返す',
+    type: 'keyword',
+  }),
+  snippetCompletion('while (${condition}) {\n\t${}\n}', {
+    label: 'while',
+    detail: '条件を満たす間、繰り返す',
+    type: 'keyword',
+  }),
+  snippetCompletion('function ${name}(${params}) {\n\t${}\n}', {
+    label: 'function',
+    detail: '関数を定義する',
+    type: 'keyword',
+  }),
+];
+const declarations = [
+  snippetCompletion('const ${turtle} = new Turtle();', { label: 'Turtle', detail: '亀を作る', type: 'class' }),
+  snippetCompletion('const ${turtle} = new Turtle(${x}, ${y});', {
+    label: 'Turtle(x, y)',
+    detail: '位置を指定して亀を作る',
+    type: 'class',
+  }),
+];
+
+export const javascriptEditor = {
+  extensions: [
+    javascriptLanguage,
+    javascriptLanguage.data.of({ autocomplete: javascriptCompletion }),
+    EditorView.updateListener.of(({ transactions, view }) => {
+      if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
+    }),
+    EditorView.domEventHandlers({
+      compositionend: (_event, view) => resumeMethodCompletion(view),
+    }),
+  ],
+  hasIncompletePlaceholders,
+};
+
+function resumeMethodCompletion(view: EditorView): void {
+  const { doc, selection } = view.state;
+  queueMicrotask(() => {
+    const { state } = view;
+    if (!view.hasFocus || !state.facet(EditorView.editable) || completionStatus(state)) return;
+    if (!selection.main.empty || doc !== state.doc || !selection.eq(state.selection)) return;
+    if (!canComplete(state, view)) return;
+    const pos = selection.main.head;
+    if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
+    const path = completionPath(new CompletionContext(state, pos, true, view));
+    if (path?.path.length === 1 && isTurtleBinding(state, path.path[0], pos)) startCompletion(view);
+  });
+}
+
+function hasIncompletePlaceholders(source: string): boolean {
+  if (!source.includes('【')) return false;
+  const tree = javascriptLanguage.parser.parse(source);
+  for (const marker of source.matchAll(/【[1-9]\d*】/g)) {
+    const node = tree.resolveInner(marker.index + 1);
+    if (!['String', 'TemplateString', 'RegExp', 'LineComment', 'BlockComment'].includes(node.name)) return true;
+  }
+  return false;
+}
+
+function javascriptCompletion(context: CompletionContext): CompletionResult | null {
+  const { state, pos } = context;
+  if (!canComplete(state, context.view)) return null;
+  const path = completionPath(context);
+  if (!path) return null;
+  const tree = syntaxTree(state);
+  const from = context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? pos;
+  if (path.path.length === 1) {
+    if (!isTurtleBinding(state, path.path[0], from)) return null;
+    const result = callOptions(methods, from);
+    if (!hasArgumentList(tree.resolveInner(pos, -1))) return result;
+    return repairOptions(result, from, state.sliceDoc(from, pos));
+  }
+  if (path.path.length > 0) return null;
+  const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
+  if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
+    if (sourceNames(state, from).bindings.has('Turtle')) return null;
+    return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from);
+  }
+  return { from, options: nameOptions(state, from, pos).map((option) => replaceIdentifier(option)) };
+}
+
+function canComplete(state: EditorState, view: EditorView | undefined): boolean {
+  return !state.readOnly && !view?.compositionStarted && state.doc.length <= 20_000;
+}
+
+function nameOptions(state: EditorState, from: number, pos: number): Completion[] {
+  const { bindings, words } = sourceNames(state, from, pos);
+  const options = [...keywords, ...statements];
+  if (!bindings.has('Turtle')) options.push(...declarations);
+  for (const [label, { binding }] of bindings) {
+    if (binding.parent?.name === 'FunctionDeclaration') {
+      options.push({ label, type: 'function', detail: 'コード内の関数' });
+    } else if (binding.to <= from) {
+      options.push({ label, type: binding.parent?.name === 'ClassDeclaration' ? 'class' : 'variable' });
+    }
+  }
+  for (const option of options) words.delete(option.label);
+  for (const label of words) options.push({ label, type: 'text', detail: 'コード内の単語' });
+  return options;
+}
+
+function callOptions(options: Completion[], from: number): CompletionResult {
+  return {
+    from,
+    validFor: /^[\p{ID_Continue}$]*$/u,
+    options: options.map((option) => replaceIdentifier(option, true)),
+  };
+}
+
+function repairOptions(result: CompletionResult, from: number, text: string): CompletionResult {
+  return {
+    from,
+    options: result.options,
+    filter: result.options.some(({ label }) => matchesMethod(label, text)),
+    update: (current, start, end, context) => {
+      const prefix = context.state.sliceDoc(start, end);
+      return /^[\p{ID_Continue}$]*$/u.test(prefix) ? repairOptions(current, start, prefix) : null;
+    },
+  };
+}
+
+// CodeMirror filters Japanese labels by initial character, then substring, then ordered characters.
+// Leave scoring to CodeMirror whenever it can show a match.
+function matchesMethod(label: string, text: string): boolean {
+  if (text.length <= 1) return label.startsWith(text);
+  if (text.length === 2) return label.includes(text);
+  let matched = 0;
+  for (const character of label) {
+    if (text[matched] === character) matched++;
+  }
+  return matched === text.length;
+}
+
+function replaceIdentifier(option: Completion, call = false): Completion {
+  return {
+    ...option,
+    apply(view, completion, from, to) {
+      const { state } = view;
+      const suffix = /^[\p{ID_Continue}$]*/u.exec(state.sliceDoc(to))![0];
+      const end = to + suffix.length;
+      if (typeof option.apply === 'function') return option.apply(view, completion, from, end);
+      const addParens = call && !hasArgumentList(syntaxTree(state).resolveInner(end, -1));
+      const text = option.label + (addParens ? '()' : '');
+      view.dispatch({ ...insertCompletionText(state, text, from, end), annotations: pickedCompletion.of(completion) });
+    },
+  };
+}
+
+function hasArgumentList(node: SyntaxNode): boolean {
+  const callee = node.parent?.name === 'MemberExpression' ? node.parent : node;
+  const parent = callee.parent;
+  return (parent?.name === 'NewExpression' || parent?.name === 'CallExpression') && !!parent.getChild('ArgList');
+}
+
+function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
+  const binding = sourceNames(state, pos).bindings.get(name)?.binding;
+  const assignment = nextCodeNode(binding);
+  if (assignment?.name !== 'Equals') return false;
+  const initializer = nextCodeNode(assignment);
+  if (initializer?.name !== 'NewExpression' || initializer.to > pos) return false;
+  const type = initializer.getChild('VariableName');
+  return (
+    !!type && state.sliceDoc(type.from, type.to) === 'Turtle' && !sourceNames(state, type.from).bindings.has('Turtle')
+  );
+}
+
+function nextCodeNode(node: SyntaxNode | undefined): SyntaxNode | undefined {
+  let next = node?.nextSibling;
+  while (next?.name === 'BlockComment' || next?.name === 'LineComment') next = next.nextSibling;
+  return next ?? undefined;
+}
+
+interface SourceNames {
+  bindings: Map<string, { binding: SyntaxNode; scopeSize: number }>;
+  words: Set<string>;
+}
+
+function sourceNames(state: EditorState, from: number, pos = from): SourceNames {
+  const bindings: SourceNames['bindings'] = new Map();
+  const words = new Set<string>();
+  syntaxTree(state).iterate({
+    enter(ref) {
+      if (!['VariableDefinition', 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
+      const name = state.sliceDoc(ref.from, ref.to);
+      if (from < pos && (ref.from > from || ref.to < pos)) words.add(name);
+      if (ref.name !== 'VariableDefinition') return;
+      const binding = ref.node;
+      const scope = bindingScope(binding);
+      if (!scope || from < scope.from || from > scope.to) return;
+      const scopeSize = scope.to - scope.from;
+      const prior = bindings.get(name);
+      if (!prior || scopeSize < prior.scopeSize || (scopeSize === prior.scopeSize && ref.from <= from)) {
+        bindings.set(name, { binding, scopeSize });
+      }
+    },
+  });
+  return { bindings, words };
+}
+
+function bindingScope(binding: SyntaxNode): SyntaxNode | undefined {
+  const owner = binding.parent;
+  const functionScoped = owner?.firstChild?.name === 'var';
+  const declaresName = owner?.name === 'FunctionDeclaration' || owner?.name === 'ClassDeclaration';
+  for (let scope = declaresName ? owner.parent : owner; scope; scope = scope.parent) {
+    if (scope.name === 'Script' || /Function|MethodDeclaration|CatchClause/.test(scope.name)) return scope;
+    if (!functionScoped && /^(Block|ForStatement|SwitchBody|ClassBody)$/.test(scope.name)) return scope;
+  }
+  return undefined;
+}

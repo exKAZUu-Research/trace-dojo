@@ -75,6 +75,8 @@ export interface Assembly {
   groupBy: ColumnId[];
   having: Conditions;
   select: SelectItem[];
+  /** The names that `AS` gives the taken columns by their position, which learners do not choose. */
+  aliases?: SqlStepPlan['aliases'];
   orderBy: SortKey[];
   /** The `PARTITION BY` and the `ORDER BY` of the `OVER` of a window function. */
   partitionBy: ColumnId[];
@@ -168,7 +170,7 @@ export function assembleSql(
     { clause: 'from', sql: fromSql(assembly, sources) },
   ];
   if (has('select')) {
-    const items = assembly.select.map((item) => itemSql(item, sources));
+    const items = assembly.select.map((item, index) => `${itemSql(item, sources)}${aliasSql(index, assembly)}`);
     lines[0].sql = items.length > 0 ? `SELECT ${items.join(', ')}` : undefined;
   }
   if (has('where'))
@@ -200,8 +202,11 @@ function windowLines(
   sources: readonly SqlSource[]
 ): SqlLine[] {
   const { select, partitionBy, windowOrder } = assembly;
-  const items = select.map((item) => itemSql(item, sources));
   const over = select.findIndex(({ kind }) => kind === 'window');
+  // The name of the window function comes after its `OVER`.
+  const items = select.map(
+    (item, index) => `${itemSql(item, sources)}${index === over ? '' : aliasSql(index, assembly)}`
+  );
   const finished = has('select') && over !== -1 && select.filter(({ kind }) => kind === 'window').length === 1;
   const lines: SqlLine[] = [
     {
@@ -216,9 +221,14 @@ function windowLines(
     lines.push({ clause: 'partitionBy', sql });
   }
   if (has('windowOrder')) lines.push({ clause: 'windowOrder', sql: orderBySql(windowOrder, sources) });
-  const rest = finished ? items.slice(over + 1).map((item) => `, ${item}`) : [];
-  lines.push({ clause: 'select', sql: `)${rest.join('')}` });
+  const end = finished ? [`)${aliasSql(over, assembly)}`, ...items.slice(over + 1)] : [')'];
+  lines.push({ clause: 'select', sql: end.join(', ') });
   return lines;
+}
+
+function aliasSql(index: number, { aliases }: Assembly): string {
+  const alias = aliases?.[index];
+  return alias === undefined ? '' : ` AS ${alias}`;
 }
 
 /** Writes an UPDATE or a DELETE of the table that learners start from. */

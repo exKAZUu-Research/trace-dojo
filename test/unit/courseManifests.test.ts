@@ -198,20 +198,41 @@ test.each(['main', 'practice', 'challenge'] as const)('%s rejects an incomplete 
   }
 });
 
-test('a Java source cannot silently drop an unsupported context', async () => {
-  const problem = {
-    ...problems['first-step'],
-    generation: {
-      ...problems['first-step'].generation,
-      bugFix: [{ selector: 'variableDeclaration', context: 'reassignedVariable' }],
-    },
-  } as const;
+test.each(['variableDeclaration', 'declarationKeyword'] as const)(
+  'a Java source cannot silently drop an unsupported %s context',
+  async (selector) => {
+    const problem = {
+      ...problems['first-step'],
+      generation: {
+        ...problems['first-step'].generation,
+        bugFix: [{ selector, context: 'reassignedVariable' }],
+      },
+    } as const;
+    await expect(
+      loadCourse({
+        ...course,
+        // @ts-expect-error -- A malformed catalog can pair a context with an unsupported selector.
+        lectures: [{ ...lines, problems: { 'first-step': problem } }],
+      })
+    ).rejects.toThrow(/reassignedVariable/);
+  }
+);
+
+test.each([
+  { language: 'java', rule: { selector: 'call', context: 'argumentList' } },
+  { language: 'javascript', rule: { selector: 'call', context: 'super' } },
+  { language: 'java', rule: { selector: 'member', context: 'super' } },
+] as const)('rejects unsupported $language rules in the catalog: $rule', async ({ language, rule }) => {
+  const original = problems['first-step'];
+  const problem = { ...original, generation: { ...original.generation, bugFix: [rule] } } as const;
   await expect(
     loadCourse({
       ...course,
+      language,
+      // @ts-expect-error -- This includes a deliberately mismatched selector and context.
       lectures: [{ ...lines, problems: { 'first-step': problem } }],
     })
-  ).rejects.toThrow(/reassignedVariable/);
+  ).rejects.toThrow(/Unsupported rule/);
 });
 
 async function loadCourse(...courses: CourseManifest[]): Promise<typeof ProblemData> {
