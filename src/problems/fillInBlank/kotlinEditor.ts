@@ -5,7 +5,9 @@ import { isKotlinTurtle } from './kotlinTurtleReceiver';
 import { turtleEditor } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
-const language = StreamLanguage.define(kotlin);
+// The mode's own word list would also complete inside strings and comments, which `turtleEditor` leaves alone.
+const { autocomplete: _, ...languageData } = kotlin.languageData ?? {};
+const language = StreamLanguage.define({ ...kotlin, languageData });
 const methods = turtleMethodHints.map(([label, result, info]) => ({
   label,
   type: 'method',
@@ -16,6 +18,10 @@ const methods = turtleMethodHints.map(([label, result, info]) => ({
 export const kotlinEditor = turtleEditor({
   language,
   keywords: [
+    'package',
+    'import',
+    'const',
+    'lateinit',
     'val',
     'var',
     'Int',
@@ -49,6 +55,7 @@ export const kotlinEditor = turtleEditor({
     'abstract',
     'interface',
     'private',
+    'internal',
     'protected',
     'get',
     'set',
