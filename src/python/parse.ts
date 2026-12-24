@@ -16,7 +16,7 @@ import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './litera
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { leadingFutureFeatures, ProgramConverter } from './programConverter';
-import { INEQUALITY_ERROR, type Python2Candidate, python2Candidates, TUPLE_PARAMETER_ERROR } from './python2Syntax';
+import { INEQUALITY_ERROR, type Python2Candidate, python2Candidates } from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
@@ -298,15 +298,12 @@ function firstProblemIndex(root: Node): number {
 
 /** The error of a construct whose repair gave `repairedRoot`, or an earlier one that only converting finds. */
 function python2Error(
-  { token, message, repaired }: Python2Candidate,
+  { token, message, parent, repaired }: Python2Candidate,
   repairedRoot: Node,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
-  if (message === TUPLE_PARAMETER_ERROR) {
-    const index = token.startIndex + repaired.slice(token.startIndex).search(/\S/);
-    const parameter = repairedRoot.descendantForIndex(index);
-    if (!parameter?.parent?.type.endsWith('parameters')) return undefined;
-  }
+  const index = token.startIndex + repaired.slice(token.startIndex).search(/\S/);
+  if (parent && !parent.test(repairedRoot.descendantForIndex(index)?.parent?.type ?? '')) return undefined;
   const { row } = token.startPosition;
   const before = repaired.slice(0, token.startIndex);
   const earlier = withPythonTree(before, (prefixRoot) => convertedGrammarError(prefixRoot, before, futureFeatures));

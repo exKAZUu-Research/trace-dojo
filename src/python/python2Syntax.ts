@@ -7,6 +7,8 @@ export interface Python2Candidate {
   token: Node;
   next: Node | undefined;
   message: string;
+  /** The syntax node that must hold the repaired construct directly, when a repair elsewhere would mean another error. */
+  parent?: RegExp;
   /** The source with this construct replaced by valid code of the same length. */
   repaired: string;
 }
@@ -22,18 +24,17 @@ export function* python2Candidates(statements: readonly Node[], source: string):
   for (const [index, token] of tokens.entries()) {
     const candidate = candidateAt(tokens, index);
     if (!candidate) continue;
-    const { message, replacements } = candidate;
-    yield { token, next: tokens.at(index + 1), message, repaired: replaced(source, replacements) };
+    const { message, parent, replacements } = candidate;
+    yield { token, next: tokens.at(index + 1), message, parent, repaired: replaced(source, replacements) };
   }
 }
 
-export const TUPLE_PARAMETER_ERROR = 'Python 3 では、引数を ( ) で分解して受け取ることはできません。';
 export const INEQUALITY_ERROR = '演算子 <> は Python 3 では使えません。!= を使ってください。';
 
 function candidateAt(
   tokens: readonly Node[],
   index: number
-): { message: string; replacements: Replacement[] } | undefined {
+): { message: string; parent?: RegExp; replacements: Replacement[] } | undefined {
   const token = tokens[index];
   const next = tokens.at(index + 1);
   const { text } = token;
@@ -42,6 +43,7 @@ function candidateAt(
     case 'exec': {
       return {
         message: `${text} は関数なので、${text}(...) のように ( ) を付けて呼び出してください。`,
+        parent: /^expression_statement$/,
         replacements: [{ token, text: `${text.slice(0, -1)},` }],
       };
     }
@@ -66,7 +68,8 @@ function candidateAt(
     case '(': {
       if (index === 0 || !['(', ',', 'lambda'].includes(tokens[index - 1].type)) return undefined;
       return {
-        message: TUPLE_PARAMETER_ERROR,
+        message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
+        parent: /parameters$/,
         replacements: groupParentheses(tokens, index).map((parenthesis) => ({ token: parenthesis, text: ' ' })),
       };
     }
