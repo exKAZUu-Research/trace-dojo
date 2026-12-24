@@ -53,6 +53,7 @@ const WRONG_ANSWERS: Record<string, string[]> = {
   'between-price': [
     'SELECT name, price FROM products WHERE price >= 100 AND price <= 200;',
     'SELECT name, price FROM products WHERE price >= 100 AND price <= 200; -- BETWEEN',
+    'SELECT name, price AS "between" FROM products WHERE price >= 100 AND price <= 200;',
   ],
   'in-cities': ["SELECT name, city FROM members WHERE city = '東京' OR city = '大阪';"],
   'left-join-no-orders': ['SELECT name FROM customers WHERE id NOT IN (SELECT customer_id FROM orders);'],

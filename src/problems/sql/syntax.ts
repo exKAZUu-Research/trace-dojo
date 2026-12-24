@@ -23,19 +23,25 @@ const PLAIN_NAMES: Record<SqlDialectName, RegExp> = {
  * the part of the model answer that the step makes, and only the syntax that this part has is required.
  */
 export function missingSyntax(problem: SqlWritingProblem, query: string, modelPart?: string): string | undefined {
-  const hasSyntax = (sql: string, pattern: string): boolean =>
-    new RegExp(pattern).test(codeOf(problem.dialect, sql).toUpperCase());
+  const hasSyntax = (sql: string, pattern: string): boolean => {
+    const syntax = new RegExp(pattern);
+    return syntax.test(codeOf(problem.dialect, sql, syntax));
+  };
   return problem.requiredSyntax?.find(
     ({ pattern }) => !hasSyntax(query, pattern) && (modelPart === undefined || hasSyntax(modelPart, pattern))
   )?.label;
 }
 
 /**
- * The SQL with its comments and quoted text blanked, so that a word in them does not count as syntax. A quoted name
- * that means the same without its quotes stays, as `FROM "drinks"` reads the view that `FROM drinks` does.
+ * The SQL in upper case with its comments and quoted text blanked, so that a word in them does not count as syntax. A
+ * quoted name that means the same without its quotes stays, as `FROM "drinks"` reads the view that `FROM drinks` does,
+ * unless the name alone would count as the syntax, as `AS "between"` would.
  */
-function codeOf(dialect: SqlDialectName, sql: string): string {
-  return sql.replaceAll(dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, (part) =>
-    PLAIN_NAMES[dialect].test(part) ? part.slice(1, -1) : ' '
-  );
+function codeOf(dialect: SqlDialectName, sql: string, syntax: RegExp): string {
+  return sql
+    .replaceAll(dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, (part) => {
+      const name = part.slice(1, -1);
+      return PLAIN_NAMES[dialect].test(part) && !syntax.test(name.toUpperCase()) ? name : ' ';
+    })
+    .toUpperCase();
 }
