@@ -30,7 +30,7 @@ FROM movies WHERE score IS NOT NULL;`,
       title: '累計',
       dialect: 'mysql',
       statement:
-        '旅館の客の表 guests、部屋の表 rooms、宿泊の表 stays に、次の SQL を実行します。OVER に ORDER BY を書いた SUM は、先頭の行からその行までの合計になります。',
+        '旅館の客の表 guests、部屋の表 rooms、宿泊の表 stays に、次の SQL を実行します。OVER に、値が重ならない列の ORDER BY を書いた SUM は、先頭の行からその行までの合計になります。',
       ...HOTEL,
       answer: 'SELECT id, nights, SUM(nights) OVER (ORDER BY id) AS total FROM stays;',
       mistakes: [
