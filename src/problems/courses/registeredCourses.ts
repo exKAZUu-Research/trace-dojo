@@ -2,6 +2,8 @@ import { bindBashTuBeginner1 } from '../catalog/bash/tuBeginner1/manifest';
 import { bindBashTuBeginner2 } from '../catalog/bash/tuBeginner2/manifest';
 import { bindCTuBeginner1 } from '../catalog/c/tuBeginner1/manifest';
 import { bindCTuBeginner2 } from '../catalog/c/tuBeginner2/manifest';
+import { bindDartTuBeginner1 } from '../catalog/dart/tuBeginner1/manifest';
+import { bindDartTuBeginner2 } from '../catalog/dart/tuBeginner2/manifest';
 import { bindGoTuBeginner1 } from '../catalog/go/tuBeginner1/manifest';
 import { bindGoTuBeginner2 } from '../catalog/go/tuBeginner2/manifest';
 import { bindHaskellTuBeginner1 } from '../catalog/haskell/tuBeginner1/manifest';
@@ -22,6 +24,8 @@ import { bindRustTuBeginner1 } from '../catalog/rust/tuBeginner1/manifest';
 import { bindRustTuBeginner2 } from '../catalog/rust/tuBeginner2/manifest';
 import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
 import { bindTypeScriptTuBeginner2 } from '../catalog/typescript/tuBeginner2/manifest';
+import { bindZigTuBeginner1 } from '../catalog/zig/tuBeginner1/manifest';
+import { bindZigTuBeginner2 } from '../catalog/zig/tuBeginner2/manifest';
 import type { ConfiguredLectureIds } from './manifest';
 
 const binders = [
@@ -47,6 +51,10 @@ const binders = [
   bindCTuBeginner2,
   bindRubyTuBeginner1,
   bindRubyTuBeginner2,
+  bindDartTuBeginner1,
+  bindDartTuBeginner2,
+  bindZigTuBeginner1,
+  bindZigTuBeginner2,
   bindGoTuBeginner1,
   bindGoTuBeginner2,
 ];

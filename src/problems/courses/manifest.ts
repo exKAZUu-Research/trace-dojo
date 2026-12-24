@@ -13,6 +13,8 @@ export const languageNames = {
   bash: 'Bash',
   c: 'C',
   ruby: 'Ruby',
+  dart: 'Dart',
+  zig: 'Zig',
   go: 'Go',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;

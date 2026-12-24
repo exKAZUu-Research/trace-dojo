@@ -17,6 +17,8 @@ const coveredLanguages = new Set([
   'bash',
   'c',
   'ruby',
+  'dart',
+  'zig',
   'go',
 ]);
 const problemIds = [...mainEntriesById.values()]
