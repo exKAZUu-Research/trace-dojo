@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 test.each([
   ['close', 'g.close()'],
@@ -124,6 +125,7 @@ p.Parse(doc${split ? ', False)\np.Parse(tail, True)' : ' + tail, True)'}`;
 });
 
 test('parameter entity expansion in XML declarations obeys the operation budget', () => {
+  stopExecutionClock();
   const program = `import xml.parsers.expat
 entities = ['<!ENTITY % e0 " ">']
 for i in range(1, 9):
