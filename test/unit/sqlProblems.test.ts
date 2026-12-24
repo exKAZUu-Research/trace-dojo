@@ -48,7 +48,7 @@ INSERT INTO scores SELECT id FROM students ORDER BY COALESCE(grade, 0);`,
   'movie-quoted-aliases': ["SELECT title AS 'movie title', genre AS 'movie genre' FROM movies;"],
   'not-in-departments': [
     "SELECT name, department FROM employees WHERE NOT department IN ('営業', '総務');",
-    "SELECT name, department FROM employees e WHERE NOT ((e.department) IN ('営業', '総務'));",
+    "SELECT name, department FROM employees 社員 WHERE NOT ((社員.department) IN ('営業', '総務'));",
   ],
   'limit-second-to-fifth': ['SELECT name, salary FROM employees ORDER BY salary DESC LIMIT 4 OFFSET 1;'],
   'count-high-salary': [
