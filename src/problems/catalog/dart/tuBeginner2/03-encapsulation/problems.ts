@@ -375,7 +375,7 @@ class Vault {
     generation: generation.modifiers,
   },
   dartChallengeII3ThresholdPulse: {
-    title: '二回の要求で一度だけ動く',
+    title: '要求をためてから動く',
     program: `void main() {
   final v = Vault();
   v.request();

@@ -231,7 +231,7 @@ export const problems = {
     generation: generation.jumps,
   },
   dartChallengeI6GuardedExit: {
-    title: '壁で向きを変えて終了',
+    title: '抜ける直前に行う処理',
     program: `void main() {
   final t = Turtle(<0-5>, <3-6>);
   for (var i = 0; i < 4; i++) {
