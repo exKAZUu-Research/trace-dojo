@@ -153,10 +153,7 @@ const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
             { tag: tags.comment, color: '#6e7781' },
             { tag: [tags.keyword, tags.operator], color: '#cf222e' },
             { tag: tags.string, color: '#0a3069' },
-            {
-              tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)],
-              color: '#0550ae',
-            },
+            { tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)], color: '#0550ae' },
             {
               tag:
                 language === 'java'
@@ -173,10 +170,7 @@ const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
         EditorView.contentAttributes.of({ 'aria-label': `${languageNames[language]}コード` }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString());
-          onHistoryChangeRef.current({
-            canUndo: undoDepth(update.state) > 0,
-            canRedo: redoDepth(update.state) > 0,
-          });
+          onHistoryChangeRef.current({ canUndo: undoDepth(update.state) > 0, canRedo: redoDepth(update.state) > 0 });
         }),
         EditorView.theme({
           '&': { backgroundColor: 'white', color: '#1f2328' },
