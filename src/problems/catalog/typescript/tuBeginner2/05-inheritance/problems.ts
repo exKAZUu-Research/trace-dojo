@@ -383,7 +383,7 @@ b.act();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII5ReverseOrder: {
-    title: '移動と回転の順をオーバーライドする',
+    title: '動作の順をオーバーライドする',
     program: `class Base {
   t: Turtle;
 
@@ -413,7 +413,7 @@ b.act();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII5SuperSuffix: {
-    title: '親の動作の後で一歩戻る',
+    title: '親の動作の後に付け足す',
     program: `class Base {
   t: Turtle;
 

@@ -402,7 +402,7 @@ t.前に進む();`,
     generation: generation.exceptions,
   },
   typescriptChallengeII7RethrowHeading: {
-    title: '向きを変えて投げ直す',
+    title: '受け止めた例外を投げ直す',
     program: `function inner(t: Turtle, n: number): void {
   try {
     t.前に進む();

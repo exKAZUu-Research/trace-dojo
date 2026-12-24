@@ -112,7 +112,7 @@ for (let i = Math.floor(sum / 4); i >= 0; i--) {
 }`,
   },
   typescriptChallengeI3CountdownRetreat: {
-    title: '数えながら戻る',
+    title: '減っていくカウンター',
     program: `const t = new Turtle(<0-6>, <0-4>);
 t.前に進む();
 t.前に進む();
@@ -125,7 +125,7 @@ t.前に進む();`,
     generation: generation.loops,
   },
   typescriptChallengeI3StrideCounter: {
-    title: '二つずつ数える',
+    title: '飛び飛びに数える',
     program: `const t = new Turtle(<0-5>, <0-6>);
 for (let i = 0; i < 5; i += 2) {
   t.前に進む();
@@ -135,7 +135,7 @@ t.後に戻る();`,
     generation: generation.loops,
   },
   typescriptChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: 'まとめて使う残り',
     program: `const t = new Turtle(<0-6>, <0-4>);
 let budget = 5;
 while (budget > 0) {
@@ -160,7 +160,7 @@ t.前に進む();`,
     generation: generation.loops,
   },
   typescriptChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛け算で増えるカウンター',
     program: `const t = new Turtle(<0-6>, <0-4>);
 let n = 1;
 while (n < 8) {
@@ -201,7 +201,7 @@ t.前に進む();`,
     generation: generation.loops,
   },
   typescriptChallengeI3PreupdatedBudget: {
-    title: '先に減らして進む',
+    title: '先に減らすカウンター',
     program: `const t = new Turtle(<0-6>, <2-7>);
 let remaining = 2;
 while (remaining > 0) {
