@@ -3,7 +3,7 @@ import type { Scalar, Value } from './arith';
 import type { BinaryOperator } from './ast';
 import type { Operand } from './compilerBase';
 import { CRuntimeError } from './errors';
-import { MIN_ADDRESS } from './memory';
+import { type Allocation, MIN_ADDRESS } from './memory';
 import { type ProvenanceAlgebra, provenanceAlgebra, type ProvenanceExpression } from './provenanceExpressions';
 import type { Frame } from './runtime';
 import { compatible, type CType, sizeOf } from './types';
@@ -117,6 +117,29 @@ export function boundPointer(frame: Frame, address: number, element: CType): Add
   if (!block) return address;
   const range = block.type ? subobjectRange(block.type, block.base, address, element) : undefined;
   return { address, ...(range ?? { start: block.base, end: block.end }) };
+}
+
+/** The end of the array around `address` that a pointer to `element` can walk, such as one row of a two-dimensional array. */
+export function reachableEnd(block: Allocation, address: number, element: CType): number {
+  const range = block.type && subobjectRange(block.type, block.base, address, element);
+  return range && range.end > address ? range.end : block.end;
+}
+
+/**
+ * The range of a pointer converted to `element *`. A pointer to a struct's first member points to the struct once
+ * converted (C17 6.7.2.1p15), so it reaches the struct's other members then.
+ */
+export function convertedRange(
+  frame: Frame,
+  address: number,
+  element: CType,
+  range: PointerRange | undefined
+): PointerRange | undefined {
+  if (!range || element.kind !== 'record') return range;
+  const block = frame.runtime.memory.find(address);
+  const container = block?.type && subobjectRange(block.type, block.base, address, element);
+  if (!container || container.start > range.start || container.end < range.end) return range;
+  return (address - container.start) % sizeOf(element) === 0 ? container : range;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Array and record recursion must preserve the same address and element-type context.

@@ -1,11 +1,9 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { meaningfulChildren } from '../../syntaxRanges';
+
 const BUILTIN_CLASSES = ['Turtle'];
 const SCOPES = new Set(['module', 'function_definition', 'class_definition', 'lambda']);
-
-export function meaningfulChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child): child is Node => !!child && child.type !== 'comment');
-}
 
 /** The classes a call can construct: the turtle class and the classes the program defines. */
 export function classNames(node: Node): string[] {
