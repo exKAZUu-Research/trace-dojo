@@ -62,7 +62,6 @@ import {
   isVoidPointer,
   LONG,
   pointerTo,
-  type PointerType,
   promote,
   type RecordType,
   SIZE_T,
@@ -1273,22 +1272,17 @@ export abstract class ExpressionCompiler extends CompilerBase {
     if (type.kind === 'pointer') {
       if (isNullConstant(operand)) return () => 0;
       if (source.kind === 'pointer') {
-        if (type.to.kind === 'function' && source.to.kind === 'function' && !compatible(type.to, source.to))
+        const targetIsFunction = type.to.kind === 'function';
+        const sourceIsFunction = source.to.kind === 'function';
+        if (targetIsFunction && sourceIsFunction && !compatible(type.to, source.to))
           fail('（関数ポインタの型が合いません）');
-        return this.assignedPointer(operand, source, type);
+        return pointerEvaluator(operand);
       }
       if (isInteger(source)) fail('（整数はポインタに変換できません）');
       fail();
     }
     if (isInteger(type) && source.kind === 'pointer') fail('（ポインタは整数に変換できません）');
     return fail();
-  }
-
-  /** A pointer as assignment stores it: a `void *` to a struct reaches the whole struct, as a cast to it does. */
-  private assignedPointer(operand: Operand, source: PointerType, type: PointerType): Evaluator {
-    if (source.to.kind !== 'void' || type.to.kind !== 'record') return pointerEvaluator(operand);
-    const converted = this.converted(operand, type);
-    return pointerEvaluator(resultOperand(type, (frame) => evaluate(converted, frame)));
   }
 
   // Checks ----------------------------------------------------------------------------------------------------------

@@ -1753,22 +1753,19 @@ test.each([
 });
 
 // C17 6.7.2.1p15: a pointer to a struct's first member, converted, points to the struct.
-test.each(['Derived *p = (Derived *)&items[1].base;', 'void *raw = &items[1].base; Derived *p = raw;'])(
-  'a pointer to the first member of a struct converts to one that reaches the whole struct: %s',
-  (conversion) => {
-    const program = `#include <stdio.h>
+test('a pointer to the first member of a struct, cast to the struct, reaches the whole struct', () => {
+  const program = `#include <stdio.h>
 typedef struct { int kind; } Base;
 typedef struct { Base base; int power; } Derived;
 int main(void) {
   Derived items[2] = {{{1}, 3}, {{2}, 4}};
-  ${conversion}
+  Derived *p = (Derived *)&items[1].base;
   printf("%d", p->power);
   int *kind = &items[1].base.kind;
   return kind[1];
 }`;
-    expect(executeProgram('c', program)).toMatchObject({
-      stdout: '4',
-      uncaughtException: '配列や確保した領域の範囲の外を読み書きしました。',
-    });
-  }
-);
+  expect(executeProgram('c', program)).toMatchObject({
+    stdout: '4',
+    uncaughtException: '配列や確保した領域の範囲の外を読み書きしました。',
+  });
+});

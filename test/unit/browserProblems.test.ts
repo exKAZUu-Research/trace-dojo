@@ -85,6 +85,11 @@ describe.each(browserEngines)('%s', (engine) => {
       programTemplate: 'main :: IO ()\nmain = do\n  t <- newTurtleAt <1-3> 2\n  前に進む t\n  右を向く t',
     },
     {
+      name: 'Bash',
+      language: 'bash',
+      programTemplate: 'turtle_new t <1-3> 2\n前に進む "$t"\n右を向く "$t"',
+    },
+    {
       name: 'C',
       language: 'c',
       programTemplate:

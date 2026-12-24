@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each language lists its own operators and the mistakes learners make with them.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentChanges, callArgumentChanges, everyNode, integerChanges } from '../../syntaxRanges';

@@ -65,6 +65,7 @@ export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'kotlin') return <KotlinEditor {...props} />;
   if (props.language === 'php') return <PhpEditor {...props} />;
   if (props.language === 'haskell') return <HaskellEditor {...props} />;
+  if (props.language === 'bash') return <BashEditor {...props} />;
   if (props.language === 'c') return <CEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
@@ -92,6 +93,11 @@ const PhpEditor = lazy(async () => {
 const HaskellEditor = lazy(async () => {
   const { haskellEditor } = await import('@/problems/fillInBlank/haskellEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={haskellEditor} /> };
+});
+
+const BashEditor = lazy(async () => {
+  const { bashEditor } = await import('@/problems/fillInBlank/bashEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={bashEditor} /> };
 });
 
 const CEditor = lazy(async () => {
