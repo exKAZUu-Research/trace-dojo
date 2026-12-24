@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { applyRules, type NodeRule } from '../python/visit';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
@@ -160,8 +161,11 @@ export function collectPhpCandidates(source: string, selectors: readonly Selecto
 /** Records the range of a node, or of a run of its children, with the edits that turn it into a bug. */
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
-    if (!node || start === undefined || end === undefined || start >= end) return;
-    candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
+    if (!node || start === undefined || end === undefined) return;
+    const range = trimmedRange(source, start, end);
+    if (range.start >= range.end) return;
+    const text = source.slice(range.start, range.end);
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 

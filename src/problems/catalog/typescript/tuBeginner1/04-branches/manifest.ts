@@ -1,0 +1,33 @@
+import { defineLecture } from '../../../../courses/manifest';
+import { publishedRegularFor } from '../../../java/publishedRegular';
+import { problems } from './problems';
+
+const publishedRegular = publishedRegularFor(problems);
+const challenges = [
+  'typescriptChallengeI4InnerCountdown',
+  'typescriptChallengeI4EmptyInnerPass',
+  'typescriptChallengeI4GridAccumulator',
+  'typescriptChallengeI4InnerAlternation',
+  'typescriptChallengeI4DependentStart',
+  'typescriptChallengeI4UpdatedCondition',
+  'typescriptChallengeI4IndependentConditions',
+  'typescriptChallengeI4NestedConditions',
+  'typescriptChallengeI4BranchAssignment',
+  'typescriptChallengeI4LaggedState',
+] as const;
+
+export const branches = defineLecture({
+  id: 'branches',
+  title: '二重ループと条件分岐',
+  problems,
+  main: [
+    publishedRegular('typescriptDoubleLoop1'),
+    publishedRegular('typescriptDoubleLoop2'),
+    publishedRegular('typescriptDoubleLoop3'),
+    publishedRegular('typescriptDoubleLoop4'),
+    publishedRegular('typescriptIf1'),
+    publishedRegular('typescriptIf2'),
+    publishedRegular('typescriptIf3'),
+  ],
+  challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
+});

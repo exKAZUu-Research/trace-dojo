@@ -52,6 +52,10 @@ async function loadGenerator(
     const { generatePythonExercise } = await import('./languages/python/generate');
     return generatePythonExercise;
   }
+  if (language === 'typescript') {
+    const { generateTypeScriptExercise } = await import('./languages/typescript/generate');
+    return generateTypeScriptExercise;
+  }
   if (language === 'php') {
     const { generatePhpExercise } = await import('./languages/php/generate');
     return generatePhpExercise;
