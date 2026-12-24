@@ -93,7 +93,9 @@ function complete(context: CompletionContext): CompletionResult | null {
  * parameter, an element of an array, or a member of a struct, such as `self->t`.
  */
 function nearestTurtle(before: string): string {
-  const code = withoutComments(before).replaceAll(/"(?:[^"\\\n]|\\.)*"/g, '""');
+  const code = withoutComments(before)
+    .replaceAll(/"(?:[^"\\\n]|\\.)*"/g, '""')
+    .replaceAll(/\bconst\s*/g, '');
   const turtleMembers = new Map<string, string>();
   for (const { name, body } of structsIn(code)) {
     // The parameters of a function pointer are no members.
@@ -110,7 +112,7 @@ function turtlesDeclaredIn(code: string, turtleMembers: ReadonlyMap<string, stri
   const types = ['Turtle', ...turtleMembers.keys()].join('|');
   const declarations = code.matchAll(
     new RegExp(
-      String.raw`${wordStart}(${types})(?:\s*(\*+)\s*(?:const\s+)?|\s+)(${word})${wordEnd}\s*((?:\[[^\]]*\]\s*)*)(?!\s*\()`,
+      String.raw`${wordStart}(${types})(?:\s*(\*+)\s*|\s+)(${word})${wordEnd}\s*((?:\[[^\]]*\]\s*)*)(?!\s*\()`,
       'gu'
     )
   );
