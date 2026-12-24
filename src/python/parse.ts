@@ -284,12 +284,15 @@ function python2Cause(
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
   const { lines } = logicalLines(source);
-  const lineAt = (index: number): LogicalLine | undefined =>
-    lines.find(({ start, end }) => start <= index && index <= end);
+  // What recovery inserts can be after the comment that ends a line.
+  const lineAt = (index: number): LogicalLine | undefined => lines.findLast(({ start }) => start <= index);
   const errorLine = lineAt(errorIndex);
   // An unclosed bracket makes the rest of the program its line, and is reported in place of any error in there.
   if (!errorLine || !hasClosedBrackets(root, errorLine)) return undefined;
-  const { start, end } = statementRange(root, errorIndex, errorLine);
+  const node = statementAt(root, errorIndex);
+  // Recovery can split a line into several nodes.
+  const start = Math.min(node.startIndex, errorLine.start);
+  const end = Math.max(node.endIndex, lineAt(node.endIndex)?.end ?? 0);
   const candidates = python2Candidates(root, start, end);
   // Code after the statement can make recovery blame all the code around it, so only the code up to there is judged.
   const statementOf = ({ token, separatorIndex }: Python2Candidate): string => {
@@ -328,14 +331,11 @@ function repairError(
   );
 }
 
-/** The range of the statement, or error node, around an index, and of the line, which recovery may have split. */
-function statementRange(root: Node, index: number, line: LogicalLine): { start: number; end: number } {
+/** The statement, or error node, around an index. */
+function statementAt(root: Node, index: number): Node {
   let node = root.descendantForIndex(index) ?? root;
   while (node.parent && node.parent.type !== 'module' && node.parent.type !== 'block') node = node.parent;
-  return {
-    start: Math.min(node.startIndex, line.start),
-    end: Math.max(node.endIndex, line.end),
-  };
+  return node;
 }
 
 /** The error of a construct whose repair gave `repairedRoot`, or an earlier one that is not in the tree. */

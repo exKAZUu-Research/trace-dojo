@@ -14,8 +14,10 @@ export interface Python2Candidate {
   replacements: Replacement[];
 }
 
+type UnplacedCandidate = Pick<Python2Candidate, 'message' | 'isInPlace' | 'replacements'>;
+
 interface Replacement {
-  token: Node;
+  token: Pick<Node, 'startIndex' | 'endIndex'>;
   text: string;
 }
 
@@ -53,7 +55,7 @@ export function repairedSource(source: string, candidates: readonly Python2Candi
   let result = '';
   let copied = 0;
   for (const { token, text } of replacements) {
-    // The parentheses of nested tuples are in the replacements of each.
+    // The replacement of a tuple covers the constructs in it.
     if (token.startIndex < copied) continue;
     if (token.endIndex > source.length) break;
     result += source.slice(copied, token.startIndex) + text;
@@ -68,7 +70,7 @@ function candidateAt(
   tokens: readonly Node[],
   index: number,
   closingQuotes: ReadonlyMap<Node, Node | undefined>
-): Pick<Python2Candidate, 'message' | 'isInPlace' | 'replacements'> | undefined {
+): UnplacedCandidate | undefined {
   const token = tokens[index];
   const next = tokens.at(index + 1);
   const { text } = token;
@@ -101,14 +103,7 @@ function candidateAt(
       };
     }
     case '(': {
-      if (index === 0 || !['(', ',', 'lambda'].includes(tokens[index - 1].type)) return undefined;
-      // A tuple in code that parses is no parameter, and programs can have thousands of them.
-      if (!(token.parent?.parent ?? token.parent)?.hasError) return undefined;
-      return {
-        message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
-        isInPlace: ({ parent }) => parent?.type.endsWith('parameters') ?? false,
-        replacements: groupParentheses(tokens, index).map((parenthesis) => ({ token: parenthesis, text: ' ' })),
-      };
+      return tupleParameterAt(tokens, index);
     }
   }
   if (next?.startIndex !== token.endIndex) return undefined;
@@ -131,17 +126,37 @@ function candidateAt(
   };
 }
 
-/** The parentheses from the opening one at `start` to the one that closes it. */
-function groupParentheses(tokens: readonly Node[], start: number): Node[] {
-  const parentheses: Node[] = [];
+function tupleParameterAt(tokens: readonly Node[], index: number): UnplacedCandidate | undefined {
+  const token = tokens[index];
+  if (index === 0 || !['(', ',', 'lambda'].includes(tokens[index - 1].type)) return undefined;
+  // A tuple in code that parses is no parameter, and programs can have thousands of them.
+  if (!(token.parent?.parent ?? token.parent)?.hasError) return undefined;
+  const endIndex = parameterTupleEnd(tokens, index);
+  if (endIndex === undefined) return undefined;
+  return {
+    message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
+    isInPlace: ({ parent }) => /parameters?$/.test(parent?.type ?? ''),
+    // One name for the whole tuple also removes its line breaks, which only its parentheses allow.
+    replacements: [
+      {
+        token: { startIndex: token.startIndex, endIndex },
+        text: '_'.padEnd(endIndex - token.startIndex),
+      },
+    ],
+  };
+}
+
+/** The end of the tuple that opens at a token, if it holds only names and tuples of names. */
+function parameterTupleEnd(tokens: readonly Node[], start: number): number | undefined {
   let depth = 0;
-  for (const token of tokens.slice(start)) {
-    if (token.type !== '(' && token.type !== ')') continue;
-    parentheses.push(token);
-    depth += token.type === '(' ? 1 : -1;
-    if (depth === 0) break;
+  for (let index = start; index < tokens.length; index++) {
+    const { type, endIndex } = tokens[index];
+    if (type === '(') depth++;
+    else if (type === ')') depth--;
+    else if (type !== 'identifier' && type !== ',') return undefined;
+    if (depth === 0) return endIndex;
   }
-  return parentheses;
+  return undefined;
 }
 
 export function hasClosedBrackets(root: Node, { start, end }: { start: number; end: number }): boolean {
