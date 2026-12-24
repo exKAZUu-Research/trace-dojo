@@ -1369,8 +1369,7 @@ export function isSpreadableProperty(property: Property): boolean {
     !property.isPrivateName &&
     property.visibility === 'public' &&
     !(
-      declaration?.parent?.type === 'class_body' &&
-      ['method_definition', 'method_signature', 'abstract_method_signature'].includes(declaration.type)
+      declaration?.parent?.type === 'class_body' && ['method_definition', 'method_signature'].includes(declaration.type)
     )
   );
 }

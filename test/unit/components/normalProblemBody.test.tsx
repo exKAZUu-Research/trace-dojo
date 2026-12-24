@@ -148,6 +148,32 @@ test.each([
   }
 );
 
+test('asks for a Boolean of a Python step in the spelling of Python', async () => {
+  const problem = await instantiateProblem('pythonChallengeI7FarEnough', 'normal-component');
+  const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
+  const user = userEvent.setup();
+  render(
+    <ChakraProvider>
+      <ProblemBody
+        problem={problem}
+        problemSession={
+          {
+            id: 8,
+            problemType: 'step',
+            traceItemIndex: problem.traceItems.findIndex(({ vars }) => vars.over === false),
+          } as never
+        }
+        createSubmissionUpdatingProblemSession={createSubmission}
+        updateProblemSession={vi.fn(async () => {})}
+      />
+    </ChakraProvider>
+  );
+  await user.type(within(screen.getByRole('row', { name: /^over/ })).getByRole('textbox'), 'False');
+  await user.click(screen.getByRole('button', { name: /提出/ }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(createSubmission).toHaveBeenCalledWith(true, false);
+});
+
 test('renders the normal step instruction with concrete current and previous line references', async () => {
   const problem = await instantiateProblem('test3', 'normal-component');
   render(

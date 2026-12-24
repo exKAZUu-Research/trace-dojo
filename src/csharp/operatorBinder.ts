@@ -1,30 +1,40 @@
+// code-gauge-allow-file fileNcss -- The operatorBinder module keeps one stage of the C# interpreter together.
 import type { Expression } from './ast';
 import type { BoundExpression, OperandKind } from './bound';
 import { isEnum, isIntegral, isNumeric } from './conversions';
 import { ConversionBinder } from './convertBinder';
 import { CsDecimal } from './decimal';
 import type { MethodCandidate } from './lookup';
-import { OPERATOR_NAMES, UNARY_OPERATOR_NAMES } from './natives';
+import { checkedOperatorName, OPERATOR_NAMES, UNARY_OPERATOR_NAMES } from './natives';
 import {
   arithmetic,
   booleanOperation,
   compareNumeric,
+  convertNumeric,
   type NumericValue,
   PendingException,
   unaryNumeric,
 } from './numeric';
+import { sizeOf } from './pointers';
 import {
+  baseTypeOf,
   displayType,
   ERROR_TYPE,
+  isDynamicType,
+  isPointerType,
   isReferenceType,
+  isRefLikeType,
+  isVoidPointer,
   type NamedType,
   nullableUnderlying,
+  pointeeOf,
   sameType,
   specialOf,
   type SpecialType,
   substitute,
   substitutionOf,
   type Type,
+  type TypeSymbol,
 } from './types';
 
 const ARITHMETIC = new Set(['+', '-', '*', '/', '%']);
@@ -53,11 +63,30 @@ export abstract class OperatorBinder extends ConversionBinder {
     row: number
   ): BoundExpression | undefined;
 
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   bindUnary(operator: string, operand: BoundExpression, row: number): BoundExpression {
     if (operand.type.kind === 'error') return { ...operand, type: ERROR_TYPE };
-    const userDefined = this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row);
+    if (isDynamicType(operand.type)) {
+      const position = { row, column: 0 };
+      return this.late(
+        { kind: 'unary', operator: operator as '-', operand: this.lateOperand(0, position), ...position },
+        [operand],
+        { fn: { typeContext: undefined } }
+      );
+    }
+    // An operand type's own operator comes before the predefined ones, and an extension block's only after them.
+    const userDefined = this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row, true, 'own');
     if (userDefined) return userDefined;
+    const predefined = (value: BoundExpression): BoundExpression => this.bindPredefinedUnary(operator, value, row);
+    return (
+      this.withoutErrors(() => predefined(operand)) ??
+      this.throughImplicitConversions([operand], row, ([converted]) => predefined(converted)) ??
+      this.userOperator(UNARY_OPERATOR_NAMES[operator], [operand], row, true, 'extension') ??
+      predefined(operand)
+    );
+  }
+
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private bindPredefinedUnary(operator: string, operand: BoundExpression, row: number): BoundExpression {
     const underlying = nullableUnderlying(operand.type);
     const type = underlying ?? operand.type;
     const special = specialOf(type);
@@ -108,10 +137,10 @@ export abstract class OperatorBinder extends ConversionBinder {
     if (operand.kind === 'constant' && !isLifted && operand.value !== undefined) {
       if (kind === 'bool') return this.constant(!(operand.value as boolean), type, row);
       if (kind !== 'enum') {
-        // Constant expressions are evaluated in checked mode, as binary ones are in foldBinary.
+        // Constant expressions are evaluated in checked mode outside `unchecked`, as binary ones are in foldBinary.
         try {
           return this.constant(
-            unaryNumeric(operator, kind as OperandKind, operand.value as NumericValue, true),
+            unaryNumeric(operator, kind as OperandKind, operand.value as NumericValue, this.checkedContext !== false),
             type,
             row
           );
@@ -133,12 +162,53 @@ export abstract class OperatorBinder extends ConversionBinder {
   }
 
   /**
+   * The pointer operators of C# spec §24.6: a pointer plus or minus an integer, the difference of two pointers, and
+   * comparisons of pointers (or a pointer and null) by address. `void*` has none but the comparisons (CS0242).
+   */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private bindPointerOperator(
+    operator: string,
+    left: BoundExpression,
+    right: BoundExpression,
+    row: number
+  ): BoundExpression | undefined {
+    const leftPointer = isPointerType(left.type);
+    const rightPointer = isPointerType(right.type);
+    if (!leftPointer && !rightPointer) return undefined;
+    if (['==', '!=', '<', '>', '<=', '>='].includes(operator)) {
+      if (!isPointerOperand(left) || !isPointerOperand(right)) return undefined;
+      return { kind: 'pointerCompare', operator, left, right, type: this.boolType, row };
+    }
+    if (operator !== '+' && operator !== '-') return undefined;
+    const pointer = leftPointer ? left : right;
+    const other = leftPointer ? right : left;
+    if (isVoidPointer(pointer.type)) {
+      this.error(row, 'CS0242', '問題の操作は void ポインターで定義されていません');
+      return { kind: 'default', type: ERROR_TYPE, row };
+    }
+    const elementSize = sizeOf(pointeeOf(pointer.type) as Type);
+    if (operator === '-' && leftPointer && rightPointer) {
+      if (!sameType(left.type, right.type)) return undefined;
+      return { kind: 'pointerDiff', left, right, elementSize, type: this.specialType('long'), row };
+    }
+    if (!isIntegral(other.type) || specialOf(other.type) === 'char' || (operator === '-' && !leftPointer))
+      return undefined;
+    return {
+      kind: 'pointerArith',
+      pointer,
+      offset: other,
+      elementSize,
+      isSubtract: operator === '-',
+      type: pointer.type,
+      row,
+    };
+  }
+
+  /**
    * Binds a binary operator other than `&&`, `||`, and `??`.
    *
    * @param shownOperator The operator that an error names, such as `-=` for a compound assignment's `-`.
    */
-  // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
   bindBinary(
     operator: string,
     left: BoundExpression,
@@ -147,20 +217,61 @@ export abstract class OperatorBinder extends ConversionBinder {
     shownOperator = operator
   ): BoundExpression {
     if (left.type.kind === 'error' || right.type.kind === 'error')
-      return {
-        kind: 'binary',
-        operator,
-        left,
-        right,
-        operandKind: 'int',
-        isLifted: false,
-        type: ERROR_TYPE,
-        row,
-      };
-    const userDefined = this.userOperator(OPERATOR_NAMES[operator], [left, right], row);
+      return { kind: 'binary', operator, left, right, operandKind: 'int', isLifted: false, type: ERROR_TYPE, row };
+    if (
+      (isDynamicType(left.type) || isDynamicType(right.type)) &&
+      left.kind !== 'unbound' &&
+      right.kind !== 'unbound'
+    ) {
+      const position = { row, column: 0 };
+      return this.late(
+        {
+          kind: 'binary',
+          operator,
+          left: this.lateOperand(0, position),
+          right: this.lateOperand(1, position),
+          operatorRow: row,
+          ...position,
+        },
+        [left, right],
+        { fn: { typeContext: undefined } },
+        { shownOperator }
+      );
+    }
+    const special =
+      this.utf8Concatenation(operator, left, right, row) ?? this.bindPointerOperator(operator, left, right, row);
+    if (special) return special;
+    // An operand type's own operator comes before the predefined ones, and an extension block's only after them.
+    const userDefined = this.userOperator(OPERATOR_NAMES[operator], [left, right], row, true, 'own');
     if (userDefined) return userDefined;
+    // Concatenation takes a string over the object of an operand that converts to string (better conversion target).
     if (operator === '+' && (this.isString(left.type) || this.isString(right.type)))
-      return this.concatenation(left, right, row);
+      return this.concatenation(this.asStringOperand(left, row), this.asStringOperand(right, row), row);
+    const predefined = (a: BoundExpression, b: BoundExpression): BoundExpression =>
+      this.bindPredefinedBinary(operator, a, b, row, shownOperator);
+    // An operand that converts to string through a user-defined conversion makes `+` a concatenation, as one of type
+    // string does.
+    const converted = ([a, b]: BoundExpression[]): BoundExpression =>
+      operator === '+' && (this.isString(a.type) || this.isString(b.type))
+        ? this.concatenation(this.asStringOperand(a, row), this.asStringOperand(b, row), row)
+        : predefined(a, b);
+    return (
+      this.withoutErrors(() => predefined(left, right)) ??
+      this.throughImplicitConversions([left, right], row, converted) ??
+      this.userOperator(OPERATOR_NAMES[operator], [left, right], row, true, 'extension') ??
+      predefined(left, right)
+    );
+  }
+
+  /** The predefined operators on the operands as they are: equality, delegates, enums, and numbers. */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  private bindPredefinedBinary(
+    operator: string,
+    left: BoundExpression,
+    right: BoundExpression,
+    row: number,
+    shownOperator: string
+  ): BoundExpression {
     if (EQUALITY.has(operator)) {
       const equality = this.bindEquality(operator, left, right, row);
       if (equality) return equality;
@@ -233,6 +344,118 @@ export abstract class OperatorBinder extends ConversionBinder {
     };
   }
 
+  /** What a binding gives when it reports nothing, discarding what it reports otherwise. */
+  private withoutErrors(bind: () => BoundExpression): BoundExpression | undefined {
+    const count = this.diagnostics.length;
+    return this.quietly(() => {
+      const result = bind();
+      return this.diagnostics.length === count && result.type.kind !== 'error' ? result : undefined;
+    });
+  }
+
+  /** An operand of a concatenation, converted to string when its own implicit conversion gives one. */
+  private asStringOperand(operand: BoundExpression, row: number): BoundExpression {
+    const target = this.implicitTargetsOf(operand.type).find((type) => this.isString(type));
+    return target ? this.convert(operand, target, row) : operand;
+  }
+
+  /**
+   * A predefined operator that applies only once an operand of a program's type converts by one of its own implicit
+   * conversions to a library type, lifted for a nullable one (C# spec §12.4.5): of the operators that bind, the one
+   * whose parameter types are each no worse a conversion target for its operand, and one better, than every other's.
+   */
+  private throughImplicitConversions(
+    operands: BoundExpression[],
+    row: number,
+    bind: (operands: BoundExpression[]) => BoundExpression
+  ): BoundExpression | undefined {
+    // Each operand of a program's type takes one of its conversions; the others go as they are.
+    const options = operands.map((operand) => {
+      const targets = this.implicitTargetsOf(operand.type);
+      return targets.length > 0 ? targets.map((target) => this.convert(operand, target, row)) : [operand];
+    });
+    if (options.every((choices, index) => choices[0] === operands[index])) return undefined;
+    const bound: { expression: BoundExpression; types: Type[]; choice: BoundExpression[] }[] = [];
+    for (const choice of combinations(options)) {
+      const expression = this.withoutErrors(() => bind(choice));
+      if (!expression) continue;
+      const types = this.parameterTypesOf(expression, choice);
+      // Two conversions reaching the same operator are one candidate, through the most specific user-defined
+      // conversion to its parameter type (C# spec §10.5.5): the one to that type itself, or else to the most
+      // encompassing target.
+      const same = bound.findIndex((other) => other.types.every((type, index) => sameType(type, types[index])));
+      if (same === -1) bound.push({ expression, types, choice });
+      else if (
+        choice.every((operand, index) => sameType(operand.type, types[index])) ||
+        (!bound[same].choice.every((operand, index) => sameType(operand.type, types[index])) &&
+          choice.every(
+            (operand, index) => this.conversions.implicit(bound[same].choice[index].type, operand.type) !== undefined
+          ))
+      )
+        bound[same] = { expression, types, choice };
+    }
+    const originals = operands.map((operand) => operand.type);
+    const best = bound.find((candidate) =>
+      bound.every((other) => other === candidate || this.isBetterOperator(candidate.types, other.types, originals))
+    );
+    return best?.expression;
+  }
+
+  /**
+   * The parameter types of the operator a binding chose, as candidates are ranked by them: a concatenation's are the
+   * predefined operator's, `string` for a string operand and `object` for another.
+   */
+  private parameterTypesOf(bound: BoundExpression, operands: BoundExpression[]): Type[] {
+    if (bound.kind === 'binary') return [bound.left.type, bound.right.type];
+    if (bound.kind === 'unary') return [bound.operand.type];
+    if (bound.kind === 'concat')
+      return operands.map((operand) => (this.isString(operand.type) ? this.stringType : this.objectType));
+    return operands.map((operand) => operand.type);
+  }
+
+  /** Whether one operator's parameter types are better than another's for operands of the given types. */
+  private isBetterOperator(types: Type[], others: Type[], operandTypes: Type[]): boolean {
+    let isBetter = false;
+    for (const [index, type] of types.entries()) {
+      const comparison = this.compareConversionTargets(operandTypes[index], type, others[index]);
+      if (comparison < 0) return false;
+      if (comparison > 0) isBetter = true;
+    }
+    return isBetter;
+  }
+
+  /** 1 when `a` is the better conversion target for a value of type `from`, -1 when `b` is, 0 when neither is. */
+  private compareConversionTargets(from: Type, a: Type, b: Type): number {
+    if (sameType(a, b)) return 0;
+    if (sameType(from, a)) return 1;
+    if (sameType(from, b)) return -1;
+    const aToB = this.conversions.implicit(a, b) !== undefined;
+    const bToA = this.conversions.implicit(b, a) !== undefined;
+    if (aToB !== bToA) return aToB ? 1 : -1;
+    // Of a signed and an unsigned integral type that neither converts to, the signed one is better (C# spec §12.6.4.7).
+    if (isSigned(a) && isUnsigned(b)) return 1;
+    if (isUnsigned(a) && isSigned(b)) return -1;
+    return 0;
+  }
+
+  /**
+   * The library types that a program's type converts to by its own implicit conversion operators, and a nullable one
+   * to their nullable forms, as a lifted conversion takes it.
+   */
+  private implicitTargetsOf(type: Type): Type[] {
+    const underlying = nullableUnderlying(type);
+    if (underlying) {
+      return this.implicitTargetsOf(underlying).map((target) =>
+        isValueTypeOf(target) && !nullableUnderlying(target) ? this.nullableOf(target) : target
+      );
+    }
+    if (type.kind !== 'named' || type.symbol.isLibrary) return [];
+    const targets: Type[] = [];
+    for (let current: NamedType | undefined = type; current && !current.symbol.isLibrary; current = baseTypeOf(current))
+      targets.push(...ownImplicitTargets(current));
+    return targets;
+  }
+
   /** Reports a conditional whose branches have no common type and that no target type gives one either. */
   protected abstract reportConditionalWithoutType(node: Expression): void;
 
@@ -248,7 +471,7 @@ export abstract class OperatorBinder extends ConversionBinder {
     this.error(
       row,
       'CS0019',
-      `演算子 '${operator}' を '${displayType(left.type)}' と '${displayType(right.type)}' 型のオペランドに適用することはできません`
+      `演算子 '${operator}' を '${operandDisplay(left)}' と '${operandDisplay(right)}' 型のオペランドに適用することはできません`
     );
   }
 
@@ -296,12 +519,8 @@ export abstract class OperatorBinder extends ConversionBinder {
     try {
       if (operandKind === 'bool')
         return this.constant(booleanOperation(operator, left.value as boolean, right.value as boolean), node.type, row);
-      if (
-        operandKind === 'string' ||
-        operandKind === 'object' ||
-        operandKind === 'enum' ||
-        operandKind === 'delegate'
-      ) {
+      if (operandKind === 'enum') return this.foldEnum(node, left.value as NumericValue, right.value as NumericValue);
+      if (operandKind === 'string' || operandKind === 'object' || operandKind === 'delegate') {
         if (operandKind === 'string' && EQUALITY.has(operator))
           return this.constant((left.value === right.value) === (operator === '=='), node.type, row);
         return node;
@@ -312,6 +531,41 @@ export abstract class OperatorBinder extends ConversionBinder {
       this.error(row, 'CS0220', 'この操作はチェック モードでコンパイルしたときにオーバーフローします');
       return node;
     }
+  }
+
+  /** The enum whose member initializer is being bound, where its members stand for underlying values (C# spec §19.4). */
+  protected enumMemberOwner: TypeSymbol | undefined;
+
+  /** An operation on enum constants, which C# folds as one on their underlying values, as `Read | Write`. */
+  private foldEnum(
+    node: Extract<BoundExpression, { kind: 'binary' }>,
+    left: NumericValue,
+    right: NumericValue
+  ): BoundExpression {
+    const enumType = [node.left.type, node.right.type].find(isEnum) as NamedType | undefined;
+    const underlying = enumType ? specialOf(enumType.symbol.enumUnderlying as Type) : undefined;
+    if (!underlying) return node;
+    const kind = ['long', 'ulong', 'uint'].includes(underlying) ? (underlying as OperandKind) : 'int';
+    if (EQUALITY.has(node.operator) || RELATIONAL.has(node.operator))
+      return this.constant(compareNumeric(node.operator, kind, left, right), node.type, node.row);
+    const value = arithmetic(node.operator, kind, left, right, this.checkedContext !== false);
+    // A constant the enum cannot hold is an error outside an unchecked context, as a constant conversion's is; in the
+    // enum's own member initializers, whose members are of the underlying type, the conversion to that type fails.
+    if (this.checkedContext !== false && !this.constantFits(value, kind, underlying) && enumType) {
+      if (this.enumMemberOwner === enumType.symbol)
+        this.error(
+          node.row,
+          'CS0031',
+          `定数値 '${String(value)}' を '${displayType(enumType.symbol.enumUnderlying as Type)}' に変換できません`
+        );
+      else
+        this.error(
+          node.row,
+          'CS0221',
+          `定数値 '${String(value)}' は '${displayType(node.type)}' に変換できません (unchecked 構文を使ってオーバーライドしてください)`
+        );
+    }
+    return this.constant(convertNumeric(value, kind, underlying), node.type, node.row);
   }
 
   private foldNumeric(
@@ -331,7 +585,7 @@ export abstract class OperatorBinder extends ConversionBinder {
       this.error(row, 'CS0020', '定数 0 による除算です');
       return node;
     }
-    return this.constant(arithmetic(operator, operandKind, left, right, true), node.type, row);
+    return this.constant(arithmetic(operator, operandKind, left, right, this.checkedContext !== false), node.type, row);
   }
 
   /** The operand kind that binary numeric promotion chooses for two numeric types, if any. */
@@ -474,16 +728,17 @@ export abstract class OperatorBinder extends ConversionBinder {
     const enumType = (leftEnum ? leftType : rightType) as NamedType;
     const underlying = enumType.symbol.enumUnderlying as NamedType;
     const lift = (type: Type): Type => (isLifted ? this.nullableOf(type) : type);
-    const node = (leftOperandType: Type, rightOperandType: Type, resultType: Type): BoundExpression => ({
-      kind: 'binary',
-      operator,
-      left: this.convert(left, lift(leftOperandType), row),
-      right: this.convert(right, lift(rightOperandType), row),
-      operandKind: 'enum',
-      isLifted,
-      type: resultType,
-      row,
-    });
+    const node = (leftOperandType: Type, rightOperandType: Type, resultType: Type): BoundExpression =>
+      this.foldBinary({
+        kind: 'binary',
+        operator,
+        left: this.convert(left, lift(leftOperandType), row),
+        right: this.convert(right, lift(rightOperandType), row),
+        operandKind: 'enum',
+        isLifted,
+        type: resultType,
+        row,
+      });
     const isCompatible = (): boolean =>
       sameType(leftType, rightType) ||
       (leftEnum && this.implicitConversionOf(right, enumType) !== undefined) ||
@@ -500,6 +755,25 @@ export abstract class OperatorBinder extends ConversionBinder {
     if (leftEnum && !rightEnum && this.implicitConversionOf(right, underlying))
       return node(enumType, underlying, lift(enumType));
     return undefined;
+  }
+
+  /** `+` of UTF-8 string literals, which C# allows of literals alone and joins at compile time, not of other spans. */
+  private utf8Concatenation(
+    operator: string,
+    left: BoundExpression,
+    right: BoundExpression,
+    row: number
+  ): BoundExpression | undefined {
+    if (operator !== '+' || (left.kind !== 'utf8' && right.kind !== 'utf8') || !sameType(left.type, right.type))
+      return undefined;
+    if (left.kind === 'utf8' && right.kind === 'utf8')
+      return { kind: 'utf8', bytes: [...left.bytes, ...right.bytes], type: left.type, row };
+    this.error(
+      row,
+      'CS9047',
+      `演算子 '+' は、UTF-8 バイト表現ではない型 '${displayType(left.type)}' および '${displayType(right.type)}' のオペランドには適用できません`
+    );
+    return { kind: 'default', type: ERROR_TYPE, row };
   }
 
   /** `+` with a string operand concatenates, calling `ToString()` on the other operand. */
@@ -519,6 +793,8 @@ export abstract class OperatorBinder extends ConversionBinder {
         row
       );
     }
+    // A ref struct operand would have to be boxed to call its `ToString()`.
+    if (isRefLikeType(left.type) || isRefLikeType(right.type)) this.reportBinary('+', left, right, row);
     for (const part of parts) {
       if (part.kind === 'unbound' || part.type.kind === 'void') {
         this.error(
@@ -535,23 +811,36 @@ export abstract class OperatorBinder extends ConversionBinder {
     return specialOf(type) === 'string';
   }
 
-  /** Binds a user-defined operator of either operand's type, if one applies. */
-  private userOperator(
+  /**
+   * Binds a user-defined operator of either operand's type, if one applies; a checked context prefers its checked form.
+   * With `from`, only the operand types' own operators or only those extension blocks declare.
+   */
+  // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
+  protected userOperator(
     name: string | undefined,
     operands: BoundExpression[],
-    row: number
+    row: number,
+    tryChecked = true,
+    from: 'own' | 'extension' | 'either' = 'either'
   ): BoundExpression | undefined {
     if (!name) return undefined;
+    if (this.checkedContext && tryChecked) {
+      const checkedForm = this.userOperator(checkedOperatorName(name), operands, row, false, from);
+      if (checkedForm) return checkedForm;
+    }
     const candidates: MethodCandidate[] = [];
     for (const operand of operands) {
       const type = nullableUnderlying(operand.type) ?? operand.type;
-      if (
-        type.kind !== 'named' ||
-        type.symbol.special === 'string' ||
-        (type.symbol.special && type.symbol.special !== 'decimal' && isNumeric(type))
-      )
+      if (type.kind === 'typeParameter') {
+        for (const candidate of this.lookupOperators(type, name, from))
+          if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
         continue;
-      for (const candidate of this.lookupOperators(type, name)) {
+      }
+      if (type.kind !== 'named' && type.kind !== 'array') continue;
+      // A string's or a number's operators are the language's own, which only extension blocks add to.
+      const isPredefined = isPredefinedOperand(type);
+      if (isPredefined && from === 'own') continue;
+      for (const candidate of this.lookupOperators(type, name, isPredefined ? 'extension' : from)) {
         if (!candidates.some((existing) => existing.method === candidate.method)) candidates.push(candidate);
       }
     }
@@ -602,4 +891,58 @@ function isNonNegativeIntConstant(operand: BoundExpression): boolean {
     return false;
   const value = operand.value as number | bigint;
   return value >= 0;
+}
+
+/** Whether an operand may be compared as a pointer: a pointer, or null. */
+function isPointerOperand(operand: BoundExpression): boolean {
+  return isPointerType(operand.type) || operand.type.kind === 'null';
+}
+
+/** An operand's type as Roslyn names it: a `stackalloc` that no pointer local takes is a Span, which has no operators. */
+function operandDisplay(operand: BoundExpression): string {
+  return operand.kind === 'unbound' && operand.spanElement
+    ? `Span<${displayType(operand.spanElement)}>`
+    : displayType(operand.type);
+}
+
+/** Every choice of one value from each list, in order. */
+function combinations<T>(lists: T[][]): T[][] {
+  let chosen: T[][] = [[]];
+  for (const list of lists) chosen = chosen.flatMap((prefix) => list.map((value) => [...prefix, value]));
+  return chosen;
+}
+
+function isLibraryType(type: Type): boolean {
+  return type.kind === 'named' && type.symbol.isLibrary;
+}
+
+function isValueTypeOf(type: Type): boolean {
+  return type.kind === 'named' && type.symbol.isValueType;
+}
+
+/** The library types that a type's own implicit conversion operators convert it to. */
+function ownImplicitTargets(type: NamedType): Type[] {
+  const substitution = substitutionOf(type);
+  return type.symbol.methods
+    .filter((method) => method.name === 'op_Implicit')
+    .filter((method) => sameType(substitute(method.parameters[0].type, substitution), type))
+    .map((method) => substitute(method.returnType, substitution))
+    .filter(isLibraryType);
+}
+
+function isSigned(type: Type): boolean {
+  return ['sbyte', 'short', 'int', 'long'].includes(specialOf(type) ?? '');
+}
+
+function isUnsigned(type: Type): boolean {
+  return ['byte', 'ushort', 'uint', 'ulong'].includes(specialOf(type) ?? '');
+}
+
+/** Whether a type is a string or a predefined numeric type, whose operators the language itself gives. */
+function isPredefinedOperand(type: Type): boolean {
+  return (
+    type.kind === 'named' &&
+    (type.symbol.special === 'string' ||
+      (type.symbol.special !== undefined && type.symbol.special !== 'decimal' && isNumeric(type)))
+  );
 }

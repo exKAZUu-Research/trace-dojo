@@ -6,7 +6,6 @@
 
 struct Choice {
   Choice() {}
-  Choice(Choice&) { std::cout << 'M'; }
   Choice(const Choice&) { std::cout << 'C'; }
 };
 

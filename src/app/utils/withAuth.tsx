@@ -11,19 +11,17 @@ import type { SessionOnNode } from '@/utils/sessionOnNode';
 import { getSessionOnServer } from '@/utils/sessionOnServer';
 
 type MyAuthorizedNextPageOrLayoutWrapper<Params, SearchParams> = NextPage<{
-  children?: React.ReactNode;
   params: Promise<Params & { locale: string }>;
   searchParams: Promise<SearchParams>;
 }>;
 export type MyAuthorizedNextPageOrLayout<
   Params = Record<string, never>,
   SearchParams = Record<string, never>,
-> = NextPage<{
-  children?: React.ReactNode;
+> = (props: {
   session: SessionOnNode;
   params: Params;
   searchParams: SearchParams;
-}>;
+}) => React.ReactNode | Promise<React.ReactNode>;
 
 // https://supertokens.com/docs/thirdpartyemailpassword/nextjs/app-directory/protecting-route#using---presessionauthfornextjs-and-checking-for-sessions--pre
 export function withAuthorizationOnServer<Props = Record<string, never>, Params = Record<string, never>>(
@@ -55,6 +53,11 @@ export function withAuthorizationOnServer<Props = Record<string, never>, Params 
     }
 
     const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
+    // Called as a function, not rendered as an element, so that its notFound() and redirect() throw before the
+    // response starts and set its status. As an element below `SessionAuthForNextJs`, which renders nothing in the
+    // server-rendered HTML, it would still run on the server, but only into the streamed payload after the response
+    // has started with status 200.
+    const content = await PageOrLayout({ params, searchParams, session });
 
     return (
       <SessionAuthForNextJs>
@@ -62,13 +65,7 @@ export function withAuthorizationOnServer<Props = Record<string, never>, Params 
           currentEmail={await getEmailFromSession(session.superTokensUserId)}
           currentUserId={session.superTokensUserId}
         >
-          {'children' in props ? (
-            <PageOrLayout params={params} searchParams={searchParams} session={session}>
-              {props.children}
-            </PageOrLayout>
-          ) : (
-            <PageOrLayout params={params} searchParams={searchParams} session={session} />
-          )}
+          {content}
         </AuthContextProvider>
       </SessionAuthForNextJs>
     );

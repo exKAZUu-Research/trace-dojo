@@ -28,11 +28,12 @@ export function generateJavaScriptExercise(input: GenerationInput): TurtleExerci
 }
 
 function collectCandidates(source: string, rules: readonly GenerationRule[], blank: boolean): Candidate[] {
-  const selectors = new Set(rules.map((rule) => rule.selector));
+  const selectors = new Set(rules.filter((rule) => rule.context === undefined).map((rule) => rule.selector));
+  const contexts = new Set(rules.map((rule) => rule.context));
   return withJavaScriptSyntaxTree(source, (root) => {
     const candidates = [
-      ...classCandidates(root, selectors, blank),
-      ...functionCandidates(root, selectors, blank),
+      ...classCandidates(root, selectors, blank, contexts.has('super')),
+      ...functionCandidates(root, selectors, blank, contexts.has('argumentList')),
       ...higherOrderCandidates(root, selectors),
       ...arrayCandidates(root, selectors),
       ...referenceCandidates(root, selectors),
@@ -42,10 +43,12 @@ function collectCandidates(source: string, rules: readonly GenerationRule[], bla
       candidates.push(...operators(root, 'binary_expression', ['+', '-', '*', '/', '%']));
     if (selectors.has('assignmentOperator'))
       candidates.push(...operators(root, 'augmented_assignment_expression', ['+=', '-=', '*=', '/=', '%=']));
-    candidates.push(...conditionCandidates(root, selectors), ...loopCandidates(root, selectors));
-    const declarations = rules.filter((rule) => rule.selector === 'declarationKeyword');
-    if (declarations.length > 0) {
-      const reassignedOnly = declarations.every((rule) => rule.context === 'reassignedVariable');
+    candidates.push(
+      ...conditionCandidates(root, selectors, contexts.has('branchCondition')),
+      ...loopCandidates(root, selectors)
+    );
+    if (selectors.has('declarationKeyword') || contexts.has('reassignedVariable')) {
+      const reassignedOnly = !selectors.has('declarationKeyword');
       const scopes = [root, ...root.descendantsOfType('statement_block')];
       candidates.push(...scopes.flatMap((scope) => declarationKeywords(scope, reassignedOnly)));
     }

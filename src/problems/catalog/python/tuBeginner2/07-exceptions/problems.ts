@@ -362,7 +362,7 @@ t.左を向く()`,
     generation: generation.exceptions,
   },
   pythonChallengeII7EmptyOrder: {
-    title: '二回目の注文が空',
+    title: '空の注文で起きる例外',
     program: `class EmptyOrderError(Exception):
     pass
 
@@ -407,7 +407,7 @@ except NoStockError:
     generation: generation.exceptions,
   },
   pythonChallengeII7TurnOnOdd: {
-    title: '奇数の回だけ例外',
+    title: '例外が起きる回と起きない回',
     program: `class SkippedError(Exception):
     pass
 

@@ -156,9 +156,9 @@ const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
             { tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)], color: '#0550ae' },
             {
               tag:
-                language === 'javascript'
-                  ? [tags.function(tags.variableName), tags.function(tags.propertyName)]
-                  : tags.function(tags.variableName),
+                language === 'java'
+                  ? tags.function(tags.variableName)
+                  : [tags.function(tags.variableName), tags.function(tags.propertyName)],
               color: '#8250df',
             },
             { tag: [tags.typeName, tags.className], color: '#953800' },

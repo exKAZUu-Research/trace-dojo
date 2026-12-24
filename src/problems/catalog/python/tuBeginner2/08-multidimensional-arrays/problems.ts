@@ -220,7 +220,7 @@ for i in range(len(data)):
                 turtles[i].左を向く()`,
   },
   pythonChallengeII8FirstRowTotal: {
-    title: '一行目だけを合計する',
+    title: '一つの行だけを合計する',
     program: `grid = [[3, <0-3>], [1, 1]]
 total = 0
 for value in grid[0]:
@@ -233,7 +233,7 @@ t.右を向く()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8FirstOfEachRow: {
-    title: '各行の先頭を集める',
+    title: '行ごとに一つ取り出す',
     program: `grid = [[2, 5], [<1-4>, 1]]
 total = 0
 for row in grid:
@@ -246,7 +246,7 @@ t.前に進む()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8CornerCheck: {
-    title: '左上と右下の大小',
+    title: '二つのマスを比べる',
     program: `grid = [[4, 1], [<1-4>, 3]]
 x = grid[1][0]
 y = grid[1][1]
@@ -262,7 +262,7 @@ t.後に戻る()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8UnevenRows: {
-    title: '二つの行と一つの行',
+    title: '長さの違う行',
     program: `rows = [[1, 1], [<2-5>]]
 total = 0
 for row in rows:
@@ -305,7 +305,7 @@ t.前に進む()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8PreviousLayer: {
-    title: '一つ前の層を読む',
+    title: '計算した番号の層を読む',
     program: `layers = [[[<1-4>, 4]], [[5, 1]]]
 layer = 1
 layer -= 1
@@ -319,7 +319,7 @@ t.左を向く()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8TwoLayers: {
-    title: '二つの層の差と和',
+    title: '二つの層の値で決める出発点',
     program: `layers = [[[<3-6>, 1]], [[1, 3]]]
 x = layers[0][0][0] - layers[1][0][0]
 y = layers[0][0][1] + layers[1][0][1]

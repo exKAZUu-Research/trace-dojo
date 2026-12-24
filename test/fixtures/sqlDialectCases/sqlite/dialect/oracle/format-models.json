@@ -1,0 +1,149 @@
+{
+  "case": "dialect/oracle/format-models.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE d (id INTEGER PRIMARY KEY, held DATE, fee DECIMAL(8, 2));\nINSERT INTO d VALUES (1, '2024-01-16 13:05:09', 1234.5);\nINSERT INTO d VALUES (2, '2023-12-31 00:00:00', -0.25);\n",
+  "queries": [
+    {
+      "name": "文字列の長さはバイトで数える",
+      "sql": "CREATE TABLE b (s VARCHAR(8));\nINSERT INTO b VALUES ('あいう');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "b",
+          "columns": [
+            {
+              "name": "s",
+              "type": "VARCHAR(8)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "あいう"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "d",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "held",
+              "type": "DATE"
+            },
+            {
+              "name": "fee",
+              "type": "DECIMAL(8, 2)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "2024-01-16 13:05:09"
+              },
+              {
+                "type": "float",
+                "value": "1234.5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "2023-12-31 00:00:00"
+              },
+              {
+                "type": "float",
+                "value": "-0.25"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "後ろの空白も長さに数える",
+      "sql": "CREATE TABLE b (s VARCHAR(3));\nINSERT INTO b VALUES ('ab  ');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "b",
+          "columns": [
+            {
+              "name": "s",
+              "type": "VARCHAR(3)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "ab  "
+              }
+            ]
+          ]
+        },
+        {
+          "name": "d",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "held",
+              "type": "DATE"
+            },
+            {
+              "name": "fee",
+              "type": "DECIMAL(8, 2)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "2024-01-16 13:05:09"
+              },
+              {
+                "type": "float",
+                "value": "1234.5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "2023-12-31 00:00:00"
+              },
+              {
+                "type": "float",
+                "value": "-0.25"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

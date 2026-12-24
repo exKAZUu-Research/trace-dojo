@@ -127,12 +127,48 @@ export const exerciseSubmissions = sqliteTable(
   ]
 );
 
+/** A submission to a problem of an SQL problem set, which the browser grades and reports. */
+export const sqlSubmissions = sqliteTable(
+  'SqlSubmission',
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    createdAt: createdAt(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict', onUpdate: 'cascade' }),
+    problemSetId: text().notNull(),
+    problemId: text().notNull(),
+    /** `answer` for the usual way to answer, `step` for a step of step mode. */
+    mode: text().notNull(),
+    stepIndex: integer(),
+    /** The clause of the step, after the query it belongs to and a dot when it is not the outer SELECT's, as `with.where`. */
+    stepClause: text(),
+    /** The SQL that learners wrote or assembled, or that gives the table they chose; absent for a step of choosing. */
+    answer: text(),
+    /** `correct`, `incorrect`, or `incorrectOnHidden` for SQL that only the shown tables pass. */
+    verdict: text().notNull(),
+    /** Whether the submission finished the problem: a correct answer, or the correct last step. */
+    solvesProblem: integer({ mode: 'boolean' }).notNull(),
+  },
+  (table) => [
+    index('SqlSubmission_userId_problemSetId_solvesProblem_idx').on(
+      table.userId,
+      table.problemSetId,
+      table.solvesProblem
+    ),
+  ]
+);
+
 export const relations = defineRelations(
-  { users, problemSessions, problemSubmissions, exerciseSessions, exerciseSubmissions },
+  { users, problemSessions, problemSubmissions, exerciseSessions, exerciseSubmissions, sqlSubmissions },
   (r) => ({
     users: {
       problemSessions: r.many.problemSessions({ from: r.users.id, to: r.problemSessions.userId }),
       exerciseSessions: r.many.exerciseSessions({ from: r.users.id, to: r.exerciseSessions.userId }),
+      sqlSubmissions: r.many.sqlSubmissions({ from: r.users.id, to: r.sqlSubmissions.userId }),
+    },
+    sqlSubmissions: {
+      user: r.one.users({ from: r.sqlSubmissions.userId, to: r.users.id, optional: false }),
     },
     problemSessions: {
       user: r.one.users({ from: r.problemSessions.userId, to: r.users.id, optional: false }),

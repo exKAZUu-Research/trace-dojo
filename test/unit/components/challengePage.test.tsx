@@ -7,12 +7,21 @@ vi.mock('@/app/utils/withAuth', () => ({
   withAuthorizationOnServer:
     (Page: React.FC<Record<string, unknown>>) =>
     async ({ params, searchParams }: { params: Promise<unknown>; searchParams: Promise<unknown> }) =>
-      Page({ params: await params, searchParams: await searchParams }),
+      Page({ params: await params, searchParams: await searchParams, session: { superTokensUserId: 'user-1' } }),
 }));
 import { courseIdToLectureIds } from '../../../src/problems/problemData';
 vi.mock('../../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/pageOnClient', () => ({
-  ChallengePageOnClient: ({ initialFormat }: { initialFormat?: string }) => (
-    <output data-testid="initial-format">{initialFormat ?? 'undefined'}</output>
+  ChallengePageOnClient: ({
+    initialFormat,
+    availableFormats,
+  }: {
+    initialFormat?: string;
+    availableFormats?: string[];
+  }) => (
+    <>
+      <output data-testid="initial-format">{initialFormat ?? 'undefined'}</output>
+      <output data-testid="available-formats">{availableFormats?.join(',') ?? ''}</output>
+    </>
   ),
 }));
 
@@ -37,4 +46,5 @@ test.each([
   });
   render(page);
   expect(screen.getByTestId('initial-format')).toHaveTextContent(expected);
+  expect(screen.getByTestId('available-formats')).toHaveTextContent('regular,fillInBlank,bugFix');
 });

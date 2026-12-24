@@ -13,6 +13,7 @@ CLASSES = {
     'digit': str.isdigit,
     'numeric': str.isnumeric,
     'alpha': str.isalpha,
+    'space': str.isspace,
     'printable': str.isprintable,
     'identifierStart': str.isidentifier,
     'identifierContinue': lambda char: ('a' + char).isidentifier(),

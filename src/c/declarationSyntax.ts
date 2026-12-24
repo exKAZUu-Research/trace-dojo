@@ -15,6 +15,7 @@ const DECLARATOR_FIELDS: Record<string, readonly string[]> = {
 };
 
 export function validateDeclarationChildren(node: Node, types: Node[], checkFeature: (node: Node) => void): void {
+  if (node.type === 'type_definition') validateTypedefSpecifiers(node);
   const consumed = consumedChildren(node, ['type', 'declarator', 'body'], types);
   const allowed = new Set([
     'comment',
@@ -25,6 +26,17 @@ export function validateDeclarationChildren(node: Node, types: Node[], checkFeat
   ]);
   if (node.type === 'field_declaration') allowed.add('bitfield_clause');
   validateChildren(node, consumed, allowed, checkFeature);
+}
+
+function validateTypedefSpecifiers(node: Node): void {
+  let prefix = true;
+  for (const child of node.children) {
+    if (child.type === 'comment') continue;
+    if (child.type === '__extension__' && prefix) continue;
+    if (child.type === '__extension__')
+      throw new CSyntaxError(child, `typedef のこの位置には ${child.text} を書けません。`);
+    prefix = false;
+  }
 }
 
 export function validateDeclaratorChildren(node: Node, checkFeature: (node: Node) => void): void {
