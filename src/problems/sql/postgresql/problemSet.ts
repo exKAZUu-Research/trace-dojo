@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each problem set lists its own lessons.
 import type { SqlProblemSet } from '../problemSet';
 import { lesson01 } from './lesson01';
 import { lesson02 } from './lesson02';
