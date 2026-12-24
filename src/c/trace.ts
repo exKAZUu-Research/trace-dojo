@@ -159,7 +159,10 @@ class Snapshotter {
     return block !== undefined && this.runtime.varargTypes.has(block.base);
   }
 
-  /** A pointer as a scalar: the string it points to, or the elements it reaches in an array of scalars. */
+  /**
+   * A pointer as a scalar: the string it points to, or the elements it reaches in an array of scalars. A pointer to
+   * nothing readable, such as one to freed memory, is none, since learners answer every string among the scalars.
+   */
   private pointerScalar(
     type: Extract<CType, { kind: 'pointer' }>,
     where: Where
@@ -167,8 +170,6 @@ class Snapshotter {
     const value = this.read(type, where);
     if (value === undefined || this.isVaList(value as number)) return undefined;
     if (value === 0) return NOT_SCALAR;
-    const block = this.runtime.memory.find(value as number);
-    if (type.to.kind !== 'function' && (!block || type.to.kind === 'void')) return `0x${Number(value).toString(16)}`;
     if (isCharType(type.to)) return this.stringAt(value as number) ?? NOT_SCALAR;
     if (isArrayLike(this.runtime, type, where)) return this.elementsFrom(type.to, value as number);
     return NOT_SCALAR;
