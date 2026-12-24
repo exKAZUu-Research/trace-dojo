@@ -8,6 +8,12 @@ import { applyRules, type NodeRule } from './visit';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
 const COMPOUND_STATEMENTS = new Set(['if_statement', 'for_statement', 'while_statement', 'match_statement']);
+/** Headers that keep the clause chain valid and evaluate an unknown name wherever Python reaches the clause. */
+const CLAUSE_PROBES = new Map([
+  ['elif', 'elif unknown_name and'],
+  ['else', 'elif unknown_name'],
+  ['case', 'case _ if unknown_name and'],
+]);
 
 type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
@@ -181,18 +187,23 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
 }
 
 /**
- * The programs with an unknown name in place of the range or of an expression around it, which fail wherever Python
- * evaluates that name, and the one without the simple statement around the range, which also finds a statement that
- * runs without mattering.
+ * The programs with an unknown name in place of the range, of an expression or the statement around it, or in the
+ * header of the clause it introduces, which fail wherever Python evaluates that name, and the one without the simple
+ * statement around the range, which also finds a statement that runs without mattering.
  */
 export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
   const replaced = (from: number, to: number, text: string): string => source.slice(0, from) + text + source.slice(to);
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const programs = new Set([replaced(start, end, 'unknown_name')]);
+    const clauseProbe = CLAUSE_PROBES.get(source.slice(start, end));
+    if (clauseProbe) programs.add(replaced(start, end, clauseProbe));
     let node = root.descendantForIndex(start, end - 1);
     for (; node && !isStatement(node); node = node.parent)
       programs.add(replaced(node.startIndex, node.endIndex, 'unknown_name'));
-    if (node && !COMPOUND_STATEMENTS.has(node.type)) programs.add(replaced(node.startIndex, node.endIndex, 'pass'));
+    if (node) {
+      programs.add(replaced(node.startIndex, node.endIndex, 'unknown_name'));
+      if (!COMPOUND_STATEMENTS.has(node.type)) programs.add(replaced(node.startIndex, node.endIndex, 'pass'));
+    }
     return [...programs];
   });
 }
