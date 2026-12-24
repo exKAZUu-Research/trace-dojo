@@ -14,8 +14,8 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The Python counterpart of the Java rules: headers expose their parts but neither their keywords nor their bodies,
- * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
+ * Unlike the Java rules, headers do not expose structural keywords such as `if`: they have no replacement, so
+ * `requiresEffectiveBlank` would never offer them.
  * Python has no declarations, so `variableDeclaration` exposes an assignment that binds a plain name.
  */
 const rules: Rule[] = [
