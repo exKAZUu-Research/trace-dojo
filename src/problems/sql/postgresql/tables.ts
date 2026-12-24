@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each problem set owns its tables, whose values differ.
 import type { SqlTables } from '../lesson';
 
 // Each dataset has a product priced 150 and one out of stock, and no two products share a price or a stock, so that
