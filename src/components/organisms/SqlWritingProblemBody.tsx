@@ -34,6 +34,8 @@ interface Feedback {
   verdict?: SqlGrade['verdict'];
   hiddenFailure?: SqlGrade['hiddenFailure'];
   accepted?: SqlGrade['accepted'];
+  differing?: SqlGrade['differing'];
+  missing?: SqlGrade['missing'];
 }
 
 interface Props {
@@ -109,7 +111,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
           </HStack>
           <Text color="gray.600" fontSize="sm">
             「実行」（Ctrl+Enter、Mac では ⌘+Enter）は上の表で SQL
-            を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になれば合格です。
+            を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になり、問題文の求める書き方や制約も満たしていれば合格です。
           </Text>
         </VStack>
 
@@ -190,9 +192,7 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
         <Alert status="error">
           <AlertIcon />
           <Box as="span" whiteSpace="pre-wrap">
-            {feedback.accepted === undefined
-              ? incorrectMessage(attempt)
-              : `不合格です。表の中身は目標と同じですが、問題文の求める制約が足りません。次の SQL が、エラーにならずに実行できてしまいます。\n${feedback.accepted}`}
+            {incorrectMessage(feedback)}
           </Box>
         </Alert>
       );
@@ -200,7 +200,13 @@ const FeedbackAlert: React.FC<{ feedback: Feedback; target: SqlOutcome }> = ({ f
   }
 };
 
-function incorrectMessage(attempt: SqlAttempt): string {
+function incorrectMessage({ attempt, accepted, differing, missing }: Feedback): string {
+  if (missing !== undefined)
+    return `不合格です。表の中身は目標と同じですが、問題文の求める書き方（${missing}）になっていません。`;
+  if (accepted !== undefined)
+    return `不合格です。表の中身は目標と同じですが、問題文の求める制約が足りません。次の SQL が、エラーにならずに実行できてしまいます。\n${accepted}`;
+  if (differing !== undefined)
+    return `不合格です。表の中身は目標と同じですが、問題文の求めることが足りません。続けて次の SQL を実行すると、模範解答とは違う結果になります。\n${differing}`;
   if (attempt.kind !== 'executed') return '不合格です。SQL を最後まで実行できませんでした。';
   return attempt.outcome ? '不合格です。目標の表と違う所を赤で示しています。' : '不合格です。';
 }
