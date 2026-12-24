@@ -96,6 +96,11 @@ describe.each(browserEngines)('%s', (engine) => {
         'int main(void) {\n  Turtle *t = new_turtle(<1-3>, 2);\n  前に進む(t);\n  右を向く(t);\n  return 0;\n}',
     },
     { name: 'Ruby', language: 'ruby', programTemplate: 't = Turtle.new(<1-3>, 2)\nt.前に進む\nt.右を向く' },
+    {
+      name: 'Dart',
+      language: 'dart',
+      programTemplate: 'void main() {\n  final t = Turtle(<1-3>, 2);\n  t.forward();\n  t.turnRight();\n}',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {
