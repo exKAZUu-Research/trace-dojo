@@ -117,7 +117,20 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'false' : 'true'];
-  return node.type === 'decimal_integer_literal' ? integerChanges(node.text, learned) : [];
+  if (node.type !== 'decimal_integer_literal') return [];
+  const taken = otherCaseLabels(node);
+  return integerChanges(node.text, learned).filter((value) => !taken.includes(value));
+}
+
+/** The labels of the other cases when `node` is a case label. Dart accepts a repeated label, but its case never runs. */
+function otherCaseLabels(node: Node): string[] {
+  const label = node.parent;
+  if (label?.type !== 'constant_pattern') return [];
+  let switchStatement = label.parent;
+  while (switchStatement && switchStatement.type !== 'switch_statement') switchStatement = switchStatement.parent;
+  return (switchStatement?.descendantsOfType('constant_pattern') ?? []).flatMap((other) =>
+    other && other.id !== label.id ? [other.text] : []
+  );
 }
 
 /** Dropping one side of `&&`/`||`, or a `!`, tests Boolean reasoning. */
