@@ -224,7 +224,7 @@ for (let i = 0; i < values.length - 1; i++) {
     generation: generation.arrays,
   },
   typescriptChallengeI8FindFirst: {
-    title: '三が見つかる場所',
+    title: '最初に見つかる要素',
     program: `const values: number[] = [1, 5, 3, 3];
 let found = 0;
 for (let i = 0; i < values.length; i++) {
@@ -253,7 +253,7 @@ const 亀 = new Turtle(x, y);
     generation: generation.arrays,
   },
   typescriptChallengeI8CountLetters: {
-    title: 'moon の o を数える',
+    title: '指定した文字の出現回数',
     program: `const text = "moon";
 let count = 0;
 for (const ch of text) {
@@ -312,7 +312,7 @@ const 亀 = new Turtle(total, <1-5>);
     generation: generation.arrays,
   },
   typescriptChallengeI8UntilComma: {
-    title: 'カンマまでの文字数',
+    title: '区切りまでの文字数',
     program: `const text = "ab,cd";
 let count = 0;
 for (const ch of text) {

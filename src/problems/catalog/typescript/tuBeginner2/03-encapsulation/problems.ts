@@ -276,7 +276,7 @@ t.setOperation("XBL");
 t.operate();`,
   },
   typescriptChallengeII3OnlyOneToThree: {
-    title: '一から三だけ受け付ける',
+    title: '範囲を確かめるメソッド',
     program: `class Gate {
   private readonly t: Turtle = new Turtle(<3-6>, <3-5>);
   private amount: number = 2;
@@ -479,7 +479,7 @@ f.mark();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII3EveryThird: {
-    title: '三回たまると動く',
+    title: '回数がたまるのを待つ亀',
     program: `class Collector {
   private readonly t: Turtle = new Turtle(<2-5>, <2-4>);
   private pending: number = 1;
@@ -503,7 +503,7 @@ c.request();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII3LowestLevel: {
-    title: '一番下の目盛りで曲がる',
+    title: '下限と上限のある目盛り',
     program: `class Dial {
   private readonly t: Turtle = new Turtle(<3-6>, <1-3>);
   private level: number = 2;
@@ -539,7 +539,7 @@ d.mark();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII3CountdownTicket: {
-    title: '番号を渡してから減らす',
+    title: '更新前の値を返すメソッド',
     program: `class Ticket {
   private readonly t: Turtle = new Turtle(<3-6>, <3-5>);
   private next: number = 3;

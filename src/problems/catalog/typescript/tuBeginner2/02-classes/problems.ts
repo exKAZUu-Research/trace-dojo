@@ -462,7 +462,7 @@ signal.act();`,
     generation: generation.objects,
   },
   typescriptChallengeII2CombinedAllowance: {
-    title: '二つの引数を足した回数',
+    title: '引数から決まる残り回数',
     program: `class Allowance {
   t: Turtle;
   left: number;

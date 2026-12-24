@@ -134,7 +134,7 @@ for (let i = 0; i < 3; i++) {
 }`,
   },
   typescriptChallengeI6DropBelow: {
-    title: '三以下になったら終了',
+    title: '残りの数を調べる break',
     program: `let total = 6;
 for (let i = 1; i < 6; i++) {
   total -= i;
@@ -237,7 +237,7 @@ for (let i = 0; i < 6; i++) {
     generation: generation.jumps,
   },
   typescriptChallengeI6TurnAtWall: {
-    title: '壁の手前で抜けるループ',
+    title: '移動の可否と break',
     program: `const 亀 = new Turtle(<2-6>, 2);
 亀.右を向く();
 for (let i = 0; i < 5; i++) {

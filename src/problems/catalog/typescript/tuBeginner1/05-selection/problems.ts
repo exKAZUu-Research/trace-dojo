@@ -220,7 +220,7 @@ for (let i = 1; i < 4; i++) {
     generation: generation.selection,
   },
   typescriptChallengeI5SharedCase: {
-    title: '二つの番号に同じ計算',
+    title: '同じ計算をまとめる case',
     program: `let x = <4-8>;
 for (let n = 1; n < 4; n++) {
   switch (n) {
@@ -340,7 +340,7 @@ for (let i = 0; i < 3; i++) {
     generation: generation.selection,
   },
   typescriptChallengeI5StateLoop: {
-    title: '三つの状態を渡り歩く',
+    title: '移り変わる状態',
     program: `const 亀 = new Turtle(<2-6>, 1);
 let state = 1;
 for (let i = 0; i < 3; i++) {

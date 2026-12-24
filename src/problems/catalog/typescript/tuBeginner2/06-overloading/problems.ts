@@ -514,7 +514,7 @@ d.twice();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII6SuperWithTwo: {
-    title: '省いたときだけ親に二を渡す',
+    title: '省いたときに親へ渡す値',
     program: `class Parent {
   t: Turtle = new Turtle(<4-7>, 2);
 

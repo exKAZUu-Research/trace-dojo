@@ -177,7 +177,7 @@ t.左を向く();`,
     generation: generation.variables,
   },
   typescriptChallengeI2QuotientRemainder: {
-    title: '四で割った商と余り',
+    title: '商と余りの使い分け',
     program: `let total = <13-19>;
 const x = Math.floor(total / 4);
 const y = total % 4;
@@ -233,7 +233,7 @@ t.前に進む();`,
     generation: generation.variables,
   },
   typescriptChallengeI2MultiplyOrder: {
-    title: '割ってから掛ける、掛けてから割る',
+    title: '割り算と掛け算の順番',
     program: `const n = <3-9>;
 let x = Math.floor(n / 3);
 x *= 2;
