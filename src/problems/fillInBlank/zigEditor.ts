@@ -3,6 +3,7 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  insertCompletionText,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { StreamLanguage, type StringStream, syntaxTree } from '@codemirror/language';
@@ -78,20 +79,42 @@ function complete(context: CompletionContext): CompletionResult | null {
   // `0..n` is a range, whose end is a name of its own.
   if (/(?<!\.)\.$/.test(before)) {
     const options = memberOptions(receiverMembers(before, code), text.startsWith('@'), call);
-    return options.length > 0 ? { from, to, options } : null;
+    return options.length > 0 ? { from, options: replacingUntil(options, to - pos) } : null;
   }
   if (text.startsWith('@') || (!text && !context.explicit)) return null;
   return {
     from,
-    to,
-    options: [...keywords, turtleConstruction(state, before, to, call), ...programNames(code, from, to)],
+    options: replacingUntil(
+      [...keywords, turtleConstruction(state, before, to, call), ...programNames(code, from, to)],
+      to - pos
+    ),
   };
 }
 
 /** What follows the cursor of the name begun with `text`, of which `@"name"` is one token wherever the cursor is. */
 function restOfName(text: string): RegExp {
-  if (text === '@') return /^(?:"[\p{L}_\d]*"?)?/u;
-  return text.startsWith('@') ? /^[\p{L}_\d]*"?/u : /^[\p{L}_\d]*(?:@"[\p{L}_\d]*"?)?/u;
+  // The closing quote is missing while a learner still types the name.
+  const quotedRest = String.raw`(?:[^"\n();]*"|[\p{L}_\d]*)`;
+  if (text === '@') return new RegExp(`^(?:"${quotedRest})?`, 'u');
+  return new RegExp(text.startsWith('@') ? `^${quotedRest}` : String.raw`^[\p{L}_\d]*(?:@"${quotedRest})?`, 'u');
+}
+
+/**
+ * Options that also replace the `length` characters after the cursor. The `to` of a completion result would do so too,
+ * but CodeMirror filters the options by all the text up to it, which leaves only the name to be replaced.
+ */
+function replacingUntil(options: Completion[], length: number): Completion[] {
+  if (length === 0) return options;
+  return options.map((option) => {
+    const { apply = option.label } = option;
+    return {
+      ...option,
+      apply: (view, completion, from, to) => {
+        if (typeof apply === 'function') apply(view, completion, from, to + length);
+        else view.dispatch(insertCompletionText(view.state, apply, from, to + length));
+      },
+    };
+  });
 }
 
 function memberOptions(members: ReturnType<typeof receiverMembers>, isQuoted: boolean, call: string): Completion[] {

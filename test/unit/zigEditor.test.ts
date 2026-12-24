@@ -4,7 +4,8 @@ import {
   type CompletionResult,
   type CompletionSource,
 } from '@codemirror/autocomplete';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import { expect, test } from 'vitest';
 
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
@@ -78,13 +79,19 @@ test.each([
   ['@"右を向く', '"();'],
   ['@"右を', '向く();'],
   ['@"右を', '向く'],
+  ['@"右', ' を向く"();'],
 ])('replaces a whole turtle call at `t.%s|%s`', async (typed, rest) => {
   const head = 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.';
   const doc = head + typed + rest;
-  const result = await completeAt(doc, head.length + typed.length);
-  const { apply } = result!.options.find(({ displayLabel }) => displayLabel === '@"左を向く"')!;
-  const end = rest.endsWith(';') ? '();' : '()';
-  expect(`${doc.slice(0, result!.from)}${String(apply)}${doc.slice(result!.to)}`).toBe(`${head}@"左を向く"${end}`);
+  const pos = head.length + typed.length;
+  const { from, to, options } = (await completeAt(doc, pos))!;
+  // CodeMirror filters the options by the text up to `to`, which must not hold the name to be replaced.
+  expect(to).toBeUndefined();
+  const option = options.find(({ displayLabel }) => displayLabel === '@"左を向く"')!;
+  let state = EditorState.create({ doc });
+  const view = { state, dispatch: (spec: TransactionSpec) => (state = state.update(spec).state) };
+  if (typeof option.apply === 'function') option.apply(view as unknown as EditorView, option, from, pos);
+  expect(state.doc.toString()).toBe(`${head}@"左を向く"${rest.endsWith(';') ? '();' : '()'}`);
 });
 
 async function completionsAfter(doc: string, position?: number): Promise<string[] | undefined> {
