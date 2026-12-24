@@ -191,7 +191,7 @@ export const problems = {
     generation: generation.branches,
   },
   kotlinChallengeI4IndependentConditions: {
-    title: '続けて調べる二つの条件',
+    title: '続けて調べる二つのif',
     program: `fun main() {
     val t = Turtle(<0-5>, <0-7>)
     var state = 0
@@ -208,7 +208,7 @@ export const problems = {
     generation: generation.branches,
   },
   kotlinChallengeI4NestedConditions: {
-    title: '条件の中の条件',
+    title: 'if文の中のif文',
     program: `fun main() {
     val t = Turtle(<0-4>, <0-6>)
     for (i in 0 until 3) {

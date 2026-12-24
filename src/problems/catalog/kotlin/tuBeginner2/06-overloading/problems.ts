@@ -598,7 +598,7 @@ class Child : Parent() {
     generation: generation.modifiers,
   },
   kotlinChallengeII6ChosenSuperSignature: {
-    title: '子から選んで呼ぶ親のオーバーロード',
+    title: 'superで呼ぶ親のオーバーロード',
     program: `fun main() {
     val d = Child()
     d.act()

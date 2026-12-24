@@ -138,7 +138,7 @@ export const problems = {
 }`,
   },
   kotlinChallengeI3CountdownRetreat: {
-    title: '数え下ろす回数',
+    title: 'downToで数える回数',
     program: `fun main() {
     val t = Turtle(<1-5>, <0-4>)
     t.前に進む()
@@ -153,7 +153,7 @@ export const problems = {
     generation: generation.loops,
   },
   kotlinChallengeI3StrideCounter: {
-    title: '飛び飛びに数える範囲',
+    title: '飛び飛びに数える step',
     program: `fun main() {
     val t = Turtle(<1-5>, <1-5>)
     for (i in 0 until <4-8> step 2) {
