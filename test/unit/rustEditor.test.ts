@@ -1,7 +1,8 @@
-import { CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
+import { type Completion, CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { expect, test } from 'vitest';
 
+import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { rustEditor } from '../../src/problems/fillInBlank/rustEditor';
 
 const turtleMethods = ['前に進む', '後に戻る', '右を向く', '左を向く', '前に進めるか', '前のマスが塗られているか'];
@@ -33,9 +34,36 @@ test('completes keywords and the names of the program', async () => {
   expect(labels).not.toContain('hidden');
 });
 
-async function completionsAfter(doc: string): Promise<string[] | undefined> {
+test.each(
+  ['rustTuBeginner1', 'rustTuBeginner2'].flatMap((courseId) =>
+    lecturesByCourse.get(courseId)!.flatMap(({ challenge }) => challenge.regular)
+  )
+)('completes every turtle call of %s', async (id) => {
+  const { program } = sourcesById.get(id)!;
+  const calls = [...program.matchAll(new RegExp(String.raw`\.(?=(?:${turtleMethods.join('|')})\()`, 'g'))];
+  expect(calls).not.toEqual([]);
+  for (const { index } of calls)
+    expect(await completionsAfter(program, index + 1), program.slice(0, index + 1)).toEqual(turtleMethods);
+});
+
+test.each([
+  ['a parameter', 'fn walk(t: &mut Tur', 'Turtle'],
+  ['a struct', 'struct Walker {\n    t: Tur', 'Turtle'],
+  ['a return type', 'fn make() -> Tur', 'Turtle'],
+  ['a field value', 'fn main() {\n    let w = Walker {\n        t: Tur', 'Turtle::new()'],
+])('inserts what belongs in %s for a turtle', async (_, doc, expected) => {
+  const options = await optionsAfter(doc);
+  expect(options?.find(({ label }) => label === 'Turtle')?.apply).toBe(expected);
+});
+
+async function completionsAfter(doc: string, position?: number): Promise<string[] | undefined> {
+  const options = await optionsAfter(doc, position);
+  return options?.map(({ label }) => label);
+}
+
+async function optionsAfter(doc: string, position = doc.length): Promise<readonly Completion[] | undefined> {
   const state = EditorState.create({ doc, extensions: rustEditor.extensions });
-  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', doc.length);
-  const result = await complete?.(new CompletionContext(state, doc.length, false));
-  return result?.options.map(({ label }) => label);
+  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', position);
+  const result = await complete?.(new CompletionContext(state, position, false));
+  return result?.options;
 }

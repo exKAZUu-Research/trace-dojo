@@ -27,5 +27,6 @@ export function generateRustExercise(input: GenerationInput): TurtleExercise | u
     // Rust rejects a mismatched type or a use after a move before the program runs, so a repair that only restores
     // compilation would teach the compiler's rules rather than the lecture's.
     acceptsRepairFailure: () => false,
+    requiresEffectiveBlank: true,
   });
 }

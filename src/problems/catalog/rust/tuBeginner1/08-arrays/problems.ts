@@ -160,7 +160,7 @@ fn n歩前に進める(t: &mut Turtle, n: i32) {
   rustChallengeI8MutateBeforeRead: {
     title: '書き換えてから読む',
     program: `fn main() {
-    let mut values = [1, <0-3>];
+    let mut values = [0, <0-3>];
     values[0] = values[1] + 1;
     let mut total = 0;
     for value in values {

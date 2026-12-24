@@ -6,6 +6,7 @@ import { instantiateGeneratedChallenge } from '../../src/problems/generation/ins
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
+import { programChoices } from '../helpers/programChoices';
 
 const rustCourses = [
   { courseId: 'rustTuBeginner1', javaCourseId: 'tuBeginner1' },
@@ -24,7 +25,6 @@ const problems = lectures.flatMap(({ lecture, limit }) =>
   [...lecture.main, ...lecture.challenge.regular].map((id) => ({ id, program: sourcesById.get(id)!.program, limit }))
 );
 const challengeIds = lectures.flatMap(({ lecture }) => lecture.challenge.regular);
-const randomNumber = /<(\d+)-(\d+)>/;
 
 test.each(lectures.map(({ courseId, lecture, java }) => ({ courseId, id: lecture.id, lecture, java })))(
   '$courseId $id practises every topic of its Java lecture without exceeding its problem counts',
@@ -33,6 +33,11 @@ test.each(lectures.map(({ courseId, lecture, java }) => ({ courseId, id: lecture
     const topics = topicCounts(lecture.main);
     expect([...topics.keys()].toSorted()).toHaveLength(topicCounts(java.main).size);
     for (const [topic, count] of topics) expect(count, topic).toBeGreaterThanOrEqual(2);
+    // A title numbers its problem within its topic, in the order the lecture lists them.
+    const numbered = [...topics].flatMap(([topic, count]) =>
+      Array.from({ length: count }, (_, i) => `${topic}(${i + 1})`)
+    );
+    expect(lecture.main.map((id) => mainEntriesById.get(id)!.title)).toEqual(numbered);
     expect(lecture.main.length).toBeLessThanOrEqual(java.main.length);
     // Challenge mode draws from the lecture's sources, so too few of them would repeat the same problem.
     expect(lecture.challenge.regular.length).toBeGreaterThanOrEqual(5);
@@ -96,31 +101,11 @@ test.each(problems)(
   }
 );
 
-/** Every program a template can become, one for each choice of its random numbers. */
-function programChoices(template: string): string[] {
-  let programs = [template];
-  while (randomNumber.test(programs[0]))
-    programs = programs.flatMap((program) => {
-      const [marker, min, max] = randomNumber.exec(program)!;
-      return Array.from({ length: Number(max) - Number(min) }, (_, i) =>
-        program.replace(marker, String(Number(min) + i))
-      );
-    });
-  return programs;
-}
-
-test.each(
-  challengeIds.flatMap((id) => (['regular', 'fillInBlank', 'bugFix'] as const).map((format) => ({ id, format })))
-)(
+test.each(challengeIds.flatMap((id) => (['fillInBlank', 'bugFix'] as const).map((format) => ({ id, format }))))(
   '$id generates playable $format exercises',
   async ({ id, format }) => {
     // Each seed also draws the source's random numbers, so several seeds cover several of its programs.
     for (const seed of ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3']) {
-      if (format === 'regular') {
-        const { traceItems } = await instantiateTemplate(nodeRunner, sourcesById.get(id)!.program, seed, 'rust');
-        expect(traceItems.at(-1)?.turtles).not.toEqual([]);
-        continue;
-      }
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, `${id} ${seed}`);
       expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'rust')).toEqual({
@@ -128,8 +113,25 @@ test.each(
       });
       expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'rust')).toMatchObject({
         status: 'incorrect',
+        // A bug has to leave a program that runs, so that the learner can trace it.
+        ...(format === 'bugFix' && { detail: 'The final state differs from the expected one.' }),
       });
     }
   },
   60_000
 );
+
+// These seeds draw a blank in code that never runs or for a value that nothing reads unless such blanks are rejected.
+test.each([
+  { id: 'rustChallengeI5OverlappingRanges', seed: 'probe-4', answers: ['前に進む', '右を向く', '左を向く'] },
+  { id: 'rustChallengeII2DelayedRequest', seed: 'probe-52', answers: ['0', '3', '7'] },
+])('the blank of $id drawn by $seed takes none of $answers', async ({ id, seed, answers }) => {
+  const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
+  assert.isDefined(exercise);
+  for (const answer of answers.filter((text) => text !== exercise.answer)) {
+    const program = exercise.displayProgram.replace('【1】', answer);
+    expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'rust'), answer).toMatchObject({
+      status: 'incorrect',
+    });
+  }
+});

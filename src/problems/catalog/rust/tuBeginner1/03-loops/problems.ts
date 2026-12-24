@@ -108,7 +108,7 @@ export const problems = {
     title: 'とびとびに数える',
     program: `fn main() {
     let mut t = Turtle::new(<1-5>, <1-5>);
-    for _ in (0..<3-7>).step_by(2) {
+    for _ in (0..=<2-6>).step_by(2) {
         t.前に進む();
         t.右を向く();
     }
@@ -117,7 +117,7 @@ export const problems = {
     generation: generation.loops,
   },
   rustChallengeI3ConsumedBudget: {
-    title: '残りがちょうどなくならない',
+    title: 'まとめて使う残り',
     program: `fn main() {
     let mut t = Turtle::new(<0-6>, <0-3>);
     let mut budget = <3-8>;

@@ -181,7 +181,7 @@ export const problems = {
     title: '選んだ先の判定',
     program: `fn main() {
     let mut t = Turtle::new(<0-3>, <2-4>);
-    for i in 0..<3-5> {
+    for i in 0..=<2-4> {
         match i % 2 {
             0 => {
                 if i == 0 {
@@ -225,7 +225,7 @@ export const problems = {
     title: 'すべての場合を書く',
     program: `fn main() {
     let mut t = Turtle::new(<1-5>, <0-3>);
-    for i in 1..<4-7> {
+    for i in 1..=<3-6> {
         let small = i < 3;
         match small {
             true => t.前に進む(),
@@ -240,7 +240,7 @@ export const problems = {
     title: '条件の付いたパターン',
     program: `fn main() {
     let mut t = Turtle::new(<0-4>, <1-4>);
-    for i in 0..<4-7> {
+    for i in 0..=<3-6> {
         match i {
             0 => t.右を向く(),
             n if n % 3 == 0 => t.左を向く(),

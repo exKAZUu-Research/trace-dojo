@@ -295,14 +295,15 @@ fn draw(mut t: Turtle) -> Turtle {
     let x = <0-6>;
     let mut walker = Turtle::new(x, <0-2>);
     let blocker = Turtle::new(x, 3);
-    while walker.前に進めるか() {
-        walker.前に進む();
+    for _ in 1..=3 {
+        if walker.前に進めるか() {
+            walker.前に進む();
+        }
     }
     drop(blocker);
-    while walker.前に進めるか() {
-        walker.前に進む();
-    }
+    walker.前に進む();
     walker.右を向く();
+    walker.前に進む();
 }`,
     generation: generation.arrays,
   },

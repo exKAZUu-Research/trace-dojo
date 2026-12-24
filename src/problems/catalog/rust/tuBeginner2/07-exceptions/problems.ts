@@ -235,7 +235,7 @@ fn check(t: &Turtle) -> Result<(), DrawError> { // atomic
 }`,
   },
   rustChallengeII7ValidateBeforeMove: {
-    title: '進む前のエラー',
+    title: '引数を先に調べるエラー',
     program: `fn main() {
     let mut t = Turtle::new(<0-4>, <1-6>);
     match advance(&mut t, -1) {

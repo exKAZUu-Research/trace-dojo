@@ -21,8 +21,8 @@ const MUTATING_METHODS = [
 
 /**
  * Whether rustc would warn about a program that compiles: a variable, an assigned value, or an item that nothing uses,
- * a `mut` that nothing needs, an assignment to itself, or a `match` arm that another arm shadows. The interpreter reports none of these, but a
- * learner who runs the program elsewhere would see the warning point at the bug.
+ * a `mut` that nothing needs, an assignment to itself, or a `match` arm that another arm shadows. The interpreter
+ * reports none of these, but a learner who runs the program elsewhere would see the warning point at the bug.
  */
 export function hasCompilerWarning(source: string): boolean {
   try {

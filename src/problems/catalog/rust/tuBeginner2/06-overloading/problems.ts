@@ -200,8 +200,8 @@ fn extend(values: &mut Vec<i32>) {
     title: '渡さなければ保存値を使う',
     program: `fn main() {
     let mut d = Dial {
-        t: Turtle::new(<0-4>, <1-5>),
-        amount: 1,
+        t: Turtle::new(<0-4>, <1-4>),
+        amount: 3,
     };
     d.act(None);
     d.amount = <1-3>;
@@ -235,7 +235,7 @@ impl Dial {
     };
     d.change(2, Some(1));
     d.advance();
-    d.change(0, None);
+    d.change(1, None);
     d.advance();
 }
 

@@ -176,7 +176,7 @@ export const problems = {
     title: '内側だけを抜ける',
     program: `fn main() {
     let mut t = Turtle::new(<0-5>, <2-6>);
-    for i in 0..<2-4> {
+    for i in 0..=<1-3> {
         for j in 0..3 {
             t.前に進む();
             if j == i {

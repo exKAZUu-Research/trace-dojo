@@ -17,8 +17,8 @@ export const bindRustTuBeginner2 = (): CourseManifest<'rustTuBeginner2'> =>
     problemIdPrefix: '',
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [
       references,
       classes,

@@ -577,7 +577,7 @@ mod vault {
 
 fn main() {
     let mut v = Vault::new(<0-4>, <0-4>);
-    for step in 1..4 {
+    for step in 1..=3 {
         if v.advance(step) {
             v.turn();
         }

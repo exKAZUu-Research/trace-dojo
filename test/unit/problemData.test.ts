@@ -6,9 +6,9 @@ import { instantiateProblem } from '../helpers/nodeProblems';
 /** Problems that show how an uncaught exception stops a program. */
 const problemsEndingWithException = new Set(['exception2', 'exception5']);
 
-// pythonCourses.test.ts and typescriptCourses.test.ts run every choice of their programs' random numbers.
+// pythonCourses.test.ts, rustCourses.test.ts and typescriptCourses.test.ts run every choice of their programs' random numbers.
 const problemIds = [...mainEntriesById.values()]
-  .filter(({ language }) => language !== 'python' && language !== 'typescript')
+  .filter(({ language }) => !['python', 'rust', 'typescript'].includes(language))
   .map(({ id }) => id);
 
 test.each(problemIds)('Trace the program of %s', async (problemId) => {

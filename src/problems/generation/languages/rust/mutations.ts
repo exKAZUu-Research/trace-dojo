@@ -132,7 +132,7 @@ function nameChanges(node: Node, text: string, learned: readonly Selector[]): st
   return learned.includes('return') && callables.includes(text) ? callables.filter((value) => value !== text) : [];
 }
 
-/** `break` and `continue` swap in loops, and a range includes its end or not. Other keywords are only blanked. */
+/** `break` and `continue` swap in loops, and a range includes its end or not. */
 function keywordChanges(node: Node, learned: readonly Selector[]): string[] {
   if (RANGE_OPERATORS.includes(node.text))
     return learned.includes('for') ? RANGE_OPERATORS.filter((value) => value !== node.text) : [];

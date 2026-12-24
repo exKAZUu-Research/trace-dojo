@@ -242,7 +242,7 @@ fn main() {
   rustChallengeII8MatrixDependency: {
     title: '書き換えたセルを使う',
     program: `fn main() {
-    let mut grid = [[1, <1-4>], [3, 1]];
+    let mut grid = [[1, <1-4>], [0, 1]];
     grid[1][0] = grid[0][1] + 2;
     grid[0][0] += grid[1][0];
     let mut t = Turtle::new(grid[1][0], grid[0][0] - 2);
@@ -256,7 +256,7 @@ fn main() {
   rustChallengeII8CopiedRow: {
     title: '写した行を書き換える',
     program: `fn main() {
-    let grid = [[<1-4>, 2], [3, 1]];
+    let grid = [[<1-4>, 0], [3, 1]];
     let mut row = grid[0];
     row[0] += 2;
     row[1] = row[0] - 1;

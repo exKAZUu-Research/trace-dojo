@@ -1,7 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { uniqueCandidates } from '../../candidates';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { applyRules, type NodeRule } from '../python/visit';
 import {
@@ -22,45 +22,35 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The Rust counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
+ * The Rust counterpart of the Java rules: headers expose their parts but neither their keywords nor their bodies,
  * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
- * `while` also exposes `loop`, `switch` a `match`, `return` a function's final expression, `modifier` the `pub` and
- * the `self` parameter of a method, and `throw` the `Err(…)` and `?` that hand an error to the caller.
+ * `switch` exposes a `match`, `return` also a function's final expression, and `throw` the `Err(…)` that hands an error
+ * to the caller. `modifier` exposes nothing: an edit of a `pub` or a `self` parameter runs the same or not at all.
  */
 const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_expression'],
     collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      fields(node, emit, ['pattern', 'value']);
+      fields(node, emit, ['value']);
       const range = descendants(node.childForFieldName('value') ?? node, 'range_expression')[0];
       if (range) keywords(range, emit, ['..', '..=']);
     },
   },
   {
     selector: 'while',
-    nodeTypes: ['while_expression', 'loop_expression'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while', 'loop']);
-      fields(node, emit, ['condition']);
-    },
+    nodeTypes: ['while_expression'],
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
   {
     selector: 'if',
-    nodeTypes: ['if_expression', 'else_clause'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if', 'else']);
-      fields(node, emit, ['condition']);
-    },
+    nodeTypes: ['if_expression'],
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
   {
     selector: 'switch',
     nodeTypes: ['match_expression'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['match']);
-      fields(node, emit, ['value']);
-    },
+    collect: (node, emit) => fields(node, emit, ['value']),
   },
   { selector: 'switch', nodeTypes: ['match_arm'], collect: (node, emit) => fields(node, emit, ['pattern']) },
   ...(Object.keys(operatorFamilies) as OperatorSelector[]).map((selector) => ({
@@ -91,7 +81,6 @@ const rules: Rule[] = [
     nodeTypes: ['let_declaration', 'const_item'],
     collect: (node, emit) => {
       emit(node, 'statement');
-      keywords(node, emit, ['let', 'const']);
       fields(node, emit, ['value']);
     },
   },
@@ -174,14 +163,8 @@ const rules: Rule[] = [
       emitArguments(node, emit);
     },
   },
-  { selector: 'throw', nodeTypes: ['try_expression'], collect: (node, emit) => keywords(node, emit, ['?']) },
   { selector: 'break', nodeTypes: ['break_expression'], collect: jump },
   { selector: 'continue', nodeTypes: ['continue_expression'], collect: jump },
-  {
-    selector: 'modifier',
-    nodeTypes: ['visibility_modifier', 'self_parameter'],
-    collect: (node, emit) => emit(node, 'statement'),
-  },
 ];
 
 /** Parser nodes never escape the lifetime of parseSource. */
@@ -192,7 +175,7 @@ export function collectRustCandidates(source: string, selectors: readonly Select
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) =>
       ['line_comment', 'string_literal', 'use_declaration'].includes(node.type)
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -200,7 +183,9 @@ export function collectRustCandidates(source: string, selectors: readonly Select
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
     if (!node || start === undefined || end === undefined) return;
-    candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
+    const range = trimmedRange(source, start, end);
+    const text = source.slice(range.start, range.end);
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 
@@ -212,10 +197,10 @@ function fields(node: Node, emit: Emit, names: string[]): void {
   for (const name of names) emit(node.childForFieldName(name));
 }
 
-/** The keyword of a jump, and the label or the value it carries. */
+/** The keyword of a jump, and the value it carries. */
 function jump(node: Node, emit: Emit): void {
   keywords(node, emit, ['break', 'continue']);
-  for (const child of meaningfulChildren(node)) emit(child);
+  for (const child of meaningfulChildren(node)) if (child.type !== 'label') emit(child);
 }
 
 function emitArguments(node: Node, emit: Emit): void {

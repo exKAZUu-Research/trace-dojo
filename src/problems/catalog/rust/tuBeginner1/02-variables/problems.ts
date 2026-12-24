@@ -185,7 +185,7 @@ export const problems = {
   rustChallengeI2BlockShadow: {
     title: 'ブロックの中だけの変数',
     program: `fn main() {
-    let x = <1-5>;
+    let x = <2-6>;
     let y = {
         let x = x * 2;
         x - 1

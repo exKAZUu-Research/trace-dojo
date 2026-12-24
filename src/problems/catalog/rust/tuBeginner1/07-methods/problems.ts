@@ -185,8 +185,8 @@ fn advance(t: &mut Turtle, mut n: i32) {
   rustChallengeI7ReturnedBudget: {
     title: '返された残り',
     program: `fn main() {
-    let mut t = Turtle::new(<0-4>, <0-6>);
-    let remaining = consume(&mut t, <2-5>);
+    let mut t = Turtle::new(<0-3>, <0-6>);
+    let remaining = consume(&mut t, <3-6>);
     t.右を向く();
     for _ in 0..remaining {
         t.前に進む();
