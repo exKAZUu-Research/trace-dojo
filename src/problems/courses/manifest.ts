@@ -5,10 +5,13 @@ export const languageNames = {
   java: 'Java',
   javascript: 'JavaScript',
   python: 'Python',
+  rust: 'Rust',
   typescript: 'TypeScript',
   kotlin: 'Kotlin',
   php: 'PHP',
   haskell: 'Haskell',
+  bash: 'Bash',
+  c: 'C',
   dart: 'Dart',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;

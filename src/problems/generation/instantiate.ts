@@ -48,9 +48,17 @@ async function loadGenerator(
     const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
     return generateJavaScriptExercise;
   }
+  if (language === 'c') {
+    const { generateCExercise } = await import('./languages/c/generate');
+    return generateCExercise;
+  }
   if (language === 'python') {
     const { generatePythonExercise } = await import('./languages/python/generate');
     return generatePythonExercise;
+  }
+  if (language === 'rust') {
+    const { generateRustExercise } = await import('./languages/rust/generate');
+    return generateRustExercise;
   }
   if (language === 'typescript') {
     const { generateTypeScriptExercise } = await import('./languages/typescript/generate');
@@ -67,6 +75,10 @@ async function loadGenerator(
   if (language === 'haskell') {
     const { generateHaskellExercise } = await import('./languages/haskell/generate');
     return generateHaskellExercise;
+  }
+  if (language === 'bash') {
+    const { generateBashExercise } = await import('./languages/bash/generate');
+    return generateBashExercise;
   }
   if (language === 'dart') {
     const { generateDartExercise } = await import('./languages/dart/generate');

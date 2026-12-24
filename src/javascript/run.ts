@@ -1,5 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { isHostStackOverflow } from '../interpreter/limits';
+import { type ExecutionBudget, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { inspect, uncaughtErrorHeadline } from './inspect';
@@ -13,8 +13,12 @@ export function executeJavaScriptProgram(source: string, input?: ProgramInput): 
 }
 
 /** Parses a program with `parse`, which throws a `CompileError` to reject it, and runs it. */
-export function executeParsedProgram(parse: () => Program, input?: ProgramInput): ProgramExecution {
-  return executeCompiled(parse, (program) => runProgram(new Runtime(input), program));
+export function executeParsedProgram(
+  parse: () => Program,
+  input?: ProgramInput,
+  budget?: ExecutionBudget
+): ProgramExecution {
+  return executeCompiled(parse, (program) => runProgram(new Runtime(input, budget), program));
 }
 
 /**

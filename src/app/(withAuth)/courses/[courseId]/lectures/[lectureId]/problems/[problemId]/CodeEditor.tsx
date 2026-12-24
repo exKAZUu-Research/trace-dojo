@@ -60,10 +60,13 @@ const javaEditor: EditorSupport = {
 export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
   if (props.language === 'python') return <PythonEditor {...props} />;
+  if (props.language === 'rust') return <RustEditor {...props} />;
   if (props.language === 'typescript') return <TypeScriptEditor {...props} />;
   if (props.language === 'kotlin') return <KotlinEditor {...props} />;
   if (props.language === 'php') return <PhpEditor {...props} />;
   if (props.language === 'haskell') return <HaskellEditor {...props} />;
+  if (props.language === 'bash') return <BashEditor {...props} />;
+  if (props.language === 'c') return <CEditor {...props} />;
   if (props.language === 'dart') return <DartEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
@@ -76,6 +79,11 @@ const DartEditor = lazy(async () => {
 const PythonEditor = lazy(async () => {
   const { pythonEditor } = await import('@/problems/fillInBlank/pythonEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={pythonEditor} /> };
+});
+
+const RustEditor = lazy(async () => {
+  const { rustEditor } = await import('@/problems/fillInBlank/rustEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={rustEditor} /> };
 });
 
 const KotlinEditor = lazy(async () => {
@@ -91,6 +99,16 @@ const PhpEditor = lazy(async () => {
 const HaskellEditor = lazy(async () => {
   const { haskellEditor } = await import('@/problems/fillInBlank/haskellEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={haskellEditor} /> };
+});
+
+const BashEditor = lazy(async () => {
+  const { bashEditor } = await import('@/problems/fillInBlank/bashEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={bashEditor} /> };
+});
+
+const CEditor = lazy(async () => {
+  const { cEditor } = await import('@/problems/fillInBlank/cEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={cEditor} /> };
 });
 
 const JavaScriptEditor = lazy(async () => {

@@ -21,6 +21,7 @@ import {
   arithmeticResult,
   boundPointer,
   checkAddress,
+  convertedRange,
   evaluate,
   type Evaluated,
   type Evaluator,
@@ -1231,9 +1232,10 @@ export abstract class ExpressionCompiler extends CompilerBase {
         return { value };
       const size = sizeOf(type);
       const bytes = slicePointerBytes(result.bytes, 0, size);
+      const range = size >= 8 ? result.range : undefined;
       return {
         value,
-        range: size >= 8 ? result.range : undefined,
+        range: type.kind === 'pointer' ? convertedRange(frame, value as number, type.to, range) : range,
         bytes: size === 1 ? narrowByteProvenance(bytes, value, frame.runtime.budget) : bytes,
       };
     };
