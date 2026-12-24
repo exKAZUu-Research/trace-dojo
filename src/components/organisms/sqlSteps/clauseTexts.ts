@@ -1,6 +1,7 @@
 import type { SqlStepClause } from '@/problems/sql/steps/columns';
 import type { NamedQueryKind } from '@/problems/sql/steps/namedQuery';
 import type { SqlStep } from '@/problems/sql/steps/plan';
+import type { SqlDialectName } from '@/sql/dialects';
 
 interface ClauseTexts {
   label: string;
@@ -111,7 +112,11 @@ const PART_LABELS: Record<NamedQueryKind, string> = {
   exists: '副問い合わせ',
 };
 
-export function clauseTextsOf({ clause, part }: Pick<SqlStep, 'clause' | 'part'>): ClauseTexts {
-  const texts = CLAUSE_TEXTS[clause];
+export function clauseTextsOf(
+  { clause, part }: Pick<SqlStep, 'clause' | 'part'>,
+  dialect: SqlDialectName
+): ClauseTexts {
+  const texts =
+    clause === 'limit' && dialect === 'oracle' ? { ...CLAUSE_TEXTS.limit, label: 'FETCH' } : CLAUSE_TEXTS[clause];
   return part ? { ...texts, label: `${texts.label}（${PART_LABELS[part]}）` } : texts;
 }

@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Each problem spells out its own definition, which reads alone and changes alone.
 import type { SqlLesson } from '../lesson';
 import { COURSES } from './tables';
 

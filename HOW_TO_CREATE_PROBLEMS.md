@@ -23,7 +23,7 @@ The lecture menu and exercise routes share one eligibility rule: a challenge cho
 
 ## Python problems
 
-The Python courses in `src/problems/catalog/python/` give the Java university courses' lectures Python counterparts. They are listed on the top page under 「公開問題」 rather than 「コース」 because `src/problems/publicProblemSets.ts` names them; add a course there to move it. Prefix every key with `python`, and give each lecture as many problems as its Java counterpart. Keep the learning objective and a similar number of trace steps, but change the route and the values, so that the answer to the Java problem does not solve the Python one. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the Python generator reads `switch` as `match` and `variableDeclaration` as an assignment that binds a plain name.
+The Python courses in `src/problems/catalog/python/` give the Java university courses' lectures Python counterparts. They are listed on the top page under 「公開問題」 rather than 「コース」 because `src/problems/publicProblemSets.ts` names them; add a course there to move it. Prefix every key with `python`, and give each lecture as many problems as its Java counterpart. Keep the learning objective and a similar number of trace steps, but change the route and the values, so that the answer to the Java problem does not solve the Python one. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the Python generator reads `switch` as `match` and `variableDeclaration` as an assignment that binds a plain name. It blanks a range only when one of its replacements inside that range runs and changes the final state, so structural keywords such as `if` and `for` are never blanked.
 
 - Title an ordinary problem like its Java counterpart, with the topic it practices and its number within that topic (e.g. `elif文を使おう(1)`), and a challenge source with the concept it exercises. Learners see the title before tracing, so it must not state the turtle's steps, turns, the shape it draws, or where it stops. The same title heads the blanks and repairs made from the source, so it must not state a value, an index, a comparison or an expression that a learner has to fill in either. It may name the operation or the keyword the problem is about, as the Java titles do (e.g. `単語の長さの合計`, `二つのbreak`).
 - Use only black turtles, and never put two turtles on one cell: the board editor can enter neither.
@@ -120,7 +120,7 @@ void turnTwice() { // atomic
 
 In Kotlin, add `// atomic` at the end of a line of a `fun` or `constructor` header, from the keyword to the line with the body's `{`, or of a class header to hide the steps of its primary constructor and `init` blocks; an expression-bodied function takes it on its line.
 
-The interpreter records traces using these rules:
+The Java interpreter records traces using these rules. The interpreters of other languages differ in places; for example, Python shows a variable named `_` in the variable table:
 
 - Expression statements and initialized local variables and fields record the resulting state. Constant static field initializers do not record a step because their values are already available before class initialization.
 - A `for` loop records initialization and updates. An enhanced `for` loop records iteration-variable assignment; for reference values other than `String`, it records only when the observable board, turtles, or variables changed since the previous step.

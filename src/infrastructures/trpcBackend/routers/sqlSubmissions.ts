@@ -2,7 +2,8 @@ import { TRPCError } from '@trpc/server';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { POSTGRESQL_PROBLEM_SET_ID, postgresqlProblems } from '@/problems/sql/postgresql/lessons';
+import { numberedProblems } from '@/problems/sql/problemSet';
+import { sqlProblemSets } from '@/problems/sql/problemSets';
 import { solvesProblem, sqlSubmissionSchema } from '@/problems/sql/submission';
 
 import { sqlSubmissions } from '../../../../db/schema';
@@ -10,9 +11,12 @@ import { db } from '../../database';
 import { authorize } from '../middlewares';
 import { procedure } from '../trpc';
 
-const PROBLEM_IDS_BY_SET: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  [POSTGRESQL_PROBLEM_SET_ID, new Set(postgresqlProblems.map(({ problem }) => problem.id))],
-]);
+const PROBLEM_IDS_BY_SET: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  sqlProblemSets.map((problemSet) => [
+    problemSet.id,
+    new Set(numberedProblems(problemSet).map(({ problem }) => problem.id)),
+  ])
+);
 
 const problemSetIdSchema = z.string().refine((id) => PROBLEM_IDS_BY_SET.has(id));
 
