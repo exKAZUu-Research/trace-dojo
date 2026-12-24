@@ -111,7 +111,9 @@ function programNames(
     'variable',
     /(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g,
     /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g,
-    /\$(?:\{[#!]?)?([A-Za-z_]\w*)/g
+    /\$(?:\{[#!]?)?([A-Za-z_]\w*)/g,
+    // Arithmetic such as `$(( base * 2 ))` reads a name without `$`; a name after `[` may be a key.
+    /(?<![\w$[])([A-Za-z_]\w*)(?=(?:(?!\(\(|\)\)).)*\)\))/g
   );
   return {
     functions: find('function', /^[ \t]*([\p{L}_][\p{L}\d_]*)[ \t]*\(\)/gmu),
