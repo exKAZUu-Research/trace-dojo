@@ -106,7 +106,7 @@ for ($i = intdiv($sum, 2); $i > 0; $i--) {
   },
   phpChallengeI3StrideCounter: {
     generation: generation.loops,
-    title: '二つずつ数える',
+    title: '飛び飛びに数える',
     program: `<?php
 $t = new Turtle(<1-4>, <2-4>);
 for ($i = 0; $i < 5; $i += 2) {
@@ -117,7 +117,7 @@ $t->後に戻る();`,
   },
   phpChallengeI3ConsumedBudget: {
     generation: generation.loops,
-    title: '二つずつ使う残り',
+    title: 'まとめて減らす残り',
     program: `<?php
 $t = new Turtle(<1-4>, 1);
 $budget = <3-7>;
@@ -130,7 +130,7 @@ $t->前に進む();`,
   },
   phpChallengeI3MultiplicativeStop: {
     generation: generation.loops,
-    title: '倍になるカウンター',
+    title: '掛け算で増えるカウンター',
     program: `<?php
 $t = new Turtle(<1-4>, 1);
 $n = 1;

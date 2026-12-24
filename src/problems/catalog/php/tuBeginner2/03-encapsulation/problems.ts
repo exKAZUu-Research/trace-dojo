@@ -487,7 +487,7 @@ class Vault
   },
   phpChallengeII3ConsumeOldValue: {
     generation: generation.modifiers,
-    title: '古い値を返してから更新',
+    title: '更新前の値を返すメソッド',
     program: `<?php
 $v = new Vault(<0-3>, <1-3>);
 $first = $v->take();

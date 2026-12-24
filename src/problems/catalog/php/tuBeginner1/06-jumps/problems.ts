@@ -108,7 +108,7 @@ for ($i = 0; $i < 10; $i++) {
   },
   phpChallengeI6ThresholdBreak: {
     generation: generation.jumps,
-    title: '合計が届いたら終了',
+    title: '合計を調べる break',
     program: `<?php
 $sum = <0-3>;
 for ($i = 1; $i < 5; $i++) {

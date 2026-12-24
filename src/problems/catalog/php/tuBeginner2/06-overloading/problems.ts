@@ -376,7 +376,7 @@ function spend(Turtle $t, int &$left): void
     generation: generation.modifiers,
     title: '参照渡しで入れ替える',
     program: `<?php
-$x = <1-4>;
+$x = <1-3>;
 $y = <3-6>;
 swap($x, $y);
 $t = new Turtle($x, $y);

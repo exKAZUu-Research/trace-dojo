@@ -1,7 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { uniqueCandidates } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { applyRules, type NodeRule } from '../python/visit';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
@@ -15,8 +14,9 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The PHP counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
- * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
+ * Unlike the Java rules, headers do not expose structural keywords such as `if`, and `modifier` exposes nothing: a
+ * keyword has no replacement, and another access modifier either changes nothing or stops the program, so
+ * `requiresEffectiveBlank` would never offer them.
  * `for` also reads `foreach`, `switch` also reads `match`, and `variableDeclaration` reads an assignment to a
  * plain variable.
  */
@@ -24,16 +24,12 @@ const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      fields(node, emit, ['initialize', 'condition', 'update']);
-    },
+    collect: (node, emit) => fields(node, emit, ['initialize', 'condition', 'update']),
   },
   {
     selector: 'for',
     nodeTypes: ['foreach_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['foreach']);
       emit(meaningfulChildren(node)[0]);
       for (const target of foreachTargets(node)) emit(target);
     },
@@ -41,35 +37,22 @@ const rules: Rule[] = [
   {
     selector: 'while',
     nodeTypes: ['while_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while']);
-      emitCondition(node, emit);
-    },
+    collect: emitCondition,
   },
   {
     selector: 'if',
     nodeTypes: ['if_statement', 'else_if_clause'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if', 'elseif']);
-      emitCondition(node, emit);
-    },
+    collect: emitCondition,
   },
-  { selector: 'if', nodeTypes: ['else_clause'], collect: (node, emit) => keywords(node, emit, ['else']) },
   {
     selector: 'switch',
     nodeTypes: ['switch_statement', 'match_expression'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['switch', 'match']);
-      emitCondition(node, emit);
-    },
+    collect: emitCondition,
   },
   {
     selector: 'switch',
     nodeTypes: ['case_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['case']);
-      fields(node, emit, ['value']);
-    },
+    collect: (node, emit) => fields(node, emit, ['value']),
   },
   {
     selector: 'switch',
@@ -147,11 +130,6 @@ const rules: Rule[] = [
     collect: (node, emit) => emit(node),
   },
   {
-    selector: 'modifier',
-    nodeTypes: ['visibility_modifier', 'static_modifier'],
-    collect: (node, emit) => emit(node, 'keyword'),
-  },
-  {
     selector: 'array',
     nodeTypes: ['array_creation_expression', 'subscript_expression'],
     collect: (node, emit) => {
@@ -175,7 +153,7 @@ export function collectPhpCandidates(source: string, selectors: readonly Selecto
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
     applyRules(root, enabled, emitter(source, candidates, selectors), ({ type }) => type === 'comment');
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 

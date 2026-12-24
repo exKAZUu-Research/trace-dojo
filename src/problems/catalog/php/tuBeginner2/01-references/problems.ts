@@ -217,7 +217,7 @@ $first->左を向く();`,
   },
   phpChallengeII1RepeatedEntry: {
     generation: generation.arrays,
-    title: '配列に二回入れた亀',
+    title: '配列の中の同じ亀',
     program: `<?php
 $shared = new Turtle(<1-3>, 2);
 $separate = new Turtle(<4-6>, 2);

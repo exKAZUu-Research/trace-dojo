@@ -136,7 +136,7 @@ $t->前に進む();`,
   },
   phpChallengeII8Diagonal: {
     generation: generation.exceptions,
-    title: '行と列が同じ番号の値',
+    title: '番号で選んだマスの値',
     program: `<?php
 $grid = [[1, 5, 4], [6, <1-4>, 3], [5, 6, 2]];
 $t = new Turtle(<0-3>, 0);
@@ -199,7 +199,7 @@ $t->前に進む();`,
     generation: generation.exceptions,
     title: '層の中の行の入れ替え',
     program: `<?php
-$layers = [[[<1-4>, 2]], [[3, <1-4>]]];
+$layers = [[[<1-3>, 2]], [[3, <1-4>]]];
 $saved = $layers[0][0];
 $layers[0][0] = $layers[1][0];
 $layers[1][0] = $saved;

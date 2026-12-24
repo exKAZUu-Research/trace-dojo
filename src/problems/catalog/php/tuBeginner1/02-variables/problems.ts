@@ -109,7 +109,7 @@ $t->前に進む();`,
     generation: generation.variables,
     title: '座標を入れ替える',
     program: `<?php
-$x = <1-4>;
+$x = <1-3>;
 $y = <3-6>;
 $saved = $x;
 $x = $y;

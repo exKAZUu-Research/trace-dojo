@@ -369,7 +369,7 @@ function convert(Turtle $t): void
   },
   phpChallengeII7BudgetException: {
     generation: generation.exceptions,
-    title: '残りがなくなると抜ける',
+    title: '残りを調べて投げる例外',
     program: `<?php
 $t = new Turtle(<0-3>, 0);
 $remaining = <1-4>;
@@ -484,7 +484,7 @@ function visit(Turtle $t, int $n): int
   },
   phpChallengeII7DivisionByZero: {
     generation: generation.exceptions,
-    title: '0 で割ったときの例外',
+    title: '割り算で起きる例外',
     program: `<?php
 $t = new Turtle(<0-3>, <0-3>);
 for ($n = 2; $n >= 0; $n--) {

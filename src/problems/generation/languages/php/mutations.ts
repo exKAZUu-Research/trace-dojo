@@ -13,11 +13,10 @@ import {
   visibleNames,
 } from './sourceFacts';
 
-/** Names a learner could mix up, each with the selector a lecture must have taught before a bug swaps them. */
-const NAME_GROUPS: readonly (readonly [Selector, readonly string[]])[] = [
-  ['call', ['前に進む', '後に戻る', '左を向く', '右を向く']],
-  ['call', ['max', 'min']],
-  ['modifier', ['public', 'private', 'protected']],
+/** Method and function names a learner could mix up. */
+const NAME_GROUPS: readonly (readonly string[])[] = [
+  ['前に進む', '後に戻る', '左を向く', '右を向く'],
+  ['max', 'min'],
 ];
 export type Role = 'expression' | 'operator' | 'keyword' | 'type' | 'name' | 'arguments' | 'statement';
 
@@ -81,9 +80,9 @@ export function operatorFamily(text: string): OperatorSelector | undefined {
  */
 export function replacementsFor(node: Node, role: Role, text: string, learned: readonly Selector[]): string[] {
   if (role === 'operator') return operatorReplacements(node, learned);
-  if (role === 'keyword') return keywordChanges(node, learned);
+  if (role === 'keyword') return jumpChanges(node, learned);
   if (role === 'type') return learned.includes('construction') ? classNames(node).filter((name) => name !== text) : [];
-  if (role === 'name') return groupChanges(text, learned);
+  if (role === 'name') return nameChanges(text, learned);
   if (role === 'statement' || !operatorsLearned(node, learned)) return [];
   if (role === 'arguments') return invocationLearned(node.parent, learned) ? argumentChanges(node, text) : [];
   return [...new Set(expressionChanges(node, learned))].filter((value) => value !== text);
@@ -147,17 +146,14 @@ function swappedIndices(node: Node): string[] {
   return innerIndex ? [`${value.text}[${index.text}][${innerIndex.text}]`] : [];
 }
 
-function groupChanges(text: string, learned: readonly Selector[]): string[] {
-  const [selector, names] = NAME_GROUPS.find(([, group]) => group.includes(text)) ?? [];
-  return selector && names && learned.includes(selector) ? names.filter((value) => value !== text) : [];
+function nameChanges(text: string, learned: readonly Selector[]): string[] {
+  if (!learned.includes('call')) return [];
+  return (NAME_GROUPS.find((group) => group.includes(text)) ?? []).filter((value) => value !== text);
 }
 
-function keywordChanges(node: Node, learned: readonly Selector[]): string[] {
-  if (node.text === 'break' || node.text === 'continue') {
-    if (!learned.includes('break') || !learned.includes('continue')) return [];
-    return isInLoop(node) ? [node.text === 'break' ? 'continue' : 'break'] : [];
-  }
-  return groupChanges(node.text, learned);
+function jumpChanges(node: Node, learned: readonly Selector[]): string[] {
+  if (!learned.includes('break') || !learned.includes('continue')) return [];
+  return isInLoop(node) ? [node.text === 'break' ? 'continue' : 'break'] : [];
 }
 
 function invocationLearned(node: Node | null | undefined, learned: readonly Selector[]): boolean {
