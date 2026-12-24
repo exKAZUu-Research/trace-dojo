@@ -77,7 +77,7 @@ INSERT INTO stations (name) VALUES ('大橋');`,
       title: '範囲の決まった運賃の表',
       dialect: 'oracle',
       statement:
-        '運賃の表 fares を作り、鉄道の路線の表 lines のすべての路線の id を line_id に入れてください。fares の列は、lines の id を参照する主キーの line_id と、数で既定値が 200 の price の 2 つです。price には、CHECK (条件) を付けて、100 以上 1000 以下の値しか入らないようにします。price は既定値のままにします。',
+        '運賃の表 fares を作り、鉄道の路線の表 lines のすべての路線の id を line_id に入れてください。fares の列は、lines の id を参照する主キーの line_id と、数で既定値が 200 の price の 2 つです。price には、CHECK (条件) を付けて、100 より小さい値と 1000 より大きい値が入らないようにします。price は既定値のままにします。',
       ...LINES,
       answer: `CREATE TABLE fares (
   line_id NUMBER PRIMARY KEY REFERENCES lines (id),
