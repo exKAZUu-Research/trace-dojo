@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Declaring, deducing, and instantiating templates share the bindings and the instances kept per template.
 import type { Compiler } from './compiler';
 import { asTemplate } from './compilerBase';
 import { constrainedParameters } from './concepts';
@@ -613,25 +614,24 @@ function instantiateFunction(
   return instance;
 }
 
+const CONSTRAINING_NODES = new Set([
+  'pointer_declarator',
+  'abstract_pointer_declarator',
+  'array_declarator',
+  'abstract_array_declarator',
+  'template_type',
+]);
+
 /**
  * How much a parameter list's types constrain their arguments: pointers, arrays, and instances, and, given the
  * template's parameters, a pointer to const, a type naming none of them, and each repeat of one (`f(T, T)`).
  */
+// code-gauge-allow functionCognitiveComplexity -- Each branch adds one of the constraints listed above.
 export function parameterListSpecificity(
   parameters: readonly Syntax[],
   templateParameters?: readonly TemplateParameter[]
 ): number {
-  const count = (syntax: Syntax): number =>
-    ([
-      'pointer_declarator',
-      'abstract_pointer_declarator',
-      'array_declarator',
-      'abstract_array_declarator',
-      'template_type',
-    ].includes(syntax.type)
-      ? 1
-      : 0) + syntax.children.reduce((sum, child) => sum + count(child), 0);
-  const shapes = parameters.reduce((sum, parameter) => sum + count(parameter), 0);
+  const shapes = parameters.reduce((sum, parameter) => sum + countConstrainingNodes(parameter), 0);
   if (!templateParameters) return shapes;
   const names = new Set(templateParameters.flatMap((parameter) => (parameter.name ? [parameter.name] : [])));
   const seen = new Set<string>();
@@ -648,6 +648,11 @@ export function parameterListSpecificity(
     if (isConst && declarator?.type.endsWith('pointer_declarator')) extra++;
   }
   return shapes + extra;
+}
+
+function countConstrainingNodes(syntax: Syntax): number {
+  const own = CONSTRAINING_NODES.has(syntax.type) ? 1 : 0;
+  return syntax.children.reduce((sum, child) => sum + countConstrainingNodes(child), own);
 }
 
 function identifiersIn(node: Syntax): string[] {
