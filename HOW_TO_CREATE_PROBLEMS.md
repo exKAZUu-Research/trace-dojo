@@ -100,7 +100,7 @@ The Bash courses in `src/problems/catalog/bash/` give the lectures of the Java u
 - Start the name of a value that functions share with a capital letter (e.g. `TOTAL`). Step mode carries such a value over a function call and asks learners to enter the others again. An array needs no capital, because learners are never asked to enter its elements.
 - Print nothing to standard error. Bash reports a misspelled command or a broken expression there and runs on, so generation discards such a program and grading rejects it. Both also run the program with `set -u`, so read no variable before it has a value.
 - Quote every expansion that is an argument, indent by two spaces, write programs at the top level without a shebang, and keep them free of ShellCheck warnings for every choice of the placeholders, apart from SC2154 on a variable that `turtle_new` assigns, which ShellCheck cannot know about. Names of variables must be ASCII.
-- Put `# atomic` on the line of the function definition that contains the opening `{`, as in `turn_twice() { # atomic`. On any other line it is a compile error.
+- Put `# atomic` on the line of the function definition that contains the opening `{`, as in `turn_twice() { # atomic`. On a line outside the function's header it is a compile error.
 
 `test/unit/bashCourses.test.ts` checks these counts, the absence of problems that differ only in numbers, turns or line order, every choice of the placeholders, which `test/unit/problemData.test.ts` therefore leaves out, and the generated challenges.
 
