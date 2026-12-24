@@ -236,14 +236,18 @@ const NEVER_EVALUATED_DECLARATION = '\nfunction neverEvaluated(): never {\n  thr
 
 /**
  * The programs with a call that throws in place of the range or of an expression around it, which fail wherever the
- * program evaluates it, and the one without the simple statement around the range, which also finds a statement that
- * runs without mattering.
+ * program evaluates it, the one without the simple statement around the range, which also finds a statement that
+ * runs without mattering, and those with the range's own wrong alternatives, which find a value that the program
+ * evaluates but never reads.
  */
-export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
+export function neutralizedPrograms(source: string, { start, end, replacements }: Candidate): string[] {
   const replaced = (from: number, to: number, text: string): string =>
     source.slice(0, from) + text + source.slice(to) + NEVER_EVALUATED_DECLARATION;
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
-    const programs = new Set([replaced(start, end, NEVER_EVALUATED)]);
+    const programs = new Set([
+      replaced(start, end, NEVER_EVALUATED),
+      ...replacements.map((replacement) => replaced(start, end, replacement)),
+    ]);
     let node = root.descendantForIndex(start, end - 1);
     for (; node && !STATEMENT_PARENTS.has(node.parent?.type ?? 'program'); node = node.parent)
       programs.add(replaced(node.startIndex, node.endIndex, NEVER_EVALUATED));
