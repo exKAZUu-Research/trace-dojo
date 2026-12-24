@@ -198,7 +198,7 @@ const rules: Rule[] = [
 
 /** DFS visits nested constructs even when their ancestors are disabled. Parser nodes never escape the lifetime of parseSource. */
 // code-gauge-allow functionCognitiveComplexity -- The DFS stack and enabled-rule dispatch share one traversal lifetime, as in the Java collector.
-// code-gauge-allow duplicateLines -- The Java collector walks its own grammar's tree the same way; a shared walk would change the Python generator too, which this course leaves to its own pull request.
+// code-gauge-allow duplicateLines -- The Java collector walks its own grammar's tree the same way; a shared walk would also change the Python generator, which keeps its own copy.
 export function collectTypeScriptCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
