@@ -39,7 +39,9 @@ main=do
   assert.equal(result.stdout, '1\n2\n');
   const references = last.referenceVars ?? {};
   const serialized = JSON.stringify(references);
-  const html = renderToStaticMarkup(createElement(Variables, { traceItemVars: last.vars, referenceVars: references }));
+  const html = renderToStaticMarkup(
+    createElement(Variables, { programmingLanguageId: 'haskell', traceItemVars: last.vars, referenceVars: references })
+  );
   return {
     name,
     stdout: result.stdout,
