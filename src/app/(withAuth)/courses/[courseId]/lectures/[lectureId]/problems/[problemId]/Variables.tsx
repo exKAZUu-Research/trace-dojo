@@ -138,7 +138,8 @@ const buildReferenceRows = (
     return [{ kind: 'scalar', id, label, text: formatScalar(node, programmingLanguageId), depth }];
   }
 
-  const expanded = expandedPaths[id] ?? label === (programmingLanguageId === 'python' ? 'self' : 'this');
+  const expanded =
+    expandedPaths[id] ?? label === (['python', 'rust'].includes(programmingLanguageId) ? 'self' : 'this');
   const row: DisplayRow = { kind: 'reference', id, label, node, depth, expanded };
   if (!expanded) return [row];
   return [

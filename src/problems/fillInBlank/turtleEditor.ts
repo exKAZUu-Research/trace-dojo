@@ -3,6 +3,7 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
+  type CompletionSource,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { indentUnit, type Language, syntaxTree } from '@codemirror/language';
@@ -22,6 +23,11 @@ interface TurtleEditorOptions {
   isProgramName: (nodeName: string) => boolean;
 }
 
+export interface TurtleEditor {
+  extensions: Extension;
+  hasIncompletePlaceholders: (source: string) => boolean;
+}
+
 type CompletionOptions = Omit<TurtleEditorOptions, 'language' | 'keywords'> & { keywords: Completion[] };
 
 const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
@@ -30,14 +36,13 @@ const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
  * An editor for a turtle course: it completes turtle methods after a turtle's name, and keywords, `Turtle` and the
  * program's own names elsewhere, and indents by the four spaces the problems use.
  */
-export function turtleEditor(options: TurtleEditorOptions): {
-  extensions: Extension;
-  hasIncompletePlaceholders: (source: string) => boolean;
-} {
-  const { language } = options;
+export function turtleEditor(options: TurtleEditorOptions): TurtleEditor {
   const keywords = options.keywords.map((label) => ({ label, type: 'keyword' }));
-  const complete = (context: CompletionContext): CompletionResult | null =>
-    completeTurtleProgram(context, { ...options, keywords });
+  return completingEditor(options.language, (context) => completeTurtleProgram(context, { ...options, keywords }));
+}
+
+/** The frame of an editor for a turtle course, around the completion of its language. */
+export function completingEditor(language: Language, complete: CompletionSource): TurtleEditor {
   return {
     extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
     hasIncompletePlaceholders: placeholderCheck(language),
