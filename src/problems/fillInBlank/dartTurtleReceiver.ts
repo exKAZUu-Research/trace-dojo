@@ -34,7 +34,7 @@ export function isDartTurtle(before: string, source: string): boolean {
 }
 
 function declarationsIn(source: string): Declaration[] {
-  const code = source.replaceAll(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'[^'\n]*'|"[^"\n]*"/g, (text) =>
+  const code = source.replaceAll(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/g, (text) =>
     text.replaceAll(/[^\n]/g, ' ')
   );
   return [...code.matchAll(DECLARATION)].map(([, type, name, value, iterable]) => ({ name, type, value, iterable }));
