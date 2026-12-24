@@ -103,26 +103,31 @@ function programNames(
   to: number
 ): Record<'functions' | 'variables' | 'keys', Completion[]> {
   const source = `${state.sliceDoc(0, from)} ${state.sliceDoc(to)}`;
-  const find = (type: string, ...patterns: RegExp[]): Completion[] => {
-    const labels = patterns.flatMap((pattern) => [...source.matchAll(pattern)].map(([, label]) => label));
-    return [...new Set(labels)].map((label) => ({ label, type }));
-  };
-  const variables = find(
+  // Arithmetic reads a name without `$`, as in `$(( base * 2 ))`, but `$(size)` in it runs a command.
+  const arithmetic = [...source.replaceAll(/\$\((?!\()[^()]*\)/g, ' ').matchAll(/\(\((.*?)\)\)/g)]
+    .map(([, expression]) => expression)
+    .join('\n');
+  const variables = toCompletions(
     'variable',
-    /(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g,
-    /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g,
-    /\$(?:\{[#!]?)?([A-Za-z_]\w*)/g,
-    // Arithmetic such as `$(( base * 2 ))` reads a name without `$`; a name after `[` may be a key.
-    /(?<![\w$[])([A-Za-z_]\w*)(?=(?:(?!\(\(|\)\)).)*\)\))/g
+    source.matchAll(/(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g),
+    source.matchAll(/\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g),
+    source.matchAll(/\$(?:\{[#!]?)?([A-Za-z_]\w*)/g),
+    // A name after `[` may be the key of an associative array.
+    arithmetic.matchAll(/(?<![\w$[])([A-Za-z_]\w*)/g)
   );
   return {
-    functions: find('function', /^[ \t]*([\p{L}_][\p{L}\d_]*)[ \t]*\(\)/gmu),
+    functions: toCompletions('function', source.matchAll(/^[ \t]*([\p{L}_][\p{L}\d_]*)[ \t]*\(\)/gmu)),
     variables,
     // The keys of associative arrays, such as `speed` in `robot[speed]`, but not a variable index as in `steps[i]`.
-    keys: find('property', /\[([A-Za-z_]\w*)\]/g).filter(
+    keys: toCompletions('property', source.matchAll(/\[([A-Za-z_]\w*)\]/g)).filter(
       ({ label }) => !variables.some((variable) => variable.label === label)
     ),
   };
+}
+
+function toCompletions(type: string, ...matches: Iterable<RegExpExecArray>[]): Completion[] {
+  const labels = matches.flatMap((match) => [...match].map(([, label]) => label!));
+  return [...new Set(labels)].map((label) => ({ label, type }));
 }
 
 /** Indents a line from the one above it, as `if`, `do`, `{` and a `case` pattern open a block and `;;` ends one. */
