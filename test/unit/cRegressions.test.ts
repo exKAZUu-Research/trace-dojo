@@ -470,8 +470,7 @@ int main(void){
   const result = traceProgram('c', program, program);
   expect(result.traceItems.find((item) => item.line === 4)?.referenceVars.s).toEqual({
     kind: 'object',
-    // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents uninitialized fields as null.
-    entries: { x: { kind: 'value', value: 1 }, y: { kind: 'value', value: null } },
+    entries: { x: { kind: 'value', value: 1 }, y: { kind: 'value', value: '未初期化', verbatim: true } },
   });
 });
 

@@ -73,8 +73,7 @@ int main(void) {
   return 0;
 }`;
   const trace = traceProgram('c', program, program);
-  // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
-  const unset = { kind: 'value', value: null };
+  const unset = { kind: 'value', value: '未初期化', verbatim: true };
   expect(trace.traceItems.find((item) => item.line === 2)?.referenceVars.m).toEqual({
     kind: 'array',
     entries: {
@@ -108,8 +107,7 @@ int main(void) {
   return 0;
 }`;
   const trace = traceProgram('c', program, program);
-  // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
-  const unset = { kind: 'value', value: null };
+  const unset = { kind: 'value', value: '未初期化', verbatim: true };
   const atList = trace.traceItems.find((item) => item.line === 19);
   expect(atList?.referenceVars.d).toEqual({
     kind: 'object',

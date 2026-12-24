@@ -26,8 +26,10 @@ export function traceCProgram(program: string, trace: TraceOptions, input?: Prog
 
 const NOT_SCALAR = Symbol('notScalar');
 type Scalarish = TraceItemVariable[string];
-// oxlint-disable-next-line unicorn/no-null -- The trace format shows NULL and values never written as null.
+// oxlint-disable-next-line unicorn/no-null -- The trace format shows NULL as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
+/** A value the program never wrote, which holds no particular value in C, not NULL either. */
+const UNWRITTEN_NODE: DisplayNode = { kind: 'value', value: '未初期化', verbatim: true };
 
 /** Reads the program's variables as learners see them, without stopping at bytes the program never wrote. */
 class Snapshotter {
@@ -207,7 +209,7 @@ class Snapshotter {
       case 'float': {
         const value = this.read(type, where);
         return value === undefined
-          ? NULL_NODE
+          ? UNWRITTEN_NODE
           : { kind: 'value', value: scalarValue(type, value) as number | string | boolean };
       }
       case 'pointer': {
@@ -240,7 +242,7 @@ class Snapshotter {
       type.length === undefined && type.vla === undefined ? this.flexibleLength(address, size) : this.lengthOf(type);
     if (isCharType(type.of)) return { kind: 'value', value: this.stringAt(address, length * size) ?? '' };
     for (let index = 0; index < length; index++) {
-      entries[index] = this.nodeOf(type.of, { address: address + index * size }, seen) ?? NULL_NODE;
+      entries[index] = this.nodeOf(type.of, { address: address + index * size }, seen) ?? UNWRITTEN_NODE;
     }
     return { kind: 'array', entries };
   }
@@ -267,7 +269,7 @@ class Snapshotter {
         field.bitWidth === undefined
           ? this.nodeOf(field.type, { address: address + field.offset }, seen)
           : this.bitFieldNode(type, field.name, address);
-      entries[field.name] = node ?? NULL_NODE;
+      entries[field.name] = node ?? UNWRITTEN_NODE;
     }
     if (!alreadySeen) seen.delete(address);
     return { kind: 'object', entries };
@@ -286,7 +288,7 @@ class Snapshotter {
       };
     } catch (error) {
       if (!(error instanceof CRuntimeError) || error.kind !== 'uninitialized') throw error;
-      return NULL_NODE;
+      return UNWRITTEN_NODE;
     }
   }
 
@@ -320,7 +322,7 @@ class Snapshotter {
       const entries: Record<string, DisplayNode> = {};
       let index = 0;
       for (let at = address; at + size <= block.end; at += size)
-        entries[index++] = this.nodeOf(type, { address: at }, seen) ?? NULL_NODE;
+        entries[index++] = this.nodeOf(type, { address: at }, seen) ?? UNWRITTEN_NODE;
       return { kind: 'array', entries };
     }
     return this.nodeOf(type, { address }, seen);
