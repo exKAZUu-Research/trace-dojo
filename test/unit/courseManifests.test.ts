@@ -218,6 +218,23 @@ test.each(['variableDeclaration', 'declarationKeyword'] as const)(
   }
 );
 
+test.each([
+  { language: 'java', rule: { selector: 'call', context: 'argumentList' } },
+  { language: 'javascript', rule: { selector: 'call', context: 'super' } },
+  { language: 'java', rule: { selector: 'member', context: 'super' } },
+] as const)('rejects unsupported $language rules in the catalog: $rule', async ({ language, rule }) => {
+  const original = problems['first-step'];
+  const problem = { ...original, generation: { ...original.generation, bugFix: [rule] } } as const;
+  await expect(
+    loadCourse({
+      ...course,
+      language,
+      // @ts-expect-error -- This includes a deliberately mismatched selector and context.
+      lectures: [{ ...lines, problems: { 'first-step': problem } }],
+    })
+  ).rejects.toThrow(/Unsupported rule/);
+});
+
 async function loadCourse(...courses: CourseManifest[]): Promise<typeof ProblemData> {
   vi.resetModules();
   vi.doMock('../../src/problems/courses/registeredCourses', () => ({ bindCourses: () => courses }));
