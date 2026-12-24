@@ -1,7 +1,15 @@
 import type { ChallengeFormat, GenerationRules } from '../generation/types';
 
 export type CourseLanguage = keyof typeof languageNames;
-export const languageNames = { java: 'Java', javascript: 'JavaScript', python: 'Python', dart: 'Dart' } as const;
+export const languageNames = {
+  java: 'Java',
+  javascript: 'JavaScript',
+  python: 'Python',
+  typescript: 'TypeScript',
+  kotlin: 'Kotlin',
+  php: 'PHP',
+  dart: 'Dart',
+} as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
 export type ExerciseMode = 'practice' | 'challenge';

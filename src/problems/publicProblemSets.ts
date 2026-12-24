@@ -9,6 +9,9 @@ interface PublicProblemSet {
 /** The problem sets that the top page lists under 「公開問題」, whose courses it leaves out of 「コース」. */
 export const publicProblemSets: readonly PublicProblemSet[] = [
   { id: 'python', title: 'Pythonの問題集', courseIds: ['pythonTuBeginner1', 'pythonTuBeginner2'] },
+  { id: 'typescript', title: 'TypeScriptの問題集', courseIds: ['typescriptTuBeginner1', 'typescriptTuBeginner2'] },
+  { id: 'kotlin', title: 'Kotlinの問題集', courseIds: ['kotlinTuBeginner1', 'kotlinTuBeginner2'] },
+  { id: 'php', title: 'PHPの問題集', courseIds: ['phpTuBeginner1', 'phpTuBeginner2'] },
   { id: 'dart', title: 'Dartの問題集', courseIds: ['dartTuBeginner1', 'dartTuBeginner2'] },
 ];
 

@@ -60,6 +60,9 @@ const javaEditor: EditorSupport = {
 export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
   if (props.language === 'python') return <PythonEditor {...props} />;
+  if (props.language === 'typescript') return <TypeScriptEditor {...props} />;
+  if (props.language === 'kotlin') return <KotlinEditor {...props} />;
+  if (props.language === 'php') return <PhpEditor {...props} />;
   if (props.language === 'dart') return <DartEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
@@ -74,9 +77,24 @@ const PythonEditor = lazy(async () => {
   return { default: (props: Props) => <MountedEditor {...props} support={pythonEditor} /> };
 });
 
+const KotlinEditor = lazy(async () => {
+  const { kotlinEditor } = await import('@/problems/fillInBlank/kotlinEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={kotlinEditor} /> };
+});
+
+const PhpEditor = lazy(async () => {
+  const { phpEditor } = await import('@/problems/fillInBlank/phpEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={phpEditor} /> };
+});
+
 const JavaScriptEditor = lazy(async () => {
   const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={javascriptEditor} /> };
+});
+
+const TypeScriptEditor = lazy(async () => {
+  const { typescriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={typescriptEditor} /> };
 });
 
 // code-gauge-allow functionCognitiveComplexity -- The mounted view shares its refs across the composition, history, and diagnostics handlers.

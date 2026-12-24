@@ -4,8 +4,14 @@ import { bindTest } from '../catalog/java/test/manifest';
 import { bindTuBeginner1 } from '../catalog/java/tuBeginner1/manifest';
 import { bindTuBeginner2 } from '../catalog/java/tuBeginner2/manifest';
 import { bindJavascriptBasics } from '../catalog/javascript/basics/manifest';
+import { bindKotlinTuBeginner1 } from '../catalog/kotlin/tuBeginner1/manifest';
+import { bindKotlinTuBeginner2 } from '../catalog/kotlin/tuBeginner2/manifest';
+import { bindPhpTuBeginner1 } from '../catalog/php/tuBeginner1/manifest';
+import { bindPhpTuBeginner2 } from '../catalog/php/tuBeginner2/manifest';
 import { bindPythonTuBeginner1 } from '../catalog/python/tuBeginner1/manifest';
 import { bindPythonTuBeginner2 } from '../catalog/python/tuBeginner2/manifest';
+import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
+import { bindTypeScriptTuBeginner2 } from '../catalog/typescript/tuBeginner2/manifest';
 import type { ConfiguredLectureIds } from './manifest';
 
 const binders = [
@@ -15,6 +21,12 @@ const binders = [
   bindJavascriptBasics,
   bindPythonTuBeginner1,
   bindPythonTuBeginner2,
+  bindTypeScriptTuBeginner1,
+  bindTypeScriptTuBeginner2,
+  bindKotlinTuBeginner1,
+  bindKotlinTuBeginner2,
+  bindPhpTuBeginner1,
+  bindPhpTuBeginner2,
   bindDartTuBeginner1,
   bindDartTuBeginner2,
 ];

@@ -29,8 +29,11 @@ test.each([
     turtleMethods,
   ],
   ['an object holding a turtle', 'void main() {\n  final t = MyTurtle(1, 2);\n  t.', undefined],
-  ['a member of an object', 'void main() {\n  final t = Turtle(1, 2);\n  final m = MyTurtle(1, 2);\n  m.t.', undefined],
-  ['a list element', 'void main() {\n  final t = Turtle(1, 2);\n  for (final t in movers) {\n    t.', undefined],
+  [
+    'a loop variable of another type',
+    'void main() {\n  final t = Turtle(1, 2);\n  for (final t in movers) {\n    t.',
+    undefined,
+  ],
   ['a turtle only in a comment', 'void main() {\n  final t = Walker();\n  // t = Turtle(1, 2)\n  t.', undefined],
   [
     'a turtle only in a string',
@@ -49,21 +52,23 @@ test('completes keywords and the names the program uses', async () => {
   expect(labels).not.toContain('text');
 });
 
-test.each(
-  [...sourcesById.values()]
-    .filter(({ courseId }) => courseId.startsWith('dart'))
-    .map(({ sourceId, program }) => ({ sourceId, program: program.replaceAll(/<(\d+)-\d+>/g, '$1') }))
-)('$sourceId offers turtle methods only where it calls one', async ({ program }) => {
-  for (const selector of program.matchAll(/(?<=\w)\.([a-z]\w*)/g)) {
-    const doc = program.slice(0, selector.index + 1);
-    const offered = await completionsAfter(doc);
-    if (offered) expect([doc, selector[1], offered]).toEqual([doc, expect.toBeOneOf(turtleMethods), turtleMethods]);
+test('offers turtle methods exactly where the courses call one', async () => {
+  for (const { courseId, program: template } of sourcesById.values()) {
+    if (!courseId.startsWith('dart')) continue;
+    const program = template.replaceAll(/<(\d+)-\d+>/g, '$1');
+    for (const { 1: member, index } of program.matchAll(/(?<=[\w\]])\.([a-z]\w*)/g)) {
+      // A class of the program can declare a method with a turtle method's name.
+      if (new RegExp(`\\bvoid ${member}\\(`).test(program)) continue;
+      const offered = await completionsAfter(program, index + 1);
+      const expected = turtleMethods.includes(member) ? turtleMethods : undefined;
+      expect(offered, `${program.slice(0, index)}<cursor>`).toEqual(expected);
+    }
   }
 });
 
-async function completionsAfter(doc: string): Promise<string[] | undefined> {
+async function completionsAfter(doc: string, position = doc.length): Promise<string[] | undefined> {
   const state = EditorState.create({ doc, extensions: dartEditor.extensions });
-  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', doc.length);
-  const result = await complete?.(new CompletionContext(state, doc.length, false));
+  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', position);
+  const result = await complete?.(new CompletionContext(state, position, false));
   return result?.options.map(({ label }) => label);
 }

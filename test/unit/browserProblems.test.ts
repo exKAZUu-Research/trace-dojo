@@ -65,6 +65,16 @@ describe.each(browserEngines)('%s', (engine) => {
     },
     { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
     {
+      name: 'Kotlin',
+      language: 'kotlin',
+      programTemplate: 'fun main() {\n    val t = Turtle(<1-3>, 2)\n    t.前に進む()\n    t.右を向く()\n}',
+    },
+    {
+      name: 'PHP',
+      language: 'php',
+      programTemplate: '<?php\n$t = new Turtle(<1-3>, 2);\n$t->前に進む();\n$t->右を向く();',
+    },
+    {
       name: 'Dart',
       language: 'dart',
       programTemplate: 'void main() {\n  final t = Turtle(<1-3>, 2);\n  t.forward();\n  t.turnRight();\n}',

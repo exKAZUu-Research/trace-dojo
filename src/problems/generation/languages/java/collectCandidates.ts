@@ -1,7 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { uniqueCandidates } from '../../candidates';
+import { trimmedRange, uniqueCandidates } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { replacementsFor } from './mutations';
 import { type Emit, meaningfulChildren, rules } from './rules';
@@ -28,7 +28,6 @@ export function collectJavaCandidates(source: string, selectors: readonly Select
 }
 
 /** Outer header parentheses and statement semicolons stay visible. Expression punctuation stays inside whole-expression candidates. */
-// code-gauge-allow functionCognitiveComplexity -- Range normalization keeps all boundary checks adjacent to the source slice.
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (original, role = 'expression', start = original?.startIndex, end = original?.endIndex) => {
     if (!original || start === undefined || end === undefined) return;
@@ -38,11 +37,10 @@ function emitter(source: string, candidates: Candidate[], selectors: readonly Se
       start = node.startIndex;
       end = node.endIndex;
     }
-    while (start < end && /\s/.test(source[start])) start++;
-    while (end > start && /\s/.test(source[end - 1])) end--;
-    if (source[end - 1] === ';') end--;
-    if (start >= end) return;
-    candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
+    const range = trimmedRange(source, start, end);
+    if (range.start >= range.end) return;
+    const text = source.slice(range.start, range.end);
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 

@@ -2,15 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
-import { uniqueCandidates } from '../../candidates';
-import {
-  emitArguments,
-  fields,
-  keywords,
-  meaningfulChildren,
-  operandStatement,
-  type RangeEmitter,
-} from '../../syntaxRanges';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import {
   OPERATOR_NODES,
@@ -21,27 +13,27 @@ import {
   replacementsFor,
   type Role,
 } from './mutations';
-import { isConstruction, isVariableUse } from './sourceFacts';
+import { isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-dart/tree-sitter-dart.wasm');
 
-type Emit = RangeEmitter<Role>;
+/** Records a node, or the run of its children from `start` to `end`, in the given role. */
+type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
   selector: Selector;
 }
 
 /**
- * The Dart counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
+ * The Dart counterpart of the Java rules: headers expose their parts but never their bodies, nor keywords such as `if`,
+ * `static` and `rethrow`, which have no replacement, so `requiresEffectiveBlank` would never offer them;
  * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
- * `return` also exposes the expression after `=>`, `throw` also exposes `rethrow`,
- * and `modifier` exposes the keywords that decide how a member is declared.
+ * `return` also exposes the expression after `=>`.
  */
 const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['for']);
       fields(node, emit, ['init', 'condition', 'update', 'name', 'value']);
     },
   },
@@ -49,7 +41,6 @@ const rules: Rule[] = [
     selector: 'while',
     nodeTypes: ['while_statement', 'do_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['while', 'do']);
       fields(node, emit, ['condition']);
     },
   },
@@ -57,7 +48,6 @@ const rules: Rule[] = [
     selector: 'if',
     nodeTypes: ['if_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['if', 'else']);
       emit(meaningfulChildren(node)[0]);
     },
   },
@@ -65,15 +55,13 @@ const rules: Rule[] = [
     selector: 'switch',
     nodeTypes: ['switch_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['switch']);
       fields(node, emit, ['condition']);
     },
   },
   {
     selector: 'switch',
-    nodeTypes: ['switch_statement_case', 'switch_statement_default'],
+    nodeTypes: ['switch_statement_case'],
     collect: (node, emit) => {
-      keywords(node, emit, ['case', 'default']);
       for (const child of meaningfulChildren(node)) if (child.type === 'constant_pattern') emit(child);
     },
   },
@@ -103,8 +91,6 @@ const rules: Rule[] = [
     nodeTypes: ['initialized_variable_definition'],
     collect: (node, emit) => {
       emit(node, 'statement');
-      keywords(node, emit, ['var', 'final']);
-      for (const child of meaningfulChildren(node)) if (child.type === 'type') emit(child, 'type');
       fields(node, emit, ['value']);
     },
   },
@@ -204,21 +190,11 @@ const rules: Rule[] = [
     },
   },
   { selector: 'throw', nodeTypes: ['throw_expression'], collect: operandStatement },
-  {
-    selector: 'throw',
-    nodeTypes: ['rethrow_statement'],
-    collect: (node, emit) => keywords(node, emit, ['rethrow']),
-  },
-  { selector: 'break', nodeTypes: ['break_statement'], collect: (node, emit) => keywords(node, emit, ['break']) },
+  { selector: 'break', nodeTypes: ['break_statement'], collect: jumpKeyword },
   {
     selector: 'continue',
     nodeTypes: ['continue_statement'],
-    collect: (node, emit) => keywords(node, emit, ['continue']),
-  },
-  {
-    selector: 'modifier',
-    nodeTypes: ['declaration', 'method_signature', 'getter_signature', 'setter_signature'],
-    collect: (node, emit) => keywords(node, emit, ['static', 'const', 'get', 'set']),
+    collect: jumpKeyword,
   },
 ];
 
@@ -230,7 +206,7 @@ export function collectDartCandidates(source: string, selectors: readonly Select
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) =>
       ['comment', 'string_literal', 'import_or_export', 'annotation'].includes(node.type)
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -242,11 +218,36 @@ function emitter(source: string, candidates: Candidate[], selectors: readonly Se
   return (original, role = 'expression', first, last) => {
     if (!original) return;
     const node = original.type === 'parenthesized_expression' ? meaningfulChildren(original)[0] : original;
-    let start = first ?? node.startIndex;
-    let end = last ?? node.endIndex;
-    while (start < end && /\s/.test(source[start])) start++;
-    while (end > start && /[\s;]/.test(source[end - 1])) end--;
+    const { start, end } = trimmedRange(source, first ?? node.startIndex, last ?? node.endIndex);
     if (start >= end) return;
     candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
   };
+}
+
+function jumpKeyword(node: Node, emit: Emit): void {
+  emit(
+    node.children.find((child) => child && !child.isNamed),
+    'keyword'
+  );
+}
+
+function fields(node: Node, emit: Emit, names: string[]): void {
+  for (const name of names) {
+    const parts = node.childrenForFieldName(name);
+    if (parts.length > 1) emit(node, 'expression', parts[0].startIndex, parts.at(-1)!.endIndex);
+    else emit(parts[0]);
+  }
+}
+
+function operandStatement(node: Node, emit: Emit): void {
+  emit(node, 'statement');
+  for (const child of meaningfulChildren(node)) emit(child);
+}
+
+function emitArguments(node: Node, emit: Emit): void {
+  const args = node.childForFieldName('arguments');
+  if (!args) return;
+  const children = meaningfulChildren(args);
+  for (const child of children) emit(child);
+  if (children.length > 0) emit(args, 'arguments', children[0].startIndex, children.at(-1)!.endIndex);
 }

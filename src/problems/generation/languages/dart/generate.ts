@@ -16,5 +16,6 @@ export function generateDartExercise(input: GenerationInput): TurtleExercise | u
       ),
     // Dart rejects a mismatched type or an assignment to a final variable before the program runs, which no learner should repair.
     acceptsRepairFailure: () => false,
+    requiresEffectiveBlank: true,
   });
 }
