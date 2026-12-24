@@ -46,7 +46,8 @@ export const EXPENSES: SqlTables = {
 };
 
 // Each dataset has Blue Sky, a title that starts with a small `b`, a song without a rating, and ratings that tie, and no
-// two songs of a dataset have the same length. The first has a song of exactly 240 seconds, and the second has one of
+// two songs of a dataset have the same length. No length lies halfway between two tenths of a minute, where ROUND of a
+// floating-point number may round down. The first has a song of exactly 240 seconds, and the second has one of
 // 180 and one of 241, and an artist whose songs last exactly 600 seconds in total. The third has one of exactly 240 that
 // is rated 4. The ratings of the first average to an integer.
 export const SONGS: SqlTables = {
@@ -73,7 +74,7 @@ export const SONGS: SqlTables = {
   (3, 'best friend', 'カナデ', 228, 4),
   (4, '雨音', 'ユウヒ', 295, 3),
   (5, 'Breeze', 'アオイ', 241, 5),
-  (6, 'Good Bye', 'アオイ', 333, 5);`,
+  (6, 'Good Bye', 'アオイ', 334, 5);`,
     `INSERT INTO songs VALUES
   (1, 'Dance', 'ツムギ', 179, 5),
   (2, 'Blue Sky', 'レン', 176, 3),
