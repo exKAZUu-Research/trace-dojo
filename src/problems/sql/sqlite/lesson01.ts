@@ -59,7 +59,7 @@ export const lesson01: SqlLesson = {
       title: '空白の入った列名',
       dialect: 'sqlite',
       statement:
-        '曲の表 songs から、歌手 artist を「artist name」、曲名 title を「song title」という列名にして、この順に取り出してください。空白を含む名前は " で囲みます。',
+        '曲の表 songs から、歌手 artist を「artist name」、曲名 title を「song title」という列名にして、この順に取り出してください。名前を " で囲むと、空白を含む名前も付けられます。',
       ...SONGS,
       answer: 'SELECT artist AS "artist name", title AS "song title" FROM songs;',
       columnNames: true,
