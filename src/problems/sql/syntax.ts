@@ -2,20 +2,26 @@ import type { SqlDialectName } from '../../sql/dialects';
 import type { SqlWritingProblem } from './types';
 
 /**
- * Comments, string literals, and quoted names, which SQLite also writes in backticks. A block comment ends at its first
- * closing mark, as in PostgreSQL when it holds no nested comment.
+ * Comments, string literals, and quoted names. A block comment ends at its first closing mark, as in PostgreSQL when it
+ * holds no nested comment.
  */
-const NON_CODE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|`[^`]*(?:`|$)/g;
-/** MySQL also has `#` comments and backslash escapes, and needs a space after the `--` of a comment. */
-const MYSQL_NON_CODE =
-  /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g;
+const STANDARD_NON_CODE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g;
+const NON_CODE: Record<SqlDialectName, RegExp> = {
+  // MySQL also has `#` comments and backslash escapes, and needs a space after the `--` of a comment.
+  mysql:
+    /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g,
+  oracle: STANDARD_NON_CODE,
+  postgresql: STANDARD_NON_CODE,
+  // SQLite also quotes names as MySQL and SQL Server do.
+  sqlite: new RegExp(STANDARD_NON_CODE.source + /|`[^`]*(?:`|$)|\[[^\]]*(?:\]|$)/.source, 'g'),
+};
 
 /** The quoted names that mean the same without their quotes, which depends on how a DBMS folds the case of a name. */
 const PLAIN_NAMES: Record<SqlDialectName, RegExp> = {
   mysql: /^`[a-z_]\w*`$/i,
   oracle: /^"[A-Z]\w*"$/,
   postgresql: /^"[a-z_]\w*"$/,
-  sqlite: /^(["`])[a-z_]\w*\1$/i,
+  sqlite: /^["`[][a-z_]\w*["`\]]$/i,
 };
 
 /**
@@ -39,7 +45,7 @@ export function missingSyntax(problem: SqlWritingProblem, query: string, modelPa
  */
 function codeOf(dialect: SqlDialectName, sql: string, syntax: RegExp): string {
   return sql
-    .replaceAll(dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, (part) => {
+    .replaceAll(NON_CODE[dialect], (part) => {
       const name = part.slice(1, -1);
       return PLAIN_NAMES[dialect].test(part) && !syntax.test(name.toUpperCase()) ? name : ' ';
     })
