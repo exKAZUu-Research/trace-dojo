@@ -1,9 +1,10 @@
 import { bindTest } from '../catalog/java/test/manifest';
 import { bindTuBeginner1 } from '../catalog/java/tuBeginner1/manifest';
 import { bindTuBeginner2 } from '../catalog/java/tuBeginner2/manifest';
+import { bindJavascriptBasics } from '../catalog/javascript/basics/manifest';
 import type { ConfiguredLectureIds } from './manifest';
 
-const binders = [bindTuBeginner1, bindTuBeginner2, bindTest];
+const binders = [bindTuBeginner1, bindTuBeginner2, bindTest, bindJavascriptBasics];
 type Course = ReturnType<(typeof binders)[number]>;
 export type CourseId = Course['id'];
 

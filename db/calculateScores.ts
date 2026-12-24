@@ -112,7 +112,7 @@ function selectFinishedCourseId(now: Date): CourseId {
 
 async function scoreRosterStudents(courseId: CourseId, roster: Roster): Promise<Map<string, StudentScore>> {
   ensureSuperTokensInit();
-  const periodFilter = getLearningPeriodFilter(deadLines[courseId][0]);
+  const periodFilter = getLearningPeriodFilter(courseId, deadLines[courseId][0]);
   const users = await db.query.users.findMany({
     where: { problemSessions: { courseId, ...periodFilter } },
   });

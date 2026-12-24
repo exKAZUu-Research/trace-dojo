@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { ExerciseMode } from './manifest';
+import type { CourseLanguage, ExerciseMode } from './manifest';
 import { bindCourses } from './registeredCourses';
 import { type MainEntry, resolveCourses, type ResolvedLecture } from './resolveCourses';
 
@@ -14,6 +14,10 @@ const configured = z
 export const courseManifests = bindCourses(configured);
 export const { coursesById, lecturesByCourse, sourcesById, mainEntriesById, practiceIds } =
   resolveCourses(courseManifests);
+
+export function getCourseLanguage(courseId: string): CourseLanguage {
+  return coursesById.get(courseId)?.language ?? 'java';
+}
 
 export function getMainEntry(courseId: string, lectureId: string, problemId: string): MainEntry | undefined {
   const entry = mainEntriesById.get(problemId);

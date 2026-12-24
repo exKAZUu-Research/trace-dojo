@@ -17,7 +17,7 @@ export interface ExerciseScope {
 }
 
 export function getAvailableExerciseFormats(scope: Omit<ExerciseScope, 'format'>, at = new Date()): ExerciseFormat[] {
-  const start = periodStart(at);
+  const start = periodStart(scope.courseId, at);
   return exerciseFormats.filter((format) => {
     if (getExerciseCandidates(scope.courseId, scope.lectureId, scope.mode, format).length > 0) return true;
     if (scope.mode === 'practice') return false;
@@ -27,7 +27,7 @@ export function getAvailableExerciseFormats(scope: Omit<ExerciseScope, 'format'>
 
 export function findResumableSession(
   scope: ExerciseScope,
-  start = periodStart()
+  start = periodStart(scope.courseId)
 ): { selected?: ExerciseSession; latest?: ExerciseSession } {
   const rows = db
     .select()
@@ -73,6 +73,6 @@ export function scopeConditions(
   ];
 }
 
-export function periodStart(at = new Date()): Date | undefined {
-  return getLearningPeriodFilter(at).createdAt?.gte;
+export function periodStart(courseId: string, at = new Date()): Date | undefined {
+  return getLearningPeriodFilter(courseId, at).createdAt?.gte;
 }

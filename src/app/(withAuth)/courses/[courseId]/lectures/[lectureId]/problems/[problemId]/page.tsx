@@ -24,7 +24,7 @@ const ProblemPage: MyAuthorizedNextPageOrLayout<{
       .findFirst({
         where: {
           ...identity,
-          ...getLearningPeriodFilter(),
+          ...getLearningPeriodFilter(courseId),
           completedAt: { isNull: true },
           problemType: format === 'regular' ? { in: ['executionResult', 'step'] } : format,
         },

@@ -198,21 +198,25 @@ test.each(['main', 'practice', 'challenge'] as const)('%s rejects an incomplete 
   }
 });
 
-test('a Java source cannot silently drop an unsupported context', async () => {
-  const problem = {
-    ...problems['first-step'],
-    generation: {
-      ...problems['first-step'].generation,
-      bugFix: [{ selector: 'variableDeclaration', context: 'reassignedVariable' }],
-    },
-  } as const;
-  await expect(
-    loadCourse({
-      ...course,
-      lectures: [{ ...lines, problems: { 'first-step': problem } }],
-    })
-  ).rejects.toThrow(/reassignedVariable/);
-});
+test.each(['variableDeclaration', 'declarationKeyword'] as const)(
+  'a Java source cannot silently drop an unsupported %s context',
+  async (selector) => {
+    const problem = {
+      ...problems['first-step'],
+      generation: {
+        ...problems['first-step'].generation,
+        bugFix: [{ selector, context: 'reassignedVariable' }],
+      },
+    } as const;
+    await expect(
+      loadCourse({
+        ...course,
+        // @ts-expect-error -- A malformed catalog can pair a context with an unsupported selector.
+        lectures: [{ ...lines, problems: { 'first-step': problem } }],
+      })
+    ).rejects.toThrow(/reassignedVariable/);
+  }
+);
 
 async function loadCourse(...courses: CourseManifest[]): Promise<typeof ProblemData> {
   vi.resetModules();
