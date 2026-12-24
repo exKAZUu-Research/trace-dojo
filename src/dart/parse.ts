@@ -45,14 +45,8 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 }
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
-  // The grammar can read `f(x)` without its `;` as an object pattern, alone or assigned the next statement.
-  if (
-    node.isError &&
-    node.lastChild?.startIndex === node.startIndex &&
-    isStatementPosition(node) &&
-    isCallPattern(node.lastChild)
-  ) {
-    return node.endPosition.row;
+  if (node.isError && isStatementPosition(node) && isStatementWithSemicolon(node)) {
+    return tokens.findLast((token) => token.endIndex <= node.endIndex)?.endPosition.row;
   }
   const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
   if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
@@ -87,17 +81,27 @@ function isStatementPosition(error: Node): boolean {
 /** Whether recovery inserted an operator to read separate statements as one. */
 function isBetweenStatements(operator: Node): boolean {
   const { parent } = operator;
-  if (operator.type === '=') return parent?.type === 'pattern_assignment' && isCallPattern(parent.firstNamedChild);
+  if (operator.type === '=') return parent?.type === 'pattern_assignment' && isStatementPattern(operator);
   let node = parent;
   while (node && /_(?:operator|expression)$/.test(node.type) && node.type !== 'parenthesized_expression')
     node = node.parent;
   return node?.type === 'pattern_assignment';
 }
 
-/** Whether an object pattern is also a call, unlike one that binds variables or uses the `:name` shorthand. */
-function isCallPattern(pattern: Node | null): boolean {
-  if (pattern?.type !== 'object_pattern') return false;
-  const tree = parseTree(parser, `void main() { ${pattern.text}; }`);
+/**
+ * Whether the pattern before a missing `=` is rather a statement of its own: a call, unlike an object pattern that binds
+ * variables or uses the `:name` shorthand, or another expression that ends its line.
+ */
+function isStatementPattern(operator: Node): boolean {
+  const pattern = operator.previousNamedSibling;
+  const next = operator.nextSibling;
+  if (!pattern || !next) return false;
+  const endsLine = pattern.endPosition.row < next.startPosition.row;
+  return (pattern.type === 'object_pattern' || endsLine) && isStatementWithSemicolon(pattern);
+}
+
+function isStatementWithSemicolon(node: Node): boolean {
+  const tree = parseTree(parser, `void main() { ${node.text}\n; }`);
   try {
     return !tree.rootNode.hasError;
   } finally {
