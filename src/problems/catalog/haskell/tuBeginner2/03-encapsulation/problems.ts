@@ -172,7 +172,7 @@ main :: IO ()
 main = do
   t <- newTurtleAt <0-5> 0
   let m = Mover { turtle = t, speed = <1-3> }
-  let m2 = faster (faster m)
+  let m2 = faster m
   moveForward m2
   右を向く t
   moveForward (slower (slower (slower m2)))

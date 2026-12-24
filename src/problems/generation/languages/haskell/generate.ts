@@ -11,9 +11,10 @@ import type { GenerationInput } from '../../types';
 import { collectHaskellCandidates } from './collectCandidates';
 
 /**
- * The operations an edit may run. Every challenge source runs in under a thousand, while an edit that never ends
- * (such as `[1 ..]` left by a blank over a range's bound) would take this interpreter seconds to reach the general
- * limit, which would exhaust the time that generating one exercise may take.
+ * The operations an edit may run. Every challenge source runs in under a thousand, while an edit that recurses forever
+ * through `前に進めるか` takes this interpreter about two seconds to stop: each call collects garbage over the whole
+ * evaluation stack, which keeps the frames of tail calls, so that time would exhaust what generating one exercise may
+ * take.
  */
 const MAX_EDIT_OPERATIONS = 20_000;
 

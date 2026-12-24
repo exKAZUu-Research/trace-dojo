@@ -149,7 +149,7 @@ main :: IO ()
 main = do
   t1 <- newTurtleAt <0-3> <0-3>
   t2 <- newTurtleAt <4-7> <0-3>
-  a <- step (Counter { turtle = t1, moves = <0-3> })
+  a <- step (Counter { turtle = t1, moves = 2 })
   b <- step (Counter { turtle = t2, moves = 0 })
   a <- step a
   右を向く (turtle a)

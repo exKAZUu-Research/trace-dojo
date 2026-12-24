@@ -123,7 +123,7 @@ instance Exception Stop
 main :: IO ()
 main = do
   t <- newTurtleAt <0-6> <0-5>
-  catch (step t <0-2>) $ \\Stop -> do
+  catch (step t 2) $ \\Stop -> do
     右を向く t
   前に進む t
 

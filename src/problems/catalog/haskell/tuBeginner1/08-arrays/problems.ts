@@ -117,7 +117,7 @@ main = do
 main :: IO ()
 main = do
   亀 <- newTurtleAt <0-4> <1-4>
-  let xs = [<0-3>, 3, <1-3>, 4]
+  let xs = [<0-3>, 3, 2, 4]
   forM_ (zip xs (drop 1 xs)) $ \\(a, b) -> do
     if a < b
       then 右を向く 亀
@@ -176,7 +176,7 @@ main = do
 main :: IO ()
 main = do
   亀 <- newTurtleAt <0-3> <2-5>
-  let xs = [<1-3>, <1-3>, 3]
+  let xs = [<1-3>, 1, 3]
   let ys = take 1 xs ++ [xs !! 2 - 1] ++ drop 2 xs
   forM_ ys $ \\n -> do
     forM_ [1 .. n] $ \\i -> do

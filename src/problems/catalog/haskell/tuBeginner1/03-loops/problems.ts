@@ -166,7 +166,7 @@ main :: IO ()
 main = do
   亀 <- newTurtleAt <0-4> <0-6>
   前に進む 亀
-  forM_ [<3-6> .. 2] $ \\i -> do
+  forM_ [3 .. 2] $ \\i -> do
     後に戻る 亀
   右を向く 亀
   forM_ [1 .. <1-3>] $ \\j -> do
