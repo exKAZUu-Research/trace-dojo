@@ -245,7 +245,7 @@ for (let i = 0; i < 2; i++) {
     generation: generation.selection,
   },
   typescriptChallengeI5TwoActions: {
-    title: '一つの case に二つの動き',
+    title: '一つの case に複数の文',
     program: `const 亀 = new Turtle(<1-5>, 3);
 for (let n = 0; n < 2; n++) {
   switch (n) {

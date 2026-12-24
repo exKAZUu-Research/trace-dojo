@@ -149,7 +149,7 @@ const 亀 = new Turtle(total, <1-6>);
     generation: generation.jumps,
   },
   typescriptChallengeI6BreakFirst: {
-    title: '動く前の break',
+    title: '先頭で調べる break',
     program: `const 亀 = new Turtle(<0-6>, <1-4>);
 for (let i = 0; i < 4; i++) {
   if (i === 2) {
@@ -163,7 +163,7 @@ for (let i = 0; i < 4; i++) {
     generation: generation.jumps,
   },
   typescriptChallengeI6BreakLast: {
-    title: '動いた後の break',
+    title: '末尾で調べる break',
     program: `const 亀 = new Turtle(<0-6>, <1-3>);
 for (let i = 0; i < 4; i++) {
   亀.前に進む();

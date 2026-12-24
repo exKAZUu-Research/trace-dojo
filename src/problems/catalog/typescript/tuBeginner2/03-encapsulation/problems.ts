@@ -306,7 +306,7 @@ g.use();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII3Wallet: {
-    title: '足りないときは進めない',
+    title: '残りを超える引数の判定',
     program: `class Wallet {
   private readonly t: Turtle = new Turtle(<3-6>, <1-3>);
   private left: number = 4;

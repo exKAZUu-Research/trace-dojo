@@ -281,7 +281,7 @@ for (let n = 0; n < 3; n++) {
 }`,
   },
   typescriptChallengeII7ValidateBeforeMove: {
-    title: '進む前の例外',
+    title: '引数を先に調べる例外',
     program: `function advance(t: Turtle, count: number): void {
   if (count < 0) {
     throw new Error();
@@ -305,7 +305,7 @@ t.前に進む();`,
     generation: generation.exceptions,
   },
   typescriptChallengeII7PartialProgress: {
-    title: '途中まで進んだ後の例外',
+    title: '処理の途中で投げる例外',
     program: `function risky(t: Turtle, count: number): void {
   t.前に進む();
   if (count === 0) {

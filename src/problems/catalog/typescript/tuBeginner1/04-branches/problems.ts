@@ -180,7 +180,7 @@ for (let i = 0; i < 2; i++) {
     generation: generation.branches,
   },
   typescriptChallengeI4NestedConditions: {
-    title: '内側まで進む判定',
+    title: 'if の中の if',
     program: `const t = new Turtle(<0-4>, <0-6>);
 for (let i = 0; i < 3; i++) {
   if (i > 0) {

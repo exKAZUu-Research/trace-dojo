@@ -1,6 +1,6 @@
 import { assert, expect, test } from 'vitest';
 
-import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
+import { getRegularProgram, lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
@@ -35,6 +35,8 @@ const lectures = typescriptCourses.flatMap(({ courseId, javaCourseId }) => {
 });
 const typescriptSources = [...sourcesById.values()].filter(({ courseId }) => courseId.startsWith('typescript'));
 const randomNumber = /<(\d+)-(\d+)>/;
+/** Each seed also draws a source's random numbers, so several seeds cover several of its programs. */
+const challengeSeeds = ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3'];
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
 const problemsEndingWithException = new Set(['typescriptException2', 'typescriptException4']);
 
@@ -153,8 +155,7 @@ test.each(
 )(
   '$id generates playable $format exercises',
   async ({ id, format }) => {
-    // Each seed also draws the source's random numbers, so several seeds cover several of its programs.
-    for (const seed of ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3']) {
+    for (const seed of challengeSeeds) {
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, seed);
       expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'typescript')).toEqual({
@@ -166,6 +167,19 @@ test.each(
     }
   },
   60_000
+);
+
+test.each(lectures.flatMap(({ lecture }) => lecture.challenge.regular))(
+  '%s runs as a regular challenge',
+  async (id) => {
+    const program = getRegularProgram(id, 'challenge');
+    assert.isDefined(program);
+    for (const seed of challengeSeeds) {
+      const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, program, seed, 'typescript');
+      expect(uncaughtException, seed).toBeUndefined();
+      expect(traceItems.at(-1)?.turtles, seed).not.toEqual([]);
+    }
+  }
 );
 
 // This seed draws a comparison in an else if that never runs unless blanks in code that does not matter are rejected.

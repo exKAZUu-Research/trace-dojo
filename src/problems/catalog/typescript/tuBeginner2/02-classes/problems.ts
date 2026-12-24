@@ -293,7 +293,7 @@ b.t.前に進む();`,
     generation: generation.objects,
   },
   typescriptChallengeII2ReadyToGo: {
-    title: 'コンストラクタの中で動く亀',
+    title: 'コンストラクタからのメソッド呼び出し',
     program: `class Compass {
   t: Turtle;
 
@@ -402,7 +402,7 @@ t.前に進む();`,
     generation: generation.objects,
   },
   typescriptChallengeII2OneCallLate: {
-    title: '一回遅れで動く亀',
+    title: '前回の引数を覚えるフィールド',
     program: `class Delayed {
   t: Turtle;
   previous: number;
@@ -432,7 +432,7 @@ d.t.前に進む();`,
     generation: generation.objects,
   },
   typescriptChallengeII2TurnSwitch: {
-    title: '曲がるかどうかのスイッチ',
+    title: '条件になる真偽値フィールド',
     program: `class Signal {
   t: Turtle;
   turn: boolean;
@@ -516,7 +516,7 @@ h.stroke();`,
     generation: generation.objects,
   },
   typescriptChallengeII2MarkAndChoose: {
-    title: '数えてから向きを選ぶ',
+    title: '二つのメソッドが同じ数を使う',
     program: `class PairAction {
   t: Turtle;
   count: number;

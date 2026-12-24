@@ -179,6 +179,7 @@ function nameOptions(
   const options = [...languageKeywords, ...statements];
   if (!bindings.has('Turtle')) options.push(...declarations);
   for (const [label, { binding }] of bindings) {
+    if (binding.name === 'TypeDefinition') continue;
     if (binding.parent?.name === 'FunctionDeclaration') {
       options.push({ label, type: 'function', detail: 'コード内の関数' });
     } else if (binding.to <= from) {
@@ -278,10 +279,15 @@ function sourceNames(state: EditorState, from: number, pos = from): SourceNames 
   const words = new Set<string>();
   syntaxTree(state).iterate({
     enter(ref) {
-      if (!['VariableDefinition', 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
+      const definesType = ref.name === 'TypeDefinition';
+      if (
+        !definesType &&
+        !['VariableDefinition', 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)
+      )
+        return;
       const name = state.sliceDoc(ref.from, ref.to);
-      if (from < pos && (ref.from > from || ref.to < pos)) words.add(name);
-      if (ref.name !== 'VariableDefinition') return;
+      if (!definesType && from < pos && (ref.from > from || ref.to < pos)) words.add(name);
+      if (!definesType && ref.name !== 'VariableDefinition') return;
       const binding = ref.node;
       const scope = bindingScope(binding);
       if (!scope || from < scope.from || from > scope.to) return;
