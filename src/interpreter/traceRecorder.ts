@@ -1,6 +1,6 @@
 import { isEqual } from 'es-toolkit/predicate';
 
-import type { TraceItem, TraceItemVariable } from '../problems/trace';
+import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import type { ProgramRecording, ProgramRun } from './interpreter';
 import { ExecutionLimitError, MAX_TRACE_ITEMS } from './limits';
 import type { StepRecorder, StepTracker } from './stepTracker';
@@ -58,8 +58,10 @@ export function recordTrace<F extends TracedFrame>(
 }
 
 /**
- * Records like recordTrace, charging `limit` for each recorded step's item and for the final variables, as
- * {@link traceCost} measures them: a large array shown at each step adds up past what the run allocates.
+ * Records like recordTrace, charging `limit` for each recorded step's item ({@link traceItemBaseCost},
+ * {@link traceCost} for `vars`, and {@link referenceVarsCost} for `referenceVars`, matching {@link traceCost} without
+ * counting each `[key, child]` entry tuple as a node) and for the final variables: a large array shown at each step
+ * adds up past what the run allocates.
  */
 export function recordSizedTrace<F extends TracedFrame>(
   runtime: TracedRuntime<F> & { readonly steps: StepTracker },
@@ -70,7 +72,7 @@ export function recordSizedTrace<F extends TracedFrame>(
   const recording = recordTrace(runtime, {
     ...traced,
     recordItem: (item) => {
-      charge(traceItemBaseCost(item) + traceCost(item.vars) + traceCost(item.referenceVars));
+      charge(traceItemBaseCost(item) + traceCost(item.vars) + referenceVarsCost(item.referenceVars));
       return item;
     },
   });
@@ -100,6 +102,20 @@ export function traceCost(data: unknown): number {
   if (typeof data !== 'object' || data === null) return String(data).length;
   let cost = TRACE_NODE_COST;
   for (const [key, child] of Object.entries(data)) cost += key.length + traceCost(child);
+  return cost;
+}
+
+function referenceVarsCost(referenceVars: Record<string, DisplayNode>): number {
+  let cost = TRACE_NODE_COST;
+  for (const [name, node] of Object.entries(referenceVars)) cost += name.length + displayNodeCost(node);
+  return cost;
+}
+
+function displayNodeCost(node: DisplayNode): number {
+  if (node.kind === 'value') return traceCost(node);
+  // Charge the node and its entries container without counting each [key, child] tuple as an extra node.
+  let cost = TRACE_NODE_COST * 2 + 'kind'.length + node.kind.length + 'entries'.length;
+  for (const [key, child] of node.entries) cost += key.length + displayNodeCost(child);
   return cost;
 }
 

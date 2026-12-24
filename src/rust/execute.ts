@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { buildProgram, type BuiltProgram } from './build';
 import { DEFAULT_SPEC, withFormatSpan } from './fmt';
@@ -113,7 +114,7 @@ function describeUncaught(error: unknown, notesBacktrace: boolean): string | und
   if (error instanceof ProcessExit) return describeExit(error, notesBacktrace);
   if (error instanceof UnsupportedAtRun) compileError(error.span, error.message);
   if (error instanceof RustPanic) return describePanic(error, notesBacktrace);
-  if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {
+  if (error instanceof StackOverflow || isHostStackOverflow(error)) {
     return "\nthread 'main' (1) has overflowed its stack\nfatal runtime error: stack overflow, aborting";
   }
   if (error instanceof OutOfMemory) {

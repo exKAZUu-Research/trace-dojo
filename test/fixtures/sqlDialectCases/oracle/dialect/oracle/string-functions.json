@@ -1,0 +1,157 @@
+{
+  "case": "dialect/oracle/string-functions.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'banana split');\n",
+  "queries": [
+    {
+      "name": "INSTR の開始位置と回数",
+      "sql": "SELECT INSTR(s, 'a', 1, 2) AS second_a, INSTR(s, 'a', -1) AS last_a FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "SECOND_A",
+            "type": "NUMBER"
+          },
+          {
+            "name": "LAST_A",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "6"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "INITCAP",
+      "sql": "SELECT INITCAP(s) AS s FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "S",
+            "type": "VARCHAR2(30)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Banana Split"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRANSLATE",
+      "sql": "SELECT TRANSLATE(s, 'abn', 'ABN') AS t FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "T",
+            "type": "VARCHAR2(30)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "BANANA split"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT は2つの引数",
+      "sql": "SELECT CONCAT(s, '!') AS c FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "VARCHAR2(31)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "banana split!"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LPAD で切り詰め",
+      "sql": "SELECT LPAD(s, 6) AS l, RPAD('x', 3, '-') AS r FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "L",
+            "type": "VARCHAR2(6)"
+          },
+          {
+            "name": "R",
+            "type": "VARCHAR2(3)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "banana"
+            },
+            {
+              "type": "text",
+              "value": "x--"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REGEXP_SUBSTR と REGEXP_REPLACE",
+      "sql": "SELECT REGEXP_SUBSTR(s, '[a-z]+', 1, 2) AS w, REGEXP_REPLACE(s, 'a', '*') AS r FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "W",
+            "type": "VARCHAR2(30)"
+          },
+          {
+            "name": "R",
+            "type": "VARCHAR2(4000)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "split"
+            },
+            {
+              "type": "text",
+              "value": "b*n*n* split"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

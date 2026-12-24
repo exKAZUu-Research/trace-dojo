@@ -1,4 +1,5 @@
-import type { Frame } from './runtime';
+import { CompileError } from '../interpreter/diagnostics';
+import type { Frame, Runtime } from './runtime';
 import { displayType, type MethodSymbol, type NamedType, specialOf, type Type } from './types';
 import {
   copyValue,
@@ -22,10 +23,55 @@ export interface NativeCall {
   owner: NamedType | undefined;
   /** The row of the call, where an error about the call's arguments points. */
   row: number | undefined;
+  /** Whether a statement drops the call's value, which a native may then leave uncomputed. */
+  isDiscarded?: boolean;
+}
+
+/**
+ * A rejection raised where no call is at hand, as in a helper several natives share, which the native call that
+ * reaches it reports at its own row.
+ */
+export class UnavailableHere extends Error {
+  constructor(readonly what: string) {
+    super(`${what}は、この採点環境では使えません。`);
+    this.name = 'UnavailableHere';
+  }
+}
+
+/**
+ * An error leaving a native call or a statement, with an {@link UnavailableHere} made the CompileError of its row. A
+ * rejection of unsupported input ends the process as `Environment.Exit` does, here before any cleanup the error passes,
+ * so that no disposal of the library runs the program after it.
+ */
+export function asRejection(runtime: Runtime, error: unknown, row: number): unknown {
+  const thrown = error instanceof UnavailableHere ? new CompileError([{ row, message: error.message }]) : error;
+  if (thrown instanceof CompileError) runtime.isExiting = true;
+  return thrown;
 }
 
 /** A library method implemented in TypeScript. `ref` and `out` arguments arrive as references. */
 export type NativeMethod = (call: NativeCall, receiver: Value, args: (Value | VariableReference)[]) => Value;
+
+/** Runs a native for a call, which a call from the program's own code makes the row the library's work comes from. */
+export function runNative(
+  native: NativeMethod,
+  call: NativeCall,
+  receiver: Value,
+  args: (Value | VariableReference)[]
+): Value {
+  const { frame } = call;
+  // The callbacks a native runs may collect garbage while its receiver and arguments are reachable from no frame.
+  const start = frame.temporaries.length;
+  frame.temporaries.push(receiver, ...(args as Value[]));
+  try {
+    const drivingRow = frame.method?.owner.isLibrary ? undefined : call.row;
+    return frame.runtime.drivenFrom(drivingRow, () => native(call, receiver, args));
+  } catch (error) {
+    throw asRejection(frame.runtime, error, call.row ?? frame.statementRow);
+  } finally {
+    frame.temporaries.length = start;
+  }
+}
 
 const registry = new Map<string, NativeMethod>();
 /** The natives that see and return strings as they are, since .NET returns some of its string arguments themselves. */
@@ -156,7 +202,33 @@ export const OPERATOR_NAMES: Record<string, string> = {
   '~': 'op_OnesComplement',
   '++': 'op_Increment',
   '--': 'op_Decrement',
+  true: 'op_True',
+  false: 'op_False',
+  implicit: 'op_Implicit',
+  explicit: 'op_Explicit',
 };
+
+/** The names of the instance operators that C# 14 lets a type declare for compound assignment and `++`/`--`. */
+export const ASSIGNMENT_OPERATOR_NAMES: Record<string, string> = {
+  '+=': 'op_AdditionAssignment',
+  '-=': 'op_SubtractionAssignment',
+  '*=': 'op_MultiplicationAssignment',
+  '/=': 'op_DivisionAssignment',
+  '%=': 'op_ModulusAssignment',
+  '&=': 'op_BitwiseAndAssignment',
+  '|=': 'op_BitwiseOrAssignment',
+  '^=': 'op_ExclusiveOrAssignment',
+  '<<=': 'op_LeftShiftAssignment',
+  '>>=': 'op_RightShiftAssignment',
+  '>>>=': 'op_UnsignedRightShiftAssignment',
+  '++': 'op_IncrementAssignment',
+  '--': 'op_DecrementAssignment',
+};
+
+/** The name of an operator's `checked` form, which a checked context prefers (`op_Addition` → `op_CheckedAddition`). */
+export function checkedOperatorName(name: string): string {
+  return name.replace(/^op_/, 'op_Checked');
+}
 
 /** The names of unary operators, which share tokens with binary ones. */
 export const UNARY_OPERATOR_NAMES: Record<string, string> = {

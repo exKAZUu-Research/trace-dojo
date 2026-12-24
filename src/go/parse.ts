@@ -1,20 +1,64 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { collectSyntaxErrors, commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { File } from './ast';
 import { Converter } from './convert';
+import { decodeRuneLiteral, decodeStringLiteral } from './literals';
 
 const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm');
 
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseGo(source: string): File {
-  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => {
-    const newlineErrors = findMisplacedNewlines(root);
-    if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
-    return new Converter().convertFile(root);
-  });
+  return parseSource(
+    parser,
+    source,
+    MISSING_TOKEN_NAMES,
+    (root) => {
+      const newlineErrors = findMisplacedNewlines(root);
+      if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
+      return new Converter().convertFile(root);
+    },
+    { locateErrors: (root, errors) => literalEscapeErrors(root, source, errors) }
+  );
+}
+
+function literalEscapeErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  const node = firstErrorNode(root);
+  if (!node || node.startPosition.row !== errors[0].row) return errors;
+  const quoted = /"(?:[^"\\\r\n]|\\[^\r\n])*"|'(?:[^'\\\r\n]|\\[^\r\n])*'/y;
+  for (const quote of [node, ...node.descendantsOfType(['"', 'ERROR'])]) {
+    const offset = quote.startIndex;
+    if (offset < quoted.lastIndex) continue;
+    quoted.lastIndex = offset;
+    const literal = quoted.exec(source)?.[0];
+    if (!literal?.includes('\\')) continue;
+    const decode = literal.startsWith("'") ? decodeRuneLiteral : decodeStringLiteral;
+    decode(literal, (message) => {
+      const earlier = offset > node.startIndex && hasEarlierError(source, offset, literal);
+      return new CompileError(earlier ? errors : [{ row: quote.startPosition.row, message }]);
+    });
+  }
+  return errors;
+}
+
+function firstErrorNode(root: Node): Node | undefined {
+  let node: Node | undefined = root;
+  while (node && !node.isError) node = node.children.find((child) => child.hasError);
+  return node;
+}
+
+function hasEarlierError(source: string, offset: number, literal: string): boolean {
+  const replacement = literal.startsWith("'") ? "'x'" : '""';
+  const tree = parseTree(parser, source.slice(0, offset) + replacement + source.slice(offset + literal.length));
+  try {
+    const [first] = collectSyntaxErrors(tree.rootNode, MISSING_TOKEN_NAMES, true);
+    return first !== undefined && (diagnosticIndex(first) ?? offset) < offset;
+  } finally {
+    tree.delete();
+  }
 }
 
 const MISSING_TOKEN_NAMES = {

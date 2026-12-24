@@ -1,0 +1,291 @@
+{
+  "case": "dialect/sqlite/insert-or.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), stock INTEGER DEFAULT 0);\nINSERT INTO items VALUES (1, 'pen', 10);\nINSERT INTO items VALUES (2, 'note', 5);\n",
+  "queries": [
+    {
+      "name": "INSERT OR REPLACE（重複）",
+      "sql": "INSERT OR REPLACE INTO items VALUES (1, 'pencil', 3);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pencil"
+              },
+              {
+                "type": "integer",
+                "value": "3"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INSERT OR REPLACE（重複なし）",
+      "sql": "INSERT OR REPLACE INTO items VALUES (3, 'cup', 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INSERT OR REPLACE で省いた列",
+      "sql": "INSERT OR REPLACE INTO items (id, name) VALUES (1, 'pencil');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pencil"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INSERT OR IGNORE",
+      "sql": "INSERT OR IGNORE INTO items VALUES (1, 'pencil', 3);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "REPLACE INTO",
+      "sql": "REPLACE INTO items VALUES (2, 'notebook', 7);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "notebook"
+              },
+              {
+                "type": "integer",
+                "value": "7"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

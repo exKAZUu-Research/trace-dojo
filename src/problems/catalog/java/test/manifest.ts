@@ -11,7 +11,7 @@ export const bindTest = (configuredLectureIds: ConfiguredLectureIds): CourseMani
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'afterFirstVisit',
     regularChallengeResume: 'availableProgram',
-    challengeAccess: 'savedProgramOrSnapshot',
+    resetsEachTerm: true,
     lectures: [{ ...review, id: ids?.[0] }],
   });
 };

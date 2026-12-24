@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- Keeps call binding, completion and frame cleanup together.
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
-import { LIMITS } from '../interpreter/limits';
+import { isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import type { FunctionDecl, Stmt } from './ast';
 import { hideSensitiveArguments, reportCallAttributes, sensitiveValue } from './attributeEffects';
 import { lower, untilNul } from './bytes';
@@ -177,6 +177,14 @@ export class HostStackExhaustion {
 
 let hostStackExhaustion = new HostStackExhaustion();
 
+/** Records the innermost frame and row once a host stack overflow begins unwinding. */
+export function recordHostStackExhaustion(runtime: Runtime): HostStackExhaustion {
+  runtime.exhausted = true;
+  hostStackExhaustion.record ??= callStack.at(-1);
+  hostStackExhaustion.row ??= runtime.row;
+  return hostStackExhaustion;
+}
+
 /** The calls running, innermost last, for stack traces. */
 export const callStack: CallRecord[] = [];
 
@@ -343,8 +351,7 @@ function isHostMemoryError(message: string): boolean {
   return (
     lowerMessage.includes('invalid string length') ||
     lowerMessage.includes('invalid array length') ||
-    lowerMessage.includes('out of memory') ||
-    lowerMessage.includes('maximum call stack size exceeded')
+    lowerMessage.includes('out of memory')
   );
 }
 
@@ -389,7 +396,9 @@ export function invokeNative(
   } catch (error) {
     failed = true;
     failure =
-      error instanceof RangeError && isHostMemoryError(error.message) ? saved.runtime.memoryExhausted(2 ** 31) : error;
+      isHostStackOverflow(error) || (error instanceof RangeError && isHostMemoryError(error.message))
+        ? saved.runtime.memoryExhausted(2 ** 31)
+        : error;
     throw failure;
   } finally {
     if (target.thisObj) nativeOwnershipChanged(target.thisObj);
@@ -745,13 +754,12 @@ interface UserCallState {
   outerNative: number;
   outerNativeCalls: number;
   outerReleaseMode: Runtime['nativeReleaseMode'];
-  bound: boolean;
   /** The Generator a call to a generator function returns, which keeps the frame instead of releasing it. */
   generator?: PhpObject;
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Dispatches ordinary user function bodies directly to execList to avoid an extra host frame.
-// code-gauge-allow functionNcss -- Handles direct body execution and RangeError host-stack translation in one frame.
+// code-gauge-allow functionNcss -- Handles direct body execution and host-stack-overflow translation in one frame.
 export function invokeUser(
   target: CallTarget,
   fn: UserFunction,
@@ -766,7 +774,6 @@ export function invokeUser(
   let failed = false;
   try {
     bindUserCall(saved, fn, args, row);
-    saved.bound = true;
     if (saved.decl.isGenerator) {
       saved.generator = createGenerator(saved.frame, saved.record);
       saved.runtime.lastReturnRef = undefined;
@@ -785,13 +792,10 @@ export function invokeUser(
     }
     returned = finishUserReturn(saved, bodyResult, discardResult);
   } catch (error) {
-    if (error instanceof RangeError && saved.bound) {
-      saved.runtime.exhausted = true;
-      hostStackExhaustion.record ??= callStack.at(-1);
-      hostStackExhaustion.row ??= saved.runtime.row;
-      failure = hostStackExhaustion;
+    if (isHostStackOverflow(error)) {
+      failure = recordHostStackExhaustion(saved.runtime);
       failed = true;
-      throw hostStackExhaustion;
+      throw failure;
     }
     failure = error;
     failed = true;
@@ -839,7 +843,6 @@ function enterUserCall(target: CallTarget, fn: UserFunction, args: ArgValue[], r
     outerNative: nativeDepth,
     outerNativeCalls: runtime.nativeCalls,
     outerReleaseMode: runtime.nativeReleaseMode,
-    bound: false,
   };
   runtime.frames.push(frame);
   callStack.push(record);

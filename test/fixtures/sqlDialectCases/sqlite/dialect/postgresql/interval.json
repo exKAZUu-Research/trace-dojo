@@ -1,0 +1,46 @@
+{
+  "case": "dialect/postgresql/interval.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE logs (id INTEGER PRIMARY KEY, started TIMESTAMP, ended TIMESTAMP);\nINSERT INTO logs VALUES (1, '2024-01-31 09:00:00', '2024-02-01 10:30:00');\nINSERT INTO logs VALUES (2, '2024-03-01 00:00:00', '2024-03-01 00:00:00');\n",
+  "queries": [
+    {
+      "name": "時刻どうしの引き算",
+      "sql": "SELECT id, ended - started AS d FROM logs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "d",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

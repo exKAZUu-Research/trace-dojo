@@ -444,15 +444,19 @@ export function exportEqualsTargetOf(node: TreeNode): TreeNode | undefined {
 }
 
 export function isImportTypeCall(node: TreeNode): boolean {
-  return node.type === 'call_expression' && node.childForFieldName('function')?.type === 'import';
+  return node.type === 'import_type';
 }
 
 export function importTypeMemberChain(node: TreeNode): { call: TreeNode; members: TreeNode[] } | undefined {
   const members: TreeNode[] = [];
   let current = node;
-  while (current.type === 'member_expression') {
-    const object = current.childForFieldName('object');
-    const property = current.childForFieldName('property');
+  while (
+    current.type === 'member_expression' ||
+    current.type === 'nested_type_identifier' ||
+    current.type === 'nested_identifier'
+  ) {
+    const object = current.childForFieldName('object') ?? current.childForFieldName('module');
+    const property = current.childForFieldName('property') ?? current.childForFieldName('name');
     if (!object || !property) return undefined;
     members.unshift(property);
     current = object;
@@ -461,8 +465,7 @@ export function importTypeMemberChain(node: TreeNode): { call: TreeNode; members
 }
 
 export function resolveImportTypeModuleOf(c: Checker, callNode: TreeNode): Sym | undefined {
-  const argumentsNode = callNode.childForFieldName('arguments');
-  const first = argumentsNode ? named(argumentsNode)[0] : undefined;
+  const first = callNode.childForFieldName('source') ?? undefined;
   const literal = importSpecifierLiteral(first);
   if (!literal) {
     c.error(first ?? callNode, '文字列リテラルが必要です。');

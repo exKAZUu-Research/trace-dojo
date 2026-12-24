@@ -10,26 +10,26 @@ export const SORTED_COLLECTIONS_SOURCE = kotlin`
 package java.util
 
 internal interface SortedMap<K, V> : MutableMap<K, V> {
-    fun comparator(): Comparator<in K>?
-    fun firstKey(): K
-    fun lastKey(): K
+    fun comparator(): @Platform Comparator<in K>
+    fun firstKey(): @Platform K
+    fun lastKey(): @Platform K
 }
 
 internal interface SortedSet<E> : MutableSet<E> {
-    fun comparator(): Comparator<in E>?
-    fun first(): E
-    fun last(): E
+    fun comparator(): @Platform Comparator<in E>
+    fun first(): @Platform E
+    fun last(): @Platform E
 }
 
 internal interface NavigableSet<E> : SortedSet<E> {
-    fun lower(e: E): E?
-    fun floor(e: E): E?
-    fun ceiling(e: E): E?
-    fun higher(e: E): E?
-    fun pollFirst(): E?
-    fun pollLast(): E?
-    fun descendingSet(): NavigableSet<E>
-    fun descendingIterator(): MutableIterator<E>
+    fun lower(e: E): @Platform E
+    fun floor(e: E): @Platform E
+    fun ceiling(e: E): @Platform E
+    fun higher(e: E): @Platform E
+    fun pollFirst(): @Platform E
+    fun pollLast(): @Platform E
+    fun descendingSet(): @Platform NavigableSet<E>
+    fun descendingIterator(): @Platform MutableIterator<E>
 }
 
 @Suppress("UNCHECKED_CAST")
@@ -57,7 +57,7 @@ internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap
     internal var modCount = 0
         private set
 
-    override fun comparator(): Comparator<in K>? = order
+    override fun comparator(): @Platform Comparator<in K> = order
 
     /** The index of the key, or the negative insertion point minus one. */
     internal fun search(key: K): Int = nodes.searchOrdered(key, order)
@@ -104,8 +104,8 @@ internal class TreeMap<K, V>(private val order: Comparator<in K>?) : AbstractMap
     override val entries: MutableSet<MutableMap.MutableEntry<K, V>>
         get() = entryView ?: TreeMapEntries(this).also { entryView = it }
 
-    override fun firstKey(): K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[0].key
-    override fun lastKey(): K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[nodes.size - 1].key
+    override fun firstKey(): @Platform K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[0].key
+    override fun lastKey(): @Platform K = if (nodes.isEmpty()) throw NoSuchElementException() else nodes[nodes.size - 1].key
 
     private fun keyAt(index: Int): K? = if (index >= 0 && index < nodes.size) nodes[index].key else null
     internal fun ceilingKey(key: K): K? = keyAt(insertion(search(key)))
@@ -355,7 +355,7 @@ internal class TreeSet<E> private constructor(
         addAll(elements)
     }
 
-    override fun comparator(): Comparator<in E>? {
+    override fun comparator(): @Platform Comparator<in E> {
         val order = map.comparator()
         return if (isDescending) Comparator<E> { a, b -> compareInOrder(order, b, a) } else order
     }
@@ -365,27 +365,27 @@ internal class TreeSet<E> private constructor(
     override fun add(element: E): Boolean = map.put(element, true) == null
     override fun remove(element: E): Boolean = map.remove(element) != null
     override fun iterator(): MutableIterator<E> = TreeMapIterator(map, isDescending) { it.key }
-    override fun descendingIterator(): MutableIterator<E> = TreeMapIterator(map, !isDescending) { it.key }
+    override fun descendingIterator(): @Platform MutableIterator<E> = TreeMapIterator(map, !isDescending) { it.key }
     override fun clear() = map.clear()
 
-    override fun first(): E = if (isDescending) map.lastKey() else map.firstKey()
-    override fun last(): E = if (isDescending) map.firstKey() else map.lastKey()
+    override fun first(): @Platform E = if (isDescending) map.lastKey() else map.firstKey()
+    override fun last(): @Platform E = if (isDescending) map.firstKey() else map.lastKey()
 
     // In reverse, what is lower is higher in the map's order.
-    override fun lower(e: E): E? = if (isDescending) map.higherKey(e) else map.lowerKey(e)
-    override fun floor(e: E): E? = if (isDescending) map.ceilingKey(e) else map.floorKey(e)
-    override fun ceiling(e: E): E? = if (isDescending) map.floorKey(e) else map.ceilingKey(e)
-    override fun higher(e: E): E? = if (isDescending) map.lowerKey(e) else map.higherKey(e)
+    override fun lower(e: E): @Platform E = if (isDescending) map.higherKey(e) else map.lowerKey(e)
+    override fun floor(e: E): @Platform E = if (isDescending) map.ceilingKey(e) else map.floorKey(e)
+    override fun ceiling(e: E): @Platform E = if (isDescending) map.floorKey(e) else map.ceilingKey(e)
+    override fun higher(e: E): @Platform E = if (isDescending) map.lowerKey(e) else map.higherKey(e)
 
-    override fun pollFirst(): E? = poll(isDescending)
-    override fun pollLast(): E? = poll(!isDescending)
+    override fun pollFirst(): @Platform E = poll(isDescending)
+    override fun pollLast(): @Platform E = poll(!isDescending)
 
     private fun poll(fromHigh: Boolean): E? {
         if (map.isEmpty()) return null
         return map.removeNodeAt(if (fromHigh) map.size - 1 else 0).key
     }
 
-    override fun descendingSet(): NavigableSet<E> = TreeSet(map, !isDescending)
+    override fun descendingSet(): @Platform NavigableSet<E> = TreeSet(map, !isDescending)
 }
 `;
 

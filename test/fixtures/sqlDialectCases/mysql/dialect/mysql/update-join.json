@@ -1,0 +1,199 @@
+{
+  "case": "dialect/mysql/update-join.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), price INTEGER);\nINSERT INTO items VALUES (1, 'pen', 100);\nINSERT INTO items VALUES (2, 'note', 250);\nINSERT INTO items VALUES (3, 'cup', 300);\nCREATE TABLE sale (item_id INTEGER, rate INTEGER);\nINSERT INTO sale VALUES (1, 10);\nINSERT INTO sale VALUES (3, 50);\n",
+  "queries": [
+    {
+      "name": "UPDATE と JOIN",
+      "sql": "UPDATE items i JOIN sale s ON i.id = s.item_id SET i.price = i.price - i.price * s.rate / 100;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "90"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "150"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "sale",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "LONG"
+            },
+            {
+              "name": "rate",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "integer",
+                "value": "50"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DELETE と JOIN",
+      "sql": "DELETE i FROM items i JOIN sale s ON i.id = s.item_id WHERE s.rate >= 50;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "sale",
+          "columns": [
+            {
+              "name": "item_id",
+              "type": "LONG"
+            },
+            {
+              "name": "rate",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "integer",
+                "value": "50"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

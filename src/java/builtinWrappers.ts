@@ -219,7 +219,7 @@ function defineCharacterConversions(characterClass: ClassInfo, stringType: JavaT
 
 function setBoxed(receiver: Value, value: Value): undefined {
   (receiver as JavaObject).boxed = value as number | bigint | boolean;
-  return undefined;
+  return;
 }
 
 /**

@@ -489,7 +489,7 @@ export class Enums {
       message:
         '列挙型宣言のメンバー初期化子は、他の列挙型で定義されたメンバーを含め、その後で宣言されたメンバーを参照できません。',
     });
-    return undefined;
+    return;
   }
 }
 
@@ -599,7 +599,7 @@ function isAllowedConstEnumUse(node: TreeNode): boolean {
 function hasImportTypeRoot(node: TreeNode): boolean {
   let root: TreeNode | null = node;
   while (root?.type === 'member_expression') root = root.childForFieldName('object');
-  return root?.type === 'call_expression' && root.childForFieldName('function')?.type === 'import';
+  return root?.type === 'import_type';
 }
 
 /** What tsc reports of a const or ambient enum member's evaluated initializer, if anything. */

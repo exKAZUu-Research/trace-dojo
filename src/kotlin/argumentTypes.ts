@@ -15,6 +15,7 @@ import {
   type KType,
   nonNull,
   nullable,
+  platform,
   resolved,
   substitute,
   type Substitution,
@@ -141,7 +142,13 @@ function joinedLowerBound(type: VariableType): KType | undefined {
   const bounds = type.variable.lower.map(resolved).filter((bound) => !hasOpenVariables(bound));
   if (bounds.length === 0) return undefined;
   const common = commonSupertype(bounds);
-  return type.definitelyNonNull ? nonNull(common) : type.nullable ? nullable(common) : common;
+  return type.definitelyNonNull
+    ? nonNull(common)
+    : type.nullable
+      ? nullable(common)
+      : type.platform
+        ? platform(common)
+        : common;
 }
 
 /** An argument's evaluation, by its index among the written arguments and the index of the parameter that takes it. */

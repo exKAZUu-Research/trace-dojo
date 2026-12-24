@@ -1,0 +1,187 @@
+{
+  "case": "dialect/postgresql/ilike-regex.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE words (id INTEGER PRIMARY KEY, w VARCHAR(20));\nINSERT INTO words VALUES (1, 'Apple');\nINSERT INTO words VALUES (2, 'apple pie');\nINSERT INTO words VALUES (3, 'APPLE');\nINSERT INTO words VALUES (4, 'banana');\nINSERT INTO words VALUES (5, 'a1b2');\n",
+  "queries": [
+    {
+      "name": "ILIKE",
+      "sql": "SELECT id FROM words WHERE w ILIKE 'app%' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT ILIKE",
+      "sql": "SELECT id FROM words WHERE w NOT ILIKE '%apple%' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "~ （正規表現）",
+      "sql": "SELECT id FROM words WHERE w ~ '^[A-Z]' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "~* （大文字と小文字を区別しない正規表現）",
+      "sql": "SELECT id FROM words WHERE w ~* '^apple$' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "!~",
+      "sql": "SELECT id FROM words WHERE w !~ '[0-9]' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SIMILAR TO",
+      "sql": "SELECT id FROM words WHERE w SIMILAR TO '(Apple|banana)' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -4,14 +4,15 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
 import { Button, Text, VStack } from '@/infrastructures/useClient/chakra';
+import type { ExerciseFormat } from '@/problems/courses/manifest';
 
-import type { ChallengeProblemFormat } from './challenge/ChallengeSelection';
+import { visibleExerciseFormats } from './challenge/ChallengeSelection';
 import { ChallengeSelectionModal } from './challenge/ChallengeSelectionModal';
 
 interface ChallengeModeButtonProps {
-  formats?: ChallengeProblemFormat[];
   courseId: string;
   lectureId: string;
+  formats: readonly ExerciseFormat[];
 }
 
 export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ courseId, lectureId, formats }) => {
@@ -19,8 +20,11 @@ export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ course
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, setIsPending] = useState(false);
   const pendingRef = useRef(false);
+  const visible = visibleExerciseFormats(formats);
 
-  const select = (format: ChallengeProblemFormat): void => {
+  if (visible.length === 0) return;
+
+  const select = (format: ExerciseFormat): void => {
     if (pendingRef.current) return;
     pendingRef.current = true;
     setIsPending(true);
@@ -38,7 +42,7 @@ export const ChallengeModeButton: React.FC<ChallengeModeButtonProps> = ({ course
         </Text>
       </VStack>
       <ChallengeSelectionModal
-        formats={formats}
+        formats={visible}
         isOpen={isOpen}
         isPending={isPending}
         onClose={() => {

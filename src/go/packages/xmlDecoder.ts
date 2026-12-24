@@ -382,7 +382,7 @@ export class XmlDecoder {
   /** Records a syntax error unless reading already stored one, and returns undefined. */
   private failUnlessErr(msg: string): undefined {
     this.err ??= this.syntaxError(msg);
-    return undefined;
+    return;
   }
 
   // code-gauge-allow functionCognitiveComplexity -- A transcription of Go's startElement, step by step.
@@ -685,7 +685,7 @@ export class XmlDecoder {
   /** Records a syntax error and returns undefined, for the parsers that report failure so. */
   private fail(msg: string): undefined {
     this.err = this.syntaxError(msg);
-    return undefined;
+    return;
   }
 
   /**

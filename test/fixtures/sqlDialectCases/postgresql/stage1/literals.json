@@ -1,0 +1,372 @@
+{
+  "case": "stage1/literals.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE t (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO t VALUES (1, 'It''s');\nINSERT INTO t VALUES (2, 'name');\n",
+  "queries": [
+    {
+      "name": "単引用符を重ねる",
+      "sql": "SELECT id, name FROM t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "It's"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "name"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "二重引用符の文字列",
+      "sql": "SELECT id FROM t WHERE name = \"name\";",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "バックスラッシュを含む文字列",
+      "sql": "SELECT 'a\\nb' AS s, LENGTH('a\\nb') AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "text"
+          },
+          {
+            "name": "n",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a\\nb"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数の書き方",
+      "sql": "SELECT 10 AS a, 1.50 AS b, .5 AS c, 1e3 AS d, -0 AS e;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "int4"
+          },
+          {
+            "name": "b",
+            "type": "numeric"
+          },
+          {
+            "name": "c",
+            "type": "numeric"
+          },
+          {
+            "name": "d",
+            "type": "numeric"
+          },
+          {
+            "name": "e",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "10"
+            },
+            {
+              "type": "decimal",
+              "value": "1.50"
+            },
+            {
+              "type": "decimal",
+              "value": "0.5"
+            },
+            {
+              "type": "decimal",
+              "value": "1000"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "大きな整数",
+      "sql": "SELECT 9223372036854775807 AS big, 12345678901234567890 AS bigger;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "big",
+            "type": "int8"
+          },
+          {
+            "name": "bigger",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "9223372036854775807"
+            },
+            {
+              "type": "decimal",
+              "value": "12345678901234567890"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の定数の型",
+      "sql": "SELECT 1.0 AS a, 100.00 AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "numeric"
+          },
+          {
+            "name": "b",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1.0"
+            },
+            {
+              "type": "decimal",
+              "value": "100.00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRUE と FALSE の値",
+      "sql": "SELECT TRUE AS t, FALSE AS f;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "t",
+            "type": "bool"
+          },
+          {
+            "name": "f",
+            "type": "bool"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "boolean",
+              "value": "t"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "引用符で囲んだ識別子",
+      "sql": "SELECT \"id\", \"name\" FROM t ORDER BY \"id\";",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "It's"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "name"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "引用符で囲んだ大文字の識別子",
+      "sql": "SELECT \"ID\" FROM t ORDER BY 1;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "42703",
+        "message": "column \"ID\" does not exist"
+      }
+    },
+    {
+      "name": "識別子の大文字と小文字（表名）",
+      "sql": "SELECT id FROM T ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日本語の別名",
+      "sql": "SELECT id AS 番号 FROM t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "番号",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文の最後のセミコロンなし",
+      "sql": "SELECT id FROM t ORDER BY id",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

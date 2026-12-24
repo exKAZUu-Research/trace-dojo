@@ -4,7 +4,7 @@ import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
 import { NOT_SCALAR, type Scalar, scalarItems } from '../interpreter/traceScalars';
-import type { DisplayNode } from '../problems/trace';
+import type { DisplayEntry, DisplayNode } from '../problems/trace';
 import { formatFloat, quotedSymbolName, strInspect, symInspect } from './conversions';
 import { regexpValueDisplayOf } from './libRegexp';
 import { structEntriesOf } from './libStruct';
@@ -164,7 +164,10 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
     if (!value.turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: value.turtle.x }, y: { kind: 'value', value: value.turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: value.turtle.x }],
+        ['y', { kind: 'value', value: value.turtle.y }],
+      ],
     };
   }
   if (value instanceof RObject && value.data !== undefined) {
@@ -178,13 +181,13 @@ function displayNodeOf(value: Value, seen: Set<object>, budget: { remaining: num
     if (!members) return undefined;
     seen.add(value);
     try {
-      const entries: Record<string, DisplayNode> = Object.create(null);
+      const entries = new Map<string, DisplayNode>();
       for (const [name, member] of members) {
-        entries[name] = displayNodeOf(member, seen, budget) ?? NULL_NODE;
+        entries.set(name, displayNodeOf(member, seen, budget) ?? NULL_NODE);
         if (budget.remaining <= 0) break;
       }
       if (budget.remaining > 0) addInstanceEntries(entries, value, seen, budget);
-      return { kind: 'object', entries };
+      return { kind: 'object', entries: [...entries] };
     } finally {
       seen.delete(value);
     }
@@ -207,63 +210,56 @@ function rangeText(value: RRange): string {
 }
 
 function containerNodeOf(value: RBasic, seen: Set<object>, budget: { remaining: number }): DisplayNode {
-  const entries: Record<string, DisplayNode> = {};
   if (value instanceof RArray) {
+    const entries: DisplayEntry[] = [];
     addArrayEntries(entries, value, seen, budget);
     return { kind: 'array', entries };
   }
-  if (value instanceof RHash) addHashEntries(entries, value, seen, budget);
-  else addInstanceEntries(entries, value, seen, budget);
-  return { kind: 'object', entries };
+  if (value instanceof RHash) return { kind: 'object', entries: hashEntriesOf(value, seen, budget) };
+  const entries = new Map<string, DisplayNode>();
+  addInstanceEntries(entries, value, seen, budget);
+  return { kind: 'object', entries: [...entries] };
 }
 
 function addArrayEntries(
-  entries: Record<string, DisplayNode>,
+  entries: DisplayEntry[],
   value: RArray,
   seen: Set<object>,
   budget: { remaining: number }
 ): void {
   for (const [index, item] of value.items.entries()) {
-    entries[index] = displayNodeOf(item, seen, budget) ?? NULL_NODE;
+    entries.push([String(index), displayNodeOf(item, seen, budget) ?? NULL_NODE]);
     if (budget.remaining <= 0) {
-      if (index + 1 < value.items.length) markTruncated(entries, String(index + 1));
+      if (index + 1 < value.items.length) entries.push([String(index + 1), { kind: 'value', value: '…' }]);
       break;
     }
   }
 }
 
-function addHashEntries(
-  entries: Record<string, DisplayNode>,
-  value: RHash,
-  seen: Set<object>,
-  budget: { remaining: number }
-): void {
+function hashEntriesOf(value: RHash, seen: Set<object>, budget: { remaining: number }): DisplayEntry[] {
   const ordered: HashEntry[] = [];
   for (const entry of value.map.values()) {
     if (ordered.length >= Math.max(1, budget.remaining)) break;
     ordered.push(entry);
   }
   const labels = keyLabels(ordered.map((entry) => entry.key));
+  const entries = new Map<string, DisplayNode>();
   for (const [index, entry] of ordered.entries()) {
-    Object.defineProperty(entries, labels[index], {
-      value: displayNodeOf(entry.value, seen, budget) ?? NULL_NODE,
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    });
+    entries.set(labels[index], displayNodeOf(entry.value, seen, budget) ?? NULL_NODE);
     if (budget.remaining <= 0) {
       if (index + 1 < value.map.size) {
         let marker = '…';
-        while (Object.hasOwn(entries, marker)) marker += '…';
-        markTruncated(entries, marker);
+        while (entries.has(marker)) marker += '…';
+        entries.set(marker, { kind: 'value', value: '…' });
       }
       break;
     }
   }
+  return [...entries];
 }
 
 function addInstanceEntries(
-  entries: Record<string, DisplayNode>,
+  entries: Map<string, DisplayNode>,
   value: RBasic,
   seen: Set<object>,
   budget: { remaining: number }
@@ -271,18 +267,9 @@ function addInstanceEntries(
   for (const [key, item] of value.ivars ?? []) {
     if (!isVariableValue(item)) continue;
     const node = displayNodeOf(item, seen, budget);
-    if (node) entries[key] = node;
+    if (node) entries.set(key, node);
     if (budget.remaining <= 0) break;
   }
-}
-
-function markTruncated(entries: Record<string, DisplayNode>, key: string): void {
-  Object.defineProperty(entries, key, {
-    value: { kind: 'value', value: '…' },
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
 }
 
 /**

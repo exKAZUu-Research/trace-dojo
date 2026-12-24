@@ -1,0 +1,420 @@
+{
+  "case": "stage4/view-update.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), price INTEGER);\nINSERT INTO items VALUES (1, 'pen', 120);\nINSERT INTO items VALUES (2, 'note', 250);\nCREATE VIEW cheap AS SELECT id, name, price FROM items WHERE price < 200;\nCREATE VIEW totals AS SELECT COUNT(*) AS n, SUM(price) AS total FROM items;\n",
+  "queries": [
+    {
+      "name": "ビューを通して UPDATE",
+      "sql": "UPDATE cheap SET price = 130 WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "cannot modify cheap because it is a view"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューに見えない行の UPDATE",
+      "sql": "UPDATE cheap SET price = 10 WHERE id = 2;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "cannot modify cheap because it is a view"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューを通して INSERT",
+      "sql": "INSERT INTO cheap (id, name, price) VALUES (3, 'cup', 90);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "cannot modify cheap because it is a view"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューの条件に合わない行を INSERT",
+      "sql": "INSERT INTO cheap (id, name, price) VALUES (3, 'cup', 900);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "cannot modify cheap because it is a view"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ビューを通して DELETE",
+      "sql": "DELETE FROM cheap WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "cannot modify cheap because it is a view"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "集計のビューを UPDATE",
+      "sql": "UPDATE totals SET n = 0;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "cannot modify totals because it is a view"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "WITH CHECK OPTION",
+      "sql": "CREATE VIEW checked AS SELECT id, name, price FROM items WHERE price < 200 WITH CHECK OPTION;\nINSERT INTO checked (id, name, price) VALUES (3, 'cup', 900);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_ERROR",
+        "message": "near \"WITH\": syntax error"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

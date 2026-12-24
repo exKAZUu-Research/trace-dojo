@@ -1337,7 +1337,7 @@ function viewElement(frame: Frame, map: KObject, kind: ViewKind, entry: HashEntr
   return newEntry(frame, map, entry);
 }
 
-function storeIterator(frame: Frame, collection: KObject, kind: ViewKind, map = collection): KObject {
+function storeIterator(_frame: Frame, collection: KObject, kind: ViewKind, map = collection): KObject {
   const iterator = new KObject(libraryClass('kotlin.collections.StoreIterator'), 0);
   iterator.readOnlyCollection = map.readOnlyCollection;
   iterator.native = {
@@ -1348,7 +1348,6 @@ function storeIterator(frame: Frame, collection: KObject, kind: ViewKind, map = 
     expectedModCount: map.modCount,
     last: undefined,
   };
-  void frame;
   return iterator;
 }
 

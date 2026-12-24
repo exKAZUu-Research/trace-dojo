@@ -1,0 +1,285 @@
+{
+  "case": "stage1/is-null.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), phone VARCHAR(20), points INTEGER);\nINSERT INTO members VALUES (1, 'Sato', '090-1111', 10);\nINSERT INTO members VALUES (2, 'Suzuki', NULL, NULL);\nINSERT INTO members VALUES (3, 'Takahashi', '', 0);\nINSERT INTO members VALUES (4, 'Tanaka', ' ', 5);\n",
+  "queries": [
+    {
+      "name": "IS NULL",
+      "sql": "SELECT id FROM members WHERE phone IS NULL ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "IS NOT NULL",
+      "sql": "SELECT id FROM members WHERE phone IS NOT NULL ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "= NULL",
+      "sql": "SELECT id FROM members WHERE phone = NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "<> NULL",
+      "sql": "SELECT id FROM members WHERE phone <> NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "数の IS NULL",
+      "sql": "SELECT id FROM members WHERE points IS NULL ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL と 0 は違う",
+      "sql": "SELECT id FROM members WHERE points = 0 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL の算術",
+      "sql": "SELECT id, points + 1 AS p FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "p",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "11"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "6"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL の値をそのまま",
+      "sql": "SELECT NULL AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL どうしの等号を列に",
+      "sql": "SELECT id, phone IS NULL AS no_phone FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "no_phone",
+            "type": "bool"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空文字の長さで探す",
+      "sql": "SELECT id FROM members WHERE LENGTH(phone) = 0 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

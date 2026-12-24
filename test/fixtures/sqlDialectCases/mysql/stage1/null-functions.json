@@ -1,0 +1,417 @@
+{
+  "case": "stage1/null-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE contacts (id INTEGER PRIMARY KEY, mobile VARCHAR(20), home VARCHAR(20), points INTEGER);\nINSERT INTO contacts VALUES (1, '090-1', '03-1', 10);\nINSERT INTO contacts VALUES (2, NULL, '03-2', NULL);\nINSERT INTO contacts VALUES (3, NULL, NULL, 0);\nINSERT INTO contacts VALUES (4, '', '03-4', 5);\n",
+  "queries": [
+    {
+      "name": "COALESCE（文字列）",
+      "sql": "SELECT id, COALESCE(mobile, home, 'none') AS tel FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "tel",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "03-2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COALESCE（数）",
+      "sql": "SELECT id, COALESCE(points, 0) AS p FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "p",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COALESCE（すべて NULL）",
+      "sql": "SELECT id, COALESCE(mobile, home) AS tel FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "tel",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "03-2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "COALESCE で型が混ざる",
+      "sql": "SELECT id, COALESCE(points, 'none') AS p FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "p",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLIF",
+      "sql": "SELECT id, NULLIF(points, 0) AS p FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "p",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "10"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLIF で空文字を NULL に",
+      "sql": "SELECT id, NULLIF(mobile, '') AS m FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "m",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULLIF で 0 での割り算を避ける",
+      "sql": "SELECT id, 100 / NULLIF(points, 0) AS r FROM contacts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "r",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "decimal",
+              "value": "10.0000"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "decimal",
+              "value": "20.0000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL を含む計算に COALESCE",
+      "sql": "SELECT SUM(COALESCE(points, 0)) AS s FROM contacts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "15"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

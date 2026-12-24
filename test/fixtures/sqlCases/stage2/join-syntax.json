@@ -1,0 +1,1545 @@
+{
+  "setup": "CREATE TABLE depts (dept_id INTEGER PRIMARY KEY, dname VARCHAR(20));\nINSERT INTO depts VALUES (10, 'Sales');\nINSERT INTO depts VALUES (20, 'Dev');\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER, boss_id INTEGER);\nINSERT INTO staff VALUES (1, 'Aoki', 10, NULL);\nINSERT INTO staff VALUES (2, 'Baba', 20, 1);\nINSERT INTO staff VALUES (3, 'Chiba', 10, 1);\nINSERT INTO staff VALUES (4, 'Doi', NULL, 2);",
+  "queries": [
+    {
+      "name": "カンマと WHERE で結合",
+      "dialects": {
+        "sqlite": {
+          "name": "カンマと WHERE で結合",
+          "sql": "SELECT s.name, d.dname FROM staff s, depts d WHERE s.dept_id = d.dept_id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "dname",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "カンマと WHERE で結合",
+          "sql": "SELECT s.name, d.dname FROM staff s, depts d WHERE s.dept_id = d.dept_id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "dname",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "カンマと WHERE で結合",
+          "sql": "SELECT s.name, d.dname FROM staff s, depts d WHERE s.dept_id = d.dept_id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "dname",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "カンマと WHERE で結合",
+          "sql": "SELECT s.name, d.dname FROM staff s, depts d WHERE s.dept_id = d.dept_id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "DNAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "USING",
+      "dialects": {
+        "sqlite": {
+          "name": "USING",
+          "sql": "SELECT name, dname FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "dname",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "USING",
+          "sql": "SELECT name, dname FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "dname",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "USING",
+          "sql": "SELECT name, dname FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "dname",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "USING",
+          "sql": "SELECT name, dname FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "DNAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "USING の列を修飾しない",
+      "dialects": {
+        "sqlite": {
+          "name": "USING の列を修飾しない",
+          "sql": "SELECT dept_id, name FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "dept_id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "20"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "USING の列を修飾しない",
+          "sql": "SELECT dept_id, name FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "dept_id",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "20"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "USING の列を修飾しない",
+          "sql": "SELECT dept_id, name FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "dept_id",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "20"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "USING の列を修飾しない",
+          "sql": "SELECT dept_id, name FROM staff JOIN depts USING (dept_id) ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "DEPT_ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "20"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "NATURAL JOIN",
+      "dialects": {
+        "sqlite": {
+          "name": "NATURAL JOIN",
+          "sql": "SELECT name, dname FROM staff NATURAL JOIN depts ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "dname",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NATURAL JOIN",
+          "sql": "SELECT name, dname FROM staff NATURAL JOIN depts ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "dname",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NATURAL JOIN",
+          "sql": "SELECT name, dname FROM staff NATURAL JOIN depts ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "dname",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NATURAL JOIN",
+          "sql": "SELECT name, dname FROM staff NATURAL JOIN depts ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "DNAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Dev"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Sales"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "CROSS JOIN",
+      "dialects": {
+        "sqlite": {
+          "name": "CROSS JOIN",
+          "sql": "SELECT s.id, d.dept_id FROM staff s CROSS JOIN depts d ORDER BY s.id, d.dept_id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "dept_id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "CROSS JOIN",
+          "sql": "SELECT s.id, d.dept_id FROM staff s CROSS JOIN depts d ORDER BY s.id, d.dept_id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "dept_id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "CROSS JOIN",
+          "sql": "SELECT s.id, d.dept_id FROM staff s CROSS JOIN depts d ORDER BY s.id, d.dept_id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "dept_id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "CROSS JOIN",
+          "sql": "SELECT s.id, d.dept_id FROM staff s CROSS JOIN depts d ORDER BY s.id, d.dept_id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "DEPT_ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "20"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "条件のないカンマ結合",
+      "dialects": {
+        "sqlite": {
+          "name": "条件のないカンマ結合",
+          "sql": "SELECT COUNT(*) AS c FROM staff, depts;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "8"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "条件のないカンマ結合",
+          "sql": "SELECT COUNT(*) AS c FROM staff, depts;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "8"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "条件のないカンマ結合",
+          "sql": "SELECT COUNT(*) AS c FROM staff, depts;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "8"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "条件のないカンマ結合",
+          "sql": "SELECT COUNT(*) AS c FROM staff, depts;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "C",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "8"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "自己結合",
+      "dialects": {
+        "sqlite": {
+          "name": "自己結合",
+          "sql": "SELECT s.name, b.name AS boss FROM staff s JOIN staff b ON s.boss_id = b.id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "boss",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "自己結合",
+          "sql": "SELECT s.name, b.name AS boss FROM staff s JOIN staff b ON s.boss_id = b.id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "boss",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "自己結合",
+          "sql": "SELECT s.name, b.name AS boss FROM staff s JOIN staff b ON s.boss_id = b.id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "boss",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "自己結合",
+          "sql": "SELECT s.name, b.name AS boss FROM staff s JOIN staff b ON s.boss_id = b.id ORDER BY s.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "BOSS",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Baba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Chiba"
+                },
+                {
+                  "type": "text",
+                  "value": "Aoki"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Doi"
+                },
+                {
+                  "type": "text",
+                  "value": "Baba"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "別名のない自己結合",
+      "dialects": {
+        "sqlite": {
+          "name": "別名のない自己結合",
+          "sql": "SELECT name FROM staff JOIN staff ON staff.boss_id = staff.id;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "ambiguous column name: name"
+          }
+        },
+        "postgresql": {
+          "name": "別名のない自己結合",
+          "sql": "SELECT name FROM staff JOIN staff ON staff.boss_id = staff.id;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42712",
+            "message": "table name \"staff\" specified more than once"
+          }
+        },
+        "mysql": {
+          "name": "別名のない自己結合",
+          "sql": "SELECT name FROM staff JOIN staff ON staff.boss_id = staff.id;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_NONUNIQ_TABLE",
+            "message": "Not unique table/alias: 'staff'"
+          }
+        },
+        "oracle": {
+          "name": "別名のない自己結合",
+          "sql": "SELECT name FROM staff JOIN staff ON staff.boss_id = staff.id;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-00918",
+            "message": "ORA-00918: NAME: column ambiguously specified - appears in  and\nHelp: https://docs.oracle.com/error-help/db/ora-00918/"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -38,7 +38,7 @@ main=pass(Box(0.1::Float))`;
   expect(result.stdout).toBe('0\n');
   expect(result.traceItems.at(-1)?.referenceVars.x).toMatchObject({
     kind: 'object',
-    entries: { payload: { kind: 'value', value: 0.2 } },
+    entries: [['payload', { kind: 'value', value: 0.2 }]],
   });
 });
 
@@ -499,8 +499,8 @@ main=do
   expect(result.finalVars).toEqual({});
   expect(result.traceItems.at(-1)?.vars).toEqual({});
   expect(result.traceItems.at(-1)?.referenceVars).toEqual({
-    out: { kind: 'object', entries: {} },
-    err: { kind: 'object', entries: {} },
+    out: { kind: 'object', entries: [] },
+    err: { kind: 'object', entries: [] },
   });
 });
 
@@ -526,8 +526,8 @@ main=do
   expect(result.stdout).toBe('1\n');
   expect(result.finalVars).toEqual({});
   expect(result.traceItems.at(-1)?.referenceVars).toMatchObject({
-    this: { kind: 'object', entries: { sink: { kind: 'object', entries: {} } } },
-    handles: { kind: 'array', entries: { 0: { kind: 'object', entries: {} } } },
+    this: { kind: 'object', entries: [['sink', { kind: 'object', entries: [] }]] },
+    handles: { kind: 'array', entries: [['0', { kind: 'object', entries: [] }]] },
   });
 });
 

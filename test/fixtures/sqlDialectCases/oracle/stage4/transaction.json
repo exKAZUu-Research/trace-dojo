@@ -1,0 +1,658 @@
+{
+  "case": "stage4/transaction.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE accounts (id INTEGER PRIMARY KEY, owner VARCHAR(10), balance INTEGER);\nINSERT INTO accounts VALUES (1, 'Aoki', 1000);\nINSERT INTO accounts VALUES (2, 'Baba', 500);\n",
+  "queries": [
+    {
+      "name": "始めて ROLLBACK",
+      "sql": "UPDATE accounts SET balance = balance - 300 WHERE id = 1;\nUPDATE accounts SET balance = balance + 300 WHERE id = 2;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "始めて COMMIT",
+      "sql": "UPDATE accounts SET balance = balance - 300 WHERE id = 1;\nUPDATE accounts SET balance = balance + 300 WHERE id = 2;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "700"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "800"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BEGIN TRANSACTION",
+      "sql": "BEGIN TRANSACTION;\nUPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-06550",
+        "message": "ORA-06550: line 1, column 17:\nPLS-00103: Encountered the symbol \"end-of-file\" when expecting one of the following:\n\n   := . ( @ % ;\nHelp: https://docs.oracle.com/error-help/db/ora-06550/"
+      },
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "START TRANSACTION",
+      "sql": "START TRANSACTION;\nUPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-00900",
+        "message": "ORA-00900: invalid SQL statement\nHelp: https://docs.oracle.com/error-help/db/ora-00900/"
+      },
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BEGIN だけ",
+      "sql": "BEGIN;\nUPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-06550",
+        "message": "ORA-06550: line 1, column 5:\nPLS-00103: Encountered the symbol \"end-of-file\" when expecting one of the following:\n\n   ( begin case declare exit for goto if loop mod null pragma\n   raise return select update while with <an identifier>\n   <a double-quoted delimited-identifier> <a bind variable> <<\n   continue close current delete fetch lock insert open rollback\n   savepoint set sql execute commit forall merge pipe purge\n   json_object\nHelp: https://docs.oracle.com/error-help/db/ora-06550/"
+      },
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "始めずに ROLLBACK",
+      "sql": "UPDATE accounts SET balance = 0 WHERE id = 1;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "始めずに COMMIT",
+      "sql": "UPDATE accounts SET balance = 0 WHERE id = 1;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "トランザクションの中で検索",
+      "sql": "DELETE FROM accounts WHERE id = 2;\nSELECT COUNT(*) AS c FROM accounts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ROLLBACK した後に検索",
+      "sql": "DELETE FROM accounts;\nROLLBACK;\nSELECT COUNT(*) AS c FROM accounts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "表を作ってから ROLLBACK",
+      "sql": "INSERT INTO accounts VALUES (3, 'Chiba', 0);\nCREATE TABLE temp_log (id INTEGER);\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "Chiba"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "TEMP_LOG",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "COMMIT の後の ROLLBACK",
+      "sql": "UPDATE accounts SET balance = 1 WHERE id = 1;\nCOMMIT;\nUPDATE accounts SET balance = 2 WHERE id = 2;\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "ACCOUNTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "OWNER",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "BALANCE",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { stringOf } from './format';
@@ -77,13 +78,13 @@ export function runProgram(
 
 function describeUncaught(root: Frame, error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
-  if (error instanceof RangeError && /call stack/i.test(error.message)) return 'java.lang.StackOverflowError';
+  if (isHostStackOverflow(error)) return 'java.lang.StackOverflowError';
   if (!(error instanceof KotlinThrow)) throw error;
   try {
     return stringOf(root, error.value);
   } catch (formattingError) {
     // A program's toString() may itself fail, which leaves only the class to describe the exception.
-    if (formattingError instanceof KotlinThrow || formattingError instanceof RangeError)
+    if (formattingError instanceof KotlinThrow || isHostStackOverflow(formattingError))
       return error.value.cls.qualifiedName;
     throw formattingError;
   }

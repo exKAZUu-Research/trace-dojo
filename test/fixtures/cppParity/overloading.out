@@ -21,3 +21,13 @@ Box(int,int)
 Box(int)
 16
 int 3
+take &&
+keep &&
+keep const&
+global Token
+shapes int
+units double
+lib int
+v2 double
+global double
+geo text

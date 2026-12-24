@@ -51,4 +51,7 @@ int main() {
   sort(values, values + 2);
   cout << sort(values[0]) << '\n';
   cout << min() << min(1, 2) << max() << max(1, 2) << '\n';
+  using ::merge;
+  using ::std::setw;
+  cout << setw(2) << merge(1) << '\n';
 }

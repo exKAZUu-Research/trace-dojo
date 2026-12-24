@@ -159,7 +159,7 @@ t.左を向く()`,
     generation: generation.selection,
   },
   pythonChallengeI5TotalSelector: {
-    title: '合計の余りで選ぶ',
+    title: '計算した値で選ぶ',
     program: `t = Turtle(<2-6>, 4)
 total = 1
 for i in range(1, 4):
@@ -173,7 +173,7 @@ t.前に進む()`,
     generation: generation.selection,
   },
   pythonChallengeI5SharedCase: {
-    title: '二つの番号に同じ計算',
+    title: '同じ計算をまとめる case',
     program: `x = <4-8>
 for n in range(1, 4):
     match n:
@@ -269,7 +269,7 @@ t.後に戻る()`,
     generation: generation.selection,
   },
   pythonChallengeI5StateLoop: {
-    title: '三つの状態を渡り歩く',
+    title: '移り変わる状態',
     program: `t = Turtle(<2-6>, 1)
 state = 1
 for i in range(3):

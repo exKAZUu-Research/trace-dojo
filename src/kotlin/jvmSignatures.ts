@@ -263,7 +263,7 @@ function classDescriptor(core: Core, type: ClassType, boxed: boolean): string {
     return `[${component}`;
   }
   const primitive = type.cls.isLibrary && PRIMITIVES[type.cls.name];
-  if (primitive && !type.nullable && !boxed) return primitive;
+  if (primitive && !type.nullable && !type.platform && !boxed) return primitive;
   const name = jvmClassName(type.cls);
   if (name.startsWith('[')) return name.replaceAll('.', '/');
   return `L${name.replaceAll('.', '/')};`;

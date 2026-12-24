@@ -29,19 +29,20 @@ const start = new Point(3, 1);
 const 亀 = new Turtle(start.x, start.y);`,
   },
   classCounters: {
-    title: 'インスタンスごとに値を更新しよう',
-    program: `class Counter {
-  value = 0;
-  add(amount) {
-    this.value += amount;
+    title: 'インスタンスごとに亀を動かそう',
+    program: `class Walker {
+  constructor(x) {
+    this.turtle = new Turtle(x, 1);
+  }
+  step() {
+    this.turtle.前に進む();
   }
 }
-const first = new Counter();
-const second = new Counter();
-first.add(2);
-second.add(1);
-first.add(3);
-const 亀 = new Turtle(first.value, second.value);`,
+const first = new Walker(1);
+const second = new Walker(3);
+first.step();
+second.step();
+first.step();`,
   },
   classDistance: {
     title: 'メソッドを通して非公開の値を扱おう',
@@ -88,14 +89,18 @@ const 亀 = new Turtle(tile.width, tile.height);`,
   },
   classInitial: {
     generation: { fillInBlank: members },
-    title: '初期値の保存先を確かめよう',
-    program: `class Level {
-  constructor(start) {
-    this.value = start;
+    title: 'インスタンスに亀を持たせよう',
+    program: `class Walker {
+  constructor(turtle) {
+    this.turtle = turtle;
+  }
+  turnAndStep() {
+    this.turtle.右を向く();
+    this.turtle.前に進む();
   }
 }
-const level = new Level(3);
-const 亀 = new Turtle(1, level.value);`,
+const walker = new Walker(new Turtle(2, 2));
+walker.turnAndStep();`,
   },
   classRead: {
     generation: { fillInBlank: calls },
@@ -145,15 +150,18 @@ const 亀 = new Turtle(cards, 3);`,
   },
   classShape: {
     generation: { bugFix: construction },
-    title: '幅と高さの渡し方を確かめよう',
-    program: `class Rectangle {
-  constructor(width, height) {
-    this.width = width;
-    this.height = height;
+    title: '出発地点と進む方向を確かめよう',
+    program: `class Walker {
+  constructor(x, y) {
+    this.turtle = new Turtle(x, y);
+  }
+  stepEast() {
+    this.turtle.右を向く();
+    this.turtle.前に進む();
   }
 }
-const frame = new Rectangle(1, 4);
-const 亀 = new Turtle(frame.width, frame.height);`,
+const walker = new Walker(1, 4);
+walker.stepEast();`,
   },
   classIncrement: {
     generation: { bugFix: arithmetic },
@@ -170,7 +178,7 @@ const 亀 = new Turtle(marker.x, 1);`,
   },
   classLevels: {
     generation: { bugFix: calls },
-    title: 'メソッドを呼ぶ相手を確かめよう',
+    title: '二つのメーターの値を変えよう',
     program: `class Gauge {
   level = 1;
   raise() {
@@ -299,23 +307,26 @@ const 亀 = new Turtle(box.width, box.area());`,
   },
   classTopUp: {
     generation: { fillInBlank: arithmetic, bugFix: arithmetic },
-    title: '使った分と補充した分を追おう',
-    program: `class Battery {
-  #power = 3;
+    title: '充電と移動を追おう',
+    program: `class Robot {
+  #power = 1;
+  constructor(turtle) {
+    this.turtle = turtle;
+  }
   charge(amount) {
     this.#power = this.#power + amount;
   }
-  use() {
-    this.#power--;
-  }
-  level() {
-    return this.#power;
+  move() {
+    if (this.#power > 0) {
+      this.turtle.前に進む();
+      this.#power--;
+    }
   }
 }
-const battery = new Battery();
-battery.use();
-battery.charge(1);
-const 亀 = new Turtle(battery.level(), 3);`,
+const robot = new Robot(new Turtle(2, 2));
+robot.move();
+robot.charge(2);
+robot.move();`,
   },
   classSale: {
     generation: { fillInBlank: modifiers, bugFix: construction },
@@ -353,20 +364,23 @@ first.draw();
 const 亀 = new Turtle(first.hand(), Player.pool);`,
   },
   classRelay: {
-    generation: receivers,
-    title: '同じ対象を別の変数から操作しよう',
-    program: `class Runner {
-  steps = 0;
-  run() {
-    this.steps++;
+    generation: { fillInBlank: members, bugFix: construction },
+    title: '同じ亀を別の変数から動かそう',
+    program: `class Walker {
+  constructor(x, y) {
+    this.turtle = new Turtle(x, y);
+  }
+  step() {
+    this.turtle.前に進む();
+  }
+  turn() {
+    this.turtle.右を向く();
   }
 }
-const first = new Runner();
-const second = new Runner();
+const first = new Walker(1, 3);
 const leader = first;
-leader.run();
-second.run();
-first.run();
-const 亀 = new Turtle(first.steps, second.steps);`,
+first.step();
+leader.turn();
+first.step();`,
   },
 } as const;

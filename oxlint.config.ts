@@ -14,7 +14,12 @@ const NODE_ONLY_API_MESSAGE =
 oxlintResolvedConfig.overrides = [
   ...(oxlintResolvedConfig.overrides ?? []),
   {
-    files: ['src/interpreter/**', ...Object.keys(browserReadyInterpreters).map((language) => `src/${language}/**`)],
+    files: [
+      'src/interpreter/**',
+      // The SQL dialects share one runtime.
+      'src/sql/**',
+      ...Object.keys(browserReadyInterpreters).map((language) => `src/${language}/**`),
+    ],
     rules: {
       'import/no-nodejs-modules': 'error',
       'no-restricted-imports': ['error', { paths: [{ name: 'koffi', message: NODE_ONLY_API_MESSAGE }] }],

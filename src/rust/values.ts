@@ -261,7 +261,9 @@ export function sliceSet(value: Value, index: number, element: Value): void {
 }
 
 export function swapOwnedElements(items: Value[], first: number, second: number): void {
-  [items[first], items[second]] = [items[second], items[first]];
+  const item = items[first];
+  items[first] = items[second];
+  items[second] = item;
 }
 
 export function sliceBase(value: Value): { base: Value[]; start: number } {

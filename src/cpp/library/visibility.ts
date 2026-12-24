@@ -44,6 +44,8 @@ for (const [group, names] of Object.entries({
     'any_of',
     'none_of',
     'for_each',
+    'generate',
+    'generate_n',
     'transform',
     'copy',
     'copy_if',

@@ -22,8 +22,8 @@ for (const { name, field, wire } of cases) {
   if (field) {
     const frame = recording.traceItems.find((item) => Object.hasOwn(item.referenceVars, 'box'));
     assert.ok(frame);
-    const node = z.object({ entries: names }).parse(frame.referenceVars.box);
-    const entry = z.object({ kind: z.literal('value'), value: z.bigint() }).parse(node.entries[name]);
+    const node = z.object({ entries: z.array(z.tuple([z.string(), z.unknown()])) }).parse(frame.referenceVars.box);
+    const entry = z.object({ kind: z.literal('value'), value: z.bigint() }).parse(new Map(node.entries).get(name));
     assert.equal(entry.value, 10n ** 30n, `field ${name}`);
   } else {
     if (name !== 'toString') assert.ok(Object.getPrototypeOf(recording.finalVars) === null);

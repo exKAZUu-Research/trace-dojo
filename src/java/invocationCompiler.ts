@@ -287,16 +287,30 @@ export abstract class InvocationCompiler extends ExpressionCompiler {
       }
     }
     // The constructor's arguments decide only what the target type leaves open.
-    const candidates = this.applicableConstructors(cls, argTypes);
-    if (candidates.length === 1) {
+    const chosen = this.mostSpecificConstructor(this.applicableConstructors(cls, argTypes));
+    if (chosen) {
       const fromArgs = new Map<TypeVariable, JavaType>();
-      for (const [index, parameterType] of candidates[0].parameterTypes.entries()) {
+      for (const [index, parameterType] of chosen.parameterTypes.entries()) {
         infer(this.builtins, parameterType, argTypes[index], variables, fromArgs);
       }
       for (const [variable, type] of fromArgs) if (!bindings.has(variable)) bindings.set(variable, type);
     }
     if (variables.some((variable) => !bindings.has(variable))) return cls.type;
     return { kind: 'class', cls, args: variables.map((variable) => bindings.get(variable) as JavaType) };
+  }
+
+  private mostSpecificConstructor(candidates: MethodInfo[]): MethodInfo | undefined {
+    if (candidates.length <= 1) return candidates[0];
+    const specific = candidates.filter((candidate) =>
+      candidates.every(
+        (other) =>
+          other === candidate ||
+          candidate.parameterTypes.every((type, index) =>
+            isWidening(erasure(type), erasure(other.parameterTypes[index]), this.builtins.objectClass)
+          )
+      )
+    );
+    return specific.length === 1 ? specific[0] : undefined;
   }
 
   protected compileCall(context: MethodContext, expression: Extract<Expression, { kind: 'call' }>): Compiled {

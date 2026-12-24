@@ -81,7 +81,6 @@ export interface TypeParameterDecl {
   bounds: TypeRef[];
   variance: 'in' | 'out' | undefined;
   isReified: boolean;
-  onlyInputTypes: boolean;
   annotations: Annotation[];
 }
 
@@ -159,8 +158,6 @@ export interface ClassDecl {
   kind: 'class';
   row: number;
   headerEndRow: number;
-  /** The row of the closing brace, after which an object's members no longer run. */
-  endRow: number;
   classKind: ClassKind;
   name: string;
   /** Whether the declaration is a `fun interface`, which lambdas convert to. */
@@ -237,11 +234,8 @@ export interface DestructuringDecl {
 }
 
 export interface Block {
-  row: number;
   endRow: number;
   statements: Statement[];
-  /** Whether the block was written with braces, rather than as a single statement of a control structure. */
-  isBraced: boolean;
 }
 
 export type Statement =
@@ -269,7 +263,7 @@ export interface ForStatement {
   row: number;
   annotations?: Annotation[];
   label: string | undefined;
-  variable: (VariableBinding & { name: string }) | { row: number; names: VariableBinding[] };
+  variable: (VariableBinding & { name: string }) | { names: VariableBinding[] };
   iterable: Expression;
   body: Block;
 }
@@ -288,8 +282,6 @@ export interface DoWhileStatement {
   row: number;
   annotations?: Annotation[];
   label: string | undefined;
-  /** The row of `while`, where the condition is evaluated. */
-  conditionRow: number;
   condition: Expression;
   body: Block;
 }
@@ -313,7 +305,6 @@ export interface LambdaExpression {
   kind: 'lambda';
   annotations?: Annotation[];
   row: number;
-  endRow: number;
   /** The label that `return@label` and `this@label` name: written as `label@`, or else the function it is passed to. */
   label: string | undefined;
   /** `undefined` when the lambda declares no parameters, so that a single one is `it`. */
@@ -358,8 +349,8 @@ export type BinaryOperator =
 export type Expression = ExpressionKind & { annotations?: Annotation[] };
 
 type ExpressionKind =
-  | { kind: 'integer'; row: number; text: string; value: bigint; suffix: '' | 'L' | 'u' | 'uL' }
-  | { kind: 'real'; row: number; text: string; value: number; isFloat: boolean }
+  | { kind: 'integer'; row: number; value: bigint; suffix: '' | 'L' | 'u' | 'uL' }
+  | { kind: 'real'; row: number; value: number; isFloat: boolean }
   | { kind: 'char'; row: number; value: number }
   | { kind: 'string'; row: number; parts: (string | Expression)[] }
   | { kind: 'boolean'; row: number; value: boolean }
@@ -430,7 +421,6 @@ export interface AnonymousFunctionExpression {
   label?: string;
   implicitReturnLabel?: string;
   row: number;
-  endRow: number;
   decl: FunctionDecl;
 }
 

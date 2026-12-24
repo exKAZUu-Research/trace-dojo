@@ -136,11 +136,11 @@ external class File {
     external constructor(pathname: String)
     external constructor(parent: String?, child: String)
     external constructor(parent: File?, child: String)
-    external val name: String
-    external val path: String
-    external val absolutePath: String
-    external val parent: String?
-    external val parentFile: File?
+    external val name: @Platform String
+    external val path: @Platform String
+    external val absolutePath: @Platform String
+    external val parent: @Platform String
+    external val parentFile: @Platform File
     external val isFile: Boolean
     external val isDirectory: Boolean
     external fun exists(): Boolean
@@ -150,15 +150,15 @@ external class File {
     external fun mkdirs(): Boolean
     external fun createNewFile(): Boolean
     external fun renameTo(dest: File): Boolean
-    external fun list(): Array<String>?
-    external fun listFiles(): Array<File>?
+    external fun list(): @Platform Array<@Platform String>
+    external fun listFiles(): @Platform Array<@Platform File>
     external override fun equals(other: Any?): Boolean
     external override fun hashCode(): Int
     external override fun toString(): String
 }
 
 external class BufferedReader : Closeable {
-    external fun readLine(): String?
+    external fun readLine(): @Platform String
     external fun read(): Int
     external fun ready(): Boolean
     external override fun close()
@@ -170,13 +170,13 @@ abstract class Writer : Closeable, kotlin.text.Appendable {
     open fun write(c: Int) { write(c.toChar().toString()) }
     open fun write(chars: CharArray) { write(chars, 0, chars.size) }
     open fun write(text: String, off: Int, len: Int) { write(text.substring(off, off + len)) }
-    override fun append(value: CharSequence?): Writer {
+    override fun append(value: CharSequence?): @Platform Writer {
         write(value.toString())
         return this
     }
-    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): Writer =
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): @Platform Writer =
         append((value ?: "null").subSequence(startIndex, endIndex))
-    override fun append(value: Char): Writer = append(value.toString())
+    override fun append(value: Char): @Platform Writer = append(value.toString())
     abstract fun flush()
 }
 
@@ -196,10 +196,10 @@ external class PrintWriter : Writer() {
     external fun print(value: Any?)
     fun print(value: String?) = print(value as Any?)
     fun print(value: CharArray?) = writeChars(renderChars(value))
-    override fun append(value: CharSequence?): PrintWriter { print(value.toString()); return this }
-    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintWriter =
+    override fun append(value: CharSequence?): @Platform PrintWriter { print(value.toString()); return this }
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): @Platform PrintWriter =
         append((value ?: "null").subSequence(startIndex, endIndex))
-    override fun append(value: Char): PrintWriter = append(value.toString())
+    override fun append(value: Char): @Platform PrintWriter = append(value.toString())
     external fun println(value: Any?)
     fun println(value: String?) = println(value as Any?)
     fun println(value: CharArray?) { print(value); println() }
@@ -230,13 +230,13 @@ class PrintStream internal constructor(private val isError: Boolean) : kotlin.te
     fun print(message: Any?) { print(message.toString()) }
     // The output is a buffer the grader reads at the end, so flushing it changes nothing.
     fun flush() {}
-    override fun append(value: CharSequence?): PrintStream {
+    override fun append(value: CharSequence?): @Platform PrintStream {
         print(value.toString())
         return this
     }
-    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): PrintStream =
+    override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): @Platform PrintStream =
         append((value ?: "null").subSequence(startIndex, endIndex))
-    override fun append(value: Char): PrintStream {
+    override fun append(value: Char): @Platform PrintStream {
         print(value.toString())
         return this
     }
@@ -247,23 +247,23 @@ class PrintStream internal constructor(private val isError: Boolean) : kotlin.te
         return message.concatToString()
     }
 
-    fun format(pattern: String, vararg args: Any?): PrintStream {
+    fun format(pattern: String, vararg args: Any?): @Platform PrintStream {
         formatStream(isError, pattern, args)
         return this
     }
-    fun format(locale: Locale?, pattern: String, vararg args: Any?): PrintStream {
+    fun format(locale: Locale?, pattern: String, vararg args: Any?): @Platform PrintStream {
         formatStream(isError, pattern, args)
         return this
     }
-    fun printf(pattern: String, vararg args: Any?): PrintStream = format(pattern, *args)
-    fun printf(locale: Locale?, pattern: String, vararg args: Any?): PrintStream = format(locale, pattern, *args)
+    fun printf(pattern: String, vararg args: Any?): @Platform PrintStream = format(pattern, *args)
+    fun printf(locale: Locale?, pattern: String, vararg args: Any?): @Platform PrintStream = format(locale, pattern, *args)
 }
 
 object System {
-    val out: PrintStream = PrintStream(false)
-    val err: PrintStream = PrintStream(true)
+    val out: @Platform PrintStream = PrintStream(false)
+    val err: @Platform PrintStream = PrintStream(true)
 
-    fun lineSeparator(): String = "\\n"
+    fun lineSeparator(): @Platform String = "\\n"
 
     external fun currentTimeMillis(): Long
     external fun nanoTime(): Long
@@ -501,6 +501,7 @@ export const EXCEPTIONS: [
   ['kotlin', 'ConcurrentModificationException', 'RuntimeException', 'java.util.ConcurrentModificationException'],
   ['kotlin', 'NotImplementedError', 'Error', 'kotlin.NotImplementedError'],
   ['kotlin', 'UninitializedPropertyAccessException', 'RuntimeException', 'kotlin.UninitializedPropertyAccessException'],
+  ['kotlin', 'NoWhenBranchMatchedException', 'RuntimeException', 'kotlin.NoWhenBranchMatchedException'],
   ['kotlin', 'AssertionError', 'Error', 'java.lang.AssertionError'],
   ['kotlin', 'StackOverflowError', 'Error', 'java.lang.StackOverflowError'],
   ['kotlin', 'OutOfMemoryError', 'Error', 'java.lang.OutOfMemoryError'],

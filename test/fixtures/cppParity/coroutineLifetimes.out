@@ -1,0 +1,68 @@
+ctor a
+move a~
+eager body a~
+promise gone
+dtor a~
+dtor a
+ctor b
+move b~
+eager body b~
+promise gone
+dtor b~
+dtor b
+main caught eager failure
+ctor p
+move p~
+dtor p
+created
+ctor local
+in try
+resumed once
+after first
+caught inside
+ctor inner
+resumed twice, done=0
+dtor inner
+dtor local
+dtor p~
+destroyed
+unhandled
+thrower done=1
+ready 1
+ready gone 1
+got 1
+ready 2
+ready gone 2
+then
+ctor made
+holding made
+dtor made
+ticket 0
+used 0
+ticket gone 0
+ticket 1
+ticket gone 1
+ticket 2
+used 2
+ticket gone 2
+ticket 3
+ticket gone 3
+ticket 0
+plain 0
+ticket gone 0
+ticket 1
+plain 1
+ticket gone 1
+ticket 2
+plain 2
+ticket gone 2
+ticket 3
+ticket gone 3
+1110
+1
+move fragile 1
+move fragile -1
+dtor fragile 1
+dtor fragile -1
+dtor fragile 1
+caught -1

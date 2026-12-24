@@ -1034,20 +1034,26 @@ export abstract class BodyCompiler extends DeclarationCompiler {
       const { captured, enclosing } = local?.(caller, instance) ?? { captured: none, enclosing: undefined };
       caller.runtime.call(info, caller, captured, instance, args, callRow, run, enclosing);
     };
+    const initializeForSecondary = (caller: Frame, instance: Value): void => {
+      const captured = local?.(caller, instance).captured ?? none;
+      // Pass the constructor frame as enclosing so traces show its parameters; caller.enclosing already reaches any local-class frame.
+      caller.runtime.call(info, caller, captured, instance, [], undefined, run, caller);
+    };
     symbol.initialize = (frame, instance) => initialize(frame, instance, [], undefined);
     if (symbol.isObject) this.objectInitializers.set(symbol, initialize);
     else if (entry.constructorSymbol && !delegatesToSecondaries)
       this.bindConstructor(symbol, entry.constructorSymbol, initialize);
     this.compileSecondaryConstructors(
       entry,
-      delegatesToSecondaries ? { initialize: symbol.initialize, flow: initializedFlow } : undefined
+      delegatesToSecondaries ? { initialize: initializeForSecondary, flow: initializedFlow } : undefined
     );
   }
 
   /**
    * Compiles each `constructor(...)`: its parameters' defaults, the constructor it delegates to, and its body. Without
    * a primary constructor, a delegation to the superclass then runs the class's property initializers and `init`
-   * blocks, as `classSteps` does, before the body: in their own frame, whose slots their code was given.
+   * blocks, as `classSteps` does, before the body: in their own frame, whose slots their code was given and whose
+   * `enclosing` is the constructor's frame so traces show its parameters.
    */
   // code-gauge-allow functionCognitiveComplexity -- Constructor delegation and body evaluation share frame setup and initialization state.
   // code-gauge-allow functionNcss -- Constructor delegation and body evaluation share frame setup and initialization state.

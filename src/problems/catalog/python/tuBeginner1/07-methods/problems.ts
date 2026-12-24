@@ -286,7 +286,7 @@ t.右を向く()`,
     generation: generation.methods,
   },
   pythonChallengeI7FarEnough: {
-    title: '超えたかどうかを返す',
+    title: '判定を返す関数',
     program: `def is_over(value, limit):
     return value > limit
 
@@ -302,7 +302,7 @@ t.左を向く()`,
     generation: generation.methods,
   },
   pythonChallengeI7DoubledAgain: {
-    title: '二倍の結果をもう一度',
+    title: '戻り値をもう一度渡す',
     program: `def double(n):
     result = n * 2
     return result

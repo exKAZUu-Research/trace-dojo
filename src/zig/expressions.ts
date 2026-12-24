@@ -39,7 +39,6 @@ import { asFloat, comparisonTest, isArithmeticType, isIntegerType, isZero, sign 
 import { sliceHeaderPointer } from './pointerViews';
 import { type Frame, Jump, withHeldValues } from './runtime';
 import {
-  addDecls,
   copyForFrame,
   copyForStorage,
   evaluateHeld,
@@ -1918,10 +1917,9 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   // code-gauge-allow functionCognitiveComplexity -- Keeps numeric peer-type checks, budget checks, and evaluation together.
   // code-gauge-allow functionNcss -- Keeps numeric operand coercion and evaluation together.
-  private arithmetic(expression: ExpressionOf<'binary'>, resultType: Type | undefined): TExpr {
+  private arithmetic(expression: ExpressionOf<'binary'>, _resultType: Type | undefined): TExpr {
     const { operator } = expression;
     // Zig gives the operands of arithmetic no result type, so `@floatFromInt(x) / 2` is an error.
-    void resultType;
     let left = this.compile(expression.left);
     if (left.type.kind === 'noreturn') return left;
     if (left.type.kind === 'pointer' && POINTER_OPERATIONS[pointerShapeOf(left.type)].unbounded)
@@ -2586,7 +2584,6 @@ export abstract class ExpressionCompiler extends SemaBase {
   /** Makes a container type from a declaration, to name it after the declaration. */
   protected declareContainer(syntax: ExpressionOf<'container'>, name: string): Type {
     const type = this.containerType(syntax, name);
-    void addDecls;
     return type;
   }
 

@@ -98,7 +98,7 @@ for i in range(<2-4>):
     t.右を向く()`,
   },
   pythonChallengeI4RestartedCountdown: {
-    title: '毎回二から数え下ろす',
+    title: '内側で数え直す数え下ろし',
     program: `t = Turtle(<2-6>, <0-4>)
 for i in range(2):
     for j in range(2, 0, -1):

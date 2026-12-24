@@ -453,7 +453,7 @@ export abstract class CompilerBase {
 
   // code-gauge-allow functionCognitiveComplexity -- Resolves each Go type form together with its scope and diagnostic context.
   // code-gauge-allow functionNcss -- Resolves each Go type form together with its scope and diagnostic context.
-  private resolveNamedType(syntax: Extract<TypeExpression, { kind: 'name' }>, direct: boolean): Type {
+  private resolveNamedType(syntax: Extract<TypeExpression, { kind: 'name' }>, _direct: boolean): Type {
     let entity: Entity | undefined;
     if (syntax.package) {
       const pkg = this.lookup(syntax.package);
@@ -481,7 +481,6 @@ export abstract class CompilerBase {
     }
     if (syntax.typeArguments.length > 0) return this.error(syntax, `${syntax.name} は型引数を持たない型です。`);
     const type = entity.type;
-    void direct;
     return type;
   }
 

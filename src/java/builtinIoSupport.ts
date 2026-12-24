@@ -296,7 +296,7 @@ export class BufferedWriterSink extends DirectSink {
  * OpenJDK's `StreamEncoder`, which an `OutputStreamWriter` writes through, whose byte buffer passes on its bytes only
  * when it overflows. The buffer starts at 512 bytes and grows, after passing on what it holds, when one write may
  * encode to more, up to 8192: three bytes per char in UTF-8. These count chars, equal to the bytes of ASCII text,
- * since files hold text.
+ * since Java writes files through the text interface.
  */
 export class EncoderSink extends DirectSink {
   private capacity = 512;

@@ -1,0 +1,300 @@
+{
+  "case": "stage1/limit.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE ranking (id INTEGER PRIMARY KEY, name VARCHAR(20), score INTEGER);\nINSERT INTO ranking VALUES (1, 'Aoki', 90);\nINSERT INTO ranking VALUES (2, 'Baba', 75);\nINSERT INTO ranking VALUES (3, 'Chiba', 90);\nINSERT INTO ranking VALUES (4, 'Doi', 60);\nINSERT INTO ranking VALUES (5, 'Endo', 85);\n",
+  "queries": [
+    {
+      "name": "先頭の2行",
+      "sql": "SELECT id, score FROM ranking ORDER BY score DESC, id LIMIT 2;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "score",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "FETCH FIRST で先頭の2行",
+      "sql": "SELECT id, score FROM ranking ORDER BY score DESC, id FETCH FIRST 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "score",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "飛ばしてから2行",
+      "sql": "SELECT id FROM ranking ORDER BY id LIMIT 2 OFFSET 2;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "OFFSET と FETCH NEXT で飛ばしてから2行",
+      "sql": "SELECT id FROM ranking ORDER BY id OFFSET 2 ROWS FETCH NEXT 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "行数より大きい制限",
+      "sql": "SELECT id FROM ranking ORDER BY id LIMIT 10;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "0行に制限",
+      "sql": "SELECT id FROM ranking ORDER BY id LIMIT 0;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "全行を飛ばす",
+      "sql": "SELECT id FROM ranking ORDER BY id LIMIT 2 OFFSET 10;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "同順位も含めて先頭の1行",
+      "sql": "SELECT id, score FROM ranking ORDER BY score DESC FETCH FIRST 1 ROWS WITH TIES;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "score",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "並べてから先頭の3行の中で並べ直す",
+      "sql": "SELECT * FROM (SELECT id, score FROM ranking ORDER BY score DESC, id LIMIT 3) t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "score",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "85"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

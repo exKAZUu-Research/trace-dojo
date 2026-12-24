@@ -1,0 +1,57 @@
+{
+  "case": "dialect/oracle/string-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'banana split');\n",
+  "queries": [
+    {
+      "name": "CONCAT は2つの引数",
+      "sql": "SELECT CONCAT(s, '!') AS c FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "banana split!"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REGEXP_SUBSTR と REGEXP_REPLACE",
+      "sql": "SELECT REGEXP_SUBSTR(s, '[a-z]+', 1, 2) AS w, REGEXP_REPLACE(s, 'a', '*') AS r FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "w",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "r",
+            "type": "LONG_BLOB"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "split"
+            },
+            {
+              "type": "text",
+              "value": "b*n*n* split"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

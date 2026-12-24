@@ -660,7 +660,7 @@ export class Interpreter implements CallSupport {
     return strSliceBytes(text, range?.sliceStart(), range?.sliceEnd(), span, writtenEnd);
   }
 
-  turtleNew(args: Value[], span: Span, frame: Frame): Value {
+  turtleNew(args: Value[], span: Span, _frame: Frame): Value {
     const [x, y, color] = args;
     const created = this.runtime.world.create(
       x === undefined ? 0 : Number(x as bigint),
@@ -668,7 +668,6 @@ export class Interpreter implements CallSupport {
       color as string | undefined
     );
     if ('error' in created) throw new RustPanic(created.error, span);
-    void frame;
     return new TurtleValue(created);
   }
 

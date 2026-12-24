@@ -261,14 +261,16 @@ function parse(rawURL: string, viaRequest: boolean): Url {
     url.path = '*';
     return url;
   }
-  let rest: string;
-  [url.scheme, rest] = getScheme(rawURL);
-  url.scheme = url.scheme.toLowerCase();
+  const [scheme, afterScheme] = getScheme(rawURL);
+  url.scheme = scheme.toLowerCase();
+  let rest = afterScheme;
   if (rest.endsWith('?') && rest.split('?').length === 2) {
     url.forceQuery = true;
     rest = rest.slice(0, -1);
   } else {
-    [rest, url.rawQuery] = cut(rest, '?');
+    const [beforeQuery, query] = cut(rest, '?');
+    rest = beforeQuery;
+    url.rawQuery = query;
   }
   if (!rest.startsWith('/')) {
     if (url.scheme !== '') {
@@ -286,7 +288,9 @@ function parse(rawURL: string, viaRequest: boolean): Url {
       rest = authority.slice(slash);
       authority = authority.slice(0, slash);
     }
-    [url.user, url.host] = parseAuthority(url.scheme, authority);
+    const [user, host] = parseAuthority(url.scheme, authority);
+    url.user = user;
+    url.host = host;
   } else if (url.scheme !== '' && rest.startsWith('/')) {
     url.omitHost = true;
   }

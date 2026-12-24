@@ -49,7 +49,10 @@ test('shared reference views serialize and render within a bounded heap', () => 
   }
   expect(results.find((item) => item.name === 'laterCheap')?.cheap).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 1 }, 1: { kind: 'value', value: 2 } },
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
   });
 });
 

@@ -626,7 +626,7 @@ function readBracketSpecStep(
 
 function markBracketFailure(memo: BracketScanMemo, visited: readonly number[]): undefined {
   for (const pos of visited) memo.failedAfterFirst[pos] = 1;
-  return undefined;
+  return;
 }
 
 function buildRangeSpec(startAtom: BracketAtom, endAtom: BracketAtom): BracketSpec | undefined {
@@ -693,5 +693,5 @@ function findSubbracketClose(
 
 function markSubbracketFailure(failed: Uint8Array, from: number, to: number, bit: number): undefined {
   for (let k = from; k <= to; k++) failed[k] |= bit;
-  return undefined;
+  return;
 }

@@ -82,6 +82,7 @@ export const UNAVAILABLE: ReadonlyMap<string, Unavailable> = new Map<string, Una
   ['syntax:fnTypeAlign', { what: '関数の型の align' }],
   ['syntax:fnTypeAddrspace', { what: '関数の型の addrspace' }],
   ['syntax:asm', { what: 'インラインアセンブリ（asm）' }],
+  ['syntax:bitpack', { what: 'bitpack' }],
   ['syntax:packedFieldPointer', { what: 'packed struct のフィールドへのポインタの型（align(a:b:c)）' }],
   ['syntax:addrspace', { what: 'generic 以外のアドレス空間（CPU ごとに異なるもの）' }],
   ['syntax:callconv', { what: 'callconv' }],

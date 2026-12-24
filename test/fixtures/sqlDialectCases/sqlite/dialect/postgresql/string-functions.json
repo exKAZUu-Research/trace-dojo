@@ -1,0 +1,28 @@
+{
+  "case": "dialect/postgresql/string-functions.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'hello world');\nINSERT INTO texts VALUES (2, 'a,b,c');\n",
+  "queries": [
+    {
+      "name": "CONCAT_WS",
+      "sql": "SELECT CONCAT_WS('-', 'a', NULL, 'b') AS s;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a-b"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

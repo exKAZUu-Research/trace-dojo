@@ -1,0 +1,346 @@
+{
+  "case": "stage3/right-full-join.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE a (id INTEGER PRIMARY KEY, x VARCHAR(5));\nINSERT INTO a VALUES (1, 'a1');\nINSERT INTO a VALUES (2, 'a2');\nINSERT INTO a VALUES (3, 'a3');\nCREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER, y VARCHAR(5));\nINSERT INTO b VALUES (1, 2, 'b1');\nINSERT INTO b VALUES (2, 3, 'b2');\nINSERT INTO b VALUES (3, 4, 'b3');\nINSERT INTO b VALUES (4, NULL, 'b4');\n",
+  "queries": [
+    {
+      "name": "RIGHT JOIN",
+      "sql": "SELECT a.x, b.y FROM a RIGHT JOIN b ON a.id = b.a_id ORDER BY b.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "Y",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a2"
+            },
+            {
+              "type": "text",
+              "value": "b1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a3"
+            },
+            {
+              "type": "text",
+              "value": "b2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b3"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "RIGHT OUTER JOIN",
+      "sql": "SELECT a.x, b.y FROM a RIGHT OUTER JOIN b ON a.id = b.a_id ORDER BY b.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "Y",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a2"
+            },
+            {
+              "type": "text",
+              "value": "b1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a3"
+            },
+            {
+              "type": "text",
+              "value": "b2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b3"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "左右を入れ替えた LEFT JOIN",
+      "sql": "SELECT a.x, b.y FROM b LEFT JOIN a ON a.id = b.a_id ORDER BY b.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "Y",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a2"
+            },
+            {
+              "type": "text",
+              "value": "b1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a3"
+            },
+            {
+              "type": "text",
+              "value": "b2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b3"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "FULL OUTER JOIN",
+      "sql": "SELECT a.x, b.y FROM a FULL OUTER JOIN b ON a.id = b.a_id ORDER BY a.id, b.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "Y",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a1"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a2"
+            },
+            {
+              "type": "text",
+              "value": "b1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a3"
+            },
+            {
+              "type": "text",
+              "value": "b2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b3"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "FULL JOIN",
+      "sql": "SELECT a.x, b.y FROM a FULL JOIN b ON a.id = b.a_id ORDER BY a.id, b.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "Y",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a1"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a2"
+            },
+            {
+              "type": "text",
+              "value": "b1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a3"
+            },
+            {
+              "type": "text",
+              "value": "b2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b3"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "FULL OUTER JOIN の代わりに UNION",
+      "sql": "SELECT a.x, b.y FROM a LEFT JOIN b ON a.id = b.a_id UNION SELECT a.x, b.y FROM a RIGHT JOIN b ON a.id = b.a_id ORDER BY 1, 2;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "X",
+            "type": "VARCHAR2(5)"
+          },
+          {
+            "name": "Y",
+            "type": "VARCHAR2(5)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "a1"
+            },
+            null
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a2"
+            },
+            {
+              "type": "text",
+              "value": "b1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "a3"
+            },
+            {
+              "type": "text",
+              "value": "b2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b3"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "b4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

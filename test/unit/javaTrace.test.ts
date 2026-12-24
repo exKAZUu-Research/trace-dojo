@@ -5,6 +5,7 @@ import {
   TURTLE_GRAPHICS_BOARD_ROWS as GRID_ROWS,
 } from '../../src/constants';
 import { traceProgram } from '../../src/interpreter/program';
+import { gradeRegularAnswers, parseBoard } from '../../src/problems/regular/grade';
 import type { TraceItem, TurtleTrace } from '../../src/problems/trace';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
@@ -809,6 +810,206 @@ class Main {
   expect(result.uncaughtException).toBeUndefined();
   expect(result.traceItems.at(-1)?.referenceVars?.b).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 2 } },
+    entries: [['0', { kind: 'value', value: 2 }]],
+  });
+});
+
+test('long values beyond 2^53 stay exact bigints across trace variables, references, and grading', () => {
+  const program = `import java.util.*;
+class Box {
+  long value;
+  Box(long value) { this.value = value; }
+}
+class Main {
+  static long total = 1_000_000_007L * 1_000_000_007L;
+  public static void main(String[] args) {
+    long sq = 1_000_000_007L * 1_000_000_007L;
+    long big = 9007199254740992L;
+    big++;
+    long maxSafe = 9007199254740991L;
+    long minSafe = -9007199254740991L;
+    long minUnsafe = -9007199254740992L;
+    long maxLong = Long.MAX_VALUE;
+    long minLong = Long.MIN_VALUE;
+    Long boxed = big;
+    long[] arr = { big, maxSafe };
+    Box box = new Box(sq);
+    Map<Long, Long> map = new LinkedHashMap<>();
+    map.put(big, sq);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.finalVars).toEqual({
+    sq: 1_000_000_014_000_000_049n,
+    big: 9_007_199_254_740_993n,
+    maxSafe: 9_007_199_254_740_991,
+    minSafe: -9_007_199_254_740_991,
+    minUnsafe: -9_007_199_254_740_992n,
+    maxLong: 9_223_372_036_854_775_807n,
+    minLong: -9_223_372_036_854_775_808n,
+    boxed: 9_007_199_254_740_993n,
+    arr: [9_007_199_254_740_993n, 9_007_199_254_740_991],
+  });
+  const last = result.traceItems.at(-1) as TraceItem;
+  expect(result.traceItems.map(({ vars }) => vars.big)).toContain(9_007_199_254_740_992n);
+  expect(last.vars['Main.total']).toBe(1_000_000_014_000_000_049n);
+  expect(last.referenceVars).toEqual({
+    arr: {
+      kind: 'array',
+      entries: [
+        ['0', { kind: 'value', value: 9_007_199_254_740_993n }],
+        ['1', { kind: 'value', value: 9_007_199_254_740_991 }],
+      ],
+    },
+    box: {
+      kind: 'object',
+      entries: [['value', { kind: 'value', value: 1_000_000_014_000_000_049n }]],
+    },
+    map: {
+      kind: 'object',
+      entries: [['9007199254740993', { kind: 'value', value: 1_000_000_014_000_000_049n }]],
+    },
+  });
+
+  const answerBoard = parseBoard(result.finalBoard);
+  expect(
+    gradeRegularAnswers({
+      expectedBoard: result.finalBoard,
+      expectedTurtles: result.finalTurtles,
+      expectedVariables: result.finalVars,
+      answerBoard,
+      answerTurtles: result.finalTurtles,
+      answerVariables: {
+        sq: '1000000014000000049',
+        big: '9007199254740993',
+        minLong: 'ー9223372036854775808',
+      },
+      initialVariables: {},
+      programmingLanguageId: 'java',
+    })
+  ).toEqual({ status: 'correct', incorrectLocations: [], hintText: '' });
+  expect(
+    gradeRegularAnswers({
+      expectedBoard: result.finalBoard,
+      expectedTurtles: result.finalTurtles,
+      expectedVariables: result.finalVars,
+      answerBoard,
+      answerTurtles: result.finalTurtles,
+      answerVariables: { sq: '1000000014000000000', big: '9007199254740992' },
+      initialVariables: {},
+      programmingLanguageId: 'java',
+    })
+  ).toMatchObject({ status: 'incorrect', incorrectLocations: ['変数sq', '変数big'] });
+});
+
+test('a subclass hiding an inherited field shows only one entry for the visible field', () => {
+  const program = `class Base { int n = 1; }
+class Child extends Base { int n = 2; }
+class Main {
+  public static void main(String[] args) {
+    Child child = new Child();
+    System.out.println(child.n);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('2\n');
+  expect(result.traceItems.at(-1)?.referenceVars.child).toEqual({
+    kind: 'object',
+    entries: [['n', { kind: 'value', value: 2 }]],
+  });
+});
+
+test('navigable map and set views trace their live in-range entries in view order without running user comparators', () => {
+  const program = `import java.util.*;
+class Main {
+  static int cmpCount = 0;
+  public static void main(String[] args) {
+    TreeMap<Integer, String> m = new TreeMap<>();
+    m.put(1, "a"); m.put(2, "b"); m.put(3, "c"); m.put(4, "d");
+    NavigableMap<Integer, String> sub = m.subMap(2, true, 4, false);
+    NavigableMap<Integer, String> desc = sub.descendingMap();
+    NavigableSet<Integer> keys = desc.navigableKeySet();
+    TreeSet<Integer> s = new TreeSet<>(List.of(10, 20, 30));
+    NavigableSet<Integer> sDesc = s.headSet(30, false).descendingSet();
+    m.put(2, "B");
+    TreeMap<Integer, String> rm = new TreeMap<>(Comparator.reverseOrder());
+    rm.put(1, "a"); rm.put(2, "b"); rm.put(3, "c"); rm.put(4, "d");
+    SortedMap<Integer, String> rHead = rm.headMap(2);
+    rm.put(5, "e");
+    TreeSet<Integer> counted = new TreeSet<>((a, b) -> { cmpCount++; return a - b; });
+    counted.add(1); counted.add(2); counted.add(3);
+    SortedSet<Integer> countedHead = counted.headSet(3);
+    counted.add(4);
+    List<SortedSet<Integer>> viewList = new ArrayList<>();
+    viewList.add(countedHead);
+    TreeMap<Integer, String> cm = new TreeMap<>((a, b) -> a - b);
+    cm.put(1, "a"); cm.put(2, "b"); cm.put(3, "c");
+    Set<Integer> cmKeys = cm.headMap(3, false).keySet();
+    NavigableSet<Integer> cmDescKeys = cm.headMap(3, false).descendingKeySet();
+    for (int k : cmKeys) {}
+    for (int k : cmDescKeys) {}
+    int x = 0;
+    x++;
+    System.out.println(desc + " " + sDesc + " " + cmpCount);
+  }
+}`;
+  const result = traceProgram('java', program, program);
+  expect(result.stdout).toBe('{3=c, 2=B} [20, 10] 6\n');
+  expect(result.uncaughtException).toBeUndefined();
+  const refs = result.traceItems.at(-1)?.referenceVars;
+  expect(refs?.sub).toEqual({
+    kind: 'object',
+    entries: [
+      ['2', { kind: 'value', value: 'B' }],
+      ['3', { kind: 'value', value: 'c' }],
+    ],
+  });
+  expect(refs?.desc).toEqual({
+    kind: 'object',
+    entries: [
+      ['3', { kind: 'value', value: 'c' }],
+      ['2', { kind: 'value', value: 'B' }],
+    ],
+  });
+  expect(refs?.keys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 3 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+  expect(refs?.sDesc).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 20 }],
+      ['1', { kind: 'value', value: 10 }],
+    ],
+  });
+  expect(refs?.rHead).toEqual({
+    kind: 'object',
+    entries: [
+      ['5', { kind: 'value', value: 'e' }],
+      ['4', { kind: 'value', value: 'd' }],
+      ['3', { kind: 'value', value: 'c' }],
+    ],
+  });
+  expect(refs?.countedHead).toEqual({ kind: 'value', value: '[TreeSet]', verbatim: true });
+  expect(refs?.viewList).toEqual({
+    kind: 'array',
+    entries: [['0', { kind: 'value', value: '[TreeSet]', verbatim: true }]],
+  });
+  expect(refs?.cmKeys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+  expect(refs?.cmDescKeys).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 2 }],
+      ['1', { kind: 'value', value: 1 }],
+    ],
   });
 });

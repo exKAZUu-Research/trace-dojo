@@ -15,7 +15,9 @@ import { anyType, commonSupertype, isSubtype } from './typeRelations';
 import {
   type ClassType,
   isNullable,
+  isPlatform,
   type KType,
+  mayBeNull,
   nonNull,
   NOTHING,
   resolved,
@@ -443,7 +445,7 @@ export function isKeyOf(narrowedKey: string, key: string): boolean {
  */
 export function nonNullFacts(compiled: Compiled): Map<string, KType> {
   const facts = new Map(compiled.whenNonNull);
-  if (compiled.stableKey && isNullable(resolved(compiled.type))) facts.set(compiled.stableKey, nonNull(compiled.type));
+  if (compiled.stableKey && mayBeNull(resolved(compiled.type))) facts.set(compiled.stableKey, nonNull(compiled.type));
   return facts;
 }
 
@@ -456,7 +458,15 @@ export function commonNarrowing(a: ReadonlyMap<string, KType>, b: ReadonlyMap<st
   for (const [key, type] of a) {
     const other = b.get(key);
     if (other)
-      result.set(key, isSubtype(type, other) && isSubtype(other, type) ? type : commonSupertype([type, other]));
+      result.set(
+        key,
+        isSubtype(type, other) &&
+          isSubtype(other, type) &&
+          isNullable(resolved(type)) === isNullable(resolved(other)) &&
+          isPlatform(resolved(type)) === isPlatform(resolved(other))
+          ? type
+          : commonSupertype([type, other])
+      );
   }
   return result;
 }
@@ -507,7 +517,7 @@ export function nullableReceiverMessage(type: KType): string {
 /** How values of the type are held: unboxed for non-null primitive types other than `Boolean`. */
 export function reprOf(core: Core, type: KType): Repr {
   const actual = resolved(type);
-  if (actual.kind !== 'class' || actual.nullable) return 'ref';
+  if (actual.kind !== 'class' || actual.nullable || actual.platform) return 'ref';
   return core.primitives.get(actual.cls) ?? 'ref';
 }
 
@@ -589,9 +599,21 @@ export function isBareCallExpression(expression: Expression): boolean {
  */
 export function checkedBoolean(compiled: Compiled, evaluate: Eval): Eval {
   if (compiled.constant !== undefined) return evaluate;
+  return checkNotNull(evaluate);
+}
+
+/** Rejects `null` at run time with `NullPointerException`, as Kotlin does when a platform value meets a non-null use. */
+export function checkNotNull(evaluate: Eval): Eval {
   return (frame) => {
     const value = evaluate(frame);
     if (value === NULL) frame.runtime.throwError(frame, 'java.lang.NullPointerException');
     return value;
   };
+}
+
+/** Guards a reference evaluation when a platform value (`T!`) is consumed as a strictly non-null type. */
+export function checkPlatformNotNull(evaluate: Eval, from: KType, to: KType, targetRepr: Repr): Eval {
+  return isPlatform(resolved(from)) && !mayBeNull(resolved(to)) && targetRepr === 'ref'
+    ? checkNotNull(evaluate)
+    : evaluate;
 }

@@ -36,65 +36,7 @@ export function turtleClass(runtimeError: () => ClassInfo, stringType: () => Typ
       create(frame, x, y, latin1ToText((color as Ptr).read() as unknown as { bytes: string }))
     ),
   ];
-  for (const [names, sign] of [
-    [TURTLE_METHOD_NAMES.forward, 1],
-    [TURTLE_METHOD_NAMES.backward, -1],
-  ] as const) {
-    for (const name of names) {
-      addMethod(
-        cls,
-        native(name, [], VOID, (_args, { self, frame }) => {
-          const error = frame.runtime.world.move(stateOf(self), sign);
-          if (error) throwLibrary(frame, runtimeError(), error);
-          return;
-        })
-      );
-    }
-  }
-  for (const [names, quarters] of [
-    [TURTLE_METHOD_NAMES.turnRight, 1],
-    [TURTLE_METHOD_NAMES.turnLeft, 3],
-  ] as const) {
-    for (const name of names) {
-      addMethod(
-        cls,
-        native(name, [], VOID, (_args, { self, frame }) => frame.runtime.world.turn(stateOf(self), quarters))
-      );
-    }
-  }
-  for (const name of TURTLE_METHOD_NAMES.canMoveForward) {
-    addMethod(
-      cls,
-      native(
-        name,
-        [],
-        BOOL,
-        (_args, { self, frame }) => {
-          frame.runtime.collectGarbage();
-          return frame.runtime.world.canMoveForward(stateOf(self)) ? 1 : 0;
-        },
-        { isConst: true }
-      )
-    );
-  }
-  for (const name of TURTLE_METHOD_NAMES.isFrontPainted) {
-    addMethod(
-      cls,
-      native(name, [], BOOL, (_args, { self, frame }) => (frame.runtime.world.isFrontPainted(stateOf(self)) ? 1 : 0), {
-        isConst: true,
-      })
-    );
-  }
-  for (const name of TURTLE_METHOD_NAMES.remove) {
-    addMethod(
-      cls,
-      native(name, [], VOID, (_args, { self, frame }) => {
-        const turtle = stateOf(self);
-        frame.runtime.removedTurtles.add(turtle);
-        frame.runtime.world.remove(turtle);
-      })
-    );
-  }
+  registerTurtleMethods(cls, runtimeError);
   cls.operations = {
     copy: () => {
       throw new Error('Turtle cannot be copied');
@@ -105,11 +47,61 @@ export function turtleClass(runtimeError: () => ClassInfo, stringType: () => Typ
     destroy: (frame, object) => {
       const turtle = (object as CObject).turtle;
       if (!turtle?.isAlive) return;
-      if (frame.runtime.deleteDepth > 0) frame.runtime.removedTurtles.add(turtle);
+      if (frame.runtime.isExplicitTeardownRemoval()) frame.runtime.removedTurtles.add(turtle);
       frame.runtime.world.remove(turtle);
     },
   };
   return cls;
+}
+
+function registerTurtleMethods(cls: ClassInfo, runtimeError: () => ClassInfo): void {
+  const addAliases = (
+    names: readonly string[],
+    ret: Type,
+    body: (turtle: TurtleState, frame: Frame) => unknown,
+    isConst = false
+  ): void => {
+    for (const name of names) {
+      addMethod(
+        cls,
+        native(name, [], ret, (_args, { self, frame }) => body(stateOf(self), frame), isConst ? { isConst } : undefined)
+      );
+    }
+  };
+  for (const [names, sign] of [
+    [TURTLE_METHOD_NAMES.forward, 1],
+    [TURTLE_METHOD_NAMES.backward, -1],
+  ] as const) {
+    addAliases(names, VOID, (turtle, frame) => {
+      const error = frame.runtime.world.move(turtle, sign);
+      if (error) throwLibrary(frame, runtimeError(), error);
+    });
+  }
+  for (const [names, quarters] of [
+    [TURTLE_METHOD_NAMES.turnRight, 1],
+    [TURTLE_METHOD_NAMES.turnLeft, 3],
+  ] as const) {
+    addAliases(names, VOID, (turtle, frame) => frame.runtime.world.turn(turtle, quarters));
+  }
+  addAliases(
+    TURTLE_METHOD_NAMES.canMoveForward,
+    BOOL,
+    (turtle, frame) => {
+      frame.runtime.collectGarbage();
+      return frame.runtime.world.canMoveForward(turtle) ? 1 : 0;
+    },
+    true
+  );
+  addAliases(
+    TURTLE_METHOD_NAMES.isFrontPainted,
+    BOOL,
+    (turtle, frame) => (frame.runtime.world.isFrontPainted(turtle) ? 1 : 0),
+    true
+  );
+  addAliases(TURTLE_METHOD_NAMES.remove, VOID, (turtle, frame) => {
+    frame.runtime.removedTurtles.add(turtle);
+    frame.runtime.world.remove(turtle);
+  });
 }
 
 const stateOf = (self: unknown): TurtleState => (self as CObject).turtle as TurtleState;

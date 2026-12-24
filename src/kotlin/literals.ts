@@ -10,7 +10,7 @@ const ULONG_MAX = 2n ** 64n - 1n;
 export function parseIntegerLiteral(
   text: string,
   fail: Fail
-): { kind: 'integer'; text: string; value: bigint; suffix: '' | 'L' | 'u' | 'uL' } {
+): { kind: 'integer'; value: bigint; suffix: '' | 'L' | 'u' | 'uL' } {
   const match = /^(0[xX][\dA-Fa-f_]+|0[bB][01_]+|[\d_]+)([uU]?L?|l)?$/.exec(text);
   if (!match) throw fail('数の書き方に誤りがあります。');
   const [, digitsText, suffixText = ''] = match;
@@ -22,20 +22,17 @@ export function parseIntegerLiteral(
   const suffix =
     suffixText.toLowerCase() === 'ul' ? 'uL' : suffixText.toLowerCase() === 'u' ? 'u' : suffixText === 'L' ? 'L' : '';
   if (value > (suffix === 'u' || suffix === 'uL' ? ULONG_MAX : LONG_MAX)) throw fail('数が大きすぎます。');
-  return { kind: 'integer', text, value, suffix };
+  return { kind: 'integer', value, suffix };
 }
 
 /** Reads a floating-point literal such as `1.5`, `.5`, `1e3`, or `2.5f`. */
-export function parseRealLiteral(
-  text: string,
-  fail: Fail
-): { kind: 'real'; text: string; value: number; isFloat: boolean } {
+export function parseRealLiteral(text: string, fail: Fail): { kind: 'real'; value: number; isFloat: boolean } {
   const match = /^((?:[\d_]*\.[\d_]+|[\d_]+)(?:[eE][+-]?[\d_]+)?)([fF])?$/.exec(text);
   if (!match || /(^|[.eE+-])_|_($|[.eE])/.test(match[1])) throw fail('数の書き方に誤りがあります。');
   const isFloat = match[2] !== undefined;
   const digits = match[1].replaceAll('_', '');
   const value = isFloat ? float32FromText(digits) : Number(digits);
-  return { kind: 'real', text, value, isFloat };
+  return { kind: 'real', value, isFloat };
 }
 
 /** Reads a character literal, which holds one UTF-16 code unit, as Kotlin's `Char` does. */

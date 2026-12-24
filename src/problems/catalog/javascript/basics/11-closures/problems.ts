@@ -67,13 +67,18 @@ const y = next();
 const 亀 = new Turtle(x, y);`,
   },
   separateCounters: {
-    title: '独立した二つのカウンタを使おう',
+    title: '二つのチームの得点を比べよう',
     program: `${makeCounter}
-const horizontal = makeCounter(1);
-const vertical = makeCounter(3);
-const x = horizontal();
-const y = vertical();
-const 亀 = new Turtle(x, y);`,
+const home = makeCounter(2);
+const away = makeCounter(3);
+home();
+const first = home();
+const second = away();
+const 亀 = new Turtle(2, 2);
+if (second > first) {
+  亀.右を向く();
+}
+亀.前に進む();`,
   },
   innerValue: {
     generation: { fillInBlank: arithmetic },
@@ -120,19 +125,22 @@ const 亀 = new Turtle(x, y);`,
   },
   accumulateSteps: {
     generation: { fillInBlank: updates },
-    title: '呼び出しごとの変化を追おう',
-    program: `function makeMove(start) {
-  let position = start;
-  function move(steps) {
-    position += steps;
-    return position;
+    title: '進んだ歩数を覚えて曲がろう',
+    program: `const 亀 = new Turtle(2, 2);
+function makeWalker() {
+  let steps = 0;
+  function walk() {
+    steps += 1;
+    if (steps === 2) {
+      亀.右を向く();
+    }
+    亀.前に進む();
   }
-  return move;
+  return walk;
 }
-const move = makeMove(1);
-const x = move(2);
-const y = move(1);
-const 亀 = new Turtle(x, y);`,
+const walk = makeWalker();
+walk();
+walk();`,
   },
   chooseCounter: {
     generation: { fillInBlank: calls },
@@ -190,19 +198,20 @@ const 亀 = new Turtle(x, y);`,
   },
   updateDistance: {
     generation: { bugFix: arithmetic },
-    title: '呼び出しごとの変化を追おう',
-    program: `function makeMove(start) {
-  let position = start;
-  function move(steps) {
-    position = position - steps;
-    return position;
+    title: '残りの歩数を追おう',
+    program: `const 亀 = new Turtle(2, 2);
+function makeWalker(remaining) {
+  function walk() {
+    if (remaining > 0) {
+      亀.前に進む();
+      remaining = remaining - 1;
+    }
   }
-  return move;
+  return walk;
 }
-const move = makeMove(6);
-const x = move(2);
-const y = move(1);
-const 亀 = new Turtle(x, y);`,
+const walk = makeWalker(1);
+walk();
+walk();`,
   },
   chooseCountdown: {
     generation: { bugFix: calls },
@@ -251,7 +260,7 @@ const 亀 = new Turtle(x, y);`,
   },
   counterPair: {
     generation: callChallenge,
-    title: 'カウンタの値を追おう（1）',
+    title: 'カウンタの値を追おう',
     program: `${makeCounter}
 const east = makeCounter(0);
 const west = makeCounter(4);
@@ -276,37 +285,42 @@ const y = update(2);
 const 亀 = new Turtle(x, y);`,
   },
   independentSteps: {
-    generation: callChallenge,
-    title: 'カウンタの値を追おう（2）',
-    program: `function makeMove(step) {
-  let position = 0;
-  function move() {
-    position += step;
-    return position;
+    generation: numberChallenge,
+    title: '曲がるまでの歩数を覚えよう',
+    program: `const 亀 = new Turtle(2, 2);
+function makeWalker(remaining) {
+  function walk() {
+    remaining = remaining - 1;
+    if (remaining === 0) {
+      亀.左を向く();
+    }
+    亀.前に進む();
   }
-  return move;
+  return walk;
 }
-const walk = makeMove(1);
-const run = makeMove(2);
-const start = walk();
-const x = run();
-const y = walk() + start;
-const 亀 = new Turtle(x, y);`,
+const walk = makeWalker(2);
+walk();
+walk();`,
   },
   mapOffset: {
     generation: returnChallenge,
-    title: '覚えた値を使って配列を変換しよう',
-    program: `function makeShift(offset) {
+    title: '覚えた値で進む方向を決めよう',
+    program: `const 亀 = new Turtle(2, 2);
+function makeShift(offset) {
   function shift(value) {
-    const result = value + offset;
-    return result;
+    const length = value + offset;
+    return length;
   }
   return shift;
 }
-const values = [2, 4];
 const adjust = makeShift(2);
-const positions = values.map(adjust);
-const 亀 = new Turtle(positions[0], positions[1]);`,
+const lengths = [1, 2].map(adjust);
+for (const length of lengths) {
+  if (length > 3) {
+    亀.右を向く();
+  }
+  亀.前に進む();
+}`,
   },
   storedLimit: {
     generation: returnChallenge,

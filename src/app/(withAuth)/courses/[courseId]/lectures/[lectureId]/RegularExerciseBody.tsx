@@ -13,7 +13,7 @@ import {
   Button,
   Text,
 } from '@/infrastructures/useClient/chakra';
-import { practiceIdToDefinition } from '@/problems/practice/definitions';
+import { sourcesById } from '@/problems/courses/mainEntries';
 import type { CourseId, ProblemId } from '@/problems/problemData';
 import { getCourseLanguage } from '@/problems/problemData';
 import type { RegularExerciseDisplay, RegularExerciseState } from '@/problems/regular/exerciseProblem';
@@ -244,8 +244,8 @@ const ExerciseHeader: React.FC<{
   <ProblemPageHeader
     courseId={courseId as CourseId}
     lectureId={lectureId}
-    {...(mode === 'practice' && practiceIdToDefinition[problemId]
-      ? { title: practiceIdToDefinition[problemId].title }
+    {...(mode === 'practice' && sourcesById.has(problemId)
+      ? { title: sourcesById.get(problemId)!.title }
       : { problemId: problemId as ProblemId })}
     actions={actions}
   />

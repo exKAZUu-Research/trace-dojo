@@ -129,8 +129,9 @@ function decimalToIntegral(value: CsDecimal, to: SpecialType): number | bigint {
 function floatToIntegral(value: number, to: SpecialType, checked: boolean): number | bigint {
   if (checked) {
     const [min, max] = integerRange(to);
-    if (Number.isNaN(value) || Math.trunc(value) < Number(min) - 1 || Math.trunc(value) > Number(max))
-      throw ARITHMETIC_OVERFLOW();
+    // The bounds compare exactly, as a long's or ulong's maximum has no double of its own.
+    const truncated = Math.trunc(value);
+    if (!Number.isFinite(truncated) || BigInt(truncated) < min || BigInt(truncated) > max) throw ARITHMETIC_OVERFLOW();
   }
   if (to === 'long' || to === 'ulong' || to === 'int' || to === 'uint') {
     if (Number.isNaN(value)) return isBigIntKind(to) ? 0n : 0;
@@ -341,11 +342,19 @@ export function unaryNumeric(operator: string, kind: OperandKind, value: Numeric
   return wrapInteger(-integer, kind as SpecialType);
 }
 
-/** The value one more or one less than a value of a numeric type, wrapping as unchecked `++` and `--` do. */
-export function stepNumeric(kind: SpecialType, value: NumericValue, delta: 1 | -1): NumericValue {
+/**
+ * The value one more or one less than a value of a numeric type: an integer wraps as unchecked `++` and `--` do, or,
+ * with `checked`, leaving the type's range throws OverflowException.
+ */
+export function stepNumeric(kind: SpecialType, value: NumericValue, delta: 1 | -1, checked = false): NumericValue {
   if (kind === 'decimal') return arithmetic('+', 'decimal', value, CsDecimal.fromBigInt(BigInt(delta)));
   if (kind === 'double') return (value as number) + delta;
   if (kind === 'float') return Math.fround((value as number) + delta);
   const integer = typeof value === 'bigint' ? value : BigInt(value as number);
+  if (checked) {
+    const [min, max] = integerRange(kind);
+    const result = integer + BigInt(delta);
+    if (result < min || result > max) throw ARITHMETIC_OVERFLOW();
+  }
   return wrapInteger(integer + BigInt(delta), kind);
 }

@@ -1,3 +1,4 @@
+import { FileSystemError } from '../../interpreter/programIo';
 import { byteAt } from '../bytes';
 import { CppRuntimeError, overflowError } from '../errors';
 import type { Frame } from '../runtime';
@@ -25,6 +26,7 @@ import {
   checkByteWrite,
   CONST_CHAR_PTR,
   type CStringReadObserver,
+  cStringText,
   native,
   readCString,
   rejectOverlappingBytes,
@@ -119,20 +121,32 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
   add(
     native('fputs', [CONST_CHAR_PTR, streamType], INT, ([text, stream], { frame }) => {
       const bytes = readCString(text as Ptr, frame.runtime);
-      frame.runtime.write(library.fileTarget(stream as Ptr), bytes);
       // macOS returns the number of bytes written.
+      frame.runtime.write(library.fileTarget(stream as Ptr), bytes);
       return bytes.length;
     })
   );
   for (const name of ['fputc', 'putc']) {
     add(
       native(name, [INT, streamType], INT, ([char, stream], { frame }) => {
-        frame.runtime.write(library.fileTarget(stream as Ptr), String.fromCodePoint(asNumber(char) & 0xff));
-        return asNumber(char) & 0xff;
+        const byte = asNumber(char) & 0xff;
+        frame.runtime.write(library.fileTarget(stream as Ptr), String.fromCodePoint(byte));
+        return byte;
       })
     );
   }
   add(native('fflush', [streamType], INT, () => 0));
+  add(
+    native('rename', [CONST_CHAR_PTR, CONST_CHAR_PTR], INT, ([from, to], { frame }) => {
+      try {
+        frame.runtime.io.files.rename(cStringText(from as Ptr, frame.runtime), cStringText(to as Ptr, frame.runtime));
+        return 0;
+      } catch (error) {
+        if (error instanceof FileSystemError) return -1;
+        throw error;
+      }
+    })
+  );
   add(
     native('rand', [], INT, (_args, { frame }) => {
       // macOS's rand: the "minimal standard" generator of Park and Miller, computed with Schrage's method.

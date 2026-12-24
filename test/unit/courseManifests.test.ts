@@ -20,8 +20,7 @@ const lines = defineLecture({
   title: 'Lines',
   problems,
   main: [regular('first-step'), fillInBlank('first-step')],
-  challenge: { bugFix: ['first-step'] },
-  practice: { regular: ['first-step'], fillInBlank: ['first-step'] },
+  challenge: { fillInBlank: ['first-step'], bugFix: ['first-step'] },
 });
 const course = defineCourse({
   id: 'fixture',
@@ -30,7 +29,6 @@ const course = defineCourse({
   problemIdPrefix: 'drawing-',
   mainDefaults: { title: 'withFormat', seed: 'exerciseId' },
   linkAvailability: 'always',
-  challengeAccess: 'currentList',
   regularChallengeResume: 'currentList',
   lectures: [lines],
 });
@@ -63,11 +61,7 @@ test('published links retain their source and seed after reordering and adding a
     seed: 'chosen',
   });
   expect(changed.getMainEntry('test', 'lines', ids[0])).toBeUndefined();
-  expect(changed.getProblemProgram(ids[0])).toBe(problems['first-step'].program);
-  const { availableFormats } =
-    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/exerciseFormats');
-  expect(availableFormats('fixture', 'lines', 'challenge')).toEqual(['bugFix']);
-  expect(availableFormats('fixture', 'lines', 'practice')).toEqual(['regular', 'fillInBlank']);
+  expect(changed.getMainEntry('fixture', 'lines', ids[0])?.program).toBe(problems['first-step'].program);
 });
 
 test('only a regular item can publish its own source ID', async () => {
@@ -80,7 +74,11 @@ test('only a regular item can publish its own source ID', async () => {
 });
 
 test('registration rejects ambiguous course, lecture, source and main identities', async () => {
-  const other = { ...lines, problems: { another: problems['first-step'] }, main: [], practice: {}, challenge: {} };
+  await expect(
+    loadCourse({ ...course, lectures: [{ ...lines, main: [bugFix('first-step', { id: 'reviewRepair#1' })] }] })
+  ).rejects.toThrow('reviewRepair#1');
+  await expect(loadCourse({ ...course, problemIdPrefix: 'section/' })).rejects.toThrow('section/first-step-regular');
+  const other = { ...lines, problems: { another: problems['first-step'] }, main: [], challenge: {} };
   await expect(loadCourse(course, { ...course, lectures: [] })).rejects.toThrow('fixture');
   await expect(loadCourse({ ...course, lectures: [lines, other] })).rejects.toThrow('lines');
   await expect(loadCourse({ ...course, lectures: [lines, { ...lines, id: 'more' }] })).rejects.toThrow(
@@ -100,19 +98,56 @@ test('registration rejects ambiguous course, lecture, source and main identities
   ).rejects.toThrow('drawing-another');
 });
 
-test('a key must resolve in its own lecture and regular practice must be traceable', async () => {
+test('a key must resolve in its own lecture', async () => {
   for (const invalid of [{ main: [regular('first-step')] }, { challenge: { bugFix: ['first-step'] } }]) {
     await expect(
       loadCourse({ ...course, lectures: [lines, { id: 'more', problems: {}, main: [], ...invalid }] })
     ).rejects.toThrow('first-step');
   }
+});
+
+test.each([
+  { main: [regular('first-step', { id: 'alias' })], challenge: {}, practice: { regular: ['first-step'] } },
+  { main: [], challenge: { bugFix: ['first-step'] }, practice: { regular: ['first-step'] } },
+  { main: [regular('first-step', { id: 'alias' })], challenge: {}, practice: { fillInBlank: ['first-step'] } },
+  { main: [], challenge: { fillInBlank: ['first-step'] }, practice: { bugFix: ['first-step'] } },
+])('practice sources cannot also supply graded work or challenges', async (publication) => {
+  await expect(loadCourse({ ...course, lectures: [{ ...lines, ...publication }] })).rejects.toThrow(
+    'Reserved practice source'
+  );
+});
+
+test('a dedicated practice source can publish tracing, blank and repair practice together', async () => {
+  const catalog = await loadCourse({
+    ...course,
+    lectures: [
+      {
+        ...lines,
+        main: [],
+        challenge: {},
+        practice: { regular: ['first-step'], fillInBlank: ['first-step'], bugFix: ['first-step'] },
+      },
+    ],
+  });
+  const lecture = catalog.getLecture('fixture', 'lines')!;
+  expect(lecture.practice).toEqual({
+    regular: ['drawing-first-step'],
+    fillInBlank: ['drawing-first-step'],
+    bugFix: ['drawing-first-step'],
+  });
+});
+
+test.each(['int x = @[1]@;', '  '])('catalog sources require complete programs (%s)', async (program) => {
   await expect(
     loadCourse({
       ...course,
       lectures: [
         {
           ...lines,
-          problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program: 'int x = @[1]@;' } },
+
+          challenge: {},
+          main: [bugFix('first-step')],
+          problems: { 'first-step': { ...problems['first-step'], title: 'Incomplete', program } },
         },
       ],
     })
@@ -140,8 +175,7 @@ test('main and optional exercises use the same source policy for each format', a
       selectors,
       seed,
     });
-    const mode = format === 'fillInBlank' ? 'practice' : 'challenge';
-    const [sourceId] = lecture[mode][format];
+    const [sourceId] = lecture.challenge[format];
     const extra = await instantiateGeneratedChallenge(sourceId, seed, format);
     const expected = format === 'fillInBlank' ? program.replace('+', '【1】') : program.replace('&&', '||');
     expect(main?.displayProgram).toBe(expected);
@@ -183,6 +217,23 @@ test.each(['variableDeclaration', 'declarationKeyword'] as const)(
     ).rejects.toThrow(/reassignedVariable/);
   }
 );
+
+test.each([
+  { language: 'java', rule: { selector: 'call', context: 'argumentList' } },
+  { language: 'javascript', rule: { selector: 'call', context: 'super' } },
+  { language: 'java', rule: { selector: 'member', context: 'super' } },
+] as const)('rejects unsupported $language rules in the catalog: $rule', async ({ language, rule }) => {
+  const original = problems['first-step'];
+  const problem = { ...original, generation: { ...original.generation, bugFix: [rule] } } as const;
+  await expect(
+    loadCourse({
+      ...course,
+      language,
+      // @ts-expect-error -- This includes a deliberately mismatched selector and context.
+      lectures: [{ ...lines, problems: { 'first-step': problem } }],
+    })
+  ).rejects.toThrow(/Unsupported rule/);
+});
 
 async function loadCourse(...courses: CourseManifest[]): Promise<typeof ProblemData> {
   vi.resetModules();

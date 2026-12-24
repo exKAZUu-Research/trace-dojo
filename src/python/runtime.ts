@@ -1,5 +1,5 @@
 // code-gauge-allow-file fileNcss -- The state of a run and the operations the interpreter reaches through it.
-import { ExecutionBudget, LIMITS } from '../interpreter/limits';
+import { ExecutionBudget, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import { type ProgramInput, ProgramIO } from '../interpreter/programIo';
 import { StepTracker } from '../interpreter/stepTracker';
 import { TurtleWorld } from '../interpreter/turtleWorld';
@@ -18,7 +18,7 @@ import { findReachableObjects, findReachableTurtles } from './garbageCollection'
 import { resumeGenerator } from './generators';
 import { pyHash } from './hashing';
 import { hostRoots } from './hostRoots';
-import { deepNestingError, isHostStackOverflow } from './hostStack';
+import { deepNestingError } from './hostStack';
 import { createInputStream } from './inputStream';
 import { instantiate } from './instances';
 import { keyError } from './items';
@@ -765,15 +765,14 @@ class ProgramCodeInDisplayError extends Error {}
  * can hold).
  */
 export function hostRefusal(error: unknown, deepNesting = false): PyError | UnsupportedFeatureError | undefined {
-  if (!(error instanceof RangeError)) return undefined;
   if (isHostStackOverflow(error)) {
     return deepNesting ? deepNestingError() : pyError('RecursionError', 'maximum recursion depth exceeded');
   }
+  if (!(error instanceof RangeError)) return undefined;
   return withoutCharge(() => pyError('MemoryError'));
 }
 
 export { Frame, PyCell };
-export { isHostStackOverflow } from './hostStack';
 
 /** The attributes of a function that its class reads natively. */
 function sortedNames(names: Iterable<string>): string[] {

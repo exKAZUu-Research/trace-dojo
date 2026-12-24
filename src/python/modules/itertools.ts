@@ -305,7 +305,9 @@ function* permutations(pool: PyValue[], r: number): Generator<PyValue[]> {
         cycles[i] = n - i;
       } else {
         const j = cycles[i];
-        [indices[i], indices[n - j]] = [indices[n - j], indices[i]];
+        const index = indices[i];
+        indices[i] = indices[n - j];
+        indices[n - j] = index;
         yield indices.slice(0, r).map((index) => pool[index]);
         found = true;
         break;

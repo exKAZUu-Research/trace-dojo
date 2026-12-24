@@ -6,10 +6,30 @@ export class ExecutionLimitError extends Error {
   }
 }
 
+/**
+ * Whether the host JavaScript engine ran out of call stack, which recursive interpreters can hit in a browser worker
+ * before reaching {@link LIMITS.maxCallDepth}. V8 and JavaScriptCore throw a `RangeError` mentioning the call stack,
+ * while SpiderMonkey throws `InternalError: too much recursion`.
+ */
+export function isHostStackOverflow(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  try {
+    if (error instanceof RangeError) return /call stack/i.test(error.message);
+    return error.name === 'InternalError' && /too much recursion/i.test(error.message);
+  } catch {
+    // Reading the error's properties overflowed again, so the stack is exhausted.
+    return true;
+  }
+}
+
 /** Bounds every run, since a learner's program must not hang the page that grades it. */
 export const LIMITS = {
   maxOperations: 1_000_000,
   maxMilliseconds: 2000,
+  /**
+   * Upper bound on call depth; recursive interpreters on a browser worker's smaller host stack may hit
+   * {@link isHostStackOverflow} earlier and report the language's stack-overflow error.
+   */
   maxCallDepth: 512,
   /** The total number of array elements and object fields allocated while running. */
   maxSlots: 1_000_000,

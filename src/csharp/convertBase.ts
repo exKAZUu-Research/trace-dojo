@@ -3,10 +3,30 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { CompileError } from '../interpreter/diagnostics';
 import type { Position } from './ast';
 
+/** Whether a node is in an unsafe context: an `unsafe` block, or a declaration with the `unsafe` modifier. */
+export function inUnsafeContext(node: Node): boolean {
+  for (let current: Node | null = node; current; current = current.parent) {
+    if (current.type === 'unsafe_statement') return true;
+    if (current.namedChildren.some((child) => child?.type === 'modifier' && child.text === 'unsafe')) return true;
+  }
+  return false;
+}
+
 /** Rejects syntax that this grader does not run. */
 export function unsupported(node: Node | Position, what: string): never {
   const row = 'startPosition' in node ? node.startPosition.row : node.row;
   throw new CompileError([{ row, message: `${what}は、この採点環境では使えません。` }]);
+}
+
+/** The name an identifier spells, without the `@` of a verbatim identifier such as `@class`. */
+export function identifierText(node: Node): string;
+export function identifierText(node: Node | undefined): string | undefined;
+export function identifierText(node: Node | undefined): string | undefined {
+  return node && withoutVerbatimPrefix(node.text);
+}
+
+export function withoutVerbatimPrefix(name: string): string {
+  return name.startsWith('@') ? name.slice(1) : name;
 }
 
 export function positionOf(node: Node): Position {
@@ -83,3 +103,14 @@ const SIMPLE_ESCAPES: Record<string, string> = {
   '\\t': '\t',
   '\\v': '\v',
 };
+
+/** The error for a local or parameter named `field` in a property accessor, where `field` is the keyword (C# 14). */
+export function fieldKeywordNamed(row: number): CompileError {
+  return new CompileError([
+    {
+      row,
+      message:
+        "CS9273: 言語バージョン 14.0では、'field' はプロパティ アクセサー内のキーワードです。変数の名前を変更するか、代わりに識別子 '@field' を使用してください。",
+    },
+  ]);
+}

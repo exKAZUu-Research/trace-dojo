@@ -1,0 +1,279 @@
+{
+  "case": "stage3/with-clause.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), amount INTEGER);\nINSERT INTO sales VALUES (1, 'A', 100);\nINSERT INTO sales VALUES (2, 'A', 300);\nINSERT INTO sales VALUES (3, 'B', 200);\nINSERT INTO sales VALUES (4, 'C', 50);\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(10), boss_id INTEGER);\nINSERT INTO staff VALUES (1, 'Aoki', NULL);\nINSERT INTO staff VALUES (2, 'Baba', 1);\nINSERT INTO staff VALUES (3, 'Chiba', 2);\nINSERT INTO staff VALUES (4, 'Doi', 1);\n",
+  "queries": [
+    {
+      "name": "WITH で名前を付ける",
+      "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) SELECT shop, total FROM totals WHERE total >= 200 ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "total",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "decimal",
+              "value": "400"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "decimal",
+              "value": "200"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "2つの WITH",
+      "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop), best AS (SELECT MAX(total) AS m FROM totals) SELECT shop FROM totals, best WHERE total = m;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "WITH の列名を指定",
+      "sql": "WITH t (s, n) AS (SELECT shop, COUNT(*) FROM sales GROUP BY shop) SELECT s, n FROM t ORDER BY s;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "n",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "WITH を2回使う",
+      "sql": "WITH a AS (SELECT shop, amount FROM sales WHERE amount >= 100) SELECT x.shop, y.shop AS shop2 FROM a x JOIN a y ON x.amount < y.amount ORDER BY x.shop, y.shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "shop2",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "再帰の WITH",
+      "sql": "WITH RECURSIVE chain (id, name, depth) AS (SELECT id, name, 0 FROM staff WHERE boss_id IS NULL UNION ALL SELECT s.id, s.name, c.depth + 1 FROM staff s JOIN chain c ON s.boss_id = c.id) SELECT name, depth FROM chain ORDER BY depth, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "depth",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Doi"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "RECURSIVE を書かない再帰の WITH",
+      "sql": "WITH chain (id, name, depth) AS (SELECT id, name, 0 FROM staff WHERE boss_id IS NULL UNION ALL SELECT s.id, s.name, c.depth + 1 FROM staff s JOIN chain c ON s.boss_id = c.id) SELECT name, depth FROM chain ORDER BY depth, id;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "ER_NO_SUCH_TABLE",
+        "message": "Table 'sqlref.chain' doesn't exist"
+      }
+    },
+    {
+      "name": "再帰で数を並べる",
+      "sql": "WITH RECURSIVE nums (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM nums WHERE n < 5) SELECT n FROM nums ORDER BY n;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

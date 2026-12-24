@@ -275,7 +275,7 @@ test('lex preserves string-gap spelling while Read removes the gap', () => {
   print(read token::String)`;
   expect(executeProgram('haskell', source)).toMatchObject({
     kind: 'executed',
-    stdout: '[("\\\"a\\\\\\n \\\\b\\\"","")]\n"ab"\n',
+    stdout: '[("\\"a\\\\\\n \\\\b\\"","")]\n"ab"\n',
     uncaughtException: undefined,
   });
 });

@@ -74,6 +74,20 @@ function decodeRanges(encoded: string): Set<number> {
 const codesOf = (text: string): number[] => Array.from(text, (char) => char.codePointAt(0) as number);
 const map = (mapping: Mapping, code: number): string => mapping.get(code) ?? String.fromCodePoint(code);
 
+/** `_PyUnicode_ToLowercase`: the first code point of `lower()`, which `re` uses for case-insensitive matching. */
+export function simpleLowerCode(code: number): number {
+  if (code < 0x80) return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
+  const mapped = loadTables().lower.get(code);
+  return mapped === undefined ? code : (mapped.codePointAt(0) as number);
+}
+
+/** `_PyUnicode_ToUppercase`: the first code point of `upper()`, which `re` uses for case-insensitive ranges. */
+export function simpleUpperCode(code: number): number {
+  if (code < 0x80) return code >= 0x61 && code <= 0x7a ? code - 0x20 : code;
+  const mapped = loadTables().upper.get(code);
+  return mapped === undefined ? code : (mapped.codePointAt(0) as number);
+}
+
 export function isUpperCode(code: number): boolean {
   return hasCase(code, UPPER, 'isUpper');
 }

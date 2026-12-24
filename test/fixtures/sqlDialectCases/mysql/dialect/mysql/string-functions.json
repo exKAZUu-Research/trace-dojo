@@ -1,0 +1,225 @@
+{
+  "case": "dialect/mysql/string-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'www.example.com');\nINSERT INTO texts VALUES (2, 'あいう');\n",
+  "queries": [
+    {
+      "name": "LEFT と RIGHT",
+      "sql": "SELECT id, LEFT(s, 3) AS l, RIGHT(s, 3) AS r FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "l",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "r",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "www"
+            },
+            {
+              "type": "text",
+              "value": "com"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "あいう"
+            },
+            {
+              "type": "text",
+              "value": "あいう"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LOCATE",
+      "sql": "SELECT LOCATE('.', s) AS p1, LOCATE('.', s, 5) AS p2 FROM texts WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "p1",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "p2",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "12"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SUBSTRING_INDEX",
+      "sql": "SELECT SUBSTRING_INDEX(s, '.', 2) AS a, SUBSTRING_INDEX(s, '.', -1) AS b FROM texts WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "b",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "www.example"
+            },
+            {
+              "type": "text",
+              "value": "com"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "UCASE と LCASE",
+      "sql": "SELECT UCASE('abc') AS u, LCASE('ABC') AS l;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "u",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "l",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ABC"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LENGTH と CHAR_LENGTH",
+      "sql": "SELECT id, LENGTH(s) AS bytes, CHAR_LENGTH(s) AS chars FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "bytes",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "chars",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "15"
+            },
+            {
+              "type": "integer",
+              "value": "15"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "9"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REPEAT と REVERSE",
+      "sql": "SELECT REPEAT('ab', 3) AS r, REVERSE('abc') AS v;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "v",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ababab"
+            },
+            {
+              "type": "text",
+              "value": "cba"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

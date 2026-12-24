@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Value } from './arith';
 import { type CompiledProgram, Compiler } from './compiler';
@@ -120,7 +121,7 @@ function describeUncaught(error: unknown): string | undefined {
   // exit ends the program as Java's System.exit does, which the trace and the grader do not count as a failure.
   if (error instanceof ProgramExit) return undefined;
   if (error instanceof ProgramAbort || error instanceof CRuntimeError) return error.message;
-  if (error instanceof RangeError && /call stack/i.test(error.message)) {
+  if (isHostStackOverflow(error)) {
     return new CRuntimeError('stackOverflow').message;
   }
   throw error;

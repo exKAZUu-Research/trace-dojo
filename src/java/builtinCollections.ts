@@ -40,6 +40,7 @@ import {
 } from './builtinCollectionSupport';
 import { addListIterators, defineListIterator } from './builtinListIterator';
 import { defineHashMap, defineSets } from './builtinMaps';
+import { defineSortedSetInterfaces } from './builtinNavigable';
 import { definePriorityQueue } from './builtinPriorityQueue';
 import { createSubList } from './builtinSubList';
 import {
@@ -96,11 +97,18 @@ export interface Collections {
   unmodifiableViewSet: ClassInfo;
   /** The class of the lists `Arrays.asList` returns, which share their array's elements. */
   fixedSizeList: ClassInfo;
-  /** `TreeMap`, `TreeSet`, and `PriorityQueue`, whose constructors take a `Comparator`. */
+  /** The classes of `TreeMap`'s navigable sub-map views, which implement `Serializable`. */
+  ascendingSubMap: ClassInfo;
+  descendingSubMap: ClassInfo;
+  /** `TreeMap`, `TreeSet`, `PriorityQueue`, their sorted interfaces, and views whose signatures reference `Comparator`. */
   sortedClasses: ClassInfo[];
   collectionClass: ClassInfo;
   setClass: ClassInfo;
+  sortedSetClass: ClassInfo;
+  navigableSetClass: ClassInfo;
   mapClass: ClassInfo;
+  sortedMapClass: ClassInfo;
+  navigableMapClass: ClassInfo;
   /** `Iterable.iterator`, which an enhanced for statement calls. */
   iterator: MethodInfo;
   hasNext: MethodInfo;
@@ -142,6 +150,7 @@ export function defineCollections(
   const setClass = defineInterface(registry, 'Set', 'java.util');
   const [setElement] = addTypeParameters(setClass, ['E'], objectType);
   addInterface(setClass, classType(collectionClass, setElement));
+  const { sortedSetClass, navigableSetClass } = defineSortedSetInterfaces(context, { setClass, iteratorClass });
 
   const lists = { listClass, collectionClass, itrClass, listItrClass };
   const dequeClass = defineDequeInterfaces(context, collectionClass);
@@ -155,13 +164,17 @@ export function defineCollections(
   linkOverrides(snapshotSet);
   const snapshotCollection = defineSnapshot(context, 'Collection', collectionClass, itrClass);
   const unmodifiableViewSet = defineUnmodifiableViewSet(context, setClass, itrClass);
-  const sets = defineSets(context, setClass, collectionClass, itrClass);
-  const { mapClass, ...maps } = defineHashMap(context, {
-    setClass,
-    collectionClass,
-    snapshotSet,
-    snapshotCollection,
-  });
+  const sets = defineSets(context, setClass, collectionClass, itrClass, { sortedSetClass, navigableSetClass });
+  const { mapClass, sortedMapClass, navigableMapClass, ascendingSubMap, descendingSubMap, treeMapKeySet, ...maps } =
+    defineHashMap(context, {
+      setClass,
+      collectionClass,
+      snapshotSet,
+      snapshotCollection,
+      itrClass,
+      sortedSetClass,
+      navigableSetClass,
+    });
   return {
     iterableClass,
     iteratorClass,
@@ -171,7 +184,13 @@ export function defineCollections(
     listClass,
     collectionClass,
     setClass,
+    sortedSetClass,
+    navigableSetClass,
     mapClass,
+    sortedMapClass,
+    navigableMapClass,
+    ascendingSubMap,
+    descendingSubMap,
     ...maps,
     ...sets,
     unmodifiableViewSet,
@@ -179,7 +198,14 @@ export function defineCollections(
     sequentialSubList: subListClasses.other,
     synchronizedSubList: subListClasses.synchronized,
     sortedClasses: [
+      sortedSetClass,
+      navigableSetClass,
+      sortedMapClass,
+      navigableMapClass,
       ...['TreeMap', 'TreeSet'].map((name) => context.registry.classes.get(name) as ClassInfo),
+      ascendingSubMap,
+      descendingSubMap,
+      treeMapKeySet,
       priorityQueue,
     ],
   };

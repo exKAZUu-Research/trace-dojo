@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { fail } from './scopes';
+import { clauseIndentationMessage } from './indentation';
+import { fail, GrammarError } from './scopes';
 import { lookupName } from './unicodeDatabase';
 
 export function rowOf(node: Node): number {
@@ -10,6 +11,46 @@ export function rowOf(node: Node): number {
 /** The named children except extras: comments and backslash line continuations, which may appear anywhere. */
 export function namedChildren(node: Node): Node[] {
   return node.namedChildren.filter((child) => !child.isExtra);
+}
+
+const GENERATOR_ARGUMENT_ERROR = 'ジェネレータ式を引数にするときは、それだけを書くか、( ) で囲んでください。';
+
+export function argumentContainerError(node: Node): string | undefined {
+  if (node.type === 'generator_expression') {
+    // The parser folds a trailing comma into the generator's last clause.
+    const last = namedChildren(node).at(-1);
+    return last && hasToken(last, ',') ? GENERATOR_ARGUMENT_ERROR : undefined;
+  }
+  return children(node)[1]?.type === ',' ? '引数の前に「,」は書けません。' : undefined;
+}
+
+export class ArgumentOrder {
+  private keyword = false;
+  private doubleStar = false;
+
+  accept(argument: Node, count: number): string | undefined {
+    if (argument.type === 'generator_expression' && count > 1 && argument.child(0)?.type !== '(')
+      return GENERATOR_ARGUMENT_ERROR;
+    switch (argument.type) {
+      case 'keyword_argument': {
+        this.keyword = true;
+        break;
+      }
+      case 'dictionary_splat': {
+        this.doubleStar = true;
+        break;
+      }
+      case 'list_splat': {
+        if (this.doubleStar) return '* を付けた引数は、** を付けた引数より前に書いてください。';
+        break;
+      }
+      default: {
+        if (this.doubleStar) return '位置引数は、** を付けた引数より前に書いてください。';
+        if (this.keyword) return '位置引数は、キーワード引数より前に書いてください。';
+      }
+    }
+    return undefined;
+  }
 }
 
 export function children(node: Node): Node[] {
@@ -39,7 +80,7 @@ export function checkClauseLines(node: Node): void {
       fail(rowOf(clause), `${keyword} は、行の先頭に書いてください。`);
     }
     if (clause.startPosition.column !== node.startPosition.column) {
-      fail(rowOf(clause), `${keyword} は、対応する文と同じ字下げで書いてください。`);
+      fail(rowOf(clause), clauseIndentationMessage(keyword));
     }
   }
 }
@@ -96,10 +137,11 @@ function decodeNamedEscape(text: string, start: number, row: number): [string, n
   const name = text.slice(start + 2, end);
   if (text[start + 1] !== '{' || end === -1 || name === '') {
     // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun's transpiler escapes non-ASCII characters in a raw template.
-    fail(row, '文字列の中の \\N の後には、{文字の名前} を書いてください。');
+    GrammarError.at(row, '文字列の中の \\N の後には、{文字の名前} を書いてください。');
   }
   const point = lookupName(name, false);
-  if (typeof point !== 'number') fail(row, `文字列の中の \\N{${name}} は、Unicode の文字の名前ではありません。`);
+  if (typeof point !== 'number')
+    GrammarError.at(row, `文字列の中の \\N{${name}} は、Unicode の文字の名前ではありません。`);
   return [String.fromCodePoint(point), end + 1];
 }
 
@@ -107,10 +149,10 @@ function decodeHexEscape(text: string, start: number, hexLength: number, row: nu
   const next = text[start];
   const digits = text.slice(start + 1, start + 1 + hexLength);
   if (!new RegExp(`^[0-9a-fA-F]{${hexLength}}$`).test(digits)) {
-    fail(row, `文字列の中の \\${next} の後には、16進数を${hexLength}桁書いてください。`);
+    GrammarError.at(row, `文字列の中の \\${next} の後には、16進数を${hexLength}桁書いてください。`);
   }
   const codePoint = Number.parseInt(digits, 16);
-  if (codePoint > 0x10_ff_ff) fail(row, `文字列の中の \\${next}${digits} は、文字の範囲を超えています。`);
+  if (codePoint > 0x10_ff_ff) GrammarError.at(row, `文字列の中の \\${next}${digits} は、文字の範囲を超えています。`);
   return String.fromCodePoint(codePoint);
 }
 
@@ -128,7 +170,7 @@ export function decodeBytesEscapes(text: string, row: number, isRaw: boolean): U
       const digits = text.slice(index + 2, index + 4);
       if (!/^[0-9a-fA-F]{2}$/.test(digits)) {
         // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun's transpiler escapes non-ASCII characters in a raw template.
-        fail(row, 'bytes の中の \\x の後には、16進数を2桁書いてください。');
+        GrammarError.at(row, 'bytes の中の \\x の後には、16進数を2桁書いてください。');
       }
       bytes.push(Number.parseInt(digits, 16));
       index += 4;

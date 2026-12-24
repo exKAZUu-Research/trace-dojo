@@ -69,7 +69,7 @@ registerModule(
  */
 export function runExitCallbacks(runtime: Runtime): undefined {
   const callbacks = callbacksOfRuns.get(runtime);
-  if (!callbacks) return undefined;
+  if (!callbacks) return;
   for (const { fn, args, kwargs } of callbacks.toReversed()) {
     try {
       callValue(fn, args, kwargs);
@@ -78,7 +78,7 @@ export function runExitCallbacks(runtime: Runtime): undefined {
     }
   }
   clear(runtime);
-  return undefined;
+  return;
 }
 
 function clear(runtime: Runtime): void {

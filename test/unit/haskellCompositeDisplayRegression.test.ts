@@ -9,7 +9,7 @@ const runNodeBundle = createNodeBundleRunner();
 
 test('immutable composite loops retain cheap answers within bounded transport output', () => {
   const output = runNodeBundle('test/helpers/haskellCompositeTrace.ts', { heapMb: 256, timeout: 15_000 });
-  const array = z.object({ kind: z.literal('array'), entries: z.record(z.string(), z.unknown()) });
+  const array = z.object({ kind: z.literal('array'), entries: z.array(z.tuple([z.string(), z.unknown()])) });
   const display = z.union([array, z.object({ kind: z.literal('value'), value: z.unknown() })]).optional();
   const result = z
     .object({
@@ -50,12 +50,12 @@ test('immutable composite loops retain cheap answers within bounded transport ou
     );
     expect(summary.answers).toBe(loops * 2);
     expect(summary.decodedAnswers).toBe(summary.answers);
-    expect(Object.keys(summary.first.entries)).toHaveLength(summary.size);
+    expect(summary.first.entries).toHaveLength(summary.size);
     expect(summary.shown).toBeGreaterThan(0);
     expect(summary.shown).toBeLessThanOrEqual(summary.answers);
     if (loops === 100) {
       expect(summary.shown).toBe(summary.answers);
-      expect(Object.keys(array.parse(summary.entries).entries)).toHaveLength(summary.size);
+      expect(array.parse(summary.entries).entries).toHaveLength(summary.size);
     }
     expect(summary.bytes).toBeLessThan(64 * 1024 * 1024);
     expect(summary.exception).toBeUndefined();
@@ -70,11 +70,17 @@ test('immutable composite loops retain cheap answers within bounded transport ou
     if (loops === 30) {
       expect(summary.shown).toBeGreaterThanOrEqual(loops * 2);
       const entries = array.parse(summary.entries).entries;
-      expect(Object.keys(entries)).toHaveLength(loops);
-      expect(entries[String(loops - 1)]).toEqual({
-        kind: 'array',
-        entries: { '0': { kind: 'value', value: loops }, '1': { kind: 'value', value: loops * 2 } },
-      });
+      expect(entries).toHaveLength(loops);
+      expect(entries[loops - 1]).toEqual([
+        String(loops - 1),
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: loops }],
+            ['1', { kind: 'value', value: loops * 2 }],
+          ],
+        },
+      ]);
     } else expect(summary.entries?.kind).not.toBe('array');
     expect(summary.bytes).toBeLessThan(64 * 1024 * 1024);
     expect(summary.exception).toBeUndefined();
@@ -107,7 +113,10 @@ test('an incomplete composite display refreshes after execution demands its miss
   expect(result.stdout).toBe('0\n12502500\n1\n');
   expect(result.traceItems.at(-1)?.referenceVars?.pair).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 12_502_500 }, 1: { kind: 'value', value: 1 } },
+    entries: [
+      ['0', { kind: 'value', value: 12_502_500 }],
+      ['1', { kind: 'value', value: 1 }],
+    ],
   });
 });
 
@@ -120,18 +129,53 @@ test('primitive node sharing preserves signed zero', () => {
   expect(result.stdout).toBe('0.0\n-0.0\n');
   expect(result.traceItems.at(-1)?.referenceVars?.pair).toEqual({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 0 }, 1: { kind: 'value', value: -0 } },
+    entries: [
+      ['0', { kind: 'value', value: 0 }],
+      ['1', { kind: 'value', value: -0 }],
+    ],
   });
 });
 
 function turtleReferences(x: number, y: number): Record<string, DisplayNode> {
   const turtle: DisplayNode = {
     kind: 'object',
-    entries: { x: { kind: 'value', value: x }, y: { kind: 'value', value: y } },
+    entries: [
+      ['x', { kind: 'value', value: x }],
+      ['y', { kind: 'value', value: y }],
+    ],
   };
+  const one: DisplayNode = { kind: 'value', value: 1 };
   return {
-    xs: { kind: 'array', entries: { 0: { kind: 'array', entries: { 0: turtle } } } },
-    m: { kind: 'array', entries: { 0: { kind: 'array', entries: { 1: turtle } } } },
-    box: { kind: 'object', entries: { item: turtle } },
+    xs: {
+      kind: 'array',
+      entries: [
+        [
+          '0',
+          {
+            kind: 'array',
+            entries: [
+              ['0', turtle],
+              ['1', one],
+            ],
+          },
+        ],
+      ],
+    },
+    m: {
+      kind: 'array',
+      entries: [
+        [
+          '0',
+          {
+            kind: 'array',
+            entries: [
+              ['0', one],
+              ['1', turtle],
+            ],
+          },
+        ],
+      ],
+    },
+    box: { kind: 'object', entries: [['item', turtle]] },
   };
 }

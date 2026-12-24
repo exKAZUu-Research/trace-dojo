@@ -12,6 +12,7 @@ test('the server evaluates no interpreter, which only browsers run', () => {
   const interpreterDirectories = [
     'interpreter',
     'interpreterHost',
+    'sql',
     ...readdirSync('src/interpreter/languages').map((file) => path.parse(file).name),
   ].map((directory) => `src/${directory}/`);
   const serverModules = z

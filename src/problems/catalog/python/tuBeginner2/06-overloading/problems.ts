@@ -443,7 +443,7 @@ d.twice()`,
     generation: generation.modifiers,
   },
   pythonChallengeII6SuperWithTwo: {
-    title: '省いたときだけ親に二を渡す',
+    title: '省いたときに親へ渡す値',
     program: `class Parent:
     def __init__(self):
         self.t = Turtle(<4-7>, 2)

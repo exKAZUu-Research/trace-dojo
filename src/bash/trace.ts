@@ -9,7 +9,7 @@ import {
   traceItemBaseCost,
   type TraceVariables,
 } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import { parseBash } from './parse';
 import { runProgram } from './run';
 import { type Frame, Runtime } from './runtime';
@@ -172,7 +172,7 @@ class TraceSnapshotter {
       this.spendSnapshot(cached.snapshotCost);
       return cached;
     }
-    const entries: Record<string, DisplayNode> = Object.create(null);
+    const entries: DisplayEntry[] = [];
     const elements = sortedElements(table);
     let isDense = true;
     let hasTurtle = false;
@@ -187,7 +187,7 @@ class TraceSnapshotter {
       displayCost += stepCost;
       denseCost += 8 + element.length;
       this.spendSnapshot(stepCost + 8);
-      define(entries, keyText, child);
+      entries.push([keyText, child]);
     }
     const denseValues = isDense ? elements.map(([, element]) => element) : undefined;
     if (denseValues) this.objectCosts.set(denseValues, denseCost);
@@ -222,7 +222,7 @@ class TraceSnapshotter {
       this.spendSnapshot(cached.snapshotCost);
       return cached;
     }
-    const entries: Record<string, DisplayNode> = Object.create(null);
+    const entries: DisplayEntry[] = [];
     const scalarEntries: [string, string][] = [];
     let hasTurtle = false;
     let displayCost = TRACE_NODE_COST;
@@ -233,13 +233,13 @@ class TraceSnapshotter {
         if (turtle) {
           displayCost += key.length + TRACE_NODE_COST * 3;
           this.spendSnapshot(key.length + TRACE_NODE_COST * 3);
-          define(entries, key, turtle);
+          entries.push([key, turtle]);
         }
       } else {
         scalarEntries.push([key, element]);
         displayCost += key.length + TRACE_NODE_COST + element.length;
         this.spendSnapshot(key.length + TRACE_NODE_COST + element.length);
-        define(entries, key, { kind: 'value', value: element });
+        entries.push([key, { kind: 'value', value: element }]);
       }
     }
     const displayNode: DisplayNode = { kind: 'object', entries };
@@ -280,5 +280,11 @@ function define(record: object, name: string, value: unknown): void {
 function turtleNode(runtime: Runtime, text: string): DisplayNode | undefined {
   const turtle = runtime.turtleOf(text);
   if (!turtle) return undefined;
-  return { kind: 'object', entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } } };
+  return {
+    kind: 'object',
+    entries: [
+      ['x', { kind: 'value', value: turtle.x }],
+      ['y', { kind: 'value', value: turtle.y }],
+    ],
+  };
 }

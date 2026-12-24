@@ -7,6 +7,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { LanguageParser } from '../interpreter/treeSitter';
 import { skipSubscript } from './arithmetic';
 import type { BackquoteSyntaxError } from './ast';
@@ -485,7 +486,7 @@ function detectSyntaxError(text: SourceText): BashSyntaxError | 'unknown' | unde
     return undefined;
   } catch (error) {
     if (error instanceof SyntaxFailure) return { row: error.row, text: error.text, near: error.near };
-    if (error instanceof UnknownSyntax || error instanceof RangeError) return 'unknown';
+    if (error instanceof UnknownSyntax || error instanceof RangeError || isHostStackOverflow(error)) return 'unknown';
     throw error;
   }
 }

@@ -3,7 +3,7 @@ import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable } from '../problems/trace';
 import { type CompiledProgram, compileSource } from './compiler';
 import { cachedEnumLookup, enumLookup } from './enumLookup';
 import { runProgram } from './execute';
@@ -380,11 +380,14 @@ function displayValue(value: Value, type: Type, seen: Set<unknown>, budget: Prev
   if (isHiddenType(type)) return undefined;
   if (value instanceof NativeHandle) {
     const turtle = value.state.turtle;
-    if (!turtle) return { kind: 'object', entries: {} };
+    if (!turtle) return { kind: 'object', entries: [] };
     if (!turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: turtle.x }],
+        ['y', { kind: 'value', value: turtle.y }],
+      ],
     };
   }
   if (type.kind === 'pointer' && value === NULL) return NULL_NODE;
@@ -414,7 +417,7 @@ function displayValue(value: Value, type: Type, seen: Set<unknown>, budget: Prev
       const field = type.fields?.[value.tag];
       if (!field) return undefined;
       const node = displayNodeOf(value.slots[0], field.type, seen, budget);
-      return { kind: 'object', entries: node ? { [field.name]: node } : {} };
+      return { kind: 'object', entries: node ? [[field.name, node]] : [] };
     }
     default: {
       return undefined;
@@ -460,12 +463,13 @@ function structNode(
   budget: PreviewBudget
 ): DisplayNode | undefined {
   if (!(value instanceof ZStruct)) return undefined;
-  const entries = Object.create(null) as Record<string, DisplayNode>;
+  const entries: DisplayEntry[] = [];
+  const used = new Set<string>();
   for (const [index, field] of (type.fields ?? []).entries()) {
     if (!budget.spend(field.name.length)) {
       let marker = '…';
-      while (Object.hasOwn(entries, marker)) marker += '…';
-      entries[marker] = TRUNCATED;
+      while (used.has(marker)) marker += '…';
+      entries.push([marker, TRUNCATED]);
       break;
     }
     const node = displayNodeOf(
@@ -474,7 +478,10 @@ function structNode(
       seen,
       budget
     );
-    if (node) entries[field.name] = node;
+    if (node) {
+      used.add(field.name);
+      entries.push([field.name, node]);
+    }
   }
   return { kind: type.isTuple ? 'array' : 'object', entries };
 }
@@ -486,14 +493,14 @@ function isFloatScalar(type: Type): boolean {
 }
 
 function sequenceNode(items: ZArray | Slice, child: Type, seen: Set<unknown>, budget: PreviewBudget): DisplayNode {
-  const entries = Object.create(null) as Record<string, DisplayNode>;
+  const entries: DisplayEntry[] = [];
   let index = 0;
   while (BigInt(index) < items.lengthValue && budget.remaining > 0) {
-    entries[index] = displayNodeOf(sequenceItem(items, child, index), child, seen, budget) ?? NULL_NODE;
+    entries.push([String(index), displayNodeOf(sequenceItem(items, child, index), child, seen, budget) ?? NULL_NODE]);
     index++;
   }
   if (BigInt(index) < items.lengthValue)
-    entries['…'] = { kind: 'value', value: `… (${items.lengthValue} items)`, verbatim: true };
+    entries.push(['…', { kind: 'value', value: `… (${items.lengthValue} items)`, verbatim: true }]);
   return { kind: 'array', entries };
 }
 

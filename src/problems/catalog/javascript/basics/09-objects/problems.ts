@@ -36,12 +36,13 @@ const 亀 = new Turtle(point.x, next.x);`,
   },
   passPoint: {
     title: '関数にオブジェクトを渡そう',
-    program: `function move(point) {
-  point.x += 2;
+    program: `function turn(turtle) {
+  turtle.右を向く();
 }
-const start = { x: 1, y: 2 };
-move(start);
-const 亀 = new Turtle(start.x, start.y);`,
+const 亀 = new Turtle(1, 2);
+亀.前に進む();
+turn(亀);
+亀.前に進む();`,
   },
   readPosition: {
     generation: { fillInBlank: fields },
@@ -63,7 +64,10 @@ const 亀 = new Turtle(point.x, point.y);`,
     program: `const start = { x: 3, y: 5 };
 const end = { ...start };
 end.y -= 2;
-const 亀 = new Turtle(end.y, start.y);`,
+const 亀 = new Turtle(end.y, 0);
+for (let i = 0; i < start.y; i++) {
+  亀.前に進む();
+}`,
   },
   followSecond: {
     generation: { fillInBlank: assignments },
@@ -71,7 +75,11 @@ const 亀 = new Turtle(end.y, start.y);`,
     program: `const point = { x: 1, y: 2 };
 const target = point;
 target.x += 3;
-const 亀 = new Turtle(point.x, point.y);`,
+const 亀 = new Turtle(0, point.y);
+亀.右を向く();
+for (let i = 0; i < point.x; i++) {
+  亀.前に進む();
+}`,
   },
   passPositions: {
     generation: { fillInBlank: calls },
@@ -104,7 +112,10 @@ const 亀 = new Turtle(point.x, point.y);`,
     program: `const point = { x: 2, y: 3 };
 const target = point;
 target.y += 2;
-const 亀 = new Turtle(point.x, point.y);`,
+const 亀 = new Turtle(point.x, 0);
+for (let i = 0; i < point.y; i++) {
+  亀.前に進む();
+}`,
   },
   changeSecond: {
     generation: { bugFix: assignments },
@@ -112,7 +123,11 @@ const 亀 = new Turtle(point.x, point.y);`,
     program: `const start = { x: 4, y: 1 };
 const end = { ...start };
 start.x -= 2;
-const 亀 = new Turtle(start.x, end.x);`,
+const 亀 = new Turtle(0, start.x);
+亀.右を向く();
+for (let i = 0; i < end.x; i++) {
+  亀.前に進む();
+}`,
   },
   passPoints: {
     generation: { bugFix: calls },
@@ -144,7 +159,10 @@ const 亀 = new Turtle(point.x, point.y);`,
     program: `const first = { x: 2, y: 1 };
 const second = { ...first };
 second.y += 3;
-const 亀 = new Turtle(first.y, second.y);`,
+const 亀 = new Turtle(second.y, 0);
+for (let i = 0; i < first.y; i++) {
+  亀.前に進む();
+}`,
   },
   sharedStep: {
     generation: assignmentChallenge,
@@ -153,7 +171,11 @@ const 亀 = new Turtle(first.y, second.y);`,
 const next = start;
 start.x++;
 next.y--;
-const 亀 = new Turtle(next.x, start.y);`,
+const 亀 = new Turtle(0, start.y);
+亀.右を向く();
+for (let i = 0; i < next.x; i++) {
+  亀.前に進む();
+}`,
   },
   movePair: {
     generation: callChallenge,
@@ -175,7 +197,11 @@ const x = point.x;
 const next = point;
 point.x += 2;
 next.y += x;
-const 亀 = new Turtle(next.x, point.y);`,
+const 亀 = new Turtle(0, point.y);
+亀.右を向く();
+for (let i = 0; i < next.x; i++) {
+  亀.前に進む();
+}`,
   },
   combinePoints: {
     generation: fieldChallenge,
@@ -189,12 +215,15 @@ const 亀 = new Turtle(start.x, start.y);`,
   linkedPositions: {
     generation: assignmentChallenge,
     title: '三つの変数の変化を追おう',
-    program: `const start = { x: 1, y: 2 };
+    program: `const start = { x: 1, y: 1 };
 const middle = start;
 const end = { ...start };
 middle.x += 2;
 end.y += start.x;
-const 亀 = new Turtle(start.y, end.y);`,
+const 亀 = new Turtle(start.y, 0);
+for (let i = 0; i < end.y; i++) {
+  亀.前に進む();
+}`,
   },
   drawPositions: {
     generation: { fillInBlank: fields, bugFix: assignments },

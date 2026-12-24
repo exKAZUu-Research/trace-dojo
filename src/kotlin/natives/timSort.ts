@@ -51,7 +51,9 @@ class TimSort {
     if (descending) {
       for (let left = start, right = end - 1; left < right; left++, right--) {
         this.frame.runtime.spend();
-        [values[left], values[right]] = [values[right], values[left]];
+        const value = values[left];
+        values[left] = values[right];
+        values[right] = value;
       }
     }
     return end;

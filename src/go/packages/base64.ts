@@ -348,7 +348,7 @@ addMethod(
       while (at < p.length && state.buf.length < 3) state.buf.push(p.get(at++));
       if (state.buf.length < 3) return [BigInt(at), undefined];
       encodeChunk(state, state.buf);
-      [, state.error] = writeFrom(state.writer, subslice(state.out, 0, 4));
+      state.error = writeFrom(state.writer, subslice(state.out, 0, 4))[1];
       if (state.error !== undefined) return [BigInt(at), state.error];
       state.buf = [];
     }
@@ -360,7 +360,7 @@ addMethod(
         state,
         Array.from({ length: nn }, (_, index) => p.get(at + index))
       );
-      [, state.error] = writeFrom(state.writer, subslice(state.out, 0, (nn / 3) * 4));
+      state.error = writeFrom(state.writer, subslice(state.out, 0, (nn / 3) * 4))[1];
       if (state.error !== undefined) return [BigInt(at), state.error];
       at += nn;
     }
@@ -377,7 +377,7 @@ addMethod(
     const state = encoderOf(receiver);
     if (state.error === undefined && state.buf.length > 0) {
       const length = encodeChunk(state, state.buf);
-      [, state.error] = writeFrom(state.writer, subslice(state.out, 0, length));
+      state.error = writeFrom(state.writer, subslice(state.out, 0, length))[1];
       state.buf = [];
     }
     return state.error;
@@ -434,8 +434,8 @@ function decoderRead(state: DecoderState, p: Value): [number, Value] {
   while (state.nbuf < 4 && state.readError === undefined) {
     currentRuntime().spend();
     const nn = Math.min(Math.max(Math.floor(pLength / 3) * 4, 4), 1024);
-    let count: number;
-    [count, state.readError] = readWithoutNewlines(state.reader, subslice(state.buf, state.nbuf, nn) as Slice);
+    const [count, error] = readWithoutNewlines(state.reader, subslice(state.buf, state.nbuf, nn) as Slice);
+    state.readError = error;
     state.nbuf += count;
   }
   const enc = encOf(state.enc);
@@ -454,14 +454,17 @@ function decoderRead(state: DecoderState, p: Value): [number, Value] {
     return [0, state.error];
   }
   const nr = Math.floor(state.nbuf / 4) * 4;
-  let nw = Math.floor(state.nbuf / 4) * 3;
+  const nw = Math.floor(state.nbuf / 4) * 3;
   let n: number;
   if (nw > pLength) {
-    [nw, state.error] = decode(enc, byteView(state.outbuf), byteView(subslice(state.buf, 0, nr)));
-    state.out = subslice(state.outbuf, 0, nw);
+    const [decoded, error] = decode(enc, byteView(state.outbuf), byteView(subslice(state.buf, 0, nr)));
+    state.error = error;
+    state.out = subslice(state.outbuf, 0, decoded);
     n = takeOut(state, p);
   } else {
-    [n, state.error] = decode(enc, byteView(p), byteView(subslice(state.buf, 0, nr)));
+    const [decoded, error] = decode(enc, byteView(p), byteView(subslice(state.buf, 0, nr)));
+    state.error = error;
+    n = decoded;
   }
   state.nbuf -= nr;
   for (let index = 0; index < state.nbuf; index++) state.buf.set(index, state.buf.get(nr + index));

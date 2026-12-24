@@ -34,6 +34,7 @@ const PUBLIC_FLAGS = ~INTERNAL_FLAGS;
 /** The storage of an ArrayObject or ArrayIterator: its own array, or the ArrayObject whose storage it uses. */
 export class ArrayStorage {
   readonly nativeValues = new NativeValueIndex();
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Read on the storages of the chain.
   private sorting = 0;
   private cursorArray: PhpArray | undefined;
   private iteratorCursor: ArrayCursor | undefined;

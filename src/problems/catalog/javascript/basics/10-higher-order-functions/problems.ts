@@ -32,14 +32,14 @@ const x = applyTwice(increase, 1);
 const 亀 = new Turtle(x, 2);`,
   },
   arrowValue: {
-    title: 'アロー関数を使おう',
-    program: `function apply(fn, value) {
-  const result = fn(value);
-  return result;
+    title: 'アロー関数で動きを渡そう',
+    program: `const 亀 = new Turtle(2, 3);
+function repeatTwice(action) {
+  action();
+  action();
 }
-const double = value => value * 2;
-const y = apply(double, 3);
-const 亀 = new Turtle(2, y);`,
+const step = () => 亀.前に進む();
+repeatTwice(step);`,
   },
   mapValues: {
     title: 'mapで各要素を変換しよう',
@@ -70,18 +70,19 @@ const 亀 = new Turtle(sum, 3);`,
   },
   copyFunction: {
     generation: { fillInBlank: callbacks },
-    title: '関数を使って計算しよう（1）',
-    program: `function decrease(value) {
-  const result = value - 1;
-  return result;
+    title: '関数を変数に入れて使おう',
+    program: `const 亀 = new Turtle(2, 2);
+function step() {
+  亀.前に進む();
 }
-const calculate = decrease;
-const y = calculate(4);
-const 亀 = new Turtle(1, y);`,
+const move = step;
+move();
+亀.右を向く();
+move();`,
   },
   passFunction: {
     generation: { fillInBlank: returns },
-    title: '関数を使って計算しよう（2）',
+    title: '渡した関数で計算しよう',
     program: `function apply(fn, value) {
   const result = fn(value);
   return result;
@@ -123,26 +124,23 @@ const 亀 = new Turtle(3, end);`,
   },
   applyStep: {
     generation: { bugFix: callbacks },
-    title: '関数を使って計算しよう（1）',
-    program: `function increase(value) {
-  const result = value + 1;
-  return result;
+    title: '順番に命令を渡そう',
+    program: `const 亀 = new Turtle(3, 3);
+function step() {
+  亀.前に進む();
 }
-function decrease(value) {
-  const result = value - 1;
-  return result;
+function turn() {
+  亀.右を向く();
 }
-function apply(fn, start) {
-  const result = fn(start);
-  return result;
+function follow(first, second) {
+  first();
+  second();
 }
-const x = apply(increase, 3);
-const y = apply(decrease, 2);
-const 亀 = new Turtle(x, y);`,
+follow(turn, step);`,
   },
   repeatChange: {
     generation: { bugFix: returns },
-    title: '関数を使って計算しよう（2）',
+    title: '同じ関数を続けて使おう',
     program: `function repeat(fn, start) {
   const first = fn(start);
   const second = fn(first);
@@ -194,7 +192,7 @@ const 亀 = new Turtle(end, 2);`,
   },
   changeStep: {
     generation: resultChallenge,
-    title: '関数の結果を追おう（1）',
+    title: '関数の結果を追おう',
     program: `function apply(fn, value) {
   const result = fn(value);
   return result;
@@ -205,22 +203,21 @@ const 亀 = new Turtle(x, 1);`,
   },
   pairOfCalls: {
     generation: callbackChallenge,
-    title: '関数の結果を追おう（2）',
-    program: `function double(value) {
-  const result = value * 2;
-  return result;
+    title: '二つの動きを繰り返そう',
+    program: `const 亀 = new Turtle(3, 3);
+function step() {
+  亀.前に進む();
 }
-function halve(value) {
-  const result = value / 2;
-  return result;
+function turn() {
+  亀.左を向く();
 }
-function apply(fn, value) {
-  const result = fn(value);
-  return result;
+function repeatPair(first, second) {
+  first();
+  second();
+  first();
+  second();
 }
-const x = apply(halve, 2);
-const y = apply(double, 2);
-const 亀 = new Turtle(x, y);`,
+repeatPair(step, turn);`,
   },
   arrowOffset: {
     generation: numberChallenge,
@@ -275,18 +272,22 @@ const end = values.reduce((position, value) => {
 const 亀 = new Turtle(2, end);`,
   },
   chainCallbacks: {
-    generation: resultChallenge,
-    title: '二つの関数を組み合わせよう',
-    program: `function combine(first, second, value) {
-  const middle = first(value);
-  const end = second(middle);
-  return end;
+    generation: callbackChallenge,
+    title: '関数を組み合わせて道を描こう',
+    program: `const 亀 = new Turtle(3, 2);
+function left() {
+  亀.左を向く();
 }
-const double = value => value * 2;
-const increase = value => value + 1;
-const x = combine(double, increase, 2);
-const y = combine(increase, double, 2);
-const 亀 = new Turtle(x, y);`,
+function right() {
+  亀.右を向く();
+}
+function corner(turn) {
+  亀.前に進む();
+  turn();
+  亀.前に進む();
+}
+corner(left);
+corner(right);`,
   },
   selectThenMap: {
     generation: callbackChallenge,

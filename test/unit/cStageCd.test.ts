@@ -162,16 +162,19 @@ int main(void) {
   expect(trace.uncaughtException).toBeUndefined();
   expect(trace.traceItems.at(-1)?.referenceVars.a).toEqual({
     kind: 'object',
-    entries: {
-      v: { kind: 'value', value: 1 },
-      next: {
-        kind: 'object',
-        entries: {
-          v: { kind: 'value', value: 2 },
-          next: { kind: 'value', value: expect.stringMatching(/^0x[\da-f]+$/) },
+    entries: [
+      ['v', { kind: 'value', value: 1 }],
+      [
+        'next',
+        {
+          kind: 'object',
+          entries: [
+            ['v', { kind: 'value', value: 2 }],
+            ['next', { kind: 'value', value: expect.stringMatching(/^0x[\da-f]+$/) }],
+          ],
         },
-      },
-    },
+      ],
+    ],
   });
 });
 

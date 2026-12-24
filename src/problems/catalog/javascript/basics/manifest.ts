@@ -21,7 +21,6 @@ export const bindJavascriptBasics = (): CourseManifest<'javascriptBasics'> =>
     problemIdPrefix: 'javascriptBasics-',
     mainDefaults: { title: 'original', seed: 'exerciseId' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
     lectures: [
       movement,

@@ -1,0 +1,159 @@
+{
+  "case": "dialect/mysql/limit-comma.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE ranking (id INTEGER PRIMARY KEY, score INTEGER);\nINSERT INTO ranking VALUES (1, 90);\nINSERT INTO ranking VALUES (2, 75);\nINSERT INTO ranking VALUES (3, 85);\nINSERT INTO ranking VALUES (4, 60);\n",
+  "queries": [
+    {
+      "name": "LIMIT 飛ばす数, 件数",
+      "sql": "SELECT id FROM ranking ORDER BY score DESC LIMIT 1, 2;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LIMIT 0, 件数",
+      "sql": "SELECT id FROM ranking ORDER BY score DESC LIMIT 0, 1;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "UPDATE の ORDER BY と LIMIT",
+      "sql": "UPDATE ranking SET score = 0 ORDER BY score LIMIT 1;",
+      "ordered": true,
+      "tables": [
+        {
+          "name": "ranking",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "score",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "integer",
+                "value": "90"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "integer",
+                "value": "75"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "integer",
+                "value": "85"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DELETE の ORDER BY と LIMIT",
+      "sql": "DELETE FROM ranking ORDER BY score DESC LIMIT 2;",
+      "ordered": true,
+      "tables": [
+        {
+          "name": "ranking",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "score",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "integer",
+                "value": "75"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "integer",
+                "value": "60"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

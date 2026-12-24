@@ -56,7 +56,7 @@ test('trace snapshots retain Dart identifiers that are JavaScript prototype prop
     const node = item?.referenceVars[name];
     expect(node?.kind).toBe('object');
     if (node?.kind === 'object') {
-      expect(Object.entries(node.entries)).toEqual(pairs.map(([key, value]) => [key, { kind: 'value', value }]));
+      expect(node.entries).toEqual(pairs.map(([key, value]) => [key, { kind: 'value', value }]));
     }
   }
 });
@@ -285,7 +285,7 @@ test('a cyclic list produces finite snapshots and execution continues', () => {
   });
   expect(direct.traceItems.at(-1)?.referenceVars?.cycle).toMatchObject({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: '… (cycle)', verbatim: true } },
+    entries: [['0', { kind: 'value', value: '… (cycle)', verbatim: true }]],
   });
   const shared = `void main() {
   dynamic values = [];
@@ -305,7 +305,7 @@ test('a cyclic list produces finite snapshots and execution continues', () => {
   });
   expect(JSON.stringify(result.finalVars.values).length).toBeLessThan(20_000);
   const references = result.traceItems.at(-1)?.referenceVars;
-  expect(references?.followed).toMatchObject({ kind: 'array', entries: { 0: { kind: 'value', value: 7 } } });
+  expect(references?.followed).toMatchObject({ kind: 'array', entries: [['0', { kind: 'value', value: 7 }]] });
   expect(JSON.stringify(references?.values)).toContain('"value":"…"');
 });
 
@@ -457,13 +457,13 @@ test('map snapshots preserve distinct entries with indistinguishable source labe
   expect(result.stdout).toBe('5\n');
   expect(result.traceItems.at(-1)?.referenceVars.values).toMatchObject({
     kind: 'object',
-    entries: {
-      '1': { kind: 'value', value: 10 },
-      '1 (2)': { kind: 'value', value: 20 },
-      true: { kind: 'value', value: 30 },
-      'true (2)': { kind: 'value', value: 40 },
-      '… (2)': { kind: 'value', value: 50 },
-    },
+    entries: [
+      ['1', { kind: 'value', value: 10 }],
+      ['1 (2)', { kind: 'value', value: 20 }],
+      ['true', { kind: 'value', value: 30 }],
+      ['true (2)', { kind: 'value', value: 40 }],
+      ['… (2)', { kind: 'value', value: 50 }],
+    ],
   });
 });
 

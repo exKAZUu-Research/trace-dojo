@@ -10,10 +10,20 @@ import {
   cultureMatches,
   cultureStartsWith,
   equalsCulture,
+  ordinalDifference,
+  ROOT,
 } from '../culture';
+import {
+  collationLocale,
+  type Culture,
+  cultureSettingsOf,
+  currentCulture,
+  isCultureInfo,
+  providerCulture,
+} from '../cultures';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
-import { primitiveHash, toStringValue, unboxed } from '../objects';
+import { defaultCompare, hashOf, primitiveHash, toStringValue, unboxed, valuesEqual } from '../objects';
 import type { NativeState } from '../runtime';
 import { specialOf, type Type } from '../types';
 import {
@@ -22,6 +32,7 @@ import {
   CsObject,
   type CsString,
   freshString,
+  isString,
   plainString,
   stringText,
   type Value,
@@ -32,6 +43,8 @@ import { iterate } from './iteration';
 import { compositeFormat } from './nativesCore';
 import {
   arrayValues,
+  chargeElements,
+  checkComparedType,
   evaluatorOf,
   fail,
   failGreater,
@@ -42,6 +55,7 @@ import {
   newArray,
   parameterType,
   stepMeter,
+  storeInArray,
   textOf,
 } from './support';
 
@@ -51,23 +65,42 @@ const STRING = 'System.String';
  * `StringComparison`'s values: 0 and 1 the current culture, 2 and 3 the invariant one, 4 and 5 ordinal, of which the
  * odd ones ignore case.
  */
-function compareWith(call: NativeCall, a: string, b: string, comparison: number): number {
+function compareWith(call: NativeCall, a: string, b: string, requested: number, culture?: Culture): number {
+  const comparison = comparisonIn(call, requested);
   const ignoreCase = comparison % 2 === 1;
   // An ordinal comparison gives the difference of the first differing characters, as .NET's does.
   if (comparison >= 4) return ordinalDifference(ignoreCase ? ordinalUpper(a) : a, ignoreCase ? ordinalUpper(b) : b);
-  return compareCulture(a, b, cultureOf(call, comparison));
+  return compareCulture(a, b, cultureOf(call, comparison, culture));
 }
 
-function equalsWith(call: NativeCall, a: string, b: string, comparison: number): boolean {
+function equalsWith(call: NativeCall, a: string, b: string, requested: number, culture?: Culture): boolean {
+  const comparison = comparisonIn(call, requested);
   if (comparison === 4) return a === b;
   if (comparison === 5) return ordinalUpper(a) === ordinalUpper(b);
-  return equalsCulture(a, b, cultureOf(call, comparison));
+  return equalsCulture(a, b, cultureOf(call, comparison, culture));
 }
 
-/** A culture comparison of a `StringComparison`, whose work counts against the run's budget. */
-function cultureOf(call: NativeCall, comparison: number): CultureComparison {
+/**
+ * The `StringComparison` that a run compares by: the requested one, but in globalization-invariant mode, where no
+ * culture has collation data, the ordinal one for each culture one, as .NET does.
+ */
+function comparisonIn(call: NativeCall, comparison: number): number {
+  return comparison < 4 && cultureSettingsOf(call.frame.runtime).isGlobalizationInvariant
+    ? 4 + (comparison % 2)
+    : comparison;
+}
+
+/**
+ * A culture comparison of a `StringComparison`, or of a culture's own collation for a comparer of
+ * `StringComparer.Create`, whose work counts against the run's budget.
+ */
+function cultureOf(call: NativeCall, comparison: number, culture?: Culture): CultureComparison {
   return {
-    isInvariant: comparison >= 2,
+    locale: culture
+      ? collationLocale(culture)
+      : comparison >= 2
+        ? ROOT
+        : collationLocale(currentCulture(call.frame.runtime)),
     ignoreCase: comparison % 2 === 1,
     spend: (cost) => call.frame.runtime.spend(cost),
   };
@@ -78,9 +111,10 @@ function searchWith(
   call: NativeCall,
   text: string,
   value: string,
-  comparison: number,
+  requested: number,
   how: 'contains' | 'starts' | 'ends'
 ): boolean {
+  const comparison = comparisonIn(call, requested);
   if (comparison >= 4) {
     const [haystack, needle] = comparison === 5 ? [ordinalUpper(text), ordinalUpper(value)] : [text, value];
     if (how === 'starts') return haystack.startsWith(needle);
@@ -101,7 +135,7 @@ function receiverText(receiver: Value): string {
 /** The characters `Trim` removes by default: Unicode whitespace. */
 // .NET's `char.IsWhiteSpace`: the space separators, the line and paragraph separators, and the controls from tab to
 // carriage return and U+0085, but not U+FEFF, which JavaScript's `\s` includes.
-const WHITESPACE = /[\t-\r\u0085\p{Zs}\u2028\u2029]/u;
+export const WHITESPACE = /[\t-\r\u0085\p{Zs}\u2028\u2029]/u;
 
 function trimWith(text: string, chars: string[] | undefined, start: boolean, end: boolean): string {
   // A set keeps a long text trimmed of many characters linear.
@@ -294,7 +328,7 @@ function elementStrings(call: NativeCall, args: Value[], startIndex: number): (s
     const elementType = call.typeArgs[0] ?? libraryType(call, STRING);
     // The texts are built as the sequence is read, under the slot limit, since a lazy source may yield without end.
     const texts: (string | CsString)[] = [];
-    for (const item of iterate(call, last)) {
+    for (const item of iterate(call, last, parameter.name)) {
       texts.push(toText(item, elementType));
       if (texts.length % 64 === 0) call.frame.runtime.allocateSlots(64);
     }
@@ -362,10 +396,12 @@ const stringNatives: Record<string, NativeMethod> = {
     return text.charCodeAt(position);
   },
   [`${STRING}.Clone`]: (_call, receiver) => receiver,
-  [`${STRING}.CompareTo`]: (call, receiver, [other]) =>
-    other === undefined
-      ? 1
-      : compareCulture(receiverText(receiver), unboxed(other as Value) as string, cultureOf(call, 0)),
+  [`${STRING}.CompareTo`]: (call, receiver, [other]) => {
+    if (other === undefined) return 1;
+    const text = unboxed(other as Value);
+    if (typeof text !== 'string') fail('System.ArgumentException', 'Object must be of type String.');
+    return compareWith(call, receiverText(receiver), text, 0);
+  },
   [`${STRING}.Contains(string)`]: (_call, receiver, [value]) => {
     if (value === undefined) failNull('value');
     return receiverText(receiver).includes(value as string);
@@ -380,7 +416,7 @@ const stringNatives: Record<string, NativeMethod> = {
     searchWith(call, receiverText(receiver), String.fromCodePoint(value as number), comparison as number, 'contains'),
   [`${STRING}.StartsWith(string)`]: (call, receiver, [value]) => {
     if (value === undefined) failNull('value');
-    return cultureStartsWith(receiverText(receiver), value as string, cultureOf(call, 0));
+    return searchWith(call, receiverText(receiver), value as string, 0, 'starts');
   },
   [`${STRING}.StartsWith(char)`]: (_call, receiver, [value]) =>
     receiverText(receiver).startsWith(String.fromCodePoint(value as number)),
@@ -390,7 +426,7 @@ const stringNatives: Record<string, NativeMethod> = {
   },
   [`${STRING}.EndsWith(string)`]: (call, receiver, [value]) => {
     if (value === undefined) failNull('value');
-    return cultureEndsWith(receiverText(receiver), value as string, cultureOf(call, 0));
+    return searchWith(call, receiverText(receiver), value as string, 0, 'ends');
   },
   [`${STRING}.EndsWith(char)`]: (_call, receiver, [value]) =>
     receiverText(receiver).endsWith(String.fromCodePoint(value as number)),
@@ -478,7 +514,8 @@ const stringNatives: Record<string, NativeMethod> = {
     if (from === undefined) failNull('oldValue');
     if (from === '') fail('System.ArgumentException', 'The value cannot be an empty string.', 'oldValue');
     // The culture modes find each match as IndexOf does, so the ja-JP culture matches か in カ as .NET's does.
-    if ((comparison as number) < 4)
+    comparison = comparisonIn(call, comparison as number);
+    if (comparison < 4)
       return culturallyReplacedText(
         call,
         receiverText(receiver),
@@ -493,6 +530,22 @@ const stringNatives: Record<string, NativeMethod> = {
       (to as string | undefined) ?? '',
       (comparison as number) % 2 !== 0
     );
+  },
+  [`${STRING}.ReplaceLineEndings()`]: (call, receiver) => replacedLineEndings(call, receiverText(receiver), '\n'),
+  [`${STRING}.ReplaceLineEndings(string)`]: (call, receiver, [replacement]) => {
+    if (replacement === undefined) failNull('replacementText');
+    return replacedLineEndings(call, receiverText(receiver), replacement as string);
+  },
+  [`${STRING}.CopyTo`]: (call, receiver, args) => {
+    const text = receiverText(receiver);
+    copyTextTo(call, text, args as Value[], (target, from, to, length) => {
+      if (from < 0) failNegative(call, 'sourceIndex', from);
+      // .NET checks the count against the room after the source index, naming the source index.
+      if (length > text.length - from) failGreater(call, 'sourceIndex', length, text.length - from);
+      if (to > target.values.length - length) failGreater(call, 'destinationIndex', to, target.values.length - length);
+      if (to < 0) failNegative(call, 'destinationIndex', to);
+    });
+    return;
   },
   [`${STRING}.Split`]: (call, receiver, args) => split(call, receiverText(receiver), args as Value[]),
   [`${STRING}.Substring(int)`]: (call, receiver, [start]) => {
@@ -535,10 +588,17 @@ const stringNatives: Record<string, NativeMethod> = {
         .map((unit) => unit.charCodeAt(0))
     );
   },
-  [`${STRING}.ToLower`]: (_call, receiver) => caseMappedText(receiverText(receiver), false),
-  [`${STRING}.ToLowerInvariant`]: (_call, receiver) => caseMappedText(receiverText(receiver), false),
-  [`${STRING}.ToUpper`]: (_call, receiver) => caseMappedText(receiverText(receiver), true),
-  [`${STRING}.ToUpperInvariant`]: (_call, receiver) => caseMappedText(receiverText(receiver), true, true),
+  [`${STRING}.ToLower`]: (call, receiver, [culture]) =>
+    caseMappedText(receiverText(receiver), false, casingArgument(call, culture as Value)),
+  [`${STRING}.ToLowerInvariant`]: (_call, receiver) => caseMappedText(receiverText(receiver), false, 'invariant'),
+  [`${STRING}.Normalize`]: (call, receiver, [form]) => normalizedText(call, receiverText(receiver), form, 'strInput'),
+  [`${STRING}.IsNormalized`]: (call, receiver, [form]) => {
+    const text = receiverText(receiver);
+    return normalizedText(call, text, form, 'source') === text;
+  },
+  [`${STRING}.ToUpper`]: (call, receiver, [culture]) =>
+    caseMappedText(receiverText(receiver), true, casingArgument(call, culture as Value)),
+  [`${STRING}.ToUpperInvariant`]: (_call, receiver) => caseMappedText(receiverText(receiver), true, 'invariant'),
   [`${STRING}.ToString`]: (_call, receiver) => receiverText(receiver),
   [`${STRING}.Trim()`]: (_call, receiver) => trimWith(receiverText(receiver), undefined, true, true),
   [`${STRING}.Trim(char)`]: (_call, receiver, [char]) =>
@@ -555,15 +615,14 @@ const stringNatives: Record<string, NativeMethod> = {
     trimWith(receiverText(receiver), charsOf(char as Value), false, true),
   [`${STRING}.TrimEnd(char[]?)`]: (call, receiver, [chars]) =>
     trimWith(receiverText(receiver), charsOf(chars as Value), false, true),
-  [`${STRING}.IsNormalized`]: (call, receiver) => receiverText(receiver) === receiverText(receiver).normalize(),
   [`${STRING}.Compare`]: (call, _receiver, args) => {
     if (args.length === 5) return compareRanges(call, args);
     const [a, b] = args as (string | undefined)[];
     if (a === undefined) return b === undefined ? 0 : -1;
     if (b === undefined) return 1;
-    if (typeof args[2] === 'boolean') return compareCulture(a, b, cultureOf(call, args[2] ? 1 : 0));
+    if (typeof args[2] === 'boolean') return compareWith(call, a, b, args[2] ? 1 : 0);
     if (typeof args[2] === 'number') return compareWith(call, a, b, args[2]);
-    return compareCulture(a, b, cultureOf(call, 0));
+    return compareWith(call, a, b, 0);
   },
   [`${STRING}.CompareOrdinal(string?, string?)`]: (_call, _receiver, [a, b]) => {
     if (a === undefined) return b === undefined ? 0 : -1;
@@ -593,6 +652,35 @@ const stringNatives: Record<string, NativeMethod> = {
 };
 defineNatives(stringNatives);
 
+/** The line endings that `ReplaceLineEndings` replaces: CR, LF, CRLF, NEL, LS, FF, and PS. */
+const LINE_ENDING = /\r\n|[\n\r\f\u0085\u2028\u2029]/gu;
+
+function replacedLineEndings(call: NativeCall, text: string, replacement: string): string {
+  const result = text.replaceAll(LINE_ENDING, () => replacement);
+  call.frame.runtime.allocateString(result.length);
+  return result;
+}
+
+/**
+ * `CopyTo(int sourceIndex, char[] destination, int destinationIndex, int count)` of a string or a builder's text, after
+ * the checks of its arguments that each makes in its own order and wording.
+ */
+function copyTextTo(
+  call: NativeCall,
+  text: string,
+  [sourceIndex, destination, destinationIndex, count]: Value[],
+  check: (target: CsArray, from: number, to: number, length: number) => void
+): void {
+  if (destination === undefined) failNull('destination');
+  const target = destination as CsArray;
+  const [from, to, length] = [sourceIndex as number, destinationIndex as number, count as number];
+  if (length < 0) failNegative(call, 'count', length);
+  check(target, from, to, length);
+  const codes = Array.from({ length }, (_unused, offset) => text.charCodeAt(from + offset));
+  chargeElements(call, codes.length);
+  storeInArray(call, target, to, codes, target.type.element);
+}
+
 /** Whether a string has only ASCII characters, whose case mapping .NET returns the string itself from when unchanged. */
 const isAscii = (text: string): boolean => /^[\0-\u007F]*$/u.test(text);
 
@@ -605,6 +693,11 @@ const RETURNING_RECEIVER: [string, (text: string, args: Value[]) => boolean][] =
     (name): [string, () => boolean] => [name, () => true]
   ),
   ...['Substring(int)', 'Substring(int, int)'].map((name): [string, () => boolean] => [name, () => true]),
+  // .NET returns the string itself when it has no line ending to replace.
+  ...['ReplaceLineEndings()', 'ReplaceLineEndings(string)'].map((name): [string, (text: string) => boolean] => [
+    name,
+    (text) => !new RegExp(LINE_ENDING.source, 'u').test(text),
+  ]),
   ...['Trim', 'TrimStart', 'TrimEnd'].flatMap((name) =>
     ['()', '(char)', '(char[]?)'].map((parameters): [string, () => boolean] => [`${name}${parameters}`, () => true])
   ),
@@ -675,16 +768,7 @@ defineNativesKeepingStrings({
   },
 });
 
-function ordinalDifference(a: string, b: string): number {
-  const length = Math.min(a.length, b.length);
-  for (let index = 0; index < length; index++) {
-    const difference = a.charCodeAt(index) - b.charCodeAt(index);
-    if (difference !== 0) return difference;
-  }
-  return a.length - b.length;
-}
-
-/** `string.Format`, whose first argument may be a format provider that the ja-JP culture ignores. */
+/** `string.Format`, whose first argument may be a format provider, which formats the arguments. */
 export function formatCall(call: NativeCall, args: Value[]): string {
   const parameters = call.method.parameters;
   const offset = parameters[0].name === 'provider' ? 1 : 0;
@@ -698,7 +782,7 @@ export function formatCall(call: NativeCall, args: Value[]): string {
     value,
     type: rest[index] && !rest[index].isParams ? parameterType(call, offset + 1 + index) : object,
   }));
-  const text = compositeFormat(call, format, items);
+  const text = compositeFormat(call, format, items, offset === 1 ? args[0] : undefined);
   call.frame.runtime.allocateString(text.length);
   return text;
 }
@@ -766,7 +850,7 @@ function searchArguments(
     if (index === 0) continue;
     if (parameter.name === 'startIndex') start = args[index] as number;
     else if (parameter.name === 'count') count = args[index] as number;
-    else if (parameter.name === 'comparisonType') comparison = args[index] as number;
+    else if (parameter.name === 'comparisonType') comparison = comparisonIn(call, args[index] as number);
   }
   return { start, count, comparison };
 }
@@ -806,6 +890,25 @@ function lastStringIndex(
   const [haystack, target] = ordinalForms(text.slice(first, first + count), needle, comparison);
   const found = haystack.lastIndexOf(target);
   return found === -1 ? -1 : first + found;
+}
+
+const NORMALIZATION_FORMS = new Map<number, 'NFC' | 'NFD' | 'NFKC' | 'NFKD'>([
+  [1, 'NFC'],
+  [2, 'NFD'],
+  [5, 'NFKC'],
+  [6, 'NFKD'],
+]);
+
+/**
+ * The text in a normalization form (FormC when none is given), by the host's Unicode data. .NET rejects a lone
+ * surrogate, which the host would keep, and with `InvariantGlobalization` it has no Unicode data and returns the text.
+ */
+function normalizedText(call: NativeCall, text: string, form: unknown, parameter: string): string {
+  const hostForm = NORMALIZATION_FORMS.get((form as number | undefined) ?? 1);
+  if (!hostForm) fail('System.ArgumentException', 'Invalid or unsupported normalization form.', 'normalizationForm');
+  if (cultureSettingsOf(call.frame.runtime).isGlobalizationInvariant) return text;
+  if (!text.isWellFormed()) fail('System.ArgumentException', 'String contains invalid Unicode code points.', parameter);
+  return text.normalize(hostForm);
 }
 
 function failLastStart(call: NativeCall): never {
@@ -869,13 +972,17 @@ const charTest =
  * The character at an index of a string that `char.IsDigit(s, index)` and its kin test: for a Unicode category, a
  * surrogate pair there is one character, as .NET classifies it; the surrogate and ASCII tests read one code unit.
  */
-function charOfString(text: Value, index: number, unit: 'scalar' | 'codeUnit'): string {
+export function charOfString(text: Value, index: number, unit: 'scalar' | 'codeUnit'): string {
   if (text === undefined) failNull('s');
   if (index < 0 || index >= (text as string).length)
     fail('System.ArgumentOutOfRangeException', 'Specified argument was out of the range of valid values.', 'index');
   return unit === 'scalar'
     ? String.fromCodePoint((text as string).codePointAt(index) as number)
     : (text as string).charAt(index);
+}
+
+function isSurrogatePair(high: number, low: number): boolean {
+  return high >= 0xd8_00 && high <= 0xdb_ff && low >= 0xdc_00 && low <= 0xdf_ff;
 }
 
 defineNatives({
@@ -890,8 +997,11 @@ defineNatives({
     const code = unboxed(receiver) as number;
     return code | (code << 16);
   },
-  [`${CHAR}.CompareTo`]: (_call, receiver, [other]) =>
-    other === undefined ? 1 : (unboxed(receiver) as number) - (unboxed(other as Value) as number),
+  [`${CHAR}.CompareTo`]: (_call, receiver, [other]) => {
+    if (other === undefined) return 1;
+    checkComparedType(other as Value, 'char', 'Char');
+    return (unboxed(receiver) as number) - (unboxed(other as Value) as number);
+  },
   [`${CHAR}.IsDigit`]: charTest((char) => /\p{Nd}/u.test(char)),
   [`${CHAR}.IsLetter`]: charTest((char) => /\p{L}/u.test(char)),
   [`${CHAR}.IsLetterOrDigit`]: charTest((char) => /[\p{L}\p{Nd}]/u.test(char)),
@@ -913,12 +1023,26 @@ defineNatives({
   [`${CHAR}.IsAsciiLetterLower`]: charTest((char) => /[a-z]/.test(char), 'codeUnit'),
   [`${CHAR}.IsAsciiLetterUpper`]: charTest((char) => /[A-Z]/.test(char), 'codeUnit'),
   [`${CHAR}.IsAsciiHexDigit`]: charTest((char) => /[0-9A-Fa-f]/.test(char)),
+  [`${CHAR}.IsAsciiHexDigitLower`]: charTest((char) => /[0-9a-f]/.test(char), 'codeUnit'),
+  [`${CHAR}.IsAsciiHexDigitUpper`]: charTest((char) => /[0-9A-F]/.test(char), 'codeUnit'),
+  [`${CHAR}.IsSurrogatePair(char, char)`]: (_call, _receiver, [high, low]) =>
+    isSurrogatePair(high as number, low as number),
+  [`${CHAR}.IsSurrogatePair(string, int)`]: (_call, _receiver, [text, index]) => {
+    charOfString(text as Value, index as number, 'codeUnit');
+    const units = text as string;
+    return (
+      (index as number) + 1 < units.length &&
+      isSurrogatePair(units.charCodeAt(index as number), units.charCodeAt((index as number) + 1))
+    );
+  },
   [`${CHAR}.IsBetween`]: (_call, _receiver, [value, low, high]) =>
     (value as number) >= (low as number) && (value as number) <= (high as number),
-  [`${CHAR}.ToUpper`]: (_call, _receiver, [value]) => caseMapped(value as number, true),
-  [`${CHAR}.ToUpperInvariant`]: (_call, _receiver, [value]) => caseMapped(value as number, true, true),
-  [`${CHAR}.ToLower`]: (_call, _receiver, [value]) => caseMapped(value as number, false),
-  [`${CHAR}.ToLowerInvariant`]: (_call, _receiver, [value]) => caseMapped(value as number, false),
+  [`${CHAR}.ToUpper`]: (call, _receiver, [value, culture]) =>
+    caseMapped(value as number, true, casingArgument(call, culture as Value)),
+  [`${CHAR}.ToUpperInvariant`]: (_call, _receiver, [value]) => caseMapped(value as number, true, 'invariant'),
+  [`${CHAR}.ToLower`]: (call, _receiver, [value, culture]) =>
+    caseMapped(value as number, false, casingArgument(call, culture as Value)),
+  [`${CHAR}.ToLowerInvariant`]: (_call, _receiver, [value]) => caseMapped(value as number, false, 'invariant'),
   [`${CHAR}.GetNumericValue`]: (_call, _receiver, args) => {
     const [value, index] = args as Value[];
     const char = typeof value === 'string' ? value.charAt(index as number) : String.fromCharCode(value as number);
@@ -976,9 +1100,9 @@ defineNatives({
  * .NET's simple case mapping of a character, which keeps one character: `ß` stays as JavaScript's `SS` would expand
  * it, and `İ` lowers to `i` without JavaScript's combining dot.
  */
-function caseMapped(code: number, upper: boolean, isInvariant = false): number {
-  // The invariant culture keeps the dotless i, whose uppercase `I` belongs to Turkish.
-  if (isInvariant && upper && code === DOTLESS_I) return code;
+export function caseMapped(code: number, upper: boolean, casing: Casing = 'cultural'): number {
+  // The invariant culture keeps the dotless i and the dotted capital I, whose case pairs belong to Turkish.
+  if (casing === 'invariant' && code === (upper ? DOTLESS_I : DOTTED_CAPITAL_I)) return code;
   const char = String.fromCharCode(code);
   const mapped = upper ? char.toUpperCase() : char.toLowerCase();
   if (mapped.length === 1) return mapped.charCodeAt(0);
@@ -986,14 +1110,32 @@ function caseMapped(code: number, upper: boolean, isInvariant = false): number {
 }
 
 /** Maps each character of a text as `ToUpper` and `ToLower` do, without JavaScript's context-sensitive rules. */
-function caseMappedText(text: string, upper: boolean, isInvariant = false): string {
+export function caseMappedText(text: string, upper: boolean, casing: Casing = 'cultural'): string {
   let result = '';
   for (let index = 0; index < text.length; index++)
-    result += String.fromCharCode(caseMapped(text.charCodeAt(index), upper, isInvariant));
+    result += String.fromCharCode(caseMapped(text.charCodeAt(index), upper, casing));
   return result;
 }
 
+/** The case rules of a culture: the invariant culture's, or ja-JP's, which follow Unicode's. */
+export type Casing = 'invariant' | 'cultural';
+
+/**
+ * The casing of a `ToUpper` or `ToLower` call: its CultureInfo's, or the current culture's when it takes none or, for
+ * string's, null; char's rejects a null culture.
+ */
+function casingArgument(call: NativeCall, culture: Value): Casing {
+  const takesCulture = call.method.parameters.some((parameter) => parameter.name === 'culture');
+  if (takesCulture && culture === undefined && call.method.owner.name === 'Char') failNull('culture');
+  return casingOf(providerCulture(call.frame.runtime, culture, 'number'));
+}
+
+export function casingOf(culture: Culture): Casing {
+  return culture.isInvariant ? 'invariant' : 'cultural';
+}
+
 const DOTLESS_I = 0x1_31;
+const DOTTED_CAPITAL_I = 0x1_30;
 const LONG_S = 0x1_7f;
 
 /** A text as `OrdinalIgnoreCase` compares it: uppercased, except that no other letter becomes an ASCII one. */
@@ -1010,7 +1152,7 @@ function ordinalUpper(text: string): string {
  * The Unicode numeric value of a character that `char.GetNumericValue` gives: a decimal digit of any script, and the
  * common fractions, Roman numerals, circled numbers, superscripts, and subscripts; -1 for others.
  */
-function numericValueOf(code: number): number {
+export function numericValueOf(code: number): number {
   const char = String.fromCharCode(code);
   if (/\p{Nd}/u.test(char)) {
     // Each script's digits run from 0 to 9 in consecutive code units.
@@ -1092,30 +1234,97 @@ function stringComparer(call: NativeCall, comparison: number): CsObject {
   return comparer;
 }
 
-const comparisonOfComparer = (receiver: Value): number => (receiver as CsObject).native as number;
+/** A comparer of `StringComparer.Create`, which compares by a culture's collation, ignoring case or not. */
+interface CultureComparer {
+  /** `StringComparison.CurrentCulture` or `CurrentCultureIgnoreCase`, standing for a culture comparison. */
+  comparison: number;
+  culture: Culture;
+}
+
+/** A comparer's `StringComparison`, and the culture of one made for a culture. */
+function comparerOf(receiver: Value): { comparison: number; culture?: Culture } {
+  const native = (receiver as CsObject).native as number | CultureComparer;
+  return typeof native === 'number' ? { comparison: native } : native;
+}
+
+/**
+ * A comparer of a culture's collation, ignoring case or not: `StringComparer.Create`'s, and `CurrentCulture`'s, which
+ * .NET makes anew at each read for the current culture then, so a later change of the culture leaves it as it was.
+ */
+function cultureComparer(call: NativeCall, culture: Culture, ignoreCase: boolean): CsObject {
+  const comparer = new CsObject(libraryType(call, STRING_COMPARER), []);
+  comparer.native = { comparison: ignoreCase ? 1 : 0, culture } satisfies CultureComparer;
+  return comparer;
+}
+
+/** Whether two comparers compare alike: the same comparison, and for a culture's, the same culture. */
+function sameComparer(a: Value, b: Value): boolean {
+  if (!(b instanceof CsObject) || b.type.symbol.fullName !== STRING_COMPARER) return false;
+  const [x, y] = [comparisonOf(a), comparisonOf(b)];
+  return x.comparison === y.comparison && x.culture?.name === y.culture?.name;
+}
+
+/** A comparer's comparison, where one made for the invariant culture is `InvariantCulture`'s, as .NET compares them. */
+function comparisonOf(receiver: Value): { comparison: number; culture?: Culture } {
+  const comparer = comparerOf(receiver);
+  if (comparer.culture?.isInvariant) return { comparison: comparer.comparison + 2 };
+  return comparer;
+}
 
 defineNatives({
-  [`${STRING_COMPARER}.get_CurrentCulture`]: (call) => stringComparer(call, 0),
-  [`${STRING_COMPARER}.get_CurrentCultureIgnoreCase`]: (call) => stringComparer(call, 1),
+  [`${STRING_COMPARER}.get_CurrentCulture`]: (call) => cultureComparer(call, currentCulture(call.frame.runtime), false),
+  [`${STRING_COMPARER}.get_CurrentCultureIgnoreCase`]: (call) =>
+    cultureComparer(call, currentCulture(call.frame.runtime), true),
   [`${STRING_COMPARER}.get_InvariantCulture`]: (call) => stringComparer(call, 2),
   [`${STRING_COMPARER}.get_InvariantCultureIgnoreCase`]: (call) => stringComparer(call, 3),
   [`${STRING_COMPARER}.get_Ordinal`]: (call) => stringComparer(call, 4),
   [`${STRING_COMPARER}.get_OrdinalIgnoreCase`]: (call) => stringComparer(call, 5),
+  [`${STRING_COMPARER}.FromComparison`]: (call, _receiver, [comparison]) => {
+    const kind = comparison as number;
+    if (kind < 0 || kind > 5)
+      fail(
+        'System.ArgumentException',
+        'The string comparison type passed in is currently not supported.',
+        'comparisonType'
+      );
+    if (kind < 2) return cultureComparer(call, currentCulture(call.frame.runtime), kind === 1);
+    return stringComparer(call, kind);
+  },
+  [`${STRING_COMPARER}.Create`]: (call, _receiver, [culture, ignoreCase]) => {
+    const cultureInfo = culture as Value;
+    if (!isCultureInfo(cultureInfo)) return failNull('culture');
+    return cultureComparer(call, cultureInfo.native.culture, ignoreCase as boolean);
+  },
+  // The overloads of `object` compare two strings as the string ones do, and other objects as they compare themselves.
   [`${STRING_COMPARER}.Compare`]: (call, receiver, [a, b]) => {
     if (a === undefined) return b === undefined ? 0 : -1;
     if (b === undefined) return 1;
-    return compareWith(call, a as string, b as string, comparisonOfComparer(receiver));
+    // A string made as the program runs is a wrapper, which is a string as much as a literal is.
+    if (!isString(a) || !isString(b)) return defaultCompare(evaluatorOf(call), a as Value, b as Value, call.frame);
+    const { comparison, culture } = comparerOf(receiver);
+    return compareWith(call, stringText(a), stringText(b), comparison, culture);
   },
-  [`${STRING_COMPARER}.Equals`]: (call, receiver, [a, b]) => {
+  [`${STRING_COMPARER}.Equals(object?)`]: (_call, receiver, [other]) => sameComparer(receiver, other as Value),
+  // A comparer's own hash code: .NET's mixes the comparison with the culture's name, both of which equal comparers share.
+  [`${STRING_COMPARER}.GetHashCode()`]: (_call, receiver) => {
+    const { comparison, culture } = comparisonOf(receiver);
+    return (primitiveHash(culture?.name ?? '') ?? 0) ^ comparison;
+  },
+  [`${STRING_COMPARER}.Equals`]: (call, receiver, args) => {
+    const [a, b] = args as Value[];
     if (a === undefined || b === undefined) return a === b;
-    return equalsWith(call, a as string, b as string, comparisonOfComparer(receiver));
+    if (!isString(a) || !isString(b)) return valuesEqual(evaluatorOf(call), a, b, call.frame);
+    const { comparison, culture } = comparerOf(receiver);
+    return equalsWith(call, stringText(a), stringText(b), comparison, culture);
   },
-  [`${STRING_COMPARER}.GetHashCode`]: (_call, receiver, [text]) => {
+  [`${STRING_COMPARER}.GetHashCode`]: (call, receiver, [text]) => {
     if (text === undefined) failNull('obj');
-    const comparison = comparisonOfComparer(receiver);
-    if (comparison === 4) return primitiveHash(text as string) ?? 0;
-    if (comparison === 5) return primitiveHash(ordinalUpper(text as string)) ?? 0;
-    return primitiveHash(cultureHashKey(text as string)) ?? 0;
+    if (!isString(text)) return hashOf(evaluatorOf(call), text as Value, call.frame);
+    const plain = stringText(text);
+    const comparison = comparisonIn(call, comparerOf(receiver).comparison);
+    if (comparison === 4) return primitiveHash(plain) ?? 0;
+    if (comparison === 5) return primitiveHash(ordinalUpper(plain)) ?? 0;
+    return primitiveHash(cultureHashKey(plain)) ?? 0;
   },
 });
 
@@ -1214,6 +1423,34 @@ defineNatives({
     return;
   },
   [`${BUILDER}.get_Capacity`]: (_call, receiver) => builder(receiver).chunks.capacity,
+  // A builder made here has no maximum below int.MaxValue, since no constructor that sets one is offered.
+  [`${BUILDER}.get_MaxCapacity`]: () => 2_147_483_647,
+  [`${BUILDER}.EnsureCapacity`]: (call, receiver, [capacity]) => {
+    const state = builder(receiver);
+    if ((capacity as number) < 0) failNegative(call, 'capacity', capacity as number);
+    if (state.chunks.capacity < (capacity as number)) state.chunks.setCapacity(capacity as number);
+    return state.chunks.capacity;
+  },
+  [`${BUILDER}.CopyTo`]: (call, receiver, args) => {
+    const { text } = builder(receiver);
+    copyTextTo(call, text, args as Value[], (target, from, to, length) => {
+      if (to < 0) failNegative(call, 'destinationIndex', to);
+      if (to > target.values.length - length)
+        fail(
+          'System.ArgumentException',
+          'Either offset did not refer to a position in the string, or there is an insufficient length of destination character array.'
+        );
+      if (from < 0 || from > text.length)
+        failOutOfRange(
+          call,
+          'sourceIndex',
+          'Index was out of range. Must be non-negative and less than or equal to the size of the collection.'
+        );
+      if (from > text.length - length)
+        fail('System.ArgumentException', 'Source string was not long enough. Check sourceIndex and count.');
+    });
+    return;
+  },
   [`${BUILDER}.set_Capacity`]: (call, receiver, [capacity]) => {
     const state = builder(receiver);
     if ((capacity as number) < 0) failNegative(call, 'value', capacity as number);
@@ -1362,6 +1599,22 @@ function setBuilder(receiver: Value, text: string, capacity: number): Value {
   return undefined;
 }
 
+/** A new StringBuilder holding a text, as a StringWriter gives the one it writes into. */
+export function newStringBuilder(call: NativeCall, text: string): CsObject {
+  const object = new CsObject(libraryType(call, BUILDER), []);
+  setBuilder(object, text, 0);
+  return object;
+}
+
+/** Appends to a StringBuilder as its `Append` does. */
+export function appendToBuilder(call: NativeCall, target: CsObject, text: string): void {
+  append(call, target, text);
+}
+
+export function builderText(target: CsObject): string {
+  return builder(target).text;
+}
+
 export { evaluatorOf };
 
 /** The text before, inside, and after the range of `StringBuilder.Replace`, whose occurrences must lie inside it. */
@@ -1384,7 +1637,7 @@ function compareRanges(call: NativeCall, args: Parameters<NativeMethod>[2]): num
   if (strB === undefined ? indexB !== 0 || length !== 0 : indexB > strB.length) failOutOfRange(call, 'indexB', message);
   if (strA === undefined) return strB === undefined ? 0 : -1;
   if (strB === undefined) return 1;
-  return compareCulture(strA.slice(indexA, indexA + length), strB.slice(indexB, indexB + length), cultureOf(call, 0));
+  return compareWith(call, strA.slice(indexA, indexA + length), strB.slice(indexB, indexB + length), 0);
 }
 
 /** `StringBuilder.Append(string value, int startIndex, int count)`. */

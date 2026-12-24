@@ -1,0 +1,254 @@
+{
+  "case": "stage4/savepoint.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE logs (id INTEGER PRIMARY KEY, msg VARCHAR(10));\nINSERT INTO logs VALUES (1, 'start');\n",
+  "queries": [
+    {
+      "name": "SAVEPOINT まで戻す",
+      "sql": "BEGIN;\nINSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK TO SAVEPOINT sp1;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "logs",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "msg",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SAVEPOINT を省いた ROLLBACK TO",
+      "sql": "BEGIN;\nINSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK TO sp1;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "logs",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "msg",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2つの SAVEPOINT",
+      "sql": "BEGIN;\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp2;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK TO SAVEPOINT sp1;\nINSERT INTO logs VALUES (4, 'c');\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "logs",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "msg",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "c"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SAVEPOINT の後に全体を ROLLBACK",
+      "sql": "BEGIN;\nINSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "logs",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "msg",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RELEASE SAVEPOINT",
+      "sql": "BEGIN;\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (2, 'a');\nRELEASE SAVEPOINT sp1;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "logs",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "msg",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ない SAVEPOINT に戻す",
+      "sql": "BEGIN;\nINSERT INTO logs VALUES (2, 'a');\nROLLBACK TO SAVEPOINT missing_sp;",
+      "ordered": false,
+      "error": {
+        "statement": 3,
+        "code": "ER_SP_DOES_NOT_EXIST",
+        "message": "SAVEPOINT missing_sp does not exist"
+      },
+      "tables": [
+        {
+          "name": "logs",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "msg",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

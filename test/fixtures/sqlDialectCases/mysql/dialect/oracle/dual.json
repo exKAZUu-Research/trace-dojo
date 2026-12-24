@@ -1,0 +1,78 @@
+{
+  "case": "dialect/oracle/dual.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "",
+  "queries": [
+    {
+      "name": "DUAL で計算",
+      "sql": "SELECT 1 + 1 AS two FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "two",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DUAL の行数",
+      "sql": "SELECT COUNT(*) AS c FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DUAL で関数を試す",
+      "sql": "SELECT UPPER('abc') AS u, LENGTH('abc') AS n FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "u",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "n",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ABC"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import type { ClassDecl, Expression, FunctionDecl, LambdaExpression, ReferenceCa
 import { restartingOnTailCalls } from './bodyCompiler';
 import type { Candidate } from './callCompiler';
 import {
+  checkNotNull,
   coerce,
   type Compiled,
   convertRepr,
@@ -37,7 +38,10 @@ import {
   hasOpenVariables,
   isNonNullClass,
   isNullable,
+  isPlatform,
   type KType,
+  mayBeNull,
+  nonNull,
   NOTHING,
   resolved,
   substitute,
@@ -1131,8 +1135,6 @@ export abstract class LocalCompiler extends AnnotationCompiler {
   }
 
   /** `X::class` and `value::class`, which tell a class's names. */
-  // code-gauge-allow functionCognitiveComplexity -- Class qualifiers and values share class-reference construction and literal checks.
-  // code-gauge-allow functionNcss -- Class qualifiers and values share class-reference construction and literal checks.
   private compileClassReference(
     scope: Scope,
     context: FunctionContext,
@@ -1162,45 +1164,62 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       return { type: typed(NOTHING, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
     }
     const typeParameter = simpleName === undefined ? undefined : this.findTypeParameter(scope, simpleName);
-    if (receiver.kind === 'type' || qualifier?.kind === 'class' || typeParameter) {
-      const type: KType = typeParameter
-        ? { kind: 'param', param: typeParameter, nullable: false }
-        : receiver.kind === 'type'
-          ? resolved(this.resolveType(scope, receiver.type, true))
-          : qualifier?.kind === 'class' && qualifier.alias
-            ? resolved(this.checkTypeAliasUse(qualifier.alias, row))
-            : this.starredClassType((qualifier as { cls: ClassSymbol }).cls);
-      if (type.kind === 'param' && !type.param.isReified)
-        this.error(row, `型引数 ${type.param.name} は reified ではないので、::class を使えません。`);
-      if (type.nullable) this.error(row, '::class の前には、null かもしれない型を書けません。');
-      if (type.kind === 'nothing') {
-        const value = classReference('java.lang.Void');
-        return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
-      }
-      if (type.kind === 'param' && mentionsReified(type)) {
-        return {
-          type: typed(type, 'inv'),
-          repr: 'ref',
-          eval: (frame) => this.reifiedClass(frame, resolved(runtimeType(type, frame))),
-        };
-      }
-      if (type.kind !== 'class')
-        return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
-      this.checkWrittenClassLiteralType(receiver, type, row);
-      const value = classReference(arrayComponentOf(this.core, type));
-      const staticType =
-        qualifier?.kind === 'class' && qualifier.alias ? this.projectAliasClassLiteralType(type) : type;
-      return { type: typed(staticType, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
-    }
+    if (receiver.kind === 'type' || qualifier?.kind === 'class' || typeParameter)
+      return this.compileTypeClassReference(scope, receiver, qualifier, typeParameter, row, typed);
     const compiled = this.compileExpression(scope, context, receiver.expression);
     if (isNullable(resolved(compiled.type))) this.error(row, 'null かもしれない値には ::class を使えません。');
     const boxed = reprOf(this.core, compiled.type) === 'ref';
-    const value = coerce(compiled, 'ref');
+    const raw = coerce(compiled, 'ref');
+    const value = isPlatform(resolved(compiled.type)) ? checkNotNull(raw) : raw;
     return {
-      type: typed(compiled.type, 'out'),
+      type: typed(nonNull(compiled.type), 'out'),
       repr: 'ref',
       eval: (frame) => this.classReferenceOfValue(value(frame), boxed),
     };
+  }
+
+  private compileTypeClassReference(
+    scope: Scope,
+    receiver: NonNullable<Extract<Expression, { kind: 'reference' }>['receiver']>,
+    qualifier: ReturnType<LocalCompiler['compileQualifier']>,
+    typeParameter: ReturnType<LocalCompiler['findTypeParameter']>,
+    row: number,
+    typed: (type: KType, variance: 'inv' | 'out') => KType
+  ): Compiled {
+    const type = this.classReferenceTargetType(scope, receiver, qualifier, typeParameter, row);
+    if (type.kind === 'param' && !type.param.isReified)
+      this.error(row, `型引数 ${type.param.name} は reified ではないので、::class を使えません。`);
+    if (type.nullable) this.error(row, '::class の前には、null かもしれない型を書けません。');
+    if (type.kind === 'nothing') {
+      const value = classReference('java.lang.Void');
+      return { type: typed(type, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
+    }
+    if (type.kind === 'param' && mentionsReified(type)) {
+      return {
+        type: typed(type, 'inv'),
+        repr: 'ref',
+        eval: (frame) => this.reifiedClass(frame, resolved(runtimeType(type, frame))),
+      };
+    }
+    if (type.kind !== 'class')
+      return this.error(row, `${receiver.kind === 'type' ? '型引数' : '関数の型'} には ::class を使えません。`);
+    this.checkWrittenClassLiteralType(receiver, type, row);
+    const value = classReference(arrayComponentOf(this.core, type));
+    const staticType = qualifier?.kind === 'class' && qualifier.alias ? this.projectAliasClassLiteralType(type) : type;
+    return { type: typed(staticType, 'inv'), repr: 'ref', eval: () => value, isClassLiteral: true };
+  }
+
+  private classReferenceTargetType(
+    scope: Scope,
+    receiver: NonNullable<Extract<Expression, { kind: 'reference' }>['receiver']>,
+    qualifier: ReturnType<LocalCompiler['compileQualifier']>,
+    typeParameter: ReturnType<LocalCompiler['findTypeParameter']>,
+    row: number
+  ): KType {
+    if (typeParameter) return { kind: 'param', param: typeParameter, nullable: false };
+    if (receiver.kind === 'type') return resolved(this.resolveType(scope, receiver.type, true));
+    if (qualifier?.kind === 'class' && qualifier.alias) return resolved(this.checkTypeAliasUse(qualifier.alias, row));
+    return this.starredClassType((qualifier as { cls: ClassSymbol }).cls);
   }
 
   private projectAliasClassLiteralType(type: ClassType): ClassType {
@@ -1323,7 +1342,7 @@ export abstract class LocalCompiler extends AnnotationCompiler {
       paramReprs: variables.map((variable) => reprOf(this.core, variable.type)),
       nonNullParameters: [receiverType, ...variables.map((variable) => variable.type)]
         .filter((each) => each !== undefined)
-        .map((each) => !isNullable(resolved(each))),
+        .map((each) => !mayBeNull(resolved(each))),
       resultEval: body,
       functionClass: this.core.function,
     });
@@ -1815,7 +1834,6 @@ function syntheticLambda(names: string[], statements: Statement[], row: number):
   return {
     kind: 'lambda',
     row,
-    endRow: row,
     label: undefined,
     params: names.map((name) => ({ row, name, type: undefined })),
     statements,

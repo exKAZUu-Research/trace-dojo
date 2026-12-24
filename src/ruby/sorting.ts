@@ -164,7 +164,9 @@ function heapSort(pairs: { key: Value; value: Value }[], begin: number, end: num
   if (n < 2) return;
   for (let offset = n >> 1; offset > 0;) heapDown(pairs, begin, --offset, n - 1);
   for (let offset = n - 1; offset > 0;) {
-    [pairs[begin], pairs[begin + offset]] = [pairs[begin + offset], pairs[begin]];
+    const pair = pairs[begin];
+    pairs[begin] = pairs[begin + offset];
+    pairs[begin + offset] = pair;
     heapDown(pairs, begin, 0, --offset);
   }
 }
@@ -194,7 +196,9 @@ function quicksortIntro(pairs: { key: Value; value: Value }[], begin: number, en
     while (less(pairs[i].key, pivot)) i++;
     while (less(pivot, pairs[j].key)) j--;
     if (i <= j) {
-      [pairs[i], pairs[j]] = [pairs[j], pairs[i]];
+      const pair = pairs[i];
+      pairs[i] = pairs[j];
+      pairs[j] = pair;
       i++;
       j--;
     }

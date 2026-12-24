@@ -52,7 +52,7 @@ test.each(chapters)('%s teaches each skill before asking for edits', async (lect
   for (const entry of main) {
     const { program, selectors, format, id } = entry;
     const attempt = entry.seed ?? seed;
-    const model = await checkTrace(program, attempt, lectureId, 'main');
+    const model = await checkTrace(program, attempt, lectureId, 'main', entry.sourceId);
     if (format === 'regular') continue;
     const exercise = await instantiateMainExercise({
       kind: 'main',
@@ -140,7 +140,13 @@ test('one argument controls the step count before two arguments set the loop bou
   }
 });
 
-test('nested calls return through both frames before the result places the turtle', async () => {
+test('each inner loop draws one leg before the turtle turns', async () => {
+  const model = await trace(chapterProgram('loops', 6));
+  expect(visitedCells(model)).toEqual(['0,0', '0,1', '0,2', '1,2', '2,2']);
+  expect(model.finalTurtles).toMatchObject([{ dir: 'S' }]);
+});
+
+test('nested calls return through both frames before the result controls the distance', async () => {
   const program = chapterProgram('functions', 6);
   const model = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
   const depths = model.traceItems.map(({ callLines }) => callLines.length);
@@ -148,8 +154,9 @@ test('nested calls return through both frames before the result places the turtl
   expect(inner).toBeGreaterThan(0);
   expect(depths.slice(inner)).toContain(1);
   expect(depths.at(-1)).toBe(0);
-  expect(model.finalVars.x).toEqual(expect.any(Number));
-  expect(model.finalTurtles).toMatchObject([{ x: model.finalVars.x }]);
+  const shorter = await trace(program.replace('endpoint(1, 2)', 'endpoint(1, 1)'));
+  expect(shorter.uncaughtException).toBeUndefined();
+  expect(visitedCells(model).length).toBe(visitedCells(shorter).length + 2);
 });
 
 test('the short-circuit exercise skips the first call and shows later calls', async () => {
@@ -180,6 +187,15 @@ test('removing and appending an array element both affect the final position', a
   }
 });
 
+test('changing the order of array entries changes how far the turtle searches', async () => {
+  const program = chapterProgram('arrays', 4);
+  const original = await trace(program);
+  const earlier = await trace(program.replace('[4, 1, 3, 2]', '[4, 3, 1, 2]'));
+  expect(earlier.uncaughtException).toBeUndefined();
+  expect(visitedCells(earlier).length).toBeGreaterThan(1);
+  expect(visitedCells(original).length).toBe(visitedCells(earlier).length + 1);
+});
+
 test('the jagged traversal visits extra elements of the longer row', async () => {
   const program = chapterProgram('arrays', 7);
   const original = await instantiateTemplate(nodeRunner, program, seed, 'javascript');
@@ -189,13 +205,18 @@ test('the jagged traversal visits extra elements of the longer row', async () =>
   expect(extended.finalTurtles).not.toEqual(original.finalTurtles);
 });
 
-test('the map traversal visits a new key and includes its value in the result', async () => {
+test('the map traversal draws the legs in insertion order and includes a new key', async () => {
   const program = chapterProgram('collections', 4);
   const original = await trace(program);
-  const extended = await trace(program.replace('let total', "steps.set('middle', 1);\nlet total"));
+  const reversed = await trace(
+    program.replace("turns.set('park', 0);\nturns.set('lake', 1);", "turns.set('lake', 1);\nturns.set('park', 0);")
+  );
+  const extended = await trace(program.replace('for (const key', "turns.set('bridge', 0);\nfor (const key"));
+  expect(reversed.uncaughtException).toBeUndefined();
+  expect(reversed.finalBoard).not.toEqual(original.finalBoard);
   expect(extended.uncaughtException).toBeUndefined();
-  expect(extended.traceItems.some((item) => item.vars.key === 'middle')).toBe(true);
-  expect(extended.finalTurtles[0]!.x).toBe(original.finalTurtles[0]!.x + 1);
+  expect(extended.traceItems.some((item) => item.vars.key === 'bridge')).toBe(true);
+  expect(visitedCells(extended).length).toBe(visitedCells(original).length + 1);
 });
 
 test('changing one occurrence transfers its count between the two map keys', async () => {
@@ -235,16 +256,25 @@ test('the same update changes the original point only when the two variables sha
 });
 
 test('the function updates the caller’s point unless it receives a copy', async () => {
-  const program = chapterProgram('objects', 5);
+  const program = chapterProgram('objects', 10);
   const shared = await trace(program);
-  const copied = await trace(program.replace('move(start);', 'move({ ...start });'));
+  const copied = await trace(program.replace('move(left, right);', 'move({ ...left }, right);'));
   const inside = shared.traceItems.find((item) => item.callLines.length > 0);
   assert.isDefined(inside);
   assert.isDefined(inside.referenceVars.point);
-  expect(inside.referenceVars.point).toEqual(inside.referenceVars.start);
-  expect(shared.traceItems.at(-1)?.referenceVars.start).toEqual(inside.referenceVars.point);
+  expect(inside.referenceVars.point).toEqual(inside.referenceVars.left);
+  expect(shared.traceItems.at(-1)?.referenceVars.left).toEqual(inside.referenceVars.point);
   expect(copied.uncaughtException).toBeUndefined();
   expect(copied.finalTurtles).not.toEqual(shared.finalTurtles);
+});
+
+test('turning a turtle through a parameter changes the next move in the caller', async () => {
+  const program = chapterProgram('objects', 5);
+  const turned = await trace(program);
+  const straight = await trace(program.replace('turn(亀);', ''));
+  expect(straight.uncaughtException).toBeUndefined();
+  expect(turned.finalTurtles).toHaveLength(1);
+  expect(visitedCells(turned)).not.toEqual(visitedCells(straight));
 });
 
 test('applying a callback twice passes the first result into the second call', async () => {
@@ -290,8 +320,11 @@ test('a returned counter retains its state while separately created counters adv
     1, 2, 3,
   ]);
   expect(repeated.finalTurtles).toMatchObject([{ x: 2, y: 3 }]);
-  expect(independent.finalTurtles).toMatchObject([{ x: 2, y: 4 }]);
-  expect(changed.finalTurtles).toMatchObject([{ x: 2, y: 5 }]);
+  expect(visitedCells(independent)).toHaveLength(2);
+  expect(visitedCells(changed)).not.toEqual(visitedCells(independent));
+  expect(changed.finalTurtles[0]!.dir).not.toBe(independent.finalTurtles[0]!.dir);
+  expect(independent.finalVars).toMatchObject({ first: 4, second: 4 });
+  expect(changed.finalVars).toMatchObject({ first: 4, second: 5 });
 });
 
 test('a compound assignment can turn a let declaration into a repair', async () => {
@@ -368,7 +401,8 @@ test.each(chapters)('%s offers playable extra challenges in every format', async
         program,
         format === 'regular' ? seed : placeholderSeed(seed),
         lectureId,
-        'challenge'
+        'challenge',
+        id
       );
       if (format === 'regular') continue;
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
@@ -378,6 +412,10 @@ test.each(chapters)('%s offers playable extra challenges in every format', async
     expect(programs).toEqual(bank);
   }
 });
+
+function visitedCells(model: Awaited<ReturnType<typeof trace>>): string[] {
+  return [...new Set(model.traceItems.flatMap((step) => step.turtles.map(({ x, y }) => `${x},${y}`)))];
+}
 
 function trace(program: string): ReturnType<typeof instantiateTemplate> {
   return instantiateTemplate(nodeRunner, program, seed, 'javascript');
@@ -408,20 +446,22 @@ async function checkTrace(
   program: string,
   attempt: string,
   lectureId: string,
-  mode: 'main' | 'challenge'
+  mode: 'main' | 'challenge',
+  sourceId: string
 ): Promise<string> {
   const model = await instantiateTemplate(nodeRunner, program, attempt, getCourseLanguage(courseId));
   expect(model.uncaughtException, program).toBeUndefined();
   const steps = model.traceItems.slice(1);
-  if (mode === 'main') expect(model.finalTurtles, program).toHaveLength(1);
-  else {
+  if (mode === 'main') {
+    expect(model.finalTurtles, program).toHaveLength(sourceId === 'javascriptBasics-classCounters' ? 2 : 1);
+    expect(steps.length, program).toBeGreaterThan(1);
+  } else {
     expect(model.finalTurtles.length, program).toBeGreaterThan(0);
     expect(steps.length, program).toBeLessThanOrEqual(15);
   }
   for (const { turtles } of steps) {
     for (const turtle of turtles) expect(turtle.color, program).toBe('#');
   }
-  expect(steps.length, program).toBeGreaterThan(1);
   const lines = new Set(steps.map(({ line }) => line));
   if (lectureId === 'loops') expect(lines.size, program).toBeLessThan(steps.length);
   else if (['functions', 'higherOrderFunctions', 'closures'].includes(lectureId))
@@ -440,16 +480,16 @@ async function checkTrace(
       program
     ).toBe(true);
   } else expect(lines.size, program).toBe(steps.length);
-  if (lectureId !== 'variables') {
+  if (lectureId === 'variables') {
+    const values = Object.values(model.finalVars);
+    expect(values.length, program).toBeGreaterThan(0);
+    expect(values.every(Number.isInteger), program).toBe(true);
+  } else if (mode === 'main') {
     const final = { board: model.finalBoard, turtles: model.finalTurtles };
     expect(
       steps.some((step) => !isSameTurtleState(step, final)),
       program
     ).toBe(true);
-  } else {
-    const values = Object.values(model.finalVars);
-    expect(values.length, program).toBeGreaterThan(0);
-    expect(values.every(Number.isInteger), program).toBe(true);
   }
   return model.displayProgram;
 }

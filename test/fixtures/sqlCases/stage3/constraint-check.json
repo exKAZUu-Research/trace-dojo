@@ -1,0 +1,1459 @@
+{
+  "setup": "CREATE TABLE products (id INTEGER PRIMARY KEY, name VARCHAR(20), price INTEGER CHECK (price >= 0), stock INTEGER, CONSTRAINT ck_stock CHECK (stock BETWEEN 0 AND 100));\nINSERT INTO products VALUES (1, 'pen', 100, 10);",
+  "queries": [
+    {
+      "name": "条件を満たす",
+      "dialects": {
+        "sqlite": {
+          "name": "条件を満たす",
+          "sql": "INSERT INTO products VALUES (2, 'note', 0, 100);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "0"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "条件を満たす",
+          "sql": "INSERT INTO products VALUES (2, 'note', 0, 100);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "0"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "条件を満たす",
+          "sql": "INSERT INTO products VALUES (2, 'note', 0, 100);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "0"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "条件を満たす",
+          "sql": "INSERT INTO products VALUES (2, 'note', 0, 100);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "PRODUCTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "0"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "条件を満たさない",
+      "dialects": {
+        "sqlite": {
+          "name": "条件を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', -1, 5);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_CONSTRAINT_CHECK",
+            "message": "CHECK constraint failed: price >= 0"
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "条件を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', -1, 5);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "23514",
+            "message": "new row for relation \"products\" violates check constraint \"products_price_check\""
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "条件を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', -1, 5);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+            "message": "Check constraint 'products_chk_1' is violated."
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "条件を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', -1, 5);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-02290",
+            "message": "ORA-02290: check constraint (SQLREF.SYS_C0012830) violated\nHelp: https://docs.oracle.com/error-help/db/ora-02290/"
+          },
+          "tables": [
+            {
+              "name": "PRODUCTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "名前を付けた CHECK を満たさない",
+      "dialects": {
+        "sqlite": {
+          "name": "名前を付けた CHECK を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', 10, 101);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_CONSTRAINT_CHECK",
+            "message": "CHECK constraint failed: ck_stock"
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "名前を付けた CHECK を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', 10, 101);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "23514",
+            "message": "new row for relation \"products\" violates check constraint \"ck_stock\""
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "名前を付けた CHECK を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', 10, 101);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+            "message": "Check constraint 'ck_stock' is violated."
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "名前を付けた CHECK を満たさない",
+          "sql": "INSERT INTO products VALUES (2, 'note', 10, 101);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-02290",
+            "message": "ORA-02290: check constraint (SQLREF.CK_STOCK) violated\nHelp: https://docs.oracle.com/error-help/db/ora-02290/"
+          },
+          "tables": [
+            {
+              "name": "PRODUCTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "NULL は CHECK を通る",
+      "dialects": {
+        "sqlite": {
+          "name": "NULL は CHECK を通る",
+          "sql": "INSERT INTO products VALUES (2, 'note', NULL, NULL);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  null,
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "NULL は CHECK を通る",
+          "sql": "INSERT INTO products VALUES (2, 'note', NULL, NULL);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  null,
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "NULL は CHECK を通る",
+          "sql": "INSERT INTO products VALUES (2, 'note', NULL, NULL);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  null,
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "NULL は CHECK を通る",
+          "sql": "INSERT INTO products VALUES (2, 'note', NULL, NULL);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "PRODUCTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  null,
+                  null
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "UPDATE で条件を満たさない",
+      "dialects": {
+        "sqlite": {
+          "name": "UPDATE で条件を満たさない",
+          "sql": "UPDATE products SET stock = stock - 20 WHERE id = 1;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_CONSTRAINT_CHECK",
+            "message": "CHECK constraint failed: ck_stock"
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "UPDATE で条件を満たさない",
+          "sql": "UPDATE products SET stock = stock - 20 WHERE id = 1;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "23514",
+            "message": "new row for relation \"products\" violates check constraint \"ck_stock\""
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "UPDATE で条件を満たさない",
+          "sql": "UPDATE products SET stock = stock - 20 WHERE id = 1;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+            "message": "Check constraint 'ck_stock' is violated."
+          },
+          "tables": [
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "UPDATE で条件を満たさない",
+          "sql": "UPDATE products SET stock = stock - 20 WHERE id = 1;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-02290",
+            "message": "ORA-02290: check constraint (SQLREF.CK_STOCK) violated\nHelp: https://docs.oracle.com/error-help/db/ora-02290/"
+          },
+          "tables": [
+            {
+              "name": "PRODUCTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "複数の列の CHECK",
+      "dialects": {
+        "sqlite": {
+          "name": "複数の列の CHECK",
+          "sql": "CREATE TABLE periods (id INTEGER PRIMARY KEY, start_day INTEGER, end_day INTEGER, CHECK (start_day <= end_day));\nINSERT INTO periods VALUES (1, 5, 3);",
+          "ordered": false,
+          "error": {
+            "statement": 2,
+            "code": "SQLITE_CONSTRAINT_CHECK",
+            "message": "CHECK constraint failed: start_day <= end_day"
+          },
+          "tables": [
+            {
+              "name": "periods",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "start_day",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "end_day",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": []
+            },
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "複数の列の CHECK",
+          "sql": "CREATE TABLE periods (id INTEGER PRIMARY KEY, start_day INTEGER, end_day INTEGER, CHECK (start_day <= end_day));\nINSERT INTO periods VALUES (1, 5, 3);",
+          "ordered": false,
+          "error": {
+            "statement": 2,
+            "code": "23514",
+            "message": "new row for relation \"periods\" violates check constraint \"periods_check\""
+          },
+          "tables": [
+            {
+              "name": "periods",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "start_day",
+                  "type": "int4"
+                },
+                {
+                  "name": "end_day",
+                  "type": "int4"
+                }
+              ],
+              "rows": []
+            },
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "複数の列の CHECK",
+          "sql": "CREATE TABLE periods (id INTEGER PRIMARY KEY, start_day INTEGER, end_day INTEGER, CHECK (start_day <= end_day));\nINSERT INTO periods VALUES (1, 5, 3);",
+          "ordered": false,
+          "error": {
+            "statement": 2,
+            "code": "ER_CHECK_CONSTRAINT_VIOLATED",
+            "message": "Check constraint 'periods_chk_1' is violated."
+          },
+          "tables": [
+            {
+              "name": "periods",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "start_day",
+                  "type": "LONG"
+                },
+                {
+                  "name": "end_day",
+                  "type": "LONG"
+                }
+              ],
+              "rows": []
+            },
+            {
+              "name": "products",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "複数の列の CHECK",
+          "sql": "CREATE TABLE periods (id INTEGER PRIMARY KEY, start_day INTEGER, end_day INTEGER, CHECK (start_day <= end_day));\nINSERT INTO periods VALUES (1, 5, 3);",
+          "ordered": false,
+          "error": {
+            "statement": 2,
+            "code": "ORA-02290",
+            "message": "ORA-02290: check constraint (SQLREF.SYS_C0012845) violated\nHelp: https://docs.oracle.com/error-help/db/ora-02290/"
+          },
+          "tables": [
+            {
+              "name": "PERIODS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "START_DAY",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "END_DAY",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": []
+            },
+            {
+              "name": "PRODUCTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

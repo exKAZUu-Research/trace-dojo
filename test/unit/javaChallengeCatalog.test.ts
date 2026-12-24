@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/catalog/java/definitions';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
+import { challengeBases } from '../helpers/courseSources';
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const independentCases = [
@@ -56,13 +56,13 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   'every independent source generates playable %s exercises',
   async (format) => {
     for (const base of challengeBases) {
-      const result = await instantiateGeneratedChallenge(base.id, 'catalog-coverage', format);
-      expect(result, base.id).toBeDefined();
+      const result = await instantiateGeneratedChallenge(base.sourceId, 'catalog-coverage', format);
+      expect(result, base.sourceId).toBeDefined();
       if (!result) continue;
-      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram), base.id).toEqual({
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.correctProgram), base.sourceId).toEqual({
         status: 'correct',
       });
-      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram), base.id).toMatchObject({
+      expect(await gradeFillInBlankCode(nodeRunner, result, result.displayProgram), base.sourceId).toMatchObject({
         status: 'incorrect',
       });
     }

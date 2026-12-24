@@ -42,7 +42,9 @@ function levenshteinWithMax(s1: string, s2: string, max: number, budget: Executi
   };
   for (let i = 1; i <= s1.length; i++) {
     if (fillRow(s1[i - 1], s2, i, max, rows) > max) return undefined;
-    [rows.previous, rows.current] = [rows.current, rows.previous];
+    const previous = rows.previous;
+    rows.previous = rows.current;
+    rows.current = previous;
   }
   const result = rows.previous[s2.length];
   return result > max ? undefined : result;

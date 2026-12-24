@@ -23,6 +23,8 @@ STD_OTHER_NAMES = {
     "NamespaceDecl", "TypeAliasDecl", "TypeAliasTemplateDecl", "TypedefDecl", "VarDecl", "VarTemplateDecl",
 }
 STD_ALIAS_TARGET = re.compile(r"(?:std::)?([A-Za-z_]\w*)(?:<|$)")
+# Names reserved for the implementation start with an underscore, except these standard ones.
+STANDARD_UNDERSCORED_NAMES = {"_Exit"}
 
 
 def probe(header):
@@ -39,7 +41,7 @@ def probe(header):
     for name, function_like in re.findall(r"^#define ([A-Za-z]\w*)(\(|(?= |$))", macros, re.M):
         symbols.add((name, "functionMacro" if function_like else "macro", ""))
     for name, kind in std_nodes(result.stdout):
-        if name.isidentifier() and not name.startswith("_"):
+        if is_public(name):
             symbols.add((name, kind, ""))
     return symbols
 
@@ -69,9 +71,13 @@ def global_symbols(tree):
     symbols = {
         (name, kind, normalize_type(signature, aliases))
         for name, kind, signature in declarations
-        if name.isidentifier() and not name.startswith("_")
+        if is_public(name)
     }
     return symbols
+
+
+def is_public(name):
+    return name.isidentifier() and (not name.startswith("_") or name in STANDARD_UNDERSCORED_NAMES)
 
 
 def other_global_symbol(category, syntax):

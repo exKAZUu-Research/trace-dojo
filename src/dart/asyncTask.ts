@@ -63,6 +63,7 @@ export class AsyncTask {
   }
 
   /** The detached steps of this task and every task below it. */
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Called on the spawned tasks.
   private subtreeSteps(): number {
     let total = 0;
     const pending: AsyncTask[] = [this];

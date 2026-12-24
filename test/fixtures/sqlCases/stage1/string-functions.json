@@ -1,0 +1,279 @@
+{
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'Hello World');\nINSERT INTO texts VALUES (2, '  padded  ');\nINSERT INTO texts VALUES (3, '');\nINSERT INTO texts VALUES (4, NULL);\nINSERT INTO texts VALUES (5, 'あいうえお');\nINSERT INTO texts VALUES (6, 'aXbXc');",
+  "queries": [
+    {
+      "name": "LTRIM と RTRIM",
+      "dialects": {
+        "sqlite": {
+          "name": "LTRIM と RTRIM",
+          "sql": "SELECT id, LTRIM(s) AS l, RTRIM(s) AS r FROM texts WHERE id = 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "l",
+                "type": ""
+              },
+              {
+                "name": "r",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "padded  "
+                },
+                {
+                  "type": "text",
+                  "value": "  padded"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "LTRIM と RTRIM",
+          "sql": "SELECT id, LTRIM(s) AS l, RTRIM(s) AS r FROM texts WHERE id = 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "l",
+                "type": "text"
+              },
+              {
+                "name": "r",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "padded  "
+                },
+                {
+                  "type": "text",
+                  "value": "  padded"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "LTRIM と RTRIM",
+          "sql": "SELECT id, LTRIM(s) AS l, RTRIM(s) AS r FROM texts WHERE id = 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "l",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "r",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "padded  "
+                },
+                {
+                  "type": "text",
+                  "value": "  padded"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "LTRIM と RTRIM",
+          "sql": "SELECT id, LTRIM(s) AS l, RTRIM(s) AS r FROM texts WHERE id = 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "L",
+                "type": "VARCHAR2(30)"
+              },
+              {
+                "name": "R",
+                "type": "VARCHAR2(30)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "padded  "
+                },
+                {
+                  "type": "text",
+                  "value": "  padded"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "REPLACE で消す",
+      "dialects": {
+        "sqlite": {
+          "name": "REPLACE で消す",
+          "sql": "SELECT id, REPLACE(s, 'X', '') AS x FROM texts WHERE id = 6;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "x",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "text",
+                  "value": "abc"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "REPLACE で消す",
+          "sql": "SELECT id, REPLACE(s, 'X', '') AS x FROM texts WHERE id = 6;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "x",
+                "type": "text"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "text",
+                  "value": "abc"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "REPLACE で消す",
+          "sql": "SELECT id, REPLACE(s, 'X', '') AS x FROM texts WHERE id = 6;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "x",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "text",
+                  "value": "abc"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "REPLACE で消す",
+          "sql": "SELECT id, REPLACE(s, 'X', '') AS x FROM texts WHERE id = 6;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "X",
+                "type": "VARCHAR2(30)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                },
+                {
+                  "type": "text",
+                  "value": "abc"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

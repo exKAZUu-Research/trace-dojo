@@ -18,13 +18,13 @@ const scalar = (value: number | string | boolean | null): { kind: 'value'; value
   kind: 'value',
   value,
 });
-const object = (entries: Record<string, unknown>): { kind: 'object'; entries: typeof entries } => ({
+const object = (entries: Record<string, unknown>): { kind: 'object'; entries: [string, unknown][] } => ({
   kind: 'object',
-  entries,
+  entries: Object.entries(entries),
 });
-const array = (entries: Record<string, unknown>): { kind: 'array'; entries: typeof entries } => ({
+const array = (entries: Record<string, unknown>): { kind: 'array'; entries: [string, unknown][] } => ({
   kind: 'array',
-  entries,
+  entries: Object.entries(entries),
 });
 
 const renderViewer = (
@@ -110,10 +110,20 @@ test('alias assignment and removal update reference values at their Java steps',
   const insideLoop = removed.traceItems.find((item) => item.line === 15 && item.turtles.length === 4);
   const secondRemoval = removed.traceItems.find((item) => item.line === 11 && item.turtles.length === 3);
   // oxlint-disable-next-line unicorn/no-null -- Java null is an observable array entry.
-  expect(referenceVars(firstRemoval)).toMatchObject({ turtles: array({ '0': scalar(null) }) });
+  const nullEntry = scalar(null);
+  expect(referenceVars(firstRemoval)).toMatchObject({
+    turtles: { kind: 'array', entries: expect.arrayContaining([['0', nullEntry]]) },
+  });
   expect(referenceVars(insideLoop)).toHaveProperty('t');
-  // oxlint-disable-next-line unicorn/no-null -- Java null is an observable array entry.
-  expect(referenceVars(secondRemoval)).toMatchObject({ turtles: array({ '0': scalar(null), '1': scalar(null) }) });
+  expect(referenceVars(secondRemoval)).toMatchObject({
+    turtles: {
+      kind: 'array',
+      entries: expect.arrayContaining([
+        ['0', nullEntry],
+        ['1', nullEntry],
+      ]),
+    },
+  });
   expect(referenceVars(secondRemoval)).not.toHaveProperty('t');
 });
 
@@ -135,16 +145,16 @@ test('class fields are captured in the active scope with immutable past values',
   const inMain = instantiated.traceItems.find((item) => item.line === 5 && item.callLines.length === 0);
 
   expect(referenceVars(insideConstructor)).toEqual({
-    this: object({ speed: scalar(2), t: object({ x: scalar(0), y: scalar(0) }) }),
+    this: object({ t: object({ x: scalar(0), y: scalar(0) }), speed: scalar(2) }),
   });
   expect(insideConstructor!.turtles[0]).toHaveProperty('color');
   expect(insideConstructor!.turtles[0]).toHaveProperty('dir');
   expect(referenceVars(insideMethod)).toMatchObject({
-    this: object({ speed: scalar(2), t: object({ x: scalar(0), y: scalar(1) }) }),
+    this: object({ t: object({ x: scalar(0), y: scalar(1) }), speed: scalar(2) }),
   });
   expect(referenceVars(insideMethod)).not.toHaveProperty('t');
   expect(referenceVars(inMain)).toMatchObject({
-    t: object({ speed: scalar(1), t: object({ x: scalar(0), y: scalar(2) }) }),
+    t: object({ t: object({ x: scalar(0), y: scalar(2) }), speed: scalar(1) }),
   });
   expect(referenceVars(inMain)).not.toHaveProperty('this');
   expect(insideMethod!.vars['this.speed']).toBe(2);
@@ -286,8 +296,11 @@ class Counter {
       emptyValues: array({}),
     }),
   });
-  expect(second).toMatchObject({ counter: object({ count: scalar(2) }) });
-  expect(first).not.toHaveProperty(['counter', 'entries', 'self']);
+  expect(second).toMatchObject({
+    counter: { kind: 'object', entries: expect.arrayContaining([['count', scalar(2)]]) },
+  });
+  expect(first).toMatchObject({ counter: { kind: 'object', entries: expect.any(Array) } });
+  expect((first.counter as { entries: [string, unknown][] }).entries.some(([key]) => key === 'self')).toBe(false);
   expect(traced.traceItems[1].vars).toEqual({});
   expect(traced.finalVars).toEqual({});
 
@@ -383,4 +396,83 @@ test('Python values are shown as Python writes them', () => {
   expect(html).toContain('>True<');
   expect(html).toContain('>None<');
   expect(html).toContain('[0=False, 1=None, 2=1]');
+});
+
+test('long variables beyond 2^53 render as unquoted exact numbers in scalar rows and reference summaries', () => {
+  const program = `
+public class Main {
+  public static void main(String[] args) {
+    long sq = 1_000_000_007L * 1_000_000_007L;
+    Box box = new Box(sq);
+  }
+}
+class Box {
+  long value;
+  Box(long value) { // atomic
+    this.value = value;
+  }
+}
+`;
+  const traced = traceProgram('java', program, program);
+  const last = traced.traceItems.at(-1)!;
+  const html = renderToStaticMarkup(
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: last.vars,
+      referenceVars: last.referenceVars,
+    })
+  );
+  expect(html).toContain('>1000000014000000049<');
+  expect(html).toContain('value=1000000014000000049');
+  expect(html).not.toContain('&quot;1000000014000000049&quot;');
+  expect(html).not.toContain('1000000014000000049n');
+});
+
+test('maps and dicts with integer keys render in insertion order rather than numeric order', () => {
+  const javaProgram = `
+import java.util.*;
+public class Main {
+  public static void main(String[] args) {
+    Map<Integer, String> m = new LinkedHashMap<>();
+    m.put(2, "two");
+    m.put(1, "one");
+  }
+}
+`;
+  const javaTraced = traceProgram('java', javaProgram, javaProgram);
+  const javaLast = javaTraced.traceItems.at(-1)!;
+  expect(javaLast.referenceVars.m).toEqual({
+    kind: 'object',
+    entries: [
+      ['2', scalar('two')],
+      ['1', scalar('one')],
+    ],
+  });
+  const javaHtml = renderToStaticMarkup(
+    createElement(Variables, {
+      programmingLanguageId: 'java',
+      traceItemVars: javaLast.vars,
+      referenceVars: javaLast.referenceVars,
+    })
+  );
+  expect(javaHtml).toContain('2=&quot;two&quot;, 1=&quot;one&quot;');
+
+  const pythonProgram = 'd = {2: "two", 1: "one"}\n';
+  const pythonTraced = traceProgram('python', pythonProgram, pythonProgram);
+  const pythonLast = pythonTraced.traceItems.at(-1)!;
+  expect(pythonLast.referenceVars.d).toEqual({
+    kind: 'object',
+    entries: [
+      ['2', scalar('two')],
+      ['1', scalar('one')],
+    ],
+  });
+  const pythonHtml = renderToStaticMarkup(
+    createElement(Variables, {
+      programmingLanguageId: 'python',
+      traceItemVars: pythonLast.vars,
+      referenceVars: pythonLast.referenceVars,
+    })
+  );
+  expect(pythonHtml).toContain('2=&quot;two&quot;, 1=&quot;one&quot;');
 });

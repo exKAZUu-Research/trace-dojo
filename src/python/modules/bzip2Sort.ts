@@ -305,7 +305,11 @@ function mainQSort3(sorting: Sorting, loSt: number, hiSt: number, dSt: number): 
       [1, 2],
       [0, 1],
     ]) {
-      if (size(a) < size(b)) [next[a], next[b]] = [next[b], next[a]];
+      if (size(a) < size(b)) {
+        const range = next[a];
+        next[a] = next[b];
+        next[b] = range;
+      }
     }
     stack.push(...next);
   }

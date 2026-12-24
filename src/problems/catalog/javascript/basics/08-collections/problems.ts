@@ -4,7 +4,7 @@ const sizes = [{ selector: 'member' }] as const;
 const arithmetic = [{ selector: 'arithmeticOperator' }] as const;
 const assignments = [{ selector: 'assignmentOperator' }] as const;
 
-const mapChallenge = { fillInBlank: calls, bugFix: keys };
+const keyChallenge = { fillInBlank: keys, bugFix: keys };
 const setChallenge = { fillInBlank: sizes, bugFix: calls };
 
 export const problems = {
@@ -41,14 +41,16 @@ if (steps.has('right')) {
   },
   visitKeys: {
     title: '辞書を順番に処理しよう',
-    program: `const steps = new Map();
-steps.set('left', 2);
-steps.set('right', 3);
-let total = 0;
-for (const key of steps.keys()) {
-  total += steps.get(key);
-}
-const 亀 = new Turtle(total, steps.size);`,
+    program: `const 亀 = new Turtle(1, 1);
+const turns = new Map();
+turns.set('park', 0);
+turns.set('lake', 1);
+for (const key of turns.keys()) {
+  if (turns.get(key) === 1) {
+    亀.右を向く();
+  }
+  亀.前に進む();
+}`,
   },
   countKeys: {
     title: 'キーごとに回数を数えよう',
@@ -105,13 +107,16 @@ const 亀 = new Turtle(x, steps.size);`,
     generation: { fillInBlank: assignments },
     title: '辞書の値をまとめよう',
     program: `const steps = new Map();
-steps.set('top', 3);
+steps.set('top', 1);
 steps.set('bottom', 1);
 let total = 0;
 for (const key of steps.keys()) {
   total += steps.get(key);
 }
-const 亀 = new Turtle(2, total);`,
+const 亀 = new Turtle(2, 1);
+for (let i = 0; i < total; i++) {
+  亀.前に進む();
+}`,
   },
   buildSet: {
     generation: { fillInBlank: calls },
@@ -124,10 +129,13 @@ const 亀 = new Turtle(values.size, 4);`,
     generation: { bugFix: keys },
     title: '辞書の値を使おう',
     program: `const steps = new Map();
-steps.set('top', 5);
+steps.set('top', 4);
 steps.set('bottom', 2);
-const x = steps.get('bottom');
-const 亀 = new Turtle(x, 3);`,
+const distance = steps.get('bottom');
+const 亀 = new Turtle(3, 5);
+for (let i = 0; i < distance; i++) {
+  亀.後に戻る();
+}`,
   },
   deleteKey: {
     generation: { bugFix: keys },
@@ -139,7 +147,8 @@ steps.delete('left');
 const 亀 = new Turtle(steps.size, 2);
 if (steps.has('right')) {
   亀.右を向く();
-}`,
+}
+亀.前に進む();`,
   },
   chooseKey: {
     generation: { bugFix: keys },
@@ -148,11 +157,12 @@ if (steps.has('right')) {
 steps.set('up', 2);
 steps.set('down', 1);
 steps.delete('down');
-let y = 1;
+const 亀 = new Turtle(3, 1);
 if (steps.has('up')) {
-  y += steps.get('up');
-}
-const 亀 = new Turtle(3, y);`,
+  for (let i = 0; i < steps.get('up'); i++) {
+    亀.前に進む();
+  }
+}`,
   },
   sumDistances: {
     generation: { bugFix: arithmetic },
@@ -176,7 +186,7 @@ values.delete(1);
 const 亀 = new Turtle(2, values.size);`,
   },
   lookupDistance: {
-    generation: mapChallenge,
+    generation: { fillInBlank: calls, bugFix: keys },
     title: 'キーと値を追おう',
     program: `const steps = new Map();
 steps.set('up', 3);
@@ -184,13 +194,16 @@ steps.set('right', 1);
 const 亀 = new Turtle(steps.get('right'), steps.get('up'));`,
   },
   changeLength: {
-    generation: { fillInBlank: keys, bugFix: keys },
+    generation: keyChallenge,
     title: '辞書の更新を追おう',
     program: `const steps = new Map();
 steps.set('top', 1);
 steps.set('bottom', 3);
 steps.set('top', 4);
-const 亀 = new Turtle(steps.get('top'), steps.size);`,
+const 亀 = new Turtle(steps.size, 1);
+for (let i = 0; i < steps.get('top'); i++) {
+  亀.前に進む();
+}`,
   },
   setSize: {
     generation: setChallenge,
@@ -201,30 +214,32 @@ values.add(4);
 const 亀 = new Turtle(1, values.size);`,
   },
   removeKey: {
-    generation: mapChallenge,
+    generation: keyChallenge,
     title: '辞書の操作を組み合わせよう',
     program: `const steps = new Map();
 steps.set('up', 2);
 steps.set('down', 1);
 steps.delete('up');
-let y = 1;
+const 亀 = new Turtle(steps.size, 3);
 if (steps.has('down')) {
-  y++;
-}
-const 亀 = new Turtle(steps.size, y);`,
+  亀.後に戻る();
+} else {
+  亀.前に進む();
+}`,
   },
   findKey: {
-    generation: mapChallenge,
+    generation: keyChallenge,
     title: '辞書を使って判断しよう',
     program: `const turns = new Map();
-turns.set('left', 2);
-let x = 3;
-if (turns.has('right')) {
-  x++;
+turns.set('left', 1);
+turns.set('right', 2);
+const 亀 = new Turtle(3, 2);
+if (turns.get('left') === 1) {
+  亀.左を向く();
 } else {
-  x -= turns.get('left');
+  亀.右を向く();
 }
-const 亀 = new Turtle(x, turns.size);`,
+亀.前に進む();`,
   },
   sumLengths: {
     generation: { fillInBlank: calls, bugFix: arithmetic },
@@ -252,7 +267,7 @@ if (visited.has('left')) {
 }`,
   },
   combineMaps: {
-    generation: { fillInBlank: keys, bugFix: keys },
+    generation: keyChallenge,
     title: '二つの辞書を使おう',
     program: `const start = new Map();
 start.set('left', 1);
@@ -260,9 +275,12 @@ start.set('bottom', 3);
 const steps = new Map();
 steps.set('right', 2);
 steps.set('up', 1);
-const x = start.get('left') + steps.get('right');
 const y = start.get('bottom') + steps.get('up');
-const 亀 = new Turtle(x, y);`,
+const 亀 = new Turtle(start.get('left'), y);
+亀.右を向く();
+for (let i = 0; i < steps.get('right'); i++) {
+  亀.前に進む();
+}`,
   },
   countMoves: {
     generation: { fillInBlank: arithmetic, bugFix: keys },
@@ -275,7 +293,10 @@ for (const move of moves) {
   const count = counts.get(move);
   counts.set(move, count + 1);
 }
-const 亀 = new Turtle(counts.get('right'), counts.get('up'));`,
+const 亀 = new Turtle(counts.get('right'), 1);
+if (counts.get('up') > 0) {
+  亀.前に進む();
+}`,
   },
   selectedKeys: {
     generation: { fillInBlank: assignments, bugFix: arithmetic },

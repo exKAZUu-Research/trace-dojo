@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { CourseManifest, ExerciseMode } from './manifest';
+import type { CourseLanguage, ExerciseMode } from './manifest';
 import { bindCourses } from './registeredCourses';
 import { type MainEntry, resolveCourses, type ResolvedLecture } from './resolveCourses';
 
@@ -12,10 +12,10 @@ const configured = z
   .record(z.string(), z.array(lectureId))
   .parse(JSON.parse(process.env.NEXT_PUBLIC_COURSE_ID_TO_LECTURE_IDS_JSON ?? '{}'));
 export const courseManifests = bindCourses(configured);
-export const { coursesById, lecturesByCourse, sourcesById, mainEntriesById, practiceIds, challengeIds, mainSourceIds } =
+export const { coursesById, lecturesByCourse, sourcesById, mainEntriesById, practiceIds } =
   resolveCourses(courseManifests);
 
-export function getCourseLanguage(courseId: string): CourseManifest['language'] {
+export function getCourseLanguage(courseId: string): CourseLanguage {
   return coursesById.get(courseId)?.language ?? 'java';
 }
 
@@ -33,8 +33,6 @@ export function getLectureTitle(courseId: string, lectureId: string): string | u
 }
 
 export function getRegularProgram(sourceId: string, mode: ExerciseMode): string | undefined {
-  const practice = practiceIds.has(sourceId);
-  if (mode === 'practice' ? !practice : practice && !mainSourceIds.has(sourceId) && !challengeIds.has(sourceId))
-    return undefined;
+  if (practiceIds.has(sourceId) !== (mode === 'practice')) return undefined;
   return sourcesById.get(sourceId)?.program;
 }

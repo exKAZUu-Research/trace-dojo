@@ -1,7 +1,7 @@
 import { roundBinary, roundDecimalToFloat } from '../interpreter/binaryFloat';
-import { compileError, unsupported } from './errors';
+import { compileError } from './errors';
 import type { Syntax } from './syntax';
-import { type FloatType, intMax, type IntName, type IntType } from './types';
+import { type CharacterTypeName, type FloatType, intMax, type IntName, type IntType, sizeOf, UCHAR } from './types';
 
 /** The value and type of an integer or floating-point literal, as clang++ reads it. */
 export function numberLiteral(node: Syntax): { type: IntType | FloatType; value: number | bigint } {
@@ -115,12 +115,12 @@ const SIMPLE_ESCAPES: Record<string, string> = {
 };
 
 function escapeBytes(part: Syntax): string {
+  const numeric = numericEscape(part, UCHAR);
+  if (numeric !== undefined) return String.fromCodePoint(numeric);
   const body = part.text.slice(1);
   if (body in SIMPLE_ESCAPES) return SIMPLE_ESCAPES[body];
   // A backslash at the end of a line splices the lines (C++20 [lex.phases]), which the grammar reads as an escape.
   if (/^\r?\n$/.test(body)) return '';
-  if (/^[0-7]{1,3}$/.test(body)) return numericEscape(part, body, 8);
-  if (/^x[\da-fA-F]+$/.test(body)) return numericEscape(part, body.slice(1), 16);
   if (/^[uU]/.test(body)) {
     const point = /^u[\da-fA-F]{4}$|^U[\da-fA-F]{8}$/.test(body) ? Number.parseInt(body.slice(1), 16) : Number.NaN;
     if (!Number.isInteger(point) || point > 0x10_ff_ff || (point >= 0xd8_00 && point <= 0xdf_ff))
@@ -131,16 +131,47 @@ function escapeBytes(part: Syntax): string {
   return utf8(body);
 }
 
-function numericEscape(part: Syntax, digits: string, base: 8 | 16): string {
-  const value = Number.parseInt(digits, base);
-  if (value > Number(intMax('uchar'))) {
-    return compileError(part.row, `${part.text} は、文字の値の範囲を超えています。`);
-  }
-  return String.fromCodePoint(value);
+function numericEscape(part: Syntax, unit: IntType): number | undefined {
+  const body = part.text.slice(1);
+  const isOctal = /^[0-7]{1,3}$/.test(body);
+  if (!isOctal && !/^x[\da-fA-F]+$/.test(body)) return undefined;
+  const value = BigInt(isOctal ? `0o${body}` : `0${body}`);
+  const modulus = 1n << BigInt(8 * sizeOf(unit));
+  if (value >= modulus) return compileError(part.row, `${part.text} は、文字の値の範囲を超えています。`);
+  return Number(value > intMax(unit.name) ? value - modulus : value);
 }
 
-/** Rejects the prefixes of wide and Unicode literals, which the interpreter leaves out. */
-export function checkLiteralPrefix(node: Syntax): void {
-  const prefix = /^(u8|u|U|L)(?=['"])/.exec(node.text);
-  if (prefix) unsupported(node.row, `接頭辞 ${prefix[1]} の付いた文字・文字列リテラル`);
+export type LiteralPrefix = 'u8' | 'u' | 'U' | 'L';
+
+/** The character type of the literals with each prefix, as arm64 macOS represents it. */
+export const LITERAL_TYPES: Readonly<Record<LiteralPrefix, IntType & { character: CharacterTypeName }>> = {
+  u8: { kind: 'int', name: 'uchar', character: 'char8_t' },
+  u: { kind: 'int', name: 'ushort', character: 'char16_t' },
+  U: { kind: 'int', name: 'uint', character: 'char32_t' },
+  L: { kind: 'int', name: 'int', character: 'wchar_t' },
+};
+
+export function literalPrefix(node: Syntax): LiteralPrefix | undefined {
+  return /^(u8|u|U|L)(?=R?['"])/.exec(node.text)?.[1] as LiteralPrefix | undefined;
+}
+
+/** An octal or hexadecimal escape is one code unit of its value, as no encoding applies to it. */
+export function literalCodeUnits(parts: readonly Syntax[], prefix: LiteralPrefix): number[] {
+  return parts.flatMap((part) => {
+    if (!part.isNamed) return [];
+    const numeric = part.type.endsWith('escape_sequence') ? numericEscape(part, LITERAL_TYPES[prefix]) : undefined;
+    return numeric === undefined ? codeUnits(literalBytes([part]), prefix) : [numeric];
+  });
+}
+
+/**
+ * The code units of text in UTF-8 bytes, in the encoding of a prefix's character type: UTF-8 for `u8`, UTF-16 for
+ * `u`, and UTF-32 for `U` and `L` (whose `wchar_t` arm64 macOS makes 32-bit).
+ */
+export function codeUnits(bytes: string, prefix: LiteralPrefix): number[] {
+  if (prefix === 'u8') return [...bytes].map((byte) => byte.codePointAt(0) as number);
+  const text = new TextDecoder().decode(Uint8Array.from([...bytes].map((byte) => byte.codePointAt(0) as number)));
+  // oxlint-disable-next-line unicorn/prefer-code-point -- A char16_t literal holds UTF-16 code units, surrogates included.
+  if (prefix === 'u') return Array.from({ length: text.length }, (_, index) => text.charCodeAt(index));
+  return [...text].map((char) => char.codePointAt(0) as number);
 }

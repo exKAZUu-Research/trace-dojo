@@ -11,7 +11,12 @@ const parser = await loadParser('@willbooster/tree-sitter-java/tree-sitter-java.
 
 /** Parses a compilation unit, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseJava(source: string): CompilationUnit {
-  return parseSource(parser, source, { identifier: '名前' }, convertProgram);
+  return parseSource(
+    parser,
+    source,
+    { identifier: '名前', pattern_required_for_switch_guard: 'when の前の case パターン' },
+    convertProgram
+  );
 }
 
 function convertProgram(root: Node): CompilationUnit {

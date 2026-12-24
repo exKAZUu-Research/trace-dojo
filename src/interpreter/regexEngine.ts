@@ -42,8 +42,8 @@ export interface CompiledRegExp {
 }
 
 export interface RegExpMatchResult {
-  /** Where each group starts and ends, from group 0, or undefined for a group that took no part in the match. */
-  spans: ([number, number] | undefined)[];
+  /** Where each group starts and ends, from group 0, the match itself, or undefined for a group that took no part in it. */
+  spans: [[number, number], ...([number, number] | undefined)[]];
 }
 
 /** Parses a pattern the host has already accepted. */

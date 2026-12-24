@@ -10,48 +10,38 @@ import {
   indexOf,
   itemsOf,
   linkOverrides,
-  mapViewSources,
   touch,
-  unmodifiableWrappers,
 } from './builtinCollectionSupport';
 import { callFunction } from './builtinFunctions';
 import { lazyComparator } from './builtinMaps';
 import { addConstructor, addInterface, addMethod, addTypeParameters } from './builtinSupport';
 import { type Frame, throwBuiltin } from './runtime';
 import { BOOLEAN, type ClassInfo, createClass, INT, type JavaType, type MethodInfo, VOID } from './types';
-import { type HashStore, JavaObject, type Value } from './values';
+import { JavaObject, type Value } from './values';
 
 const comparators = new WeakMap<JavaObject, Value>();
-
-/**
- * The store of a `SortedSet` source, decided by its type as the JDK decides `instanceof SortedSet`: a `TreeSet`, or
- * a `TreeMap`'s key set, but not an unmodifiable wrapper of either, which only shares the store.
- */
-function sortedSetStore(source: Value): HashStore | undefined {
-  if (!(source instanceof JavaObject) || unmodifiableWrappers.has(source)) return undefined;
-  const view = mapViewSources.get(source);
-  const store = view ? (view.isKeySet ? view.store() : undefined) : source.store;
-  // EnumSet and EnumMap keep their constants sorted too, but are no SortedSet.
-  const owner = view ? view.map : source;
-  const isEnum = owner.cls.name === 'EnumSet' || owner.cls.name === 'EnumMap';
-  return store?.order === 'sorted' && !isEnum ? store : undefined;
-}
 
 /**
  * `PriorityQueue(Collection)`: a priority queue, a subclass's included, or a sorted set passes on its ordering; the
  * elements of a `PriorityQueue` itself or a sorted set already form a heap in that order, and others are heapified.
  */
 function fillFrom(frame: Frame, receiver: Value, source: Value, queueClass: ClassInfo): void {
-  const sorted = sortedSetStore(source);
+  const { sortedSetClass } = frame.runtime.builtins.collections;
+  const isSorted = source instanceof JavaObject && frame.runtime.isInstance(source, sortedSetClass);
   const isQueue = source instanceof JavaObject && frame.runtime.isInstance(source, queueClass);
-  create(receiver, isQueue ? comparators.get(source as JavaObject) : sorted?.comparator);
+  const comparator = isQueue
+    ? comparators.get(source as JavaObject)
+    : isSorted
+      ? frame.runtime.invokeVirtual(frame, sortedSetClass, 'comparator', source, [])
+      : undefined;
+  create(receiver, comparator);
   const heap = elementsOf(receiver);
   for (const item of itemsOf(frame, source)) {
     if (item === undefined) throwBuiltin(frame, 'NullPointerException');
     heap.push(item);
   }
   frame.runtime.allocateArray(frame, heap.length);
-  if ((isQueue && (source as JavaObject).cls === queueClass) || sorted) return;
+  if ((isQueue && (source as JavaObject).cls === queueClass) || isSorted) return;
   heapify(frame, receiver);
 }
 
@@ -107,7 +97,7 @@ function create(receiver: Value, comparator?: Value): undefined {
   queue.elements = [];
   queue.modCount = 0;
   if (comparator !== undefined) comparators.set(queue, comparator);
-  return undefined;
+  return;
 }
 
 function defineQueueOperations(cls: ClassInfo, element: JavaType, context: Context, collectionClass: ClassInfo): void {

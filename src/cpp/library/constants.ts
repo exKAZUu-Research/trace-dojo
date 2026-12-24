@@ -1,22 +1,6 @@
 import type { Expr } from '../expr';
 import type { Entity } from '../scopes';
-import {
-  CHAR,
-  DOUBLE,
-  FLOAT,
-  INT,
-  LLONG,
-  LONG,
-  pointerTo,
-  SCHAR,
-  SHORT,
-  type Type,
-  UCHAR,
-  UINT,
-  ULLONG,
-  ULONG,
-  USHORT,
-} from '../types';
+import { DOUBLE, FLOAT, INT, LLONG, LONG, pointerTo, type Type, UINT, ULLONG, ULONG } from '../types';
 import { Ptr } from '../values';
 import type { Library } from './registry';
 
@@ -94,6 +78,13 @@ export function constantsOf(library: Library): Map<string, Entity> {
     ['EXIT_SUCCESS', INT, 0],
     ['EXIT_FAILURE', INT, 1],
     ['EOF', INT, -1],
+    // Apple's <_stdio.h> and <sys/_types/_seek_set.h>.
+    ['SEEK_SET', INT, 0],
+    ['SEEK_CUR', INT, 1],
+    ['SEEK_END', INT, 2],
+    ['BUFSIZ', INT, 1024],
+    ['FILENAME_MAX', INT, 1024],
+    ['FOPEN_MAX', INT, 20],
   ];
   for (const [name, type, value] of limits) set(name, constant(type, value));
   for (const [name, value] of Object.entries(DBL)) set(name, constant(name.startsWith('FLT') ? FLOAT : DOUBLE, value));
@@ -108,7 +99,5 @@ export function constantsOf(library: Library): Map<string, Entity> {
     const store = library.fileStore(name);
     set(name, (row) => ({ type: filePointer, isLvalue: false, row, run: () => new Ptr(store, 0) }));
   }
-  entries.set('stdin', { kind: 'unsupported', feature: '標準入力（stdin）' });
-  void [CHAR, SCHAR, SHORT, UCHAR, USHORT];
   return entries;
 }

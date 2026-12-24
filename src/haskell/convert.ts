@@ -2,7 +2,7 @@ import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
 import type { CompileError } from '../interpreter/diagnostics';
 // code-gauge-allow-file fileNcss -- The syntax-tree conversion covers every node kind of the grammar in one pass.
-import { unboxedSumConName, unboxedTupleName } from './builtinTypes';
+import { unboxedTupleName } from './builtinTypes';
 import { compileError as syntaxError, unsupportedError } from './errors';
 import type { Extensions } from './extensions';
 import type { FeatureGates } from './features';
@@ -41,6 +41,7 @@ import type {
   Module,
   Multiplicity,
   Name,
+  NamedMultiplicity,
   Operator,
   OverlapMode,
   Pat,
@@ -234,7 +235,11 @@ export function convertSpliceCode(extensions: Extensions, grafts: ReadonlyMap<nu
   }
   let code = node.type === 'top_splice' ? (namedChildren(node)[0] ?? node) : node;
   if (code.type === 'splice') code = required(code, 'expression');
-  return convertExpr(features, code.type === 'parens' ? required(code, 'expression') : code);
+  return convertExpr(features, spliceBody(code));
+}
+
+function spliceBody(node: Node): Node {
+  return node.type === 'parens' && !isUnboxedTuple(node) ? required(node, 'expression') : node;
 }
 
 function contextOf(extensions: Extensions, grafts: ReadonlyMap<number, SpliceSyntax>): ConvertContext {
@@ -841,15 +846,24 @@ function derivingStrategy(features: ConvertContext, node: Node): { strategy?: De
   return { strategy };
 }
 
-/** The multiplicity of LinearTypes' arrow: `%1` or `⊸` (no modifier), `%Many`, `%One`, or a variable. */
-function convertMultiplicity(node: Node | null | undefined): Multiplicity {
+function arrowMultiplicity(features: ConvertContext, fn: Node): Multiplicity | undefined {
+  const node = field(fn, 'multiplicity');
+  if (!node && field(fn, 'arrow')?.type !== '⊸') return undefined;
+  if (!features.allows('linearTypes'))
+    throw syntaxError(spanOf(fn), '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
   if (!node) return { kind: 'one' };
-  const inner = namedChildren(node)[0];
-  const text = inner?.text.trim() ?? '';
-  if (text === '1' || text === 'One') return { kind: 'one' };
-  if (text === 'Many') return { kind: 'many' };
-  if (inner?.type === 'variable') return { kind: 'var', name: text, span: spanOf(inner) };
-  throw syntaxError(spanOf(node), `多重度 ${text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
+  const operand = namedChildren(node)[0];
+  if (operand.text === '1') return { kind: 'one' };
+  let inner = operand;
+  while (inner?.type === 'parens' && !isUnboxedTuple(inner)) inner = required(inner, 'type');
+  const promoted = inner.type === 'promoted' && namedChildren(inner)[0];
+  if (promoted && (promoted.type === 'constructor' || promoted.type === 'qualified'))
+    return { kind: 'named', name: qualifiedName(promoted).name, promoted: true };
+  const type = convertType(features, inner);
+  if (type.kind === 'tvar') return { kind: 'var', name: type.name, span: type.span };
+  if (type.kind === 'tcon' || type.kind === 'tpromoted')
+    return { kind: 'named', name: type.name, promoted: type.kind === 'tpromoted' };
+  throw syntaxError(spanOf(node), `多重度 ${operand.text} は書けません（%1・%Many・型変数のどれかを書いてください）。`);
 }
 
 function convertRoleAnnotation(features: ConvertContext, node: Node): Decl {
@@ -867,21 +881,18 @@ function convertStandaloneDeriving(features: ConvertContext, node: Node): Decl {
   if (!features.allows('standaloneDeriving')) {
     throw syntaxError(spanOf(node), '独立した deriving 宣言を使うには、StandaloneDeriving の拡張が要ります。');
   }
-  for (const name of ['forall', 'head']) {
-    const child = field(node, name);
-    if (child) throw unsupported(child);
-  }
+  const forall = field(node, 'forall');
+  if (forall) throw unsupported(forall);
   const { strategy, via } = derivingStrategy(features, node);
   const contextNode = field(node, 'context');
-  const nameNode = required(node, 'name');
-  const types = fields(node, 'patterns').flatMap((patternsNode) => namedChildren(patternsNode));
+  const { name: cls, operands: types } = declarationHead(features, node);
   if (types.length !== 1) {
     throw unsupportedError(spanOf(node), types.length === 0 ? '型を書かないインスタンス' : '多引数の型クラス');
   }
   return {
     kind: 'standaloneDeriving',
     context: contextNode ? convertContext(features, contextNode) : [],
-    cls: qualifiedName(nameNode).name,
+    cls,
     type: convertType(features, types[0]),
     strategy,
     via,
@@ -927,6 +938,7 @@ function convertPatternSynonym(features: ConvertContext, node: Node): Decl {
 
 /** The name and parameters of a pattern synonym's head: `P x y`, `x :> y`, or `P {x, y}`. */
 function convertPatternSynonymHead(node: Node): { name: Name; params: Name[]; fields?: boolean; isInfix: boolean } {
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'apply': {
       const inner = convertPatternSynonymHead(required(node, 'function'));
@@ -1047,8 +1059,19 @@ function familyInstanceHead(features: ConvertContext, node: Node): { family: QNa
  * (`a ++ b`, ``a `And` b``): its name and the nodes of its operands, which are binders or types by what it heads.
  */
 function declarationHead(features: ConvertContext, node: Node): { name: QName; nameNode: Node; operands: Node[] } {
-  const head = field(node, 'head');
-  if (head) {
+  let head = field(node, 'head');
+  const argumentsReversed: Node[] = [];
+  while (head?.type === 'apply' || head?.type === 'parens') {
+    if (head.type === 'parens') {
+      if (isUnboxedTuple(head))
+        throw syntaxError(spanOf(head), '宣言の先頭には、型クラスや型族の名前を書いてください。');
+      head = required(head, 'type');
+    } else {
+      argumentsReversed.push(required(head, 'argument'));
+      head = required(head, 'constructor');
+    }
+  }
+  if (head && (head.type === 'infix_chain' || head.type === 'infix')) {
     requireTypeOperators(features, head);
     const operator = required(head, 'operator');
     return {
@@ -1057,7 +1080,7 @@ function declarationHead(features: ConvertContext, node: Node): { name: QName; n
       operands: namedChildren(head).filter((child) => child.id !== operator.id),
     };
   }
-  const nameNode = required(node, 'name');
+  const nameNode = head ?? required(node, 'name');
   if (nameNode.type !== 'name' && nameNode.type !== 'qualified') {
     rejectUnsupported(nameNode);
     requireTypeOperators(features, nameNode);
@@ -1065,7 +1088,9 @@ function declarationHead(features: ConvertContext, node: Node): { name: QName; n
   return {
     name: nameNode.type === 'qualified' ? qualifiedName(nameNode).name : plainName(nameNode),
     nameNode,
-    operands: fields(node, 'patterns').flatMap((patterns) => namedChildren(patterns)),
+    operands: head
+      ? argumentsReversed.toReversed()
+      : fields(node, 'patterns').flatMap((patterns) => namedChildren(patterns)),
   };
 }
 
@@ -1183,6 +1208,7 @@ function convertNewtypeField(features: ConvertContext, node: Node): TypeExpr {
 }
 
 function derivingClasses(node: Node): QName[] {
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'name':
     case 'qualified': {
@@ -1218,6 +1244,7 @@ function requireDataKinds(features: ConvertContext, span: Span): void {
 
 /** Converts what a tick promotes: a constructor, `'[]`, a list `'[a, b]`, or a tuple `'(a, b)`. */
 function convertPromoted(features: ConvertContext, inner: Node, span: Span): TypeExpr {
+  rejectUnboxedTuple(inner);
   switch (inner.type) {
     case 'empty_list': {
       return { kind: 'tpromoted', name: { name: '[]', span }, span };
@@ -1293,6 +1320,7 @@ function requireTypeAbstractions(features: ConvertContext, span: Span): void {
 
 /** A type variable binder: `a`, `(a :: k)`, or `{a}`, which a `forall` or a declaration's head binds. */
 function convertBinder(features: ConvertContext, node: Node): TyVarBinder {
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'variable': {
       return { name: plainName(node) };
@@ -1341,6 +1369,8 @@ function convertConstructor(features: ConvertContext, node: Node): ConDecl {
   };
 }
 
+// code-gauge-allow functionNcss -- Both constructor syntaxes share the existential binders, context and result.
+// code-gauge-allow functionCognitiveComplexity -- Each constructor field contributes to the same ordered type and strictness lists.
 function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[] {
   const forallNode = field(node, 'forall');
   const contextNode = field(node, 'context');
@@ -1352,6 +1382,7 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
   let fieldTypes: TypeExpr[] = [];
   let fieldNames: Name[] | undefined;
   const bangs: FieldBang[] = [];
+  const namedMultiplicities: NamedMultiplicity[] = [];
   let result: TypeExpr;
   if (typeNode.type === 'record') {
     fieldNames = [];
@@ -1367,7 +1398,9 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
   } else {
     let current = typeNode.type === 'prefix' ? required(typeNode, 'type') : typeNode;
     // A constructor's fields are linear, so an arrow of a multiplicity separates them like any other.
-    while (current.type === 'function' || current.type === 'linear_function') {
+    while (current.type === 'function') {
+      const multiplicity = arrowMultiplicity(features, current);
+      if (multiplicity?.kind === 'named') namedMultiplicities.push(multiplicity);
       const parameter = required(current, 'parameter');
       bangs.push(fieldBang(parameter));
       fieldTypes.push(convertFieldType(features, parameter));
@@ -1380,6 +1413,7 @@ function convertGadtConstructor(features: ConvertContext, node: Node): ConDecl[]
   return fields(node, 'name').map((nameNode) => ({
     name: plainName(nameNode),
     fields: fieldTypes,
+    namedMultiplicities,
     ...(fieldNames ? { fieldNames } : {}),
     ...withBangs(bangs),
     isInfix: false,
@@ -1621,29 +1655,21 @@ function convertInstance(features: ConvertContext, node: Node): Decl {
 // Types
 
 function convertSigType(features: ConvertContext, node: Node): SigType {
-  if (node.type === 'forall_required') {
-    if (!features.allows('requiredTypeArguments')) {
+  if (node.type === 'forall') {
+    const visible = hasToken(node, '->') || hasToken(node, '→');
+    if (visible && !features.allows('requiredTypeArguments')) {
       throw syntaxError(spanOf(node), 'forall a -> を使うには、RequiredTypeArguments の拡張が要ります。');
     }
-    const variables = required(node, 'variables');
-    const inner = convertSigType(features, required(node, 'type'));
-    if (inner.forall) throw unsupportedError(spanOf(node), '入れ子の forall');
-    return {
-      ...inner,
-      forall: namedChildren(variables).map((binder) => ({ ...convertBinder(features, binder), required: true })),
-      span: spanOf(node),
-    };
-  }
-  if (node.type === 'forall') {
-    if (!features.allows('explicitForAll')) {
+    if (!visible && !features.allows('explicitForAll')) {
       throw syntaxError(spanOf(node), 'forall を使うには、ExplicitForAll の拡張が要ります。');
     }
     const variables = required(node, 'variables');
     const inner = convertSigType(features, required(node, 'type'));
     if (inner.forall) throw unsupportedError(spanOf(node), '入れ子の forall');
+    const binders = namedChildren(variables).map((binder) => convertBinder(features, binder));
     return {
       ...inner,
-      forall: namedChildren(variables).map((node) => convertBinder(features, node)),
+      forall: visible ? binders.map((binder) => ({ ...binder, required: true })) : binders,
       span: spanOf(node),
     };
   }
@@ -1652,10 +1678,7 @@ function convertSigType(features: ConvertContext, node: Node): SigType {
     const typeNode = field(node, 'type');
     if (!typeNode) throw syntaxError(spanOf(node), '書き方に誤りがあります。');
     const inner = convertSigType(features, typeNode);
-    if (inner.context.length > 0) {
-      return { context: [...convertContext(features, node), ...inner.context], type: inner.type, span: spanOf(node) };
-    }
-    return { context: convertContext(features, node), type: inner.type, span: spanOf(node) };
+    return { context: [...convertContext(features, node), ...inner.context], type: inner.type, span: spanOf(node) };
   }
   return { context: [], type: convertQuantifiedType(features, node), span: spanOf(node) };
 }
@@ -1669,6 +1692,7 @@ function convertContext(features: ConvertContext, node: Node): Constraint[] {
 
 function constraintsOf(features: ConvertContext, node: Node): Constraint[] {
   rejectUnsupported(node);
+  rejectUnboxedTuple(node);
   switch (node.type) {
     case 'tuple': {
       return namedChildren(node).flatMap((node) => constraintsOf(features, node));
@@ -1722,6 +1746,13 @@ function convertQuantifiedType(features: ConvertContext, node: Node): TypeExpr {
 // code-gauge-allow functionNcss -- One case per type node kind of the grammar.
 function convertType(features: ConvertContext, node: Node): TypeExpr {
   const span = spanOf(node);
+  const tuple = unboxedTuple(features, node);
+  if (tuple) {
+    const { name, elems } = tuple;
+    let type: TypeExpr = { kind: 'tcon', name: { name, span }, span };
+    for (const elem of elems) type = { kind: 'tapp', fn: type, arg: convertType(features, elem), span };
+    return type;
+  }
   if (node.type === 'splice' || node.type === 'quasiquote') {
     const graft = grafted(features, node, 'type');
     if (graft) return graft.type;
@@ -1731,7 +1762,7 @@ function convertType(features: ConvertContext, node: Node): TypeExpr {
     if (!inner) throw syntaxError(span, '書き方に誤りがあります。');
     return {
       kind: 'tsplice',
-      expr: convertExpr(features, inner.type === 'parens' ? required(inner, 'expression') : inner),
+      expr: convertExpr(features, spliceBody(inner)),
       span,
     };
   }
@@ -1768,26 +1799,14 @@ function convertType(features: ConvertContext, node: Node): TypeExpr {
       return { kind: 'tapp', fn: convertType(features, constructor), arg: convertType(features, argument), span };
     }
     case 'function': {
+      const multiplicity = arrowMultiplicity(features, node);
       const parameter = required(node, 'parameter');
       const result = required(node, 'result');
       return {
         kind: 'tfun',
         from: convertQuantifiedType(features, parameter),
         to: convertQuantifiedType(features, result),
-        span,
-      };
-    }
-    case 'linear_function': {
-      if (!features.allows('linearTypes')) {
-        throw syntaxError(span, '線形型の矢印を使うには、LinearTypes の拡張が要ります。');
-      }
-      const parameter = required(node, 'parameter');
-      const result = required(node, 'result');
-      return {
-        kind: 'tfun',
-        from: convertQuantifiedType(features, parameter),
-        to: convertQuantifiedType(features, result),
-        multiplicity: convertMultiplicity(field(node, 'multiplicity')),
+        multiplicity,
         span,
       };
     }
@@ -1807,16 +1826,6 @@ function convertType(features: ConvertContext, node: Node): TypeExpr {
     }
     case 'unit': {
       return { kind: 'tcon', name: { name: '()', span }, span };
-    }
-    case 'unboxed_unit':
-    case 'unboxed_tuple':
-    case 'unboxed_sum':
-    case 'prefix_unboxed_tuple':
-    case 'prefix_unboxed_sum': {
-      const { name, elems } = unboxedParts(features, node, true);
-      let type: TypeExpr = { kind: 'tcon', name: { name, span }, span };
-      for (const elem of elems) type = { kind: 'tapp', fn: type, arg: convertType(features, elem), span };
-      return type;
     }
     case 'star': {
       // Whether `*` is the kind Type (StarIsType) or GHC.TypeLits' multiplication, the renamer decides.
@@ -1898,6 +1907,13 @@ export function hasStarArgument(type: TypeExpr): boolean {
 export function convertExpr(features: ConvertContext, node: Node): Expr {
   rejectUnsupported(node);
   const span = spanOf(node);
+  const tuple = unboxedTuple(features, node);
+  if (tuple) {
+    const { name, elems } = tuple;
+    let expr: Expr = { kind: 'con', name: { name, span }, span };
+    for (const elem of elems) expr = { kind: 'app', fn: expr, arg: convertExpr(features, elem), span };
+    return expr;
+  }
   switch (node.type) {
     case 'variable':
     case 'constructor':
@@ -1926,7 +1942,7 @@ export function convertExpr(features: ConvertContext, node: Node): Expr {
       if (!inner || node.type === 'quasiquote') throw syntaxError(span, '書き方に誤りがあります。');
       return {
         kind: 'thSplice',
-        expr: convertExpr(features, inner.type === 'parens' ? required(inner, 'expression') : inner),
+        expr: convertExpr(features, spliceBody(inner)),
         span,
       };
     }
@@ -1997,15 +2013,6 @@ export function convertExpr(features: ConvertContext, node: Node): Expr {
     }
     case 'unit': {
       return { kind: 'con', name: { name: '()', span }, span };
-    }
-    case 'unboxed_unit':
-    case 'unboxed_tuple':
-    case 'unboxed_sum':
-    case 'prefix_unboxed_tuple': {
-      const { name, elems } = unboxedParts(features, node, false);
-      let expr: Expr = { kind: 'con', name: { name, span }, span };
-      for (const elem of elems) expr = { kind: 'app', fn: expr, arg: convertExpr(features, elem), span };
-      return expr;
     }
     case 'prefix_tuple': {
       return { kind: 'con', name: { name: node.text.replaceAll(/\s+/g, ''), span }, span };
@@ -2240,29 +2247,24 @@ function convertMultiWayIf(features: ConvertContext, node: Node, span: Span): Ex
   return multiWayIf(branches, span);
 }
 
-/**
- * The constructor (or, in a type, the type) an unboxed tuple or sum names, with its parts: `(# a, b #)` is `(#,#)`
- * applied to `a` and `b`; `(# | x #)` is the second alternative of two, `(#|_#)`, applied to `x`.
- */
-function unboxedParts(features: ConvertContext, node: Node, inType: boolean): { name: string; elems: Node[] } {
-  const span = spanOf(node);
-  const sum = node.type === 'unboxed_sum' || node.type === 'prefix_unboxed_sum';
-  if (!features.allows(sum ? 'unboxedSums' : 'unboxedTuples')) {
-    const extension = sum ? 'UnboxedSums' : 'UnboxedTuples';
-    throw syntaxError(span, `ボックス化されない${sum ? '和型' : 'タプル'}を使うには、${extension} の拡張が要ります。`);
-  }
-  const text = node.text.replaceAll(/\s+/g, '');
-  if (node.type === 'prefix_unboxed_tuple') return { name: text === '(##)' ? '(# #)' : text, elems: [] };
-  if (node.type === 'prefix_unboxed_sum') return { name: text, elems: [] };
-  const elems = fields(node, 'element');
-  if (node.type === 'unboxed_unit') return { name: unboxedTupleName(0), elems: [] };
-  if (node.type === 'unboxed_tuple') return { name: unboxedTupleName(elems.length), elems };
-  const bars = node.children.filter((child) => child?.type === '|').length;
-  if (inType) return { name: `(#${'|'.repeat(bars)}#)`, elems };
-  if (elems.length !== 1) throw syntaxError(span, 'ボックス化されない和型の値には、要素を 1 つ書いてください。');
-  const element = elems[0];
-  const before = node.children.filter((child) => child?.type === '|' && child.startIndex < element.startIndex).length;
-  return { name: unboxedSumConName(before, bars + 1), elems };
+const TUPLE_NODES = new Set(['tuple', 'parens', 'unit', 'prefix_tuple']);
+
+function rejectUnboxedTuple(node: Node): void {
+  if (isUnboxedTuple(node)) throw syntaxError(spanOf(node), 'ここにはボックス化されないタプルを書けません。');
+}
+
+function isUnboxedTuple(node: Node): boolean {
+  return TUPLE_NODES.has(node.type) && node.lastChild?.type === '#)';
+}
+
+function unboxedTuple(features: ConvertContext, node: Node): { name: string; elems: Node[] } | undefined {
+  if (!isUnboxedTuple(node)) return undefined;
+  if (!features.allows('unboxedTuples'))
+    throw syntaxError(spanOf(node), 'ボックス化されないタプルを使うには、UnboxedTuples の拡張が要ります。');
+  if (node.type === 'prefix_tuple')
+    return { name: unboxedTupleName(node.children.filter((child) => child.type === ',').length + 1), elems: [] };
+  const elems = namedChildren(node);
+  return { name: unboxedTupleName(elems.length), elems };
 }
 
 function requireTemplateHaskell(features: ConvertContext, span: Span, quotes = false): void {
@@ -2671,6 +2673,11 @@ function convertLiteral(features: ConvertContext, node: Node): SourceLiteral {
 export function convertPattern(features: ConvertContext, node: Node): Pat {
   rejectUnsupported(node);
   const span = spanOf(node);
+  const tuple = unboxedTuple(features, node);
+  if (tuple) {
+    const { name, elems } = tuple;
+    return { kind: 'pcon', con: { name, span }, args: elems.map((node) => convertPattern(features, node)), span };
+  }
   if (node.type === 'splice' || node.type === 'quasiquote') {
     const graft = grafted(features, node, 'pat');
     if (graft) return graft.pat;
@@ -2715,12 +2722,6 @@ export function convertPattern(features: ConvertContext, node: Node): Pat {
     }
     case 'unit': {
       return { kind: 'pcon', con: { name: '()', span }, args: [], span };
-    }
-    case 'unboxed_unit':
-    case 'unboxed_tuple':
-    case 'unboxed_sum': {
-      const { name, elems } = unboxedParts(features, node, false);
-      return { kind: 'pcon', con: { name, span }, args: elems.map((node) => convertPattern(features, node)), span };
     }
     case 'prefix_tuple': {
       return { kind: 'pcon', con: { name: node.text.replaceAll(/\s+/g, ''), span }, args: [], span };

@@ -3,7 +3,6 @@
 
 struct Choice {
   Choice() {}
-  Choice(Choice&) { std::cout << 'M'; }
   Choice(const Choice&, int n = 7) { std::cout << n; }
 };
 

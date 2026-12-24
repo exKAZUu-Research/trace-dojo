@@ -1,7 +1,8 @@
 // code-gauge-allow-file fileNcss -- The String, builder, and CharSequence methods, which share their text helpers.
 import type { Collections } from './builtinCollections';
-import { linkOverrides, subListChecks } from './builtinCollectionSupport';
+import { itemsOf, linkOverrides, mapViewSources, subListChecks } from './builtinCollectionSupport';
 import { defineLocale } from './builtinLocale';
+import { hasEntries } from './builtinNavigable';
 import { type PrintWrite } from './builtinPrint';
 import { standardChannelOf, stringify } from './builtins';
 import {
@@ -527,7 +528,7 @@ function defineStringExtras(stringClass: ClassInfo, collections: Collections): v
     (frame, _, [delimiter, parts]) => {
       if (!(parts instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
       subListChecks.get(parts)?.();
-      const items = parts.elements ?? parts.store?.ordered().map((entry) => entry.key) ?? [];
+      const items = parts.elements ?? (hasEntries(parts) || mapViewSources.has(parts) ? itemsOf(frame, parts) : []);
       return joinText(frame, requireString(frame, delimiter), items);
     }
   );

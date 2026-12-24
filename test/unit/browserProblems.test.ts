@@ -1,17 +1,10 @@
 import { describe, expect, test } from 'vitest';
 
-import { challengeBases } from '../../src/problems/catalog/java/definitions';
-import {
-  challengeIds,
-  getCourseLanguage,
-  getMainEntry,
-  mainSourceIds,
-  practiceIds,
-  sourcesById,
-} from '../../src/problems/courses/mainEntries';
+import { getCourseLanguage, getMainEntry, sourcesById } from '../../src/problems/courses/mainEntries';
 import type { MainGenerationInput } from '../../src/problems/generation/types';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { browserEngines, openBrowserInterpreterPage } from '../helpers/browserInterpreterSession';
+import { challengeBases, productSourceIds } from '../helpers/courseSources';
 import { javascriptSessionCourse } from '../helpers/manifestSessionCourse';
 import { nodeRunner } from '../helpers/nodeProblems';
 import { type ProblemJob, runProblemJob } from '../helpers/problemJobs';
@@ -71,11 +64,6 @@ describe.each(browserEngines)('%s', (engine) => {
       programTemplate: javascriptSessionCourse.lectures[0].problems.corner.program.replace('3, 3', '<2-4>, 3'),
     },
     { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
-    {
-      name: 'Go',
-      language: 'go',
-      programTemplate: 'package main\n\nfunc main() {\n\tt := NewTurtle(<1-3>, 2)\n\tt.前に進む()\n\tt.右を向く()\n}',
-    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {
@@ -125,6 +113,44 @@ describe.each(browserEngines)('%s', (engine) => {
     60_000
   );
 
+  test('only session-seeded exercises retry unplayable number draws', async () => {
+    const session = await openBrowserInterpreterPage(
+      'test/helpers/browserProblemPage.ts',
+      'generateMainProblem',
+      engine
+    );
+    try {
+      const generate = (input: MainGenerationInput): ReturnType<typeof globalThis.generateMainProblem> =>
+        session.page.evaluate((request) => globalThis.generateMainProblem(request), input);
+      const repair: MainGenerationInput = {
+        kind: 'main',
+        language: 'java',
+        format: 'bugFix',
+        selectors: [{ selector: 'logicalOperator' }],
+        seed: '1797300000162',
+        programTemplate:
+          'class Main { public static void main(String[] args) { Turtle t = new Turtle(); if (<1-3> == 1 && t.canMoveForward()) t.forward(); } }',
+      };
+      expect(await generate(repair)).toBeUndefined();
+      const automatic = { ...repair, resampleNumbers: true };
+      const recovered = await generate(automatic);
+      expect(recovered?.displayProgram).toContain('2 == 1 ||');
+      expect(await generate(automatic)).toEqual(recovered);
+      const blank: MainGenerationInput = {
+        ...automatic,
+        format: 'fillInBlank',
+        selectors: [{ selector: 'break' }],
+        seed: '1797300000971',
+        programTemplate:
+          'class Main { public static void main(String[] args) { Turtle t = new Turtle(); for (int i = 0; i < 2; i++) { t.forward(); if (i == <0-2>) break; } } }',
+      };
+      const recoveredBlank = await generate(blank);
+      expect(recoveredBlank?.displayProgram).toContain('if (i == 0) 【1】');
+    } finally {
+      await session.close();
+    }
+  }, 60_000);
+
   test('generates every problem and runs every model program as Node.js does', async () => {
     const jobs = productJobs();
     const expected = [];
@@ -140,12 +166,12 @@ describe.each(browserEngines)('%s', (engine) => {
           lectureIndex: 0,
           ticket: 'browser-test',
           predecessor: 0,
-          candidates: [challengeBases[0].id],
+          candidates: [challengeBases[0].sourceId],
           seed: 'browser-seed',
         };
         const exercise = await session.page.evaluate((request) => globalThis.generateProblem(request), offer);
-        expect(exercise?.snapshot.displayProgram).not.toEqual(challengeBases[0].java);
-        const model = await nodeRunner.executeProgram('java', challengeBases[0].java);
+        expect(exercise?.snapshot.displayProgram).not.toEqual(challengeBases[0].program);
+        const model = await nodeRunner.executeProgram('java', challengeBases[0].program);
         expect(model).toMatchObject({
           kind: 'executed',
           finalBoard: exercise?.snapshot.finalBoard,
@@ -167,7 +193,7 @@ describe.each(browserEngines)('%s', (engine) => {
 });
 
 function productJobs(): ProblemJob[] {
-  return [...new Set([...mainSourceIds, ...practiceIds, ...challengeIds])].flatMap((id) => {
+  return [...productSourceIds].flatMap((id) => {
     const { program, courseId } = sourcesById.get(id)!;
     const seeds = /<\d+-\d+>/.test(program) ? ['browser-seed-1', 'browser-seed-2'] : [''];
     return seeds.map((seed) => ({ template: program, language: getCourseLanguage(courseId), seed }));

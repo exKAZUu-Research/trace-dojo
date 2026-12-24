@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { CompiledProgram } from './compiler';
 import { initialGlobals, topLevelFunctionClosure } from './declarationRuntime';
@@ -66,13 +67,12 @@ export function runProgram(
 }
 
 /**
- * The run's text output and files cannot hold a UTF-8 character whose write never finished.
+ * The run's text output cannot hold a UTF-8 character whose write never finished.
  */
 function unfinishedWrite(runtime: Runtime): string | undefined {
   try {
     requireFinishedCharacter(runtime, false);
     requireFinishedCharacter(runtime, true);
-    runtime.io.files.requireCompleteByteWrites();
     return undefined;
   } catch (error) {
     return describeUncaught(runtime, error);
@@ -120,9 +120,4 @@ function describeUncaught(runtime: Runtime, error: unknown): string | undefined 
     }
     throw formattingError;
   }
-}
-
-/** The host's stack can run out before Dart's call depth limit when each call nests many expressions. */
-function isHostStackOverflow(error: unknown): boolean {
-  return error instanceof RangeError && /call stack/i.test(error.message);
 }

@@ -26,7 +26,7 @@ function initThrowable(object: PhpObject): undefined {
   if (runtime.constantAstRow !== undefined && runtime.constantAstRow !== runtime.instructionRow)
     records.unshift({ name: '[constant expression]', args: [], row: runtime.instructionRow });
   object.props.set(throwableKey(object, 'trace'), traceArray(records));
-  return undefined;
+  return;
 }
 
 function traceArray(records: CallRecord[]): PhpArray {

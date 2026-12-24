@@ -44,6 +44,10 @@ export function field(node: Node, name: string): Node {
   return child;
 }
 
+export function isForAwait(node: Node): boolean {
+  return node.children.find((child) => child.type === 'await' || child.type === '(')?.type === 'await';
+}
+
 export function hasChild(node: Node, type: string): boolean {
   return node.children.some((child) => child.type === type);
 }
@@ -226,8 +230,6 @@ export function unsupported(node: Node, feature: string): never {
 
 /** Features learners may write that the interpreter rejects, by node type. */
 export const unsupportedFeatures: Record<string, string> = {
-  import_statement: 'import や export ',
-  export_statement: 'import や export ',
   with_statement: 'with 文',
   jsx_element: 'JSX ',
   jsx_self_closing_element: 'JSX ',

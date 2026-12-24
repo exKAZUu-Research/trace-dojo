@@ -146,7 +146,7 @@ export function importableExtension(
   name: string
 ): string | undefined {
   const actual = resolved(type);
-  const receiver = actual.nullable ? { ...actual, nullable: false } : actual;
+  const receiver = nonNull(actual);
   const declares = (symbols: readonly (MemberSymbol | FunctionSymbol | PropertySymbol)[]): boolean =>
     symbols.some((symbol) => symbol.isLibrary && acceptsReceiver(symbol.extensionReceiver, receiver));
   for (const [packageName, scope] of packages) {

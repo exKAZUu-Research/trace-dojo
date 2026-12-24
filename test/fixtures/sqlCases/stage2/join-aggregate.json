@@ -1,0 +1,625 @@
+{
+  "setup": "CREATE TABLE classes (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO classes VALUES (1, 'Math');\nINSERT INTO classes VALUES (2, 'Art');\nINSERT INTO classes VALUES (3, 'Music');\nCREATE TABLE results (id INTEGER PRIMARY KEY, class_id INTEGER, student VARCHAR(20), score INTEGER);\nINSERT INTO results VALUES (1, 1, 'Aoki', 80);\nINSERT INTO results VALUES (2, 1, 'Baba', 65);\nINSERT INTO results VALUES (3, 1, 'Chiba', 72);\nINSERT INTO results VALUES (4, 2, 'Aoki', 90);\nINSERT INTO results VALUES (5, 2, 'Doi', NULL);",
+  "queries": [
+    {
+      "name": "結合してから件数",
+      "dialects": {
+        "sqlite": {
+          "name": "結合してから件数",
+          "sql": "SELECT c.name, COUNT(*) AS n FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "n",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "結合してから件数",
+          "sql": "SELECT c.name, COUNT(*) AS n FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "n",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "結合してから件数",
+          "sql": "SELECT c.name, COUNT(*) AS n FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "n",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "結合してから件数",
+          "sql": "SELECT c.name, COUNT(*) AS n FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "N",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "平均を丸める",
+      "dialects": {
+        "sqlite": {
+          "name": "平均を丸める",
+          "sql": "SELECT c.name, ROUND(AVG(r.score), 1) AS a FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "a",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "float",
+                  "value": "90"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "float",
+                  "value": "72.3"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "平均を丸める",
+          "sql": "SELECT c.name, ROUND(AVG(r.score), 1) AS a FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "a",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "decimal",
+                  "value": "90.0"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "decimal",
+                  "value": "72.3"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "平均を丸める",
+          "sql": "SELECT c.name, ROUND(AVG(r.score), 1) AS a FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "decimal",
+                  "value": "90.0"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "decimal",
+                  "value": "72.3"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "平均を丸める",
+          "sql": "SELECT c.name, ROUND(AVG(r.score), 1) AS a FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name ORDER BY c.name;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "A",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "decimal",
+                  "value": "90"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "decimal",
+                  "value": "72.3"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "結合と HAVING",
+      "dialects": {
+        "sqlite": {
+          "name": "結合と HAVING",
+          "sql": "SELECT c.name FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name HAVING COUNT(r.score) >= 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "結合と HAVING",
+          "sql": "SELECT c.name FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name HAVING COUNT(r.score) >= 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "結合と HAVING",
+          "sql": "SELECT c.name FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name HAVING COUNT(r.score) >= 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "結合と HAVING",
+          "sql": "SELECT c.name FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.name HAVING COUNT(r.score) >= 2;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "Math"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "キーと名前でまとめる",
+      "dialects": {
+        "sqlite": {
+          "name": "キーと名前でまとめる",
+          "sql": "SELECT c.id, c.name, MAX(r.score) AS mx FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.id, c.name ORDER BY c.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "mx",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "integer",
+                  "value": "90"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "キーと名前でまとめる",
+          "sql": "SELECT c.id, c.name, MAX(r.score) AS mx FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.id, c.name ORDER BY c.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "mx",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "integer",
+                  "value": "90"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "キーと名前でまとめる",
+          "sql": "SELECT c.id, c.name, MAX(r.score) AS mx FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.id, c.name ORDER BY c.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "mx",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "integer",
+                  "value": "90"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "キーと名前でまとめる",
+          "sql": "SELECT c.id, c.name, MAX(r.score) AS mx FROM classes c JOIN results r ON r.class_id = c.id GROUP BY c.id, c.name ORDER BY c.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "MX",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "Math"
+                },
+                {
+                  "type": "decimal",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "Art"
+                },
+                {
+                  "type": "decimal",
+                  "value": "90"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

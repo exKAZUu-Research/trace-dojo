@@ -1,0 +1,1921 @@
+{
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10));\nINSERT INTO items VALUES (1, 'pen');",
+  "queries": [
+    {
+      "name": "表を作って入れる",
+      "dialects": {
+        "sqlite": {
+          "name": "表を作って入れる",
+          "sql": "CREATE TABLE tags (id INTEGER PRIMARY KEY, label VARCHAR(10));\nINSERT INTO tags VALUES (1, 'new');",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "tags",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "label",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "new"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "表を作って入れる",
+          "sql": "CREATE TABLE tags (id INTEGER PRIMARY KEY, label VARCHAR(10));\nINSERT INTO tags VALUES (1, 'new');",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "tags",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "label",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "new"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "表を作って入れる",
+          "sql": "CREATE TABLE tags (id INTEGER PRIMARY KEY, label VARCHAR(10));\nINSERT INTO tags VALUES (1, 'new');",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "tags",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "label",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "new"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "表を作って入れる",
+          "sql": "CREATE TABLE tags (id INTEGER PRIMARY KEY, label VARCHAR(10));\nINSERT INTO tags VALUES (1, 'new');",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "TAGS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "LABEL",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "new"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "同じ名前の表を作る",
+      "dialects": {
+        "sqlite": {
+          "name": "同じ名前の表を作る",
+          "sql": "CREATE TABLE items (id INTEGER);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "table items already exists"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "同じ名前の表を作る",
+          "sql": "CREATE TABLE items (id INTEGER);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42P07",
+            "message": "relation \"items\" already exists"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "同じ名前の表を作る",
+          "sql": "CREATE TABLE items (id INTEGER);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_TABLE_EXISTS_ERROR",
+            "message": "Table 'items' already exists"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "同じ名前の表を作る",
+          "sql": "CREATE TABLE items (id INTEGER);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-00955",
+            "message": "ORA-00955: name is already used by an existing object\nHelp: https://docs.oracle.com/error-help/db/ora-00955/"
+          },
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "IF NOT EXISTS",
+      "dialects": {
+        "sqlite": {
+          "name": "IF NOT EXISTS",
+          "sql": "CREATE TABLE IF NOT EXISTS items (id INTEGER);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "IF NOT EXISTS",
+          "sql": "CREATE TABLE IF NOT EXISTS items (id INTEGER);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "IF NOT EXISTS",
+          "sql": "CREATE TABLE IF NOT EXISTS items (id INTEGER);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "IF NOT EXISTS",
+          "sql": "CREATE TABLE IF NOT EXISTS items (id INTEGER);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "列を足す",
+      "dialects": {
+        "sqlite": {
+          "name": "列を足す",
+          "sql": "ALTER TABLE items ADD price INTEGER;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "列を足す",
+          "sql": "ALTER TABLE items ADD price INTEGER;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "列を足す",
+          "sql": "ALTER TABLE items ADD price INTEGER;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "列を足す",
+          "sql": "ALTER TABLE items ADD price INTEGER;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "既定値のある列を足す",
+      "dialects": {
+        "sqlite": {
+          "name": "既定値のある列を足す",
+          "sql": "ALTER TABLE items ADD stock INTEGER DEFAULT 5;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                },
+                {
+                  "name": "stock",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "5"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "既定値のある列を足す",
+          "sql": "ALTER TABLE items ADD stock INTEGER DEFAULT 5;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "stock",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "5"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "既定値のある列を足す",
+          "sql": "ALTER TABLE items ADD stock INTEGER DEFAULT 5;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "stock",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "5"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "既定値のある列を足す",
+          "sql": "ALTER TABLE items ADD stock INTEGER DEFAULT 5;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                },
+                {
+                  "name": "STOCK",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "5"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "列を足して値を入れる",
+      "dialects": {
+        "sqlite": {
+          "name": "列を足して値を入れる",
+          "sql": "ALTER TABLE items ADD price INTEGER;\nUPDATE items SET price = 100;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "列を足して値を入れる",
+          "sql": "ALTER TABLE items ADD price INTEGER;\nUPDATE items SET price = 100;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "列を足して値を入れる",
+          "sql": "ALTER TABLE items ADD price INTEGER;\nUPDATE items SET price = 100;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "列を足して値を入れる",
+          "sql": "ALTER TABLE items ADD price INTEGER;\nUPDATE items SET price = 100;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "100"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "列を消す",
+      "dialects": {
+        "sqlite": {
+          "name": "列を消す",
+          "sql": "ALTER TABLE items DROP COLUMN name;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "列を消す",
+          "sql": "ALTER TABLE items DROP COLUMN name;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "列を消す",
+          "sql": "ALTER TABLE items DROP COLUMN name;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "列を消す",
+          "sql": "ALTER TABLE items DROP COLUMN name;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "表を消す",
+      "dialects": {
+        "sqlite": {
+          "name": "表を消す",
+          "sql": "DROP TABLE items;",
+          "ordered": false,
+          "tables": []
+        },
+        "postgresql": {
+          "name": "表を消す",
+          "sql": "DROP TABLE items;",
+          "ordered": false,
+          "tables": []
+        },
+        "mysql": {
+          "name": "表を消す",
+          "sql": "DROP TABLE items;",
+          "ordered": false,
+          "tables": []
+        },
+        "oracle": {
+          "name": "表を消す",
+          "sql": "DROP TABLE items;",
+          "ordered": false,
+          "tables": []
+        }
+      }
+    },
+    {
+      "name": "ない表を消す",
+      "dialects": {
+        "sqlite": {
+          "name": "ない表を消す",
+          "sql": "DROP TABLE missing_table;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "no such table: missing_table"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "ない表を消す",
+          "sql": "DROP TABLE missing_table;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42P01",
+            "message": "table \"missing_table\" does not exist"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "ない表を消す",
+          "sql": "DROP TABLE missing_table;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_BAD_TABLE_ERROR",
+            "message": "Unknown table 'sqlref.missing_table'"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "ない表を消す",
+          "sql": "DROP TABLE missing_table;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-00942",
+            "message": "ORA-00942: table or view \"SQLREF\".\"MISSING_TABLE\" does not exist\nHelp: https://docs.oracle.com/error-help/db/ora-00942/"
+          },
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "IF EXISTS で消す",
+      "dialects": {
+        "sqlite": {
+          "name": "IF EXISTS で消す",
+          "sql": "DROP TABLE IF EXISTS missing_table;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "IF EXISTS で消す",
+          "sql": "DROP TABLE IF EXISTS missing_table;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "IF EXISTS で消す",
+          "sql": "DROP TABLE IF EXISTS missing_table;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "IF EXISTS で消す",
+          "sql": "DROP TABLE IF EXISTS missing_table;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "SELECT の結果で表を作る",
+      "dialects": {
+        "sqlite": {
+          "name": "SELECT の結果で表を作る",
+          "sql": "CREATE TABLE copy AS SELECT id, name FROM items;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "copy",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INT"
+                },
+                {
+                  "name": "name",
+                  "type": "TEXT"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "SELECT の結果で表を作る",
+          "sql": "CREATE TABLE copy AS SELECT id, name FROM items;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "copy",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "SELECT の結果で表を作る",
+          "sql": "CREATE TABLE copy AS SELECT id, name FROM items;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "copy",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "SELECT の結果で表を作る",
+          "sql": "CREATE TABLE copy AS SELECT id, name FROM items;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "COPY",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "型の書き方（REAL・DOUBLE PRECISION・FLOAT）",
+      "dialects": {
+        "sqlite": {
+          "name": "型の書き方（REAL・DOUBLE PRECISION・FLOAT）",
+          "sql": "CREATE TABLE t (d REAL, e DOUBLE PRECISION, f FLOAT);\nINSERT INTO t VALUES (0.1, 0.1, 0.1);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "t",
+              "columns": [
+                {
+                  "name": "d",
+                  "type": "REAL"
+                },
+                {
+                  "name": "e",
+                  "type": "DOUBLE PRECISION"
+                },
+                {
+                  "name": "f",
+                  "type": "FLOAT"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  },
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  },
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "型の書き方（REAL・DOUBLE PRECISION・FLOAT）",
+          "sql": "CREATE TABLE t (d REAL, e DOUBLE PRECISION, f FLOAT);\nINSERT INTO t VALUES (0.1, 0.1, 0.1);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "t",
+              "columns": [
+                {
+                  "name": "d",
+                  "type": "float4"
+                },
+                {
+                  "name": "e",
+                  "type": "float8"
+                },
+                {
+                  "name": "f",
+                  "type": "float8"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  },
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  },
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "型の書き方（REAL・DOUBLE PRECISION・FLOAT）",
+          "sql": "CREATE TABLE t (d REAL, e DOUBLE PRECISION, f FLOAT);\nINSERT INTO t VALUES (0.1, 0.1, 0.1);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "t",
+              "columns": [
+                {
+                  "name": "d",
+                  "type": "DOUBLE"
+                },
+                {
+                  "name": "e",
+                  "type": "DOUBLE"
+                },
+                {
+                  "name": "f",
+                  "type": "FLOAT"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  },
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  },
+                  {
+                    "type": "float",
+                    "value": "0.1"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "型の書き方（REAL・DOUBLE PRECISION・FLOAT）",
+          "sql": "CREATE TABLE t (d REAL, e DOUBLE PRECISION, f FLOAT);\nINSERT INTO t VALUES (0.1, 0.1, 0.1);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "T",
+              "columns": [
+                {
+                  "name": "D",
+                  "type": "NUMBER(63,-127)"
+                },
+                {
+                  "name": "E",
+                  "type": "NUMBER(126,-127)"
+                },
+                {
+                  "name": "F",
+                  "type": "NUMBER(126,-127)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "decimal",
+                    "value": ".1"
+                  },
+                  {
+                    "type": "decimal",
+                    "value": ".1"
+                  },
+                  {
+                    "type": "decimal",
+                    "value": ".1"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

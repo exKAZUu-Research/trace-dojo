@@ -1,0 +1,99 @@
+{
+  "case": "dialect/mysql/concat-logic.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE people (id INTEGER PRIMARY KEY, first_name VARCHAR(20), last_name VARCHAR(20), age INTEGER);\nINSERT INTO people VALUES (1, 'Taro', 'Sato', 25);\nINSERT INTO people VALUES (2, 'Hanako', NULL, 31);\n",
+  "queries": [
+    {
+      "name": "CONCAT と数",
+      "sql": "SELECT id, CONCAT(first_name, '(', age, ')') AS label FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "label",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro(25)"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako(31)"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT_WS は NULL を飛ばす",
+      "sql": "SELECT id, CONCAT_WS(' ', first_name, last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "full_name",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "|| は OR",
+      "sql": "SELECT id FROM people WHERE age > 30 || last_name = 'Sato' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": []
+      }
+    }
+  ]
+}

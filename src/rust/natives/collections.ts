@@ -1,7 +1,7 @@
 import type { TableMap } from '../capacity';
 import type { CollectionEntries, CollectionKey } from '../collectionEntries';
 import { normalize } from '../infer';
-import { cloneValue, compareValues, testPartialOrder, valuesEqual } from '../ops';
+import { compareValues, testPartialOrder, valuesEqual } from '../ops';
 import { isProgramPanic } from '../runtime';
 import { shallow, type Type } from '../types';
 import { DONE, ElementPlace, EntryValue, type IterValue, MapValue, SetValue, UNIT_VALUE, type Value } from '../values';
@@ -565,7 +565,6 @@ natives['&BTreeMap<_, _>::into_iter'] = ([self], ctx) => mapIter(map(self), 'ref
 natives['&mut BTreeMap<_, _>::into_iter'] = ([self], ctx) => mapIter(map(self), 'mut', ctx.typeArgs);
 natives['&HashSet<_>::into_iter'] = ([self], ctx) => setIter(set(self), keyType(ctx));
 natives['&BTreeSet<_>::into_iter'] = ([self], ctx) => setIter(set(self), keyType(ctx));
-void cloneValue;
 define(natives);
 
 /** Drops a value a native was given and does not keep, as std drops it. */

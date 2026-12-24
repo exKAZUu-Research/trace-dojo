@@ -13,8 +13,8 @@ export const CHARSET_SOURCE = kotlin`
 package java.nio.charset
 
 class Charset internal constructor(private val charsetName: String) {
-    fun name(): String = charsetName
-    fun displayName(): String = charsetName
+    fun name(): @Platform String = charsetName
+    fun displayName(): @Platform String = charsetName
     override fun toString(): String = charsetName
 }
 `;
@@ -46,31 +46,31 @@ external class StringBuilder : CharSequence, Comparable<StringBuilder>, Appendab
     external override val length: Int
     external override operator fun get(index: Int): Char
     external override fun subSequence(startIndex: Int, endIndex: Int): CharSequence
-    external fun append(value: Any?): StringBuilder
-    external fun append(value: String?): StringBuilder
-    external override fun append(value: CharSequence?): StringBuilder
-    external override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): StringBuilder
-    external override fun append(value: Char): StringBuilder
-    external fun append(value: Int): StringBuilder
-    external fun append(value: Long): StringBuilder
-    external fun append(value: Double): StringBuilder
-    external fun append(value: Boolean): StringBuilder
-    external fun append(value: CharArray?): StringBuilder
-    external fun insert(index: Int, value: Any?): StringBuilder
-    external fun insert(index: Int, value: String?): StringBuilder
-    external fun insert(index: Int, value: CharArray?): StringBuilder
-    external fun insert(index: Int, value: CharSequence?): StringBuilder
-    external fun insert(index: Int, value: CharSequence?, startIndex: Int, endIndex: Int): StringBuilder
-    external fun reverse(): StringBuilder
-    external fun deleteCharAt(index: Int): StringBuilder
-    external fun delete(startIndex: Int, endIndex: Int): StringBuilder
+    external fun append(value: Any?): @Platform StringBuilder
+    external fun append(value: String?): @Platform StringBuilder
+    external override fun append(value: CharSequence?): @Platform StringBuilder
+    external override fun append(value: CharSequence?, startIndex: Int, endIndex: Int): @Platform StringBuilder
+    external override fun append(value: Char): @Platform StringBuilder
+    external fun append(value: Int): @Platform StringBuilder
+    external fun append(value: Long): @Platform StringBuilder
+    external fun append(value: Double): @Platform StringBuilder
+    external fun append(value: Boolean): @Platform StringBuilder
+    external fun append(value: CharArray?): @Platform StringBuilder
+    external fun insert(index: Int, value: Any?): @Platform StringBuilder
+    external fun insert(index: Int, value: String?): @Platform StringBuilder
+    external fun insert(index: Int, value: CharArray?): @Platform StringBuilder
+    external fun insert(index: Int, value: CharSequence?): @Platform StringBuilder
+    external fun insert(index: Int, value: CharSequence?, startIndex: Int, endIndex: Int): @Platform StringBuilder
+    external fun reverse(): @Platform StringBuilder
+    external fun deleteCharAt(index: Int): @Platform StringBuilder
+    external fun delete(startIndex: Int, endIndex: Int): @Platform StringBuilder
     external fun setLength(newLength: Int)
     external fun setCharAt(index: Int, value: Char)
     external fun indexOf(string: String): Int
     external fun lastIndexOf(string: String): Int
-    external fun substring(startIndex: Int): String
-    external fun substring(startIndex: Int, endIndex: Int): String
-    external fun replace(startIndex: Int, endIndex: Int, value: String): StringBuilder
+    external fun substring(startIndex: Int): @Platform String
+    external fun substring(startIndex: Int, endIndex: Int): @Platform String
+    external fun replace(startIndex: Int, endIndex: Int, value: String): @Platform StringBuilder
     external override fun compareTo(other: StringBuilder): Int
     external override fun toString(): String
 }

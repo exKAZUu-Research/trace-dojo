@@ -24,6 +24,16 @@ struct Assignable {
   Item item;
   Assignable(int n) : item(n) {}
 };
+struct Part { int part = 0; Part& operator=(const Part& o) { part = o.part; std::cout << "Part= "; return *this; } };
+struct Whole : Part { int whole = 0; };
+struct FromPart : Part {
+  int own = 0;
+  FromPart& operator=(const Part& o) { part = o.part; std::cout << "FromPart= "; return *this; }
+};
+struct Forwarding {
+  int value = 0;
+  template <class T> Forwarding& operator=(T&&) { std::cout << "template= "; return *this; }
+};
 
 int main() {
   Holder holder;
@@ -57,4 +67,24 @@ int main() {
   std::cout << target.item.value << ' ';
   target = Assignable(3);
   std::cout << target.item.value << '\n';
+
+  Whole wholeTarget, wholeSource;
+  wholeSource.part = 1;
+  wholeSource.whole = 2;
+  wholeTarget = wholeSource;
+  std::cout << wholeTarget.part << wholeTarget.whole << '\n';
+  FromPart fromTarget, fromSource;
+  fromSource.part = 3;
+  fromSource.own = 4;
+  fromTarget = fromSource;
+  std::cout << fromTarget.part << fromTarget.own << '\n';
+  Part part;
+  fromTarget = part;
+  std::cout << '\n';
+  Forwarding forwardingTarget, forwardingSource;
+  const Forwarding constSource{5};
+  forwardingTarget = forwardingSource;
+  forwardingTarget = constSource;
+  forwardingTarget = Forwarding{6};
+  std::cout << forwardingTarget.value << '\n';
 }

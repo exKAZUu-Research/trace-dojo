@@ -126,7 +126,7 @@ t.前に進む()`,
     generation: generation.loops,
   },
   pythonChallengeI3OddCounter: {
-    title: '奇数だけの番号',
+    title: '飛び飛びに数える range',
     program: `t = Turtle(<2-6>, <1-5>)
 for i in range(1, 7, 2):
     t.後に戻る()
@@ -136,7 +136,7 @@ t.左を向く()`,
     generation: generation.loops,
   },
   pythonChallengeI3SpendTwo: {
-    title: '二ずつ使う予算',
+    title: '使うと減る予算',
     program: `t = Turtle(<2-6>, <0-4>)
 budget = 7
 while budget > 1:
@@ -158,7 +158,7 @@ t.右を向く()`,
     generation: generation.loops,
   },
   pythonChallengeI3HalvingStop: {
-    title: '半分になるカウンター',
+    title: '割って減らすカウンター',
     program: `t = Turtle(<2-6>, <4-7>)
 n = 8
 while n > 1:
@@ -207,7 +207,7 @@ t.左を向く()`,
     generation: generation.loops,
   },
   pythonChallengeI3EvenTotal: {
-    title: '偶数の合計を割る',
+    title: '合計の商と余り',
     program: `total = <1-6>
 for i in range(3):
     total += i * 2

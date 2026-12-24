@@ -1,6 +1,6 @@
 import type { TraceItem, TraceItemVariable, TurtleTrace } from '../problems/trace';
 import { CompileError, type SourceDiagnostic } from './diagnostics';
-import { ExecutionLimitError } from './limits';
+import { ExecutionLimitError, isHostStackOverflow } from './limits';
 import type { ProgramInput, ProgramIO, ProgramOutput } from './programIo';
 import { atomicAnnotationsOf, removeAnnotations, type TraceAnnotation, type TraceOptions } from './traceAnnotations';
 import type { TurtleWorld } from './turtleWorld';
@@ -18,6 +18,8 @@ export type ProgramExecution =
   | { kind: 'limitExceeded'; limit: ExecutionLimitError['limit'] }
   | ({ kind: 'executed' } & ProgramRun);
 
+const COMPILE_STACK_OVERFLOW = '入れ子や再帰が深すぎて、コンパイルできません。';
+
 /**
  * Compiles a learner's program and runs it, reporting a compile error or an exceeded limit from either phase as how
  * the program ended.
@@ -27,7 +29,15 @@ export function executeCompiled<Compiled>(
   run: (compiled: Compiled) => ProgramRun
 ): ProgramExecution {
   try {
-    const compiled = compile();
+    let compiled: Compiled;
+    try {
+      compiled = compile();
+    } catch (error) {
+      if (isHostStackOverflow(error)) {
+        return { kind: 'compileError', diagnostics: [{ row: 0, message: COMPILE_STACK_OVERFLOW }] };
+      }
+      throw error;
+    }
     return { kind: 'executed', ...run(compiled) };
   } catch (error) {
     if (error instanceof CompileError) return { kind: 'compileError', diagnostics: error.diagnostics };

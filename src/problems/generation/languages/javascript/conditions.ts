@@ -14,9 +14,14 @@ const logical = new Map([
   ['||', '&&'],
 ]);
 
-export function conditionCandidates(root: Node, selectors: ReadonlySet<Selector>): Candidate[] {
+export function conditionCandidates(
+  root: Node,
+  selectors: ReadonlySet<Selector>,
+  branchCondition: boolean
+): Candidate[] {
   const candidates: Candidate[] = [];
-  const compare = selectors.has('comparisonOperator');
+  const compareLoops = selectors.has('comparisonOperator');
+  const compare = compareLoops || branchCondition;
   const combine = selectors.has('logicalOperator');
   const references = selectors.has('variableReference');
   const literals = selectors.has('literal');
@@ -28,7 +33,7 @@ export function conditionCandidates(root: Node, selectors: ReadonlySet<Selector>
     if (node.type === 'if_statement') {
       candidates.push(...branchCandidates(expression, compare, combine));
       if (references) candidates.push(...comparisonReferences(expression));
-    } else candidates.push(...loopConditionCandidates(expression, compare, literals));
+    } else candidates.push(...loopConditionCandidates(expression, compareLoops, literals));
   }
   return candidates;
 }

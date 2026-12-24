@@ -9,7 +9,7 @@ import {
 import type { Runtime } from '../runtime';
 import { coreTypes, interfaceType } from '../types';
 import { type DartObject, DartPackedList, type NativeState, type Value } from '../values';
-import { STRICT_UTF8, textOfWrittenBytes, textOfWrittenPart } from './nativeConvert';
+import { readWriteBuffer, STRICT_UTF8 } from './nativeConvert';
 import { define, intArg, newList, stringArg, throwUnavailable } from './nativeSupport';
 
 /**
@@ -220,11 +220,20 @@ function readFileAt(runtime: Runtime, path: Value, failure: Value, form: 'text' 
     if (form === 'text' && !hasContinuationBytes) return STRICT_UTF8.decode(bytes);
     return form === 'length' ? BigInt(bytes.length) : packedBytes(runtime, bytes);
   }
-  const text = withFileErrors(runtime, failure as string, () => filesOf(runtime).readFile(filePath));
-  if (form === 'text') return text;
-  runtime.spendString(text.length);
-  const bytes = UTF8_ENCODER.encode(text);
-  return form === 'length' ? BigInt(bytes.length) : packedBytes(runtime, bytes);
+  if (form === 'length') {
+    return BigInt(withFileErrors(runtime, failure as string, () => filesOf(runtime).byteLengthOf(filePath)));
+  }
+  const bytes = withFileErrors(runtime, failure as string, () => filesOf(runtime).readBytes(filePath));
+  if (form === 'text') {
+    try {
+      return STRICT_UTF8.decode(bytes);
+    } catch (error) {
+      if (error instanceof TypeError) return packedBytes(runtime, bytes);
+      throw error;
+    }
+  }
+  runtime.spendString(bytes.length);
+  return packedBytes(runtime, bytes);
 }
 
 function remainingStdinBytes(runtime: Runtime, consume: boolean): Uint8Array {
@@ -298,21 +307,43 @@ function readStdinBlock(runtime: Runtime, count: number): Uint8Array {
   return bytes;
 }
 
-// The VM writes a string's UTF-8 encoding, in which an unpaired surrogate becomes U+FFFD.
-define('_textOfBytes', (runtime, _self, [bytes]) => textOfWrittenBytes(runtime, bytes));
+define('_File._write', (runtime, _self, [path, contents, append, failure]) => {
+  writeFileSync(
+    runtime,
+    stringArg(runtime, path, 'path'),
+    UTF8_ENCODER.encode((contents as string).toWellFormed()),
+    append,
+    failure
+  );
+  return;
+});
 
-define('_File._write', (runtime, _self, [path, contents, append, failure, shownPath]) => {
+define('_File._writeBytes', (runtime, _self, [path, bytes, append, failure]) => {
   const filePath = stringArg(runtime, path, 'path');
+  writeFileSync(runtime, filePath, readWriteBuffer(runtime, bytes), append, failure);
+  return;
+});
+
+function writeFileSync(runtime: Runtime, filePath: string, data: Uint8Array, append: Value, failure: Value): void {
+  withFileErrors(runtime, failure as string, () => {
+    const files = filesForWriting(runtime, filePath);
+    files.open(filePath, { create: 'always', truncate: append !== true, append: append === true }).writeBytes(data);
+  });
+}
+
+define('_File._copy', (runtime, _self, [from, to, failure]) => {
+  const sourcePath = stringArg(runtime, from, 'path');
+  const targetPath = stringArg(runtime, to, 'newPath');
   withFileErrors(
     runtime,
     failure as string,
     () => {
-      const files = filesForWriting(runtime, filePath);
-      files
-        .open(filePath, { create: 'always', truncate: append !== true, append: append === true })
-        .write((contents as string).toWellFormed());
+      const bytes = filesOf(runtime).readBytes(sourcePath);
+      filesForWriting(runtime, targetPath)
+        .open(targetPath, { create: 'always', truncate: true, append: false })
+        .writeBytes(bytes);
     },
-    shownPath as string | undefined
+    sourcePath
   );
   return;
 });
@@ -320,7 +351,6 @@ define('_File._write', (runtime, _self, [path, contents, append, failure, shownP
 /** The open file an `_OpenedFile` writes to. */
 class SinkFile implements NativeState {
   [key: string]: unknown;
-  pendingBytes: number[] = [];
 
   constructor(readonly handle: FileHandle) {}
 
@@ -347,40 +377,17 @@ function filesForWriting(runtime: Runtime, path: string): VirtualFileSystem {
   return files;
 }
 
-define('_OpenedFile._writeOpened', (runtime, self, [contents]) => {
+define('_OpenedFile._writeOpened', (_runtime, self, [contents]) => {
   const file = (self as DartObject).native as SinkFile;
-  writeOpenedText(runtime, file, contents as string);
+  file.handle.writeBytes(UTF8_ENCODER.encode(contents as string));
   return;
 });
 
 define('_OpenedFile._writeOpenedBytes', (runtime, self, [bytes]) => {
   const file = (self as DartObject).native as SinkFile;
-  const pending = [...file.pendingBytes];
-  const contents = textOfWrittenPart(runtime, pending, bytes);
-  const rejectPending =
-    pending.length > 0
-      ? () => throwUnavailable(runtime, 'UTF-8 文字の途中で終わるファイルのフラッシュ・読み書き・終了')
-      : undefined;
-  writeOpenedText(runtime, file, contents, rejectPending);
-  file.pendingBytes = pending;
+  file.handle.writeBytes(readWriteBuffer(runtime, bytes));
   return;
 });
-
-define('_OpenedFile._requireCompleteWrite', (_runtime, self) => {
-  const { handle } = (self as DartObject).native as SinkFile;
-  handle.requireCompleteByteWrite();
-  return;
-});
-
-function writeOpenedText(runtime: Runtime, file: SinkFile, text: string, rejectPending?: () => never): void {
-  if (text === '' && !rejectPending) return;
-  try {
-    file.handle.writeBytes(UTF8_ENCODER.encode(text), STRICT_UTF8, rejectPending);
-  } catch (error) {
-    if (error instanceof TypeError) throwUnavailable(runtime, 'UTF-8 でないバイト列の書き込み');
-    throw error;
-  }
-}
 
 define('_File._create', (runtime, _self, [path, recursive, exclusive]) => {
   const files = filesOf(runtime);

@@ -435,10 +435,6 @@ export class ArrayOrder {
     }
   }
 
-  private *keys(): Generator<Key> {
-    for (const entry of this.orderedEntries()) yield entry.key;
-  }
-
   private *orderedEntries(): Generator<ArrayEntry> {
     for (let entry = this.first; entry; entry = entry.next) yield entry;
   }

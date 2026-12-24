@@ -1,5 +1,5 @@
 import { CompileError } from '../interpreter/diagnostics';
-import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { ExecutionBudget, ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import { NESTING_TOO_DEEP } from '../interpreter/treeSitter';
 import { boundAssocType } from './assocTypes';
 import type { Item } from './ast';
@@ -65,7 +65,7 @@ export function buildProgram(source: string, atomicRows: ReadonlySet<number> = n
     if (error instanceof ExecutionLimitError) {
       throw new CompileError([{ row: 0, message: 'このプログラムは、Rust のコンパイル処理の上限を超えました。' }]);
     }
-    if (error instanceof RangeError && /maximum call stack/i.test(error.message)) {
+    if (isHostStackOverflow(error)) {
       throw new CompileError([{ row: 0, message: NESTING_TOO_DEEP }]);
     }
     // A diagnostic names a macro's own variable as the rule wrote it.

@@ -1249,12 +1249,7 @@ function unfinishedTail(bytes: Uint8Array): number {
   return 0;
 }
 
-/** A byte order mark is preserved because Dart file writes store the supplied bytes. */
-export function textOfWrittenBytes(runtime: Runtime, bytes: Value): string {
-  return decodeWrittenBytes(runtime, readWriteBuffer(runtime, bytes));
-}
-
-function readWriteBuffer(runtime: Runtime, bytes: Value): Uint8Array {
+export function readWriteBuffer(runtime: Runtime, bytes: Value): Uint8Array {
   return readByteList(runtime, bytes, 'buffer', (value) => Number(BigInt.asUintN(8, value)));
 }
 

@@ -1,0 +1,460 @@
+{
+  "case": "stage3/constraint-not-null-default.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL, points INTEGER DEFAULT 0 NOT NULL, rank_name VARCHAR(10) DEFAULT 'normal', joined DATE DEFAULT '2024-04-01');\nINSERT INTO members (id, name) VALUES (1, 'Aoki');\n",
+  "queries": [
+    {
+      "name": "既定値が入る",
+      "sql": "INSERT INTO members (id, name) VALUES (2, 'Baba');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "既定値のある列に NULL を書く",
+      "sql": "INSERT INTO members (id, name, rank_name) VALUES (2, 'Baba', NULL);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              null,
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL で既定値のある列に NULL を書く",
+      "sql": "INSERT INTO members (id, name, points) VALUES (2, 'Baba', NULL);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-01400",
+        "message": "ORA-01400: cannot insert NULL into (\"SQLREF\".\"MEMBERS\".\"POINTS\")\nHelp: https://docs.oracle.com/error-help/db/ora-01400/"
+      },
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列を省く",
+      "sql": "INSERT INTO members (id) VALUES (2);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-01400",
+        "message": "ORA-01400: cannot insert NULL into (\"SQLREF\".\"MEMBERS\".\"NAME\")\nHelp: https://docs.oracle.com/error-help/db/ora-01400/"
+      },
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列を空文字に",
+      "sql": "INSERT INTO members (id, name) VALUES (2, '');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-01400",
+        "message": "ORA-01400: cannot insert NULL into (\"SQLREF\".\"MEMBERS\".\"NAME\")\nHelp: https://docs.oracle.com/error-help/db/ora-01400/"
+      },
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UPDATE で NOT NULL の列を NULL に",
+      "sql": "UPDATE members SET name = NULL WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-01407",
+        "message": "ORA-01407: cannot update (\"SQLREF\".\"MEMBERS\".\"NAME\") to NULL\nHelp: https://docs.oracle.com/error-help/db/ora-01407/"
+      },
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "UPDATE で DEFAULT に戻す",
+      "sql": "UPDATE members SET points = 5 WHERE id = 1;\nUPDATE members SET points = DEFAULT WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "MEMBERS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "POINTS",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "RANK_NAME",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "JOINED",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "normal"
+              },
+              {
+                "type": "datetime",
+                "value": "2024-04-01 00:00:00"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

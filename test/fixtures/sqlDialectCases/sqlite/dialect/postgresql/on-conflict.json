@@ -1,0 +1,145 @@
+{
+  "case": "dialect/postgresql/on-conflict.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE stock (item VARCHAR(10) PRIMARY KEY, qty INTEGER);\nINSERT INTO stock VALUES ('pen', 10);\n",
+  "queries": [
+    {
+      "name": "ON CONFLICT DO NOTHING",
+      "sql": "INSERT INTO stock VALUES ('pen', 5) ON CONFLICT DO NOTHING;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "qty",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ON CONFLICT DO UPDATE",
+      "sql": "INSERT INTO stock VALUES ('pen', 5) ON CONFLICT (item) DO UPDATE SET qty = stock.qty + excluded.qty;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "qty",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "15"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "重複がない ON CONFLICT DO UPDATE",
+      "sql": "INSERT INTO stock VALUES ('cup', 5) ON CONFLICT (item) DO UPDATE SET qty = stock.qty + excluded.qty;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "qty",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "excluded の大文字",
+      "sql": "INSERT INTO stock VALUES ('pen', 5) ON CONFLICT (item) DO UPDATE SET qty = EXCLUDED.qty;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "qty",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1195 @@
+{
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), item VARCHAR(10), qty INTEGER, price DECIMAL(6, 2));\nINSERT INTO sales VALUES (1, 'A', 'pen', 3, 1.50);\nINSERT INTO sales VALUES (2, 'A', 'Pen', 1, 1.50);\nINSERT INTO sales VALUES (3, 'B', 'note', 2, 2.25);\nINSERT INTO sales VALUES (4, 'B', 'cup', NULL, 3.00);\nINSERT INTO sales VALUES (5, 'C', 'pen', 2, NULL);\nCREATE TABLE empty_sales (id INTEGER PRIMARY KEY, qty INTEGER, price DECIMAL(6, 2));",
+  "queries": [
+    {
+      "name": "COUNT(*) と COUNT(列)",
+      "dialects": {
+        "sqlite": {
+          "name": "COUNT(*) と COUNT(列)",
+          "sql": "SELECT COUNT(*) AS all_rows, COUNT(qty) AS qty_rows, COUNT(price) AS price_rows FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "all_rows",
+                "type": ""
+              },
+              {
+                "name": "qty_rows",
+                "type": ""
+              },
+              {
+                "name": "price_rows",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "COUNT(*) と COUNT(列)",
+          "sql": "SELECT COUNT(*) AS all_rows, COUNT(qty) AS qty_rows, COUNT(price) AS price_rows FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "all_rows",
+                "type": "int8"
+              },
+              {
+                "name": "qty_rows",
+                "type": "int8"
+              },
+              {
+                "name": "price_rows",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "COUNT(*) と COUNT(列)",
+          "sql": "SELECT COUNT(*) AS all_rows, COUNT(qty) AS qty_rows, COUNT(price) AS price_rows FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "all_rows",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "qty_rows",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "price_rows",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "COUNT(*) と COUNT(列)",
+          "sql": "SELECT COUNT(*) AS all_rows, COUNT(qty) AS qty_rows, COUNT(price) AS price_rows FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ALL_ROWS",
+                "type": "NUMBER"
+              },
+              {
+                "name": "QTY_ROWS",
+                "type": "NUMBER"
+              },
+              {
+                "name": "PRICE_ROWS",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "4"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "SUM",
+      "dialects": {
+        "sqlite": {
+          "name": "SUM",
+          "sql": "SELECT SUM(qty) AS q, SUM(price) AS p FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": ""
+              },
+              {
+                "name": "p",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "8"
+                },
+                {
+                  "type": "float",
+                  "value": "8.25"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "SUM",
+          "sql": "SELECT SUM(qty) AS q, SUM(price) AS p FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "int8"
+              },
+              {
+                "name": "p",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "8"
+                },
+                {
+                  "type": "decimal",
+                  "value": "8.25"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "SUM",
+          "sql": "SELECT SUM(qty) AS q, SUM(price) AS p FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "q",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "p",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "8"
+                },
+                {
+                  "type": "decimal",
+                  "value": "8.25"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "SUM",
+          "sql": "SELECT SUM(qty) AS q, SUM(price) AS p FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "Q",
+                "type": "NUMBER"
+              },
+              {
+                "name": "P",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "8"
+                },
+                {
+                  "type": "decimal",
+                  "value": "8.25"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "AVG（整数の列）",
+      "dialects": {
+        "sqlite": {
+          "name": "AVG（整数の列）",
+          "sql": "SELECT AVG(qty) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "float",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "AVG（整数の列）",
+          "sql": "SELECT AVG(qty) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.0000000000000000"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "AVG（整数の列）",
+          "sql": "SELECT AVG(qty) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.0000"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "AVG（整数の列）",
+          "sql": "SELECT AVG(qty) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "A",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "AVG（小数の列）",
+      "dialects": {
+        "sqlite": {
+          "name": "AVG（小数の列）",
+          "sql": "SELECT AVG(price) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "float",
+                  "value": "2.0625"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "AVG（小数の列）",
+          "sql": "SELECT AVG(price) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.0625000000000000"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "AVG（小数の列）",
+          "sql": "SELECT AVG(price) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.062500"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "AVG（小数の列）",
+          "sql": "SELECT AVG(price) AS a FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "A",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2.0625"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "MIN と MAX（数）",
+      "dialects": {
+        "sqlite": {
+          "name": "MIN と MAX（数）",
+          "sql": "SELECT MIN(qty) AS mn, MAX(qty) AS mx, MIN(price) AS pmn, MAX(price) AS pmx FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "mn",
+                "type": ""
+              },
+              {
+                "name": "mx",
+                "type": ""
+              },
+              {
+                "name": "pmn",
+                "type": ""
+              },
+              {
+                "name": "pmx",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "1.5"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "MIN と MAX（数）",
+          "sql": "SELECT MIN(qty) AS mn, MAX(qty) AS mx, MIN(price) AS pmn, MAX(price) AS pmx FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "mn",
+                "type": "int4"
+              },
+              {
+                "name": "mx",
+                "type": "int4"
+              },
+              {
+                "name": "pmn",
+                "type": "numeric"
+              },
+              {
+                "name": "pmx",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1.50"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.00"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "MIN と MAX（数）",
+          "sql": "SELECT MIN(qty) AS mn, MAX(qty) AS mx, MIN(price) AS pmn, MAX(price) AS pmx FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "mn",
+                "type": "LONG"
+              },
+              {
+                "name": "mx",
+                "type": "LONG"
+              },
+              {
+                "name": "pmn",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "pmx",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1.50"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3.00"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "MIN と MAX（数）",
+          "sql": "SELECT MIN(qty) AS mn, MAX(qty) AS mx, MIN(price) AS pmn, MAX(price) AS pmx FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "MN",
+                "type": "NUMBER"
+              },
+              {
+                "name": "MX",
+                "type": "NUMBER"
+              },
+              {
+                "name": "PMN",
+                "type": "NUMBER"
+              },
+              {
+                "name": "PMX",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1.5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "空の表の集計",
+      "dialects": {
+        "sqlite": {
+          "name": "空の表の集計",
+          "sql": "SELECT COUNT(*) AS c, COUNT(qty) AS cq, SUM(qty) AS s, AVG(qty) AS a, MIN(price) AS mn, MAX(price) AS mx FROM empty_sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": ""
+              },
+              {
+                "name": "cq",
+                "type": ""
+              },
+              {
+                "name": "s",
+                "type": ""
+              },
+              {
+                "name": "a",
+                "type": ""
+              },
+              {
+                "name": "mn",
+                "type": ""
+              },
+              {
+                "name": "mx",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                null,
+                null,
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "空の表の集計",
+          "sql": "SELECT COUNT(*) AS c, COUNT(qty) AS cq, SUM(qty) AS s, AVG(qty) AS a, MIN(price) AS mn, MAX(price) AS mx FROM empty_sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "int8"
+              },
+              {
+                "name": "cq",
+                "type": "int8"
+              },
+              {
+                "name": "s",
+                "type": "int8"
+              },
+              {
+                "name": "a",
+                "type": "numeric"
+              },
+              {
+                "name": "mn",
+                "type": "numeric"
+              },
+              {
+                "name": "mx",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                null,
+                null,
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "空の表の集計",
+          "sql": "SELECT COUNT(*) AS c, COUNT(qty) AS cq, SUM(qty) AS s, AVG(qty) AS a, MIN(price) AS mn, MAX(price) AS mx FROM empty_sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "cq",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "s",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "mn",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "mx",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                null,
+                null,
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "空の表の集計",
+          "sql": "SELECT COUNT(*) AS c, COUNT(qty) AS cq, SUM(qty) AS s, AVG(qty) AS a, MIN(price) AS mn, MAX(price) AS mx FROM empty_sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "C",
+                "type": "NUMBER"
+              },
+              {
+                "name": "CQ",
+                "type": "NUMBER"
+              },
+              {
+                "name": "S",
+                "type": "NUMBER"
+              },
+              {
+                "name": "A",
+                "type": "NUMBER"
+              },
+              {
+                "name": "MN",
+                "type": "NUMBER"
+              },
+              {
+                "name": "MX",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "0"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                },
+                null,
+                null,
+                null,
+                null
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "すべて NULL の集計",
+      "dialects": {
+        "sqlite": {
+          "name": "すべて NULL の集計",
+          "sql": "SELECT COUNT(qty) AS c, SUM(qty) AS s, AVG(qty) AS a FROM sales WHERE qty IS NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": ""
+              },
+              {
+                "name": "s",
+                "type": ""
+              },
+              {
+                "name": "a",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "すべて NULL の集計",
+          "sql": "SELECT COUNT(qty) AS c, SUM(qty) AS s, AVG(qty) AS a FROM sales WHERE qty IS NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "int8"
+              },
+              {
+                "name": "s",
+                "type": "int8"
+              },
+              {
+                "name": "a",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "すべて NULL の集計",
+          "sql": "SELECT COUNT(qty) AS c, SUM(qty) AS s, AVG(qty) AS a FROM sales WHERE qty IS NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "c",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "s",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                null,
+                null
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "すべて NULL の集計",
+          "sql": "SELECT COUNT(qty) AS c, SUM(qty) AS s, AVG(qty) AS a FROM sales WHERE qty IS NULL;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "C",
+                "type": "NUMBER"
+              },
+              {
+                "name": "S",
+                "type": "NUMBER"
+              },
+              {
+                "name": "A",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "0"
+                },
+                null,
+                null
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "式の集計",
+      "dialects": {
+        "sqlite": {
+          "name": "式の集計",
+          "sql": "SELECT SUM(qty * price) AS amount FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "amount",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "float",
+                  "value": "10.5"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "式の集計",
+          "sql": "SELECT SUM(qty * price) AS amount FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "amount",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "10.50"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "式の集計",
+          "sql": "SELECT SUM(qty * price) AS amount FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "amount",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "10.50"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "式の集計",
+          "sql": "SELECT SUM(qty * price) AS amount FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "AMOUNT",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "10.5"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "SUM(DISTINCT)",
+      "dialects": {
+        "sqlite": {
+          "name": "SUM(DISTINCT)",
+          "sql": "SELECT SUM(DISTINCT qty) AS s FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "s",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "SUM(DISTINCT)",
+          "sql": "SELECT SUM(DISTINCT qty) AS s FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "s",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "SUM(DISTINCT)",
+          "sql": "SELECT SUM(DISTINCT qty) AS s FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "s",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "SUM(DISTINCT)",
+          "sql": "SELECT SUM(DISTINCT qty) AS s FROM sales;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "S",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "集計関数を WHERE で使う",
+      "dialects": {
+        "sqlite": {
+          "name": "集計関数を WHERE で使う",
+          "sql": "SELECT id FROM sales WHERE qty > AVG(qty);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "misuse of aggregate function AVG()"
+          }
+        },
+        "postgresql": {
+          "name": "集計関数を WHERE で使う",
+          "sql": "SELECT id FROM sales WHERE qty > AVG(qty);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42803",
+            "message": "aggregate functions are not allowed in WHERE"
+          }
+        },
+        "mysql": {
+          "name": "集計関数を WHERE で使う",
+          "sql": "SELECT id FROM sales WHERE qty > AVG(qty);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_INVALID_GROUP_FUNC_USE",
+            "message": "Invalid use of group function"
+          }
+        },
+        "oracle": {
+          "name": "集計関数を WHERE で使う",
+          "sql": "SELECT id FROM sales WHERE qty > AVG(qty);",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-00934",
+            "message": "ORA-00934: group function is not allowed here\nHelp: https://docs.oracle.com/error-help/db/ora-00934/"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -696,8 +696,7 @@ export abstract class SemaBase implements SemaApi {
 
   // Values known at compile time ------------------------------------------------------------------------------------
 
-  knownValue(expression: TExpr, what: string): Value {
-    void what;
+  knownValue(expression: TExpr, _what: string): Value {
     return expression.known ? expression.value : this.evaluateAtCompileTime(expression);
   }
 

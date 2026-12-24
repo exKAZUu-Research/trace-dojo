@@ -1473,7 +1473,9 @@ function* shuffle(items: Value[], randomizer: Value | undefined, owner?: RArray)
     const current = owner?.items ?? items;
     if (current.length !== length) throw runtimeError('modified during shuffle');
     index--;
-    [current[index], current[other]] = [current[other], current[index]];
+    const item = current[index];
+    current[index] = current[other];
+    current[other] = item;
   }
 }
 
@@ -1569,7 +1571,9 @@ def(
       for (let i = 0; i < Math.min(n, result.length); i++) {
         const j = draws[i];
         if (j >= result.length) continue;
-        [result[i], result[j]] = [result[j], result[i]];
+        const item = result[i];
+        result[i] = result[j];
+        result[j] = item;
       }
       return arr(result.slice(0, n));
     } finally {

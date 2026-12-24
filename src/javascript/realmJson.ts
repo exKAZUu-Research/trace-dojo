@@ -1,4 +1,4 @@
-import { LIMITS } from '../interpreter/limits';
+import { isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import type { RealmBuilder } from './realm';
 import { constructorNameOf } from './realmCollections';
 import { WELL_KNOWN_SYMBOLS } from './realmIterators';
@@ -46,7 +46,7 @@ export function withStackLimit<T>(runtime: Runtime, run: () => T): T {
   try {
     return run();
   } catch (error) {
-    if (error instanceof RangeError && /call stack/i.test(error.message)) {
+    if (isHostStackOverflow(error)) {
       return runtime.throwError('RangeError', 'Maximum call stack size exceeded');
     }
     throw error;

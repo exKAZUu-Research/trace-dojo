@@ -240,7 +240,10 @@ export class Compiler extends MemberCompiler {
     }
     const resolveFields = this.fieldInferences.map(({ cls, variable }) => this.prepareFieldInference(cls, variable));
     for (const { cls } of classes) {
-      for (const constructor of cls.constructors.values()) void constructor.type;
+      for (const constructor of cls.constructors.values()) {
+        // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Reading `type` resolves it.
+        void constructor.type;
+      }
     }
     this.checkDeferredFunctionTypeAnnotations();
     for (const resolve of resolveFields) resolve();
@@ -1276,6 +1279,7 @@ export class Compiler extends MemberCompiler {
       values.push(global);
       this.inferTypeOnFirstUse(global, constant, () => this.compileEnumConstant(cls, constant, index, global));
       this.deferredBodies.push(() => {
+        // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Reading `type` resolves it.
         void global.type;
       });
     }
@@ -1739,6 +1743,7 @@ export class Compiler extends MemberCompiler {
       if (!declaredType)
         this.inferTypeOnFirstUse(global, initializer, () => this.inferInitializerType(initializer, true, undefined));
       initializers.push(() => {
+        // oxlint-disable-next-line typescript/no-meaningless-void-operator -- Reading `type` resolves it.
         void global.type;
         this.compileGlobalInitializer(global, initializer, declaration.isConst, undefined);
       });

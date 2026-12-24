@@ -1,0 +1,303 @@
+{
+  "case": "stage1/distinct.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE visits (id INTEGER PRIMARY KEY, city VARCHAR(20), shop VARCHAR(20), amount INTEGER);\nINSERT INTO visits VALUES (1, 'Tokyo', 'A', 100);\nINSERT INTO visits VALUES (2, 'Tokyo', 'A', 100);\nINSERT INTO visits VALUES (3, 'tokyo', 'B', 200);\nINSERT INTO visits VALUES (4, 'Osaka', 'A', NULL);\nINSERT INTO visits VALUES (5, NULL, 'B', NULL);\nINSERT INTO visits VALUES (6, NULL, 'B', 300);\nINSERT INTO visits VALUES (7, 'Tokyo ', 'A', 100);\nINSERT INTO visits VALUES (8, '', 'C', 0);\n",
+  "queries": [
+    {
+      "name": "1つの列",
+      "sql": "SELECT DISTINCT city FROM visits ORDER BY city;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "city",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Osaka"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "tokyo"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tokyo"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tokyo "
+            }
+          ],
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "1つの列（並べない）",
+      "sql": "SELECT DISTINCT shop FROM visits;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "複数の列",
+      "sql": "SELECT DISTINCT city, shop FROM visits ORDER BY city, shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "city",
+            "type": "varchar"
+          },
+          {
+            "name": "shop",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": ""
+            },
+            {
+              "type": "text",
+              "value": "C"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Osaka"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "tokyo"
+            },
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tokyo"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tokyo "
+            },
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL は1つにまとまる",
+      "sql": "SELECT DISTINCT amount FROM visits ORDER BY amount;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "amount",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "100"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "200"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ],
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ALL",
+      "sql": "SELECT ALL shop FROM visits ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "式に DISTINCT",
+      "sql": "SELECT DISTINCT amount * 0 AS z FROM visits ORDER BY z;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "z",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT にない列で並べる",
+      "sql": "SELECT DISTINCT shop FROM visits ORDER BY id;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "42P10",
+        "message": "for SELECT DISTINCT, ORDER BY expressions must appear in select list"
+      }
+    }
+  ]
+}

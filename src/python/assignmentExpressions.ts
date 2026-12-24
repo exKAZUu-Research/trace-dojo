@@ -1,5 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+export const STARRED_TARGET_ERROR = '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。';
+
 /**
  * Why CPython refuses an assignment expression (`name := value`) where it stands, or undefined where it allows one:
  * never within an annotation, and without parentheses only in the positions CPython's grammar names.
@@ -8,6 +10,10 @@ export function assignmentExpressionError(node: Node): string | undefined {
   for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
     if (ancestor.type === 'type') return '型ヒントの中では := を使えません。';
   }
+  return unparenthesizedAssignmentError(node);
+}
+
+export function unparenthesizedAssignmentError(node: Node): string | undefined {
   return isBareAllowed(node) ? undefined : ':= を使った式は、( ) で囲んでください。';
 }
 

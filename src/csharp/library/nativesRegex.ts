@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- The nativesRegex module keeps one stage of the C# interpreter together.
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
-import { type CompiledRegExp, compileRegExp, execRegExp } from '../../interpreter/regexEngine';
+import { type CompiledRegExp, compileRegExp, execRegExp, type RegExpMatchResult } from '../../interpreter/regexEngine';
 import { MeteredText } from '../meteredText';
 import { defineNatives, defineNativesKeepingStrings, type NativeCall, type NativeMethod } from '../natives';
 import type { NativeState } from '../runtime';
@@ -18,9 +18,9 @@ import {
   unsupportedCall,
 } from './support';
 
-const NAMESPACE = 'System.Text.RegularExpressions';
+export const NAMESPACE = 'System.Text.RegularExpressions';
 
-const OPTION = {
+export const OPTION = {
   ignoreCase: 1,
   multiline: 2,
   explicitCapture: 4,
@@ -38,7 +38,7 @@ const END = String.raw`(?![\s\S])`;
 const START = String.raw`(?<![\s\S])`;
 
 /** A pattern rewritten into a JavaScript regular expression that matches what .NET's would. */
-interface CompiledPattern {
+export interface CompiledPattern {
   pattern: string;
   options: number;
   /** The rewritten pattern on a matcher that charges the run's budget, which the host's RegExp could not. */
@@ -362,7 +362,7 @@ class GroupState implements NativeState {
   }
 }
 
-class MatchState extends GroupState {
+export class MatchState extends GroupState {
   groupObjects: CsObject[] | undefined;
 
   constructor(
@@ -479,7 +479,7 @@ function scanQuantifier(quantifier: RegExpExecArray, index: number, scan: Patter
   return index + text.length;
 }
 
-function patternOf(call: NativeCall, patternString: Value, options: Value = 0): CompiledPattern {
+export function patternOf(call: NativeCall, patternString: Value, options: Value = 0): CompiledPattern {
   if (patternString === undefined) failNull('pattern');
   const pattern = plainString(patternString);
   const key = `${options as number}:${pattern as string}`;
@@ -509,11 +509,11 @@ function patternOf(call: NativeCall, patternString: Value, options: Value = 0): 
   return compiled;
 }
 
-function regexOf(value: Value): CompiledPattern {
+export function regexOf(value: Value): CompiledPattern {
   return (value as CsObject).native as CompiledPattern;
 }
 
-function inputOf(value: Value): string | CsString {
+export function inputOf(value: Value): string | CsString {
   if (value === undefined) failNull('input');
   return value as string | CsString;
 }
@@ -522,11 +522,7 @@ const STEPS_PER_OPERATION = 8;
 
 function findMatch(call: NativeCall, compiled: CompiledPattern, source: string | CsString, start: number): CsObject {
   const input = stringText(source);
-  let steps = 0;
-  // A step of the matcher costs little next to an operation of the program.
-  const found = execRegExp(compiled.matcher, input, start, false, () => {
-    if (++steps % STEPS_PER_OPERATION === 0) call.frame.runtime.spend();
-  });
+  const found = execAt(call, compiled, input, start);
   if (!found) return emptyMatch(call);
   // A match keeps its groups for as long as the program holds it, so they are charged as an allocation.
   call.frame.runtime.allocateSlots(compiled.names.length);
@@ -543,11 +539,48 @@ function findMatch(call: NativeCall, compiled: CompiledPattern, source: string |
       whole: span?.[0] === 0 && span[1] === input.length ? source : undefined,
     };
   }
-  const whole = groups[0];
-  const nextStart = whole.length === 0 ? whole.index + 1 : whole.index + whole.length;
   const match = new CsObject(libraryType(call, `${NAMESPACE}.Match`), []);
-  match.native = new MatchState(whole, groups, compiled, source, nextStart);
+  match.native = new MatchState(groups[0], groups, compiled, source, nextStart(found));
   return match;
+}
+
+/** The first match at or after `start`, its matcher's steps charged to the program by `charge`. */
+function execAt(
+  call: NativeCall,
+  compiled: CompiledPattern,
+  input: string,
+  start: number,
+  charge = stepCharge(call)
+): RegExpMatchResult | undefined {
+  return execRegExp(compiled.matcher, input, start, false, charge);
+}
+
+/** What charges a matcher's steps to the program, counting them across every search it is given to. */
+function stepCharge(call: NativeCall): () => void {
+  let steps = 0;
+  // A step of the matcher costs little next to an operation of the program.
+  return () => {
+    if (++steps % STEPS_PER_OPERATION === 0) call.frame.runtime.spend();
+  };
+}
+
+/** Where the search for the next match starts: past an empty match by one character, as .NET does. */
+function nextStart({ spans: [[index, end]] }: RegExpMatchResult): number {
+  return end === index ? index + 1 : end;
+}
+
+/** The number of matches `allMatches` would give, found without making them. */
+export function countMatches(call: NativeCall, compiled: CompiledPattern, source: string | CsString): number {
+  const input = stringText(source);
+  const charge = stepCharge(call);
+  let count = 0;
+  for (
+    let found = execAt(call, compiled, input, 0, charge);
+    found;
+    found = execAt(call, compiled, input, nextStart(found), charge)
+  )
+    count++;
+  return count;
 }
 
 function emptyMatch(call: NativeCall): CsObject {
@@ -564,7 +597,7 @@ function emptyMatch(call: NativeCall): CsObject {
   return match;
 }
 
-function allMatches(
+export function allMatches(
   call: NativeCall,
   compiled: CompiledPattern,
   input: string | CsString,
@@ -589,7 +622,7 @@ function matchStateOf(value: Value): MatchState {
   return (value as CsObject).native as MatchState;
 }
 
-function groupOf(value: Value): GroupResult {
+export function groupOf(value: Value): GroupResult {
   if (value === undefined) failNull('group');
   return ((value as CsObject).native as GroupState).group;
 }
@@ -741,7 +774,7 @@ function newMatchCollection(call: NativeCall, matches: CsObject[]): CsObject {
   return collection;
 }
 
-const REGEX = `${NAMESPACE}.Regex`;
+export const REGEX = `${NAMESPACE}.Regex`;
 
 defineNatives({
   [`${REGEX}.get_Options`]: (_call, receiver) => regexOf(receiver).options,
@@ -948,7 +981,7 @@ function keptUnlessChanged(text: string | CsString, change: (plain: string) => s
   return changed === stringText(text) ? text : freshString(changed);
 }
 
-function listOf(value: Value): CsObject[] {
+export function listOf(value: Value): CsObject[] {
   if (value === undefined) failNull('collection');
   return ((value as CsObject).native as MatchListState).matches;
 }

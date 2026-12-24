@@ -1,8 +1,9 @@
 import { getGenerationTemplate } from '../courses/generationPolicies';
 import { instantiateNumbers } from '../instantiateTemplate';
 import type { TurtleExercise } from './generateTurtleExercise';
+import { GenerationTimeoutError } from './limits';
 import { type GeneratedProblemSnapshot, snapshotOf } from './snapshot';
-import type { ChallengeFormat, MainGenerationInput } from './types';
+import type { ChallengeFormat, GenerationInput, MainGenerationInput } from './types';
 
 export async function instantiateGeneratedChallenge(
   problemId: string,
@@ -10,7 +11,12 @@ export async function instantiateGeneratedChallenge(
   format: ChallengeFormat
 ): Promise<TurtleExercise | undefined> {
   const template = getGenerationTemplate(problemId, format);
-  return await generateTemplate({ ...template, seed, format }, placeholderSeed(seed));
+  try {
+    return await generateTemplate({ ...template, seed, format }, placeholderSeed(seed));
+  } catch (error) {
+    if (error instanceof GenerationTimeoutError) return undefined;
+    throw error;
+  }
 }
 
 export async function instantiateMainExercise(
@@ -21,24 +27,37 @@ export async function instantiateMainExercise(
 }
 
 async function generateTemplate(
-  { language, programTemplate, seed, format, selectors }: Omit<MainGenerationInput, 'kind'>,
+  { language, programTemplate, seed, format, selectors, resampleNumbers }: Omit<MainGenerationInput, 'kind'>,
   numberSeed: string
 ): Promise<TurtleExercise | undefined> {
-  const input = { source: instantiateNumbers(programTemplate, numberSeed), seed, format, selectors };
-  if (language === 'go') {
-    const { generateGoExercise } = await import('./languages/go/generate');
-    return generateGoExercise(input);
+  const generate = await loadGenerator(language);
+  const draws = resampleNumbers ? 8 : 1;
+  for (let draw = 0; draw < draws; draw++) {
+    const source = instantiateNumbers(programTemplate, numberSeed, draw);
+    if (source === undefined) break;
+    const exercise = generate({ source, seed, format, selectors });
+    if (exercise) return exercise;
+  }
+  return undefined;
+}
+
+async function loadGenerator(
+  language: MainGenerationInput['language']
+): Promise<(input: GenerationInput) => TurtleExercise | undefined> {
+  if (language === 'javascript') {
+    const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
+    return generateJavaScriptExercise;
   }
   if (language === 'python') {
     const { generatePythonExercise } = await import('./languages/python/generate');
-    return generatePythonExercise(input);
+    return generatePythonExercise;
   }
-  if (language === 'javascript') {
-    const { generateJavaScriptExercise } = await import('./languages/javascript/generate');
-    return generateJavaScriptExercise(input);
+  if (language === 'go') {
+    const { generateGoExercise } = await import('./languages/go/generate');
+    return generateGoExercise;
   }
   const { generateJavaExercise } = await import('./languages/java/generate');
-  return generateJavaExercise(input);
+  return generateJavaExercise;
 }
 
 /** The seed of a source's `<min-max>` placeholders, kept apart from the seed that samples its ranges. */

@@ -1,0 +1,300 @@
+{
+  "case": "stage1/limit.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE ranking (id INTEGER PRIMARY KEY, name VARCHAR(20), score INTEGER);\nINSERT INTO ranking VALUES (1, 'Aoki', 90);\nINSERT INTO ranking VALUES (2, 'Baba', 75);\nINSERT INTO ranking VALUES (3, 'Chiba', 90);\nINSERT INTO ranking VALUES (4, 'Doi', 60);\nINSERT INTO ranking VALUES (5, 'Endo', 85);\n",
+  "queries": [
+    {
+      "name": "先頭の2行",
+      "sql": "SELECT id, score FROM ranking ORDER BY score DESC, id FETCH FIRST 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "SCORE",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "FETCH FIRST で先頭の2行",
+      "sql": "SELECT id, score FROM ranking ORDER BY score DESC, id FETCH FIRST 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "SCORE",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "飛ばしてから2行",
+      "sql": "SELECT id FROM ranking ORDER BY id OFFSET 2 ROWS FETCH NEXT 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "OFFSET と FETCH NEXT で飛ばしてから2行",
+      "sql": "SELECT id FROM ranking ORDER BY id OFFSET 2 ROWS FETCH NEXT 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "行数より大きい制限",
+      "sql": "SELECT id FROM ranking ORDER BY id FETCH FIRST 10 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "0行に制限",
+      "sql": "SELECT id FROM ranking ORDER BY id FETCH FIRST 0 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "全行を飛ばす",
+      "sql": "SELECT id FROM ranking ORDER BY id OFFSET 10 ROWS FETCH NEXT 2 ROWS ONLY;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "同順位も含めて先頭の1行",
+      "sql": "SELECT id, score FROM ranking ORDER BY score DESC FETCH FIRST 1 ROWS WITH TIES;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "SCORE",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "並べてから先頭の3行の中で並べ直す",
+      "sql": "SELECT * FROM (SELECT id, score FROM ranking ORDER BY score DESC, id FETCH FIRST 3 ROWS ONLY) t ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "SCORE",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            {
+              "type": "integer",
+              "value": "85"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

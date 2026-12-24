@@ -759,13 +759,12 @@ export class Checker {
     }
   }
 
-  private finishBody(span: Span): void {
+  private finishBody(_span: Span): void {
     this.solveObligations(false);
     for (const check of this.deferredChecks.splice(0)) check();
     this.solveObligations(true);
     for (const check of this.fallbackChecks.splice(0)) check();
     this.checkLiteralRanges();
-    void span;
   }
 
   /** Rejects number literals out of their types' ranges, as rustc's deny-by-default `overflowing_literals` does. */

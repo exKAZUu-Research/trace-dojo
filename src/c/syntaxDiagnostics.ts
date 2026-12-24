@@ -62,6 +62,8 @@ function declarationStarts(root: Node, budget: ExecutionBudget): number[] {
     const node = pending.pop()!;
     if (
       node.isError ||
+      (node.parent?.type === 'translation_unit' &&
+        ['struct_specifier', 'union_specifier', 'enum_specifier'].includes(node.type)) ||
       (['declaration', 'type_definition', 'function_definition', 'field_declaration', 'expression_statement'].includes(
         node.type
       ) &&

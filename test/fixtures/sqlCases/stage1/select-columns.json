@@ -1,0 +1,3263 @@
+{
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20), price INTEGER, stock INTEGER);\nINSERT INTO items VALUES (1, 'pen', 120, 10);\nINSERT INTO items VALUES (2, 'note', 250, 0);\nINSERT INTO items VALUES (3, 'eraser', 80, NULL);",
+  "queries": [
+    {
+      "name": "すべての列",
+      "dialects": {
+        "sqlite": {
+          "name": "すべての列",
+          "sql": "SELECT * FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              },
+              {
+                "name": "stock",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "すべての列",
+          "sql": "SELECT * FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              },
+              {
+                "name": "stock",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "すべての列",
+          "sql": "SELECT * FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              },
+              {
+                "name": "stock",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "すべての列",
+          "sql": "SELECT * FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "STOCK",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "列を選ぶ",
+      "dialects": {
+        "sqlite": {
+          "name": "列を選ぶ",
+          "sql": "SELECT name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "列を選ぶ",
+          "sql": "SELECT name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "列を選ぶ",
+          "sql": "SELECT name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "列を選ぶ",
+          "sql": "SELECT name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "列の順番を入れ替え、同じ列を2回",
+      "dialects": {
+        "sqlite": {
+          "name": "列の順番を入れ替え、同じ列を2回",
+          "sql": "SELECT price, name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "price",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "列の順番を入れ替え、同じ列を2回",
+          "sql": "SELECT price, name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "price",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "列の順番を入れ替え、同じ列を2回",
+          "sql": "SELECT price, name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "price",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "列の順番を入れ替え、同じ列を2回",
+          "sql": "SELECT price, name, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "AS で別名",
+      "dialects": {
+        "sqlite": {
+          "name": "AS で別名",
+          "sql": "SELECT name AS item_name, price AS yen FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "item_name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "yen",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "AS で別名",
+          "sql": "SELECT name AS item_name, price AS yen FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "item_name",
+                "type": "varchar"
+              },
+              {
+                "name": "yen",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "AS で別名",
+          "sql": "SELECT name AS item_name, price AS yen FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "item_name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "yen",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "AS で別名",
+          "sql": "SELECT name AS item_name, price AS yen FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ITEM_NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "YEN",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "AS を省いた別名",
+      "dialects": {
+        "sqlite": {
+          "name": "AS を省いた別名",
+          "sql": "SELECT name item_name FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "item_name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "AS を省いた別名",
+          "sql": "SELECT name item_name FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "item_name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "AS を省いた別名",
+          "sql": "SELECT name item_name FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "item_name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "AS を省いた別名",
+          "sql": "SELECT name item_name FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ITEM_NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "引用符で囲んだ別名（大文字と空白）",
+      "dialects": {
+        "sqlite": {
+          "name": "引用符で囲んだ別名（大文字と空白）",
+          "sql": "SELECT name AS \"Item Name\" FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Item Name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "引用符で囲んだ別名（大文字と空白）",
+          "sql": "SELECT name AS \"Item Name\" FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Item Name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "引用符で囲んだ別名（大文字と空白）",
+          "sql": "SELECT name AS \"Item Name\" FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Item Name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "引用符で囲んだ別名（大文字と空白）",
+          "sql": "SELECT name AS \"Item Name\" FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "Item Name",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "式の列に別名",
+      "dialects": {
+        "sqlite": {
+          "name": "式の列に別名",
+          "sql": "SELECT name, price * stock AS amount FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "amount",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "1200"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                null
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "式の列に別名",
+          "sql": "SELECT name, price * stock AS amount FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "amount",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "1200"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                null
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "式の列に別名",
+          "sql": "SELECT name, price * stock AS amount FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "amount",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "1200"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                null
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "式の列に別名",
+          "sql": "SELECT name, price * stock AS amount FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "AMOUNT",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1200"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                null
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "式の列に別名なし",
+      "dialects": {
+        "sqlite": {
+          "name": "式の列に別名なし",
+          "sql": "SELECT price * 2 FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "price * 2",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "240"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "500"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "160"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "式の列に別名なし",
+          "sql": "SELECT price * 2 FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "?column?",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "240"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "500"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "160"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "式の列に別名なし",
+          "sql": "SELECT price * 2 FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "price * 2",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "240"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "500"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "160"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "式の列に別名なし",
+          "sql": "SELECT price * 2 FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "PRICE*2",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "240"
+                }
+              ],
+              [
+                {
+                  "type": "decimal",
+                  "value": "500"
+                }
+              ],
+              [
+                {
+                  "type": "decimal",
+                  "value": "160"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "定数の列",
+      "dialects": {
+        "sqlite": {
+          "name": "定数の列",
+          "sql": "SELECT id, 'x' AS mark, 1 AS one FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "mark",
+                "type": ""
+              },
+              {
+                "name": "one",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "定数の列",
+          "sql": "SELECT id, 'x' AS mark, 1 AS one FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "mark",
+                "type": "text"
+              },
+              {
+                "name": "one",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "定数の列",
+          "sql": "SELECT id, 'x' AS mark, 1 AS one FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "mark",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "one",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "定数の列",
+          "sql": "SELECT id, 'x' AS mark, 1 AS one FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "MARK",
+                "type": "CHAR(1)"
+              },
+              {
+                "name": "ONE",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "x"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "列名を大文字で書く",
+      "dialects": {
+        "sqlite": {
+          "name": "列名を大文字で書く",
+          "sql": "SELECT NAME, Price FROM items ORDER BY ID;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "列名を大文字で書く",
+          "sql": "SELECT NAME, Price FROM items ORDER BY ID;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "列名を大文字で書く",
+          "sql": "SELECT NAME, Price FROM items ORDER BY ID;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "Price",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "列名を大文字で書く",
+          "sql": "SELECT NAME, Price FROM items ORDER BY ID;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "表名で修飾した列",
+      "dialects": {
+        "sqlite": {
+          "name": "表名で修飾した列",
+          "sql": "SELECT items.name FROM items ORDER BY items.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "表名で修飾した列",
+          "sql": "SELECT items.name FROM items ORDER BY items.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "表名で修飾した列",
+          "sql": "SELECT items.name FROM items ORDER BY items.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "表名で修飾した列",
+          "sql": "SELECT items.name FROM items ORDER BY items.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "表の別名で修飾した列",
+      "dialects": {
+        "sqlite": {
+          "name": "表の別名で修飾した列",
+          "sql": "SELECT i.name, i.price FROM items i ORDER BY i.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "表の別名で修飾した列",
+          "sql": "SELECT i.name, i.price FROM items i ORDER BY i.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "表の別名で修飾した列",
+          "sql": "SELECT i.name, i.price FROM items i ORDER BY i.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "表の別名で修飾した列",
+          "sql": "SELECT i.name, i.price FROM items i ORDER BY i.id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "表名と * を並べる",
+      "dialects": {
+        "sqlite": {
+          "name": "表名と * を並べる",
+          "sql": "SELECT items.*, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              },
+              {
+                "name": "stock",
+                "type": "INTEGER"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null,
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "表名と * を並べる",
+          "sql": "SELECT items.*, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              },
+              {
+                "name": "stock",
+                "type": "int4"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null,
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "表名と * を並べる",
+          "sql": "SELECT items.*, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              },
+              {
+                "name": "stock",
+                "type": "LONG"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null,
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "表名と * を並べる",
+          "sql": "SELECT items.*, price FROM items ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "STOCK",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                },
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                },
+                null,
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "結果が0行",
+      "dialects": {
+        "sqlite": {
+          "name": "結果が0行",
+          "sql": "SELECT * FROM items WHERE id > 100;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "price",
+                "type": "INTEGER"
+              },
+              {
+                "name": "stock",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "postgresql": {
+          "name": "結果が0行",
+          "sql": "SELECT * FROM items WHERE id > 100;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "price",
+                "type": "int4"
+              },
+              {
+                "name": "stock",
+                "type": "int4"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "mysql": {
+          "name": "結果が0行",
+          "sql": "SELECT * FROM items WHERE id > 100;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "price",
+                "type": "LONG"
+              },
+              {
+                "name": "stock",
+                "type": "LONG"
+              }
+            ],
+            "rows": []
+          }
+        },
+        "oracle": {
+          "name": "結果が0行",
+          "sql": "SELECT * FROM items WHERE id > 100;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "PRICE",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "STOCK",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": []
+          }
+        }
+      }
+    },
+    {
+      "name": "別名を ORDER BY で使う",
+      "dialects": {
+        "sqlite": {
+          "name": "別名を ORDER BY で使う",
+          "sql": "SELECT name, price AS p FROM items ORDER BY p;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              },
+              {
+                "name": "p",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "別名を ORDER BY で使う",
+          "sql": "SELECT name, price AS p FROM items ORDER BY p;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "varchar"
+              },
+              {
+                "name": "p",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "別名を ORDER BY で使う",
+          "sql": "SELECT name, price AS p FROM items ORDER BY p;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "p",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "別名を ORDER BY で使う",
+          "sql": "SELECT name, price AS p FROM items ORDER BY p;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              },
+              {
+                "name": "P",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "eraser"
+                },
+                {
+                  "type": "integer",
+                  "value": "80"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "pen"
+                },
+                {
+                  "type": "integer",
+                  "value": "120"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "note"
+                },
+                {
+                  "type": "integer",
+                  "value": "250"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "FROM のない SELECT",
+      "dialects": {
+        "sqlite": {
+          "name": "FROM のない SELECT",
+          "sql": "SELECT 1 + 1 AS two;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "two",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "FROM のない SELECT",
+          "sql": "SELECT 1 + 1 AS two;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "two",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "FROM のない SELECT",
+          "sql": "SELECT 1 + 1 AS two;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "two",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "FROM のない SELECT",
+          "sql": "SELECT 1 + 1 AS two;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "TWO",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ない列",
+      "dialects": {
+        "sqlite": {
+          "name": "ない列",
+          "sql": "SELECT color FROM items;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "no such column: color"
+          }
+        },
+        "postgresql": {
+          "name": "ない列",
+          "sql": "SELECT color FROM items;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42703",
+            "message": "column \"color\" does not exist"
+          }
+        },
+        "mysql": {
+          "name": "ない列",
+          "sql": "SELECT color FROM items;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_BAD_FIELD_ERROR",
+            "message": "Unknown column 'color' in 'field list'"
+          }
+        },
+        "oracle": {
+          "name": "ない列",
+          "sql": "SELECT color FROM items;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-00904",
+            "message": "ORA-00904: \"COLOR\": invalid identifier\nHelp: https://docs.oracle.com/error-help/db/ora-00904/"
+          }
+        }
+      }
+    },
+    {
+      "name": "ない表",
+      "dialects": {
+        "sqlite": {
+          "name": "ない表",
+          "sql": "SELECT * FROM goods;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "no such table: goods"
+          }
+        },
+        "postgresql": {
+          "name": "ない表",
+          "sql": "SELECT * FROM goods;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "42P01",
+            "message": "relation \"goods\" does not exist"
+          }
+        },
+        "mysql": {
+          "name": "ない表",
+          "sql": "SELECT * FROM goods;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_NO_SUCH_TABLE",
+            "message": "Table 'sqlref.goods' doesn't exist"
+          }
+        },
+        "oracle": {
+          "name": "ない表",
+          "sql": "SELECT * FROM goods;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-00942",
+            "message": "ORA-00942: table or view \"SQLREF\".\"GOODS\" does not exist\nHelp: https://docs.oracle.com/error-help/db/ora-00942/"
+          }
+        }
+      }
+    }
+  ]
+}

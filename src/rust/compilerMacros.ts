@@ -200,7 +200,7 @@ function fileSink(
   if (kind === 'bytes') {
     return (chunk: string): undefined => {
       appendByteValues(writer, utf8Bytes(chunk, frame.runtime));
-      return undefined;
+      return;
     };
   }
   return kind === 'buffered'

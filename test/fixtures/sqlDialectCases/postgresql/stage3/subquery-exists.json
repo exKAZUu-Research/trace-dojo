@@ -1,0 +1,193 @@
+{
+  "case": "stage3/subquery-exists.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE customers (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO customers VALUES (1, 'Aoki');\nINSERT INTO customers VALUES (2, 'Baba');\nINSERT INTO customers VALUES (3, 'Chiba');\nCREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, amount INTEGER);\nINSERT INTO orders VALUES (1, 1, 500);\nINSERT INTO orders VALUES (2, 1, NULL);\nINSERT INTO orders VALUES (3, 3, 800);\nINSERT INTO orders VALUES (4, NULL, 100);\n",
+  "queries": [
+    {
+      "name": "EXISTS",
+      "sql": "SELECT name FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT EXISTS",
+      "sql": "SELECT name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT EXISTS と NOT IN の違い（NULL）",
+      "sql": "SELECT id FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT * の EXISTS",
+      "sql": "SELECT name FROM customers c WHERE EXISTS (SELECT * FROM orders o WHERE o.customer_id = c.id AND o.amount > 600) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相関のない EXISTS",
+      "sql": "SELECT name FROM customers WHERE EXISTS (SELECT 1 FROM orders WHERE amount > 10000) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "NULL を返す副問い合わせの EXISTS",
+      "sql": "SELECT name FROM customers WHERE EXISTS (SELECT NULL) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "EXISTS の結果を列に",
+      "sql": "SELECT name, EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id) AS has_order FROM customers c ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "has_order",
+            "type": "bool"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "boolean",
+              "value": "f"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Chiba"
+            },
+            {
+              "type": "boolean",
+              "value": "t"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

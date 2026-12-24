@@ -1,5 +1,10 @@
-import { CppRuntimeError, ProgramExit } from '../errors';
+import { FileSystemError } from '../../interpreter/programIo';
+import type { ConceptInfo } from '../concepts';
+import { coroutineFunctions } from '../coroutines';
+import { CppRuntimeError, ProgramExit, unsupportedMessage } from '../errors';
 import type { ExpressionCompiler } from '../expressionCompiler';
+import { invoke } from '../objectCompiler';
+import type { ClassTemplateInfo } from '../programTemplates';
 import type { Frame } from '../runtime';
 import type { Entity } from '../scopes';
 import {
@@ -10,8 +15,10 @@ import {
   INT,
   LLONG,
   LONG,
+  pointerTo,
   referenceTo,
   sameParameters,
+  sameType,
   SCHAR,
   SHORT,
   type Type,
@@ -22,14 +29,17 @@ import {
   USHORT,
   VOID,
 } from '../types';
-import { Box, Ptr } from '../values';
+import { Box, type FunctionRef, NULL_PTR, Ptr } from '../values';
 import { algorithmFunctions } from './algorithms';
 import { makePair } from './associative';
+import { bitCastFunctions } from './bitCasts';
 import { cFunctions } from './cFunctions';
+import { orderingClasses, type OrderingName } from './compare';
 import { constantsOf } from './constants';
 import { containerTemplates } from './containers';
+import { exceptionPointerFunctions } from './exceptionPointers';
 import { exceptionClasses } from './exceptions';
-import { FLAGS, ManipulatorValue, Streams, type StreamValue } from './iostream';
+import { FLAGS, ManipulatorValue, skipWhitespace, Streams, type StreamValue } from './iostream';
 import {
   conflictsWithLibcGlobal,
   conflictsWithStdName,
@@ -44,32 +54,42 @@ import {
 import { mathFunctions } from './math';
 import { randomEngines } from './random';
 import { stringClass, stringFunctions } from './string';
-import { asNumber, CONST_CHAR_PTR, generic, native } from './support';
+import { asNumber, CONST_CHAR_PTR, cStringText, generic, native } from './support';
 import { turtleClass } from './turtle';
+import { hashFunctions } from './unordered';
 import { headerOf, isCtypeFunction, isVisible } from './visibility';
 
-/** A class template of the library, such as `std::vector`, which template arguments instantiate. */
 export type LibraryTemplate =
-  | { name: string; takesArrayBound?: false; instantiate: (args: Type[], row: number) => Type }
-  | { name: string; takesArrayBound: true; instantiate: (element: Type, bound: number) => Type };
+  | {
+      name: string;
+      takesArrayBound?: false;
+      instantiate: (args: Type[], row: number) => Type;
+      program?: ClassTemplateInfo | ConceptInfo;
+    }
+  | { name: string; takesArrayBound: true; instantiate: (element: Type, bound: number) => Type; program?: undefined };
 
 /** The names the library declares that the interpreter leaves out, with the feature they belong to. */
 const UNSUPPORTED_STD_NAMES: Record<string, string> = {
-  cin: '標準入力（std::cin）',
+  format: '書式（std::format）',
+  is_standard_layout: '型特性 std::is_standard_layout',
+  is_trivial: '型特性 std::is_trivial',
+  is_trivial_v: '型特性 std::is_trivial_v',
+  is_standard_layout_v: '型特性 std::is_standard_layout_v',
+  ranges: 'レンジ（std::ranges）',
+  views: 'レンジ（std::views）',
   wcin: '標準入力（std::wcin）',
-  ifstream: 'ファイルの読み書き（std::ifstream）',
-  ofstream: 'ファイルの読み書き（std::ofstream）',
-  fstream: 'ファイルの読み書き（std::fstream）',
+  // Types here carry no volatile qualifier, so these traits could not tell a volatile type apart.
+  is_volatile: 'volatile の型特性（std::is_volatile）',
+  is_volatile_v: 'volatile の型特性（std::is_volatile_v）',
+  add_volatile: 'volatile の型特性（std::add_volatile）',
+  add_volatile_t: 'volatile の型特性（std::add_volatile_t）',
+  add_cv: 'volatile の型特性（std::add_cv）',
+  add_cv_t: 'volatile の型特性（std::add_cv_t）',
   nothrow: '例外を投げない割り当て（std::nothrow）',
   nothrow_t: '例外を投げない割り当て（std::nothrow_t）',
   new_handler: 'メモリ不足時のハンドラ（std::new_handler）',
   set_new_handler: 'メモリ不足時のハンドラ（std::set_new_handler）',
   get_new_handler: 'メモリ不足時のハンドラ（std::get_new_handler）',
-  exception_ptr: '例外へのポインタ（std::exception_ptr）',
-  current_exception: '例外へのポインタ（std::current_exception）',
-  make_exception_ptr: '例外へのポインタ（std::make_exception_ptr）',
-  rethrow_exception: '例外へのポインタ（std::rethrow_exception）',
-  filesystem: 'ファイルシステム（std::filesystem）',
   thread: 'スレッド（std::thread）',
   jthread: 'スレッド（std::jthread）',
   mutex: '排他制御（std::mutex）',
@@ -89,51 +109,31 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   regex_replace: '正規表現（std::regex_replace）',
   smatch: '正規表現（std::smatch）',
   locale: 'ロケール（std::locale）',
-  type_info: '実行時の型の情報（std::type_info）',
   type_index: '実行時の型の情報（std::type_index）',
-  tuple: 'std::tuple',
-  make_tuple: 'std::tuple',
-  tie: 'std::tie',
-  get: 'std::get',
-  optional: 'std::optional',
-  nullopt: 'std::optional',
-  make_optional: 'std::optional',
-  variant: 'std::variant',
-  visit: 'std::variant',
-  any: 'std::any',
-  function: 'std::function',
-  bind: 'std::bind',
-  unique_ptr: 'スマートポインタ（std::unique_ptr）',
-  shared_ptr: 'スマートポインタ（std::shared_ptr）',
-  weak_ptr: 'スマートポインタ（std::weak_ptr）',
-  make_unique: 'スマートポインタ（std::make_unique）',
-  make_shared: 'スマートポインタ（std::make_shared）',
-  move: 'ムーブ（std::move）',
   forward: '完全転送（std::forward）',
-  initializer_list: 'std::initializer_list',
-  bitset: 'std::bitset',
   complex: '複素数（std::complex）',
+  filesystem: 'ファイルシステム（std::filesystem）',
   valarray: 'std::valarray',
-  string_view: 'std::string_view',
-  span: 'std::span',
-  format: '書式（std::format）',
-  ranges: 'レンジ（std::ranges）',
-  views: 'レンジ（std::views）',
-  forward_list: 'std::forward_list',
   wstring: 'ワイド文字列（std::wstring）',
   wcout: 'ワイド文字の出力（std::wcout）',
-  numbers: '数学の定数（std::numbers）',
-  normal_distribution: '正規分布（std::normal_distribution）',
-  bernoulli_distribution: 'std::bernoulli_distribution',
-  discrete_distribution: 'std::discrete_distribution',
-  minstd_rand: 'std::minstd_rand',
-  default_random_engine: 'std::default_random_engine',
-  sample: 'std::sample',
-  terminate: 'std::terminate',
-  addressof: 'std::addressof',
 };
 
 const UNSUPPORTED_C_NAMES: Record<string, string> = {
+  scanf: '標準入力（scanf）',
+  vscanf: '標準入力（vscanf）',
+  getchar: '標準入力（getchar）',
+  stdin: '標準入力（stdin）',
+  getc: '標準入力・ファイル（getc）',
+  fgetc: '標準入力・ファイル（fgetc）',
+  fgets: '標準入力・ファイル（fgets）',
+  fscanf: 'ファイルの読み書き（fscanf）',
+  vfscanf: 'ファイルの読み書き（vfscanf）',
+  sscanf: '文字列からの読み込み（sscanf）',
+  vsscanf: '文字列からの読み込み（vsscanf）',
+  fopen: 'ファイルの読み書き（fopen）',
+  fclose: 'ファイルの読み書き（fclose）',
+  feof: 'ファイルの読み書き（feof）',
+  ferror: 'ファイルの読み書き（ferror）',
   time: '時刻（std::time）',
   clock: '時刻（std::clock）',
   system: '外部のコマンドの実行（std::system）',
@@ -142,32 +142,25 @@ const UNSUPPORTED_C_NAMES: Record<string, string> = {
   raise: 'シグナル（std::raise）',
   setjmp: '大域的な脱出（setjmp）',
   longjmp: '大域的な脱出（longjmp）',
-  scanf: '標準入力（scanf）',
-  vscanf: '標準入力（vscanf）',
-  getchar: '標準入力（getchar）',
-  stdin: '標準入力（stdin）',
-  getc: '標準入力・ファイル（getc）',
-  fgetc: '標準入力・ファイル（fgetc）',
-  fgets: '標準入力・ファイル（fgets）',
-  fscanf: '標準入力・ファイル（fscanf）',
-  vfscanf: '標準入力・ファイル（vfscanf）',
-  ungetc: '標準入力・ファイル（ungetc）',
-  fopen: 'ファイルの読み書き（fopen）',
   freopen: 'ファイルの読み書き（freopen）',
-  fclose: 'ファイルの読み書き（fclose）',
   fread: 'ファイルの読み書き（fread）',
   fwrite: 'ファイルの読み書き（fwrite）',
-  fseek: 'ファイルの読み書き（fseek）',
-  ftell: 'ファイルの読み書き（ftell）',
   fgetpos: 'ファイルの読み書き（fgetpos）',
   fsetpos: 'ファイルの読み書き（fsetpos）',
+  fseek: 'ファイルの読み書き（fseek）',
+  ftell: 'ファイルの読み書き（ftell）',
   rewind: 'ファイルの読み書き（rewind）',
+  ungetc: '標準入力・ファイル（ungetc）',
   tmpfile: 'ファイルの読み書き（tmpfile）',
   tmpnam: 'ファイルの読み書き（tmpnam）',
-  rename: 'ファイルの名前の変更（std::rename）',
-  abort: 'std::abort',
-  atexit: 'std::atexit',
-  quick_exit: 'std::quick_exit',
+  va_list: '可変長引数（va_list）',
+  va_start: '可変長引数（va_start）',
+  va_copy: '可変長引数（va_copy）',
+  va_end: '可変長引数（va_end）',
+  vprintf: '可変長引数の出力（vprintf）',
+  vfprintf: '可変長引数の出力（vfprintf）',
+  vsprintf: '可変長引数の出力（vsprintf）',
+  vsnprintf: '可変長引数の出力（vsnprintf）',
 };
 
 /** The library a program compiles against: what `#include` and `std::` give it, and `Turtle`. */
@@ -183,16 +176,22 @@ export class Library {
   readonly streams: Streams;
   private readonly exceptions: Map<string, ClassInfo>;
   private readonly stdNames = new Map<string, Entity>();
+  private readonly orderings = orderingClasses();
   private readonly nativeStdTemplates = new Set<FunctionInfo>();
   private readonly localeCtypeOverloads = new Map<string, FunctionInfo>();
   private readonly globalNames = new Map<string, Entity>();
   private readonly headers = new Set<string>();
   private readonly incomplete = new Map<ClassInfo, string>();
-  /** `FILE`, which only `stdout` and `stderr` point to. */
   readonly fileClass: ClassInfo;
   private readonly files = new Map<'stdout' | 'stderr', Box>();
-  private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, () => {}, {
-    uses: (row) => this.compiler.unsupported(row, 'ファイルの削除（remove）'),
+  private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {
+    try {
+      frame.runtime.io.files.remove(cStringText(path as Ptr, frame.runtime));
+      return 0;
+    } catch (error) {
+      if (error instanceof FileSystemError) return -1;
+      throw error;
+    }
   });
 
   constructor() {
@@ -220,11 +219,14 @@ export class Library {
     return this.files.get(name) as Box;
   }
 
-  /** The standard stream a `FILE*` points to. */
   fileTarget(pointer: Ptr): 'stdout' | 'stderr' {
     if (pointer.store === this.files.get('stderr')) return 'stderr';
     if (pointer.store === this.files.get('stdout')) return 'stdout';
     throw new CppRuntimeError('nullAccess');
+  }
+
+  ordering(name: OrderingName): ClassInfo {
+    return this.orderings.get(name) as ClassInfo;
   }
 
   exception(name: string): ClassInfo {
@@ -240,8 +242,22 @@ export class Library {
     }
   }
 
+  declaresStd(name: string): boolean {
+    return this.isCompilingLibrary || isVisible(name, this.headers, 'std');
+  }
+
+  /**
+   * Whether the code being compiled is the library's C++ source, which sees all of `std` whatever headers the program
+   * includes, as a header of libc++ sees what it includes itself.
+   */
+  private get isCompilingLibrary(): boolean {
+    return this.compiler.isLibraryCode;
+  }
+
   std(name: string): Entity | undefined {
-    if (!isVisible(name, this.headers, 'std')) return undefined;
+    // The interpreter's own names, which only the library's C++ source uses, are not in the SDK's headers.
+    if (name.startsWith(INTERNAL_PREFIX)) return this.isCompilingLibrary ? this.stdNames.get(name) : undefined;
+    if (!this.declaresStd(name)) return undefined;
     const entity = this.stdNames.get(name);
     if (entity?.kind === 'class') this.trackDefinition(name, classType(entity.cls));
     if (entity && entity.kind !== 'functions') return entity;
@@ -252,7 +268,7 @@ export class Library {
   }
 
   trackDefinition(name: string, type: Type): Type {
-    if (type.kind === 'class' && isSdkStdForwardOnly(name, this.headers)) {
+    if (type.kind === 'class' && !this.isCompilingLibrary && isSdkStdForwardOnly(name, this.headers)) {
       type.cls.isComplete = false;
       this.incomplete.set(type.cls, name);
     }
@@ -260,8 +276,8 @@ export class Library {
   }
 
   private stdFunctions(name: string, registered: FunctionInfo[]): FunctionInfo[] {
-    const templates = isSdkStdDeclared(name, this.headers, 'template');
-    const ordinary = isSdkStdDeclared(name, this.headers, 'function');
+    const templates = this.isCompilingLibrary || isSdkStdDeclared(name, this.headers, 'template');
+    const ordinary = this.isCompilingLibrary || isSdkStdDeclared(name, this.headers, 'function');
     const visible = registered.filter((fn) =>
       fn.isTemplate || this.nativeStdTemplates.has(fn) ? templates : ordinary
     );
@@ -281,7 +297,10 @@ export class Library {
   global(name: string): Entity | undefined {
     const cOverload = this.cOverload(name);
     if (cOverload) return { kind: 'functions', functions: [cOverload] };
-    const visible = name === 'Turtle' || isVisible(name, this.headers, 'global');
+    const visible =
+      name === 'Turtle' ||
+      (name === ASSERT_FAILURE && this.isFunctionMacro('assert')) ||
+      isVisible(name, this.headers, 'global');
     return (visible ? this.globalNames.get(name) : undefined) ?? this.unsupportedCName(name);
   }
 
@@ -295,6 +314,14 @@ export class Library {
       const definition = definitions.find((candidate) => sameParameters(candidate, fn));
       return definition ?? fn;
     });
+  }
+
+  cLibraryFunction(declaration: FunctionInfo): FunctionInfo | undefined {
+    const entity = this.globalNames.get(declaration.name);
+    if (entity?.kind !== 'functions') return undefined;
+    return entity.functions.find(
+      (fn) => fn.native && fn.libcGlobal && sameParameters(fn, declaration) && sameType(fn.ret, declaration.ret)
+    );
   }
 
   sameCFunction(declaration: FunctionInfo, library: FunctionInfo): boolean {
@@ -398,6 +425,7 @@ export class Library {
     this.addStd('FILE', file);
     this.addStd('string', { kind: 'class', cls: this.stringClass });
     for (const [name, cls] of this.exceptions) this.addStd(name, { kind: 'class', cls });
+    for (const [name, cls] of this.orderings) this.addStd(name, { kind: 'class', cls });
     this.addStreams();
     this.addFunctions(stringFunctions(this, this.stringClass), this.stdNames);
     const c = cFunctions(this);
@@ -415,11 +443,34 @@ export class Library {
     for (const [name, cls] of randomEngines()) this.addStd(name, { kind: 'class', cls });
     this.addFunctions(algorithmFunctions(this), this.stdNames);
     this.addFunctions(new Map([['make_pair', [makePair(this)]]]), this.stdNames);
+    this.addFunctions(coroutineFunctions(), this.stdNames);
+    this.addFunctions(exceptionPointerFunctions(), this.stdNames);
+    this.addFunctions(hashFunctions(), this.stdNames);
+    this.addFunctions(bitCastFunctions(), this.stdNames);
+    // The library's C++ source rejects what it leaves out with this, which the program cannot catch as an exception.
+    const unsupported = native('__builtin_unsupported', [CONST_CHAR_PTR], VOID, ([feature], { frame }) => {
+      const text = cStringText(feature as Ptr, frame.runtime);
+      throw new CppRuntimeError('custom', unsupportedMessage(text));
+    });
+    // It stops a program the library's C++ source finds doing what C++ leaves undefined, with a message naming it.
+    const undefinedBehavior = native('__builtin_undefined', [CONST_CHAR_PTR], VOID, ([message], { frame }) => {
+      throw new CppRuntimeError('custom', cStringText(message as Ptr, frame.runtime));
+    });
+    this.addFunctions(
+      new Map([
+        ['__builtin_unsupported', [unsupported]],
+        ['__builtin_undefined', [undefinedBehavior]],
+      ]),
+      this.stdNames
+    );
     const exit = native('exit', [INT], VOID, ([status]) => {
       throw new ProgramExit(asNumber(status));
     });
-    this.addFunctions(new Map([['exit', [exit]]]), this.stdNames);
-    this.addFunctions(new Map([['exit', [exit]]]), this.globalNames);
+    this.addFunctions(new Map([[ASSERT_FAILURE, [assertFailure()]]]), this.globalNames);
+    for (const [name, functions] of [['exit', [exit]], ...programEndings()] as const) {
+      this.addFunctions(new Map([[name, [...functions]]]), this.stdNames);
+      this.addFunctions(new Map([[name, [...functions]]]), this.globalNames);
+    }
     for (const [name, type] of [
       ['size_t', ULONG],
       ['ptrdiff_t', LONG],
@@ -463,28 +514,44 @@ export class Library {
         }),
       });
     }
+    const istreamType = classType(streams.istream);
+    this.addStd('cin', {
+      kind: 'value',
+      make: (row) => ({
+        type: istreamType,
+        isLvalue: true,
+        row,
+        run: (frame) => new Ptr(frame.runtime.standardInput(), 0),
+      }),
+    });
     for (const [name, cls] of [
       ['ostream', streams.ostream],
       ['istream', streams.istream],
       ['ostringstream', streams.ostringstream],
       ['istringstream', streams.istringstream],
       ['stringstream', streams.stringstream],
+      ['ifstream', streams.ifstream],
+      ['ofstream', streams.ofstream],
+      ['fstream', streams.fstream],
       ['ios_base', streams.iosBase],
       ['ios', streams.ios],
+      ['streambuf', streams.streambuf],
     ] as const) {
       this.addStd(name, { kind: 'class', cls });
     }
     this.addStd('streamsize', { kind: 'type', type: LONG });
     for (const [name, apply] of Object.entries(MANIPULATORS)) {
       const isOutputOnly = OUTPUT_MANIPULATORS.has(name);
-      const streamType = referenceTo(classType(isOutputOnly ? streams.ostream : streams.iosBase));
+      const streamClass = isOutputOnly ? streams.ostream : name === 'ws' ? streams.istream : streams.iosBase;
+      const streamType = referenceTo(classType(streamClass));
       const fn = native(name, [streamType], streamType, ([location], { frame }) => {
         const stream = location as Ptr;
         apply(stream.read() as StreamValue, frame);
         return stream;
       });
       fn.streamManipulator = isOutputOnly ? 'output' : 'both';
-      if (isOutputOnly) this.nativeStdTemplates.add(fn);
+      // libc++ declares these manipulators as function templates of the character type.
+      if (isOutputOnly || name === 'ws') this.nativeStdTemplates.add(fn);
       this.addStd(name, { kind: 'functions', functions: [fn] });
     }
     const manipulatorFunctions = new Map<string, FunctionInfo[]>();
@@ -515,6 +582,7 @@ export class Library {
     }
     this.addFunctions(manipulatorFunctions, this.stdNames);
     this.addFunctions(new Map([['getline', streams.getline()]]), this.stdNames);
+    this.addFunctions(streams.streambufFunctions(), this.stdNames);
   }
 }
 
@@ -522,9 +590,12 @@ export class Library {
 const OUTPUT_MANIPULATORS = new Set(['endl', 'ends', 'flush', 'setfill']);
 
 const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> = {
-  endl: (stream, frame) => stream.write(frame, '\n'),
+  endl: (stream, frame) => {
+    stream.write(frame, '\n');
+    stream.flush();
+  },
   ends: (stream, frame) => stream.write(frame, '\0'),
-  flush: () => {},
+  flush: (stream) => stream.flush(),
   fixed: (stream) => (stream.flags = (stream.flags & ~FLAGS.floatfield) | FLAGS.fixed),
   scientific: (stream) => (stream.flags = (stream.flags & ~FLAGS.floatfield) | FLAGS.scientific),
   hexfloat: (stream) => (stream.flags |= FLAGS.floatfield),
@@ -546,5 +617,99 @@ const MANIPULATORS: Record<string, (stream: StreamValue, frame: Frame) => void> 
   uppercase: (stream) => (stream.flags |= FLAGS.uppercase),
   nouppercase: (stream) => (stream.flags &= ~FLAGS.uppercase),
   skipws: (stream) => (stream.flags |= FLAGS.skipws),
+  ws: skipWhitespace,
   noskipws: (stream) => (stream.flags &= ~FLAGS.skipws),
 };
+
+const HANDLER: Type = pointerTo({ kind: 'function', ret: VOID, params: [] });
+
+function callHandler(frame: Frame, handler: unknown, row: number): void {
+  if ((handler as FunctionRef).isNull) throw new CppRuntimeError('nullAccess');
+  const [fn] = (handler as FunctionRef).candidates;
+  if (fn) invoke(frame, fn, [], undefined, row);
+}
+
+const INTERNAL_PREFIX = '__builtin_';
+
+export const ASSERT_FAILURE = '__assert_rtn';
+
+/** The function the macOS SDK's `assert` calls with the caller's name, the file, the line, and the condition's text. */
+function assertFailure(): FunctionInfo {
+  return native(
+    ASSERT_FAILURE,
+    [CONST_CHAR_PTR, CONST_CHAR_PTR, INT, CONST_CHAR_PTR],
+    VOID,
+    ([fn, file, line, condition], { frame }) => {
+      const [caller, fileName, text] = [fn, file, condition].map((ptr) => cStringText(ptr as Ptr, frame.runtime));
+      const message = `Assertion failed: (${text}), function ${caller}, file ${fileName}, line ${asNumber(line)}.`;
+      frame.runtime.write('stderr', `${message}\n`);
+      throw frame.runtime.abort(message);
+    }
+  );
+}
+
+function abort(_args: unknown[], { frame }: { frame: Frame }): never {
+  throw frame.runtime.abort('std::abort でプログラムが止まりました。');
+}
+
+/**
+ * Ends the program without flushing standard output, which loses what libc++ still buffers: how much that is depends
+ * on whether the output is a terminal and on the buffer's size, so an ending after output is unsupported.
+ */
+function quickExit(frame: Frame, status: number, name: string): never {
+  if (frame.runtime.hasWrittenStdout)
+    throw new CppRuntimeError('custom', unsupportedMessage(`標準出力に書いた後の ${name}`));
+  throw new ProgramExit(status, true);
+}
+
+function programEndings(): [string, FunctionInfo[]][] {
+  return [
+    ['abort', [native('abort', [], VOID, abort)]],
+    [
+      'atexit',
+      [
+        native('atexit', [HANDLER], INT, ([handler], { frame, row }) => {
+          // exit calls the functions and destroys the static objects in the reverse order of their registrations.
+          frame.runtime.staticObjects.push({
+            box: new Box(),
+            destroy: (current) => callHandler(current, handler, row),
+          });
+          return 0;
+        }),
+      ],
+    ],
+    [
+      'at_quick_exit',
+      [
+        native('at_quick_exit', [HANDLER], INT, ([handler], { frame }) => {
+          frame.runtime.quickExitHandlers.push(handler as FunctionRef);
+          return 0;
+        }),
+      ],
+    ],
+    [
+      'quick_exit',
+      [
+        native('quick_exit', [INT], VOID, ([status], { frame, row }) => {
+          const handlers = frame.runtime.quickExitHandlers;
+          while (handlers.length > 0) callHandler(frame, handlers.pop(), row);
+          return quickExit(frame, asNumber(status), 'quick_exit');
+        }),
+      ],
+    ],
+    ['_Exit', [native('_Exit', [INT], VOID, ([status], { frame }) => quickExit(frame, asNumber(status), '_Exit'))]],
+    [
+      'set_terminate',
+      [
+        native('set_terminate', [HANDLER], HANDLER, ([handler], { frame, row }) => {
+          const previous = frame.runtime.terminateHandler;
+          const ref = handler as FunctionRef | undefined;
+          frame.runtime.terminateHandler =
+            ref && !ref.isNull ? { ref, call: (caller) => callHandler(caller, ref, row) } : undefined;
+          return previous?.ref ?? NULL_PTR;
+        }),
+      ],
+    ],
+    ['terminate', [native('terminate', [], VOID, (_, { frame }) => frame.runtime.terminate(frame))]],
+  ];
+}

@@ -1,0 +1,25 @@
+{
+  "case": "dialect/sqlite/string-functions.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(20));\nINSERT INTO texts VALUES (1, 'xxHelloxx');\nINSERT INTO texts VALUES (2, 'abc');\n",
+  "queries": [
+    {
+      "name": "substr の長さが負",
+      "sql": "SELECT substr('abcdef', 4, -2) AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "VARCHAR2"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -15,14 +15,18 @@ export function programSourceOf(module: Module, source: string): ProgramSource {
 }
 
 /** Collects the function and class definitions anywhere in the AST, which other sources' definitions are not. */
-function collectDefinitions(node: unknown, definitions: WeakSet<object>, seen: Set<object>): void {
-  if (typeof node !== 'object' || node === null || seen.has(node)) return;
-  seen.add(node);
-  if (isDefinition(node)) {
-    definitions.add(node);
-    definitions.add(node.scope);
+function collectDefinitions(root: unknown, definitions: WeakSet<object>, seen: Set<object>): void {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (typeof node !== 'object' || node === null || seen.has(node)) continue;
+    seen.add(node);
+    if (isDefinition(node)) {
+      definitions.add(node);
+      definitions.add(node.scope);
+    }
+    for (const value of Object.values(node)) stack.push(value);
   }
-  for (const value of Object.values(node)) collectDefinitions(value, definitions, seen);
 }
 
 function isDefinition(node: object): node is FunctionDef | ClassDef {

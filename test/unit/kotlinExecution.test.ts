@@ -15339,3 +15339,202 @@ fun main() {
     stdout: 'start\ngot 1\ngot 2\ngot 10\ngot 11\n',
   });
 });
+
+test('supports Java platform nullability in virtual I/O for non-null and nullable uses', () => {
+  const source = String.raw`import java.io.File
+fun main() {
+    val trimmed = File("a.txt").also { it.writeText("5\n") }.bufferedReader().readLine().trim()
+    println(trimmed)
+    println(File("d/e.txt").parentFile.mkdirs())
+    File("d/e.txt").writeText("ok")
+    val names = mutableListOf<String>()
+    File(".").listFiles().forEach { names.add(it.name) }
+    println(names.sorted())
+    println(File("d").list().toList())
+    println(generateSequence(File("d/e.txt")) { it.parentFile }.map { it.path }.toList())
+
+    val reader = File("empty.txt").also { it.writeText("") }.bufferedReader()
+    println(reader.readLine()?.trim())
+    println(reader.readLine() ?: "eof")
+    println(reader.readLine().orEmpty() + "|" + reader.readLine().isNullOrEmpty())
+    println(reader.readLine().let { it == null })
+    println(reader.readLine() + "!")
+    println(File("a.txt").parent?.length)
+    println(File("a.txt").parentFile?.mkdirs())
+    println(File("missing").listFiles()?.size)
+    println(File("missing").listFiles()?.forEach { println(it.name) })
+    var anyLine: Any? = null
+    anyLine = reader.readLine()
+    println(anyLine ?: "eof")
+    var anyList: Any? = null
+    anyList = File("missing").list()
+    println(anyList == null)
+    var dir: File? = null
+    dir = File("d2/e.txt").parentFile
+    println(dir.mkdirs())
+    dir = File("a.txt").parentFile
+    println(dir?.mkdirs())
+    reader.close()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '5\ntrue\n[a.txt, d]\n[e.txt]\n[d/e.txt, d]\nnull\neof\n|true\ntrue\nnull!\nnull\nnull\nnull\nnull\neof\ntrue\ntrue\nnull\n',
+  });
+});
+
+test('throws NullPointerException when a null platform value reaches a non-null use', () => {
+  const source = String.raw`import java.io.File
+fun takeNonNull(s: String) = s.length
+fun <T : Any> requireBound(x: T): T = x
+fun checkNpe(label: String, block: () -> Any?) {
+    try {
+        block()
+        println("$label:ok")
+    } catch (e: NullPointerException) {
+        println("$label:npe")
+    }
+}
+fun main() {
+    val reader = File("empty.txt").also { it.writeText("") }.bufferedReader()
+    checkNpe("member") { File("a.txt").parentFile.mkdirs() }
+    checkNpe("prop") { File("a.txt").parentFile.name }
+    checkNpe("extProp") { File("a.txt").parentFile.extension }
+    checkNpe("toString") { reader.readLine().toString() }
+    checkNpe("trim") { reader.readLine().trim() }
+    checkNpe("forEach") { File("missing").listFiles().forEach { println(it.name) } }
+    checkNpe("val") { val s: String = reader.readLine(); s }
+    checkNpe("arg") { takeNonNull(reader.readLine()) }
+    checkNpe("bound") { requireBound(reader.readLine()) }
+    checkNpe("lambda") { val f: () -> String = { reader.readLine() }; f() }
+    checkNpe("spread") { listOf(*File("missing").listFiles()) }
+    checkNpe("classRef") { reader.readLine()::class }
+    checkNpe("arrayAssign") { val files: Array<File> = File("missing").listFiles(); files }
+    checkNpe("nullableVar") { var maybe: String? = null; maybe = reader.readLine(); maybe.length }
+    reader.close()
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'member:npe\nprop:npe\nextProp:npe\ntoString:npe\ntrim:npe\nforEach:npe\nval:npe\narg:npe\nbound:npe\nlambda:npe\nspread:npe\nclassRef:npe\narrayAssign:npe\nnullableVar:npe\n',
+  });
+});
+
+test('handles inference, smart casts, overloads, and Java library returns with platform nullability', () => {
+  const source = String.raw`import java.io.File
+fun pick(x: String) = "non-null:$x"
+fun pick(x: Any?) = "nullable:$x"
+fun <T> second(a: T, b: T) = b
+fun main() {
+    val reader = File("lines.txt").also { it.writeText("hi\n") }.bufferedReader()
+    var line = reader.readLine()
+    println(pick(line))
+    if (line != null) {
+        val narrowed = line
+        println(narrowed.length)
+    }
+    line = null
+    try {
+        println(pick(line))
+    } catch (e: NullPointerException) {
+        println("pick:npe")
+    }
+    line = "fixed"
+    println(line.uppercase())
+    val fallback = if (false) reader.readLine() else "ok"
+    println(fallback.uppercase())
+    reader.close()
+
+    val set = sortedSetOf(1, 3, 5)
+    println(set.lower(3) + 1)
+    println(set.lower(1)?.plus(1))
+    try {
+        println(set.lower(1) + 1)
+    } catch (e: NullPointerException) {
+        println("lower:npe")
+    }
+    val ordered = sortedSetOf(compareBy<Int> { it }, 1, 2)
+    println(ordered.comparator().compare(1, 2))
+    try {
+        println(set.comparator().compare(1, 2))
+    } catch (e: NullPointerException) {
+        println("comparator:npe")
+    }
+    println(listOf(System.lineSeparator().length, Charsets.UTF_8.name().lowercase(), StringBuilder().append("ab").length))
+    println(second(sortedSetOf(1L).first(), 5))
+    println(second(sortedSetOf(1.toByte()).first(), 5))
+    println(listOf(sortedSetOf(1L).first(), 0).contains(0L))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout: 'non-null:hi\n2\npick:npe\nFIXED\nOK\n2\nnull\nlower:npe\n-1\ncomparator:npe\n[1, utf-8, 2]\n5\n5\ntrue\n',
+  });
+});
+
+test('throws NoWhenBranchMatchedException for exhaustive when without else on null platform subjects', () => {
+  const source = String.raw`enum class E { A, B }
+sealed class S : Comparable<S> {
+    override fun compareTo(other: S) = 0
+    class X : S()
+}
+fun expectNoBranch(label: String, block: () -> Any?) {
+    try {
+        block()
+        println("$label:ok")
+    } catch (e: NoWhenBranchMatchedException) {
+        println("$label:noBranch")
+    }
+}
+fun main() {
+    val e = sortedSetOf(E.A).higher(E.A)
+    val s = sortedSetOf<S>(S.X()).higher(S.X())
+    val b = sortedSetOf(true).higher(true)
+    val i = sortedSetOf(1).higher(1)
+    expectNoBranch("enumInt") { when (e) { E.A -> 1; E.B -> 2 } }
+    expectNoBranch("enumStr") { when (e) { E.A -> "a"; E.B -> "b" }.length }
+    expectNoBranch("enumStmt") { when (e) { E.A -> println("a"); E.B -> println("b") } }
+    expectNoBranch("sealed") { when (s) { is S.X -> "x" } }
+    expectNoBranch("bool") { when (b) { true -> 1; false -> 2 } }
+    expectNoBranch("suspend") { sequence { when (e) { E.A -> yield(1); E.B -> yield(2) } }.toList() }
+    println(when (e) { E.A -> 1; E.B -> 2; null -> 3 })
+    println(when (e) { E.A -> 1; else -> 4 })
+    when (i) { 1 -> println("unexpected") }
+    println("done")
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      'enumInt:noBranch\nenumStr:noBranch\nenumStmt:noBranch\nsealed:noBranch\nbool:noBranch\nsuspend:noBranch\n3\n4\ndone\n',
+  });
+});
+
+test.each([
+  [
+    'explicitly nullable variable initialized from a platform return',
+    `import java.io.File
+fun main() {
+    val line: String? = File("a.txt").bufferedReader().readLine()
+    println(line.trim())
+}`,
+  ],
+  [
+    'branch merging a platform return with null',
+    `import java.io.File
+fun main() {
+    val reader = File("a.txt").bufferedReader()
+    val line = if (true) reader.readLine() else null
+    println(line.trim())
+}`,
+  ],
+  [
+    'equality against a platform value without smart-casting a nullable operand',
+    `import java.io.File
+fun main() {
+    val maybe: String? = null
+    val reader = File("a.txt").bufferedReader()
+    if (maybe == reader.readLine()) println(maybe.length)
+}`,
+  ],
+])('keeps strict nullability checks for %s', (_label, source) => {
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
+});

@@ -9,7 +9,7 @@ import {
   traceItemBaseCost,
   type TraceVariables,
 } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItem, TraceItemVariable } from '../problems/trace';
 import { byteArray } from './bytes';
 import type { CompiledProgram } from './compiler';
 import { CppRuntimeError } from './errors';
@@ -17,7 +17,7 @@ import { compileCpp, runProgram } from './execute';
 import { MapValue, SequenceValue } from './library/containerValues';
 import { StringValue } from './library/string';
 import { type Frame, Runtime } from './runtime';
-import { type ClassInfo, isCharType, type Type } from './types';
+import { type ClassInfo, type FieldInfo, isCharType, type Type } from './types';
 import { ArrayStore, type Box, CObject, isIndeterminate, Ptr, type Store, UNINIT, type Value } from './values';
 
 export function traceCppProgram(program: string, trace: TraceOptions, input?: ProgramInput): ProgramRecording {
@@ -26,6 +26,8 @@ export function traceCppProgram(program: string, trace: TraceOptions, input?: Pr
   const snapshotter = new Snapshotter(compiled);
   return recordTrace(runtime, {
     isAtomic: (frame) => frame.fn?.isAtomic === true,
+    // The library's code, which the interpreter writes in C++ at negative rows, shows no call of its own.
+    hidesCallRow: (frame) => (frame.fn?.row ?? 0) < 0,
     recordItem: (item) => snapshotter.recordItem(item),
     scalarVarsOf: (frame) => snapshotter.variablesOf(frame, true, false).vars,
     variablesOf: (frame) => snapshotter.variablesOf(frame, true, true),
@@ -62,8 +64,8 @@ class Snapshotter {
       this.addVariable(variables, name, value, type.kind === 'reference' ? type.to : type, withReferences);
     }
     if (!withContext) return variables;
-    const self = frame.thisObject;
     const owner = frame.fn?.owner;
+    const self = aliveReceiver(frame);
     if (self && owner) this.addReceiver(variables, self, owner, withReferences);
     const runtime = frame.runtime;
     for (const global of this.program.shownGlobals) {
@@ -81,7 +83,7 @@ class Snapshotter {
   }
 
   private addReceiver(variables: TraceVariables, self: CObject, owner: ClassInfo, withReferences: boolean): void {
-    for (const field of owner.fields) {
+    for (const field of shownFields(owner)) {
       const scalar = this.scalarOf(self.values[field.index], field.type);
       if (scalar === NOT_SCALAR || scalar === undefined) continue;
       const name = `this->${field.name}`;
@@ -123,7 +125,7 @@ class Snapshotter {
     if (type.kind === 'pointer') {
       const pointer = value as Ptr;
       if (pointer.isNull) return NULL_NODE;
-      if (isCharType(type.to)) {
+      if (isShownAsChar(type.to)) {
         const text = this.cStringOf(pointer);
         if (text !== undefined) return { kind: 'value', value: text };
       }
@@ -155,26 +157,33 @@ class Snapshotter {
       this.take(TRACE_NODE_COST * 2);
       return {
         kind: 'object',
-        entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
+        entries: [
+          ['x', { kind: 'value', value: turtle.x }],
+          ['y', { kind: 'value', value: turtle.y }],
+        ],
       };
     }
-    const entries: Record<string, DisplayNode> = {};
-    if (value.message !== undefined) {
-      this.take(TRACE_NODE_COST + value.message.length);
-      entries.message = { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) };
-    }
-    for (const field of cls.fields) {
+    const entries = new Map<string, DisplayNode>(this.messageEntries(value));
+    for (const field of shownFields(cls)) {
       const node = this.nodeOf(value.values[field.index], field.type, seen);
       if (!node) continue;
       this.take(field.name.length);
-      entries[field.name] = node;
+      entries.set(field.name, node);
     }
-    return { kind: 'object', entries };
+    return { kind: 'object', entries: [...entries] };
+  }
+
+  private messageEntries(value: CObject): DisplayEntry[] {
+    if (value.message === undefined) return [];
+    this.take(TRACE_NODE_COST + value.message.length);
+    return [['message', { kind: 'value', value: new TextDecoder().decode(byteArray(value.message)) }]];
   }
 
   private arrayNode(items: readonly Value[], type: Type, seen: Set<unknown>): DisplayNode {
-    const entries: Record<string, DisplayNode> = {};
-    for (const [index, item] of items.entries()) entries[index] = this.nodeOf(item, type, seen) ?? NULL_NODE;
+    const entries: DisplayEntry[] = items.map((item, index) => [
+      String(index),
+      this.nodeOf(item, type, seen) ?? NULL_NODE,
+    ]);
     return { kind: 'array', entries };
   }
 
@@ -187,7 +196,7 @@ class Snapshotter {
       case 'int': {
         if (type.name === 'bool') return value !== 0;
         // A char shows as the character it holds, as Java's char does.
-        if (isCharType(type)) return String.fromCodePoint(Number(value) & 0xff);
+        if (isShownAsChar(type)) return String.fromCodePoint(Number(value) & 0xff);
         const number = Number(value);
         return Number.isSafeInteger(number) ? number : (value as bigint);
       }
@@ -200,7 +209,7 @@ class Snapshotter {
       case 'pointer': {
         const pointer = value as Ptr;
         if (pointer.isNull) return NOT_SCALAR;
-        if (isCharType(type.to)) return this.cStringOf(pointer) ?? NOT_SCALAR;
+        if (isShownAsChar(type.to)) return this.cStringOf(pointer) ?? NOT_SCALAR;
         return NOT_SCALAR;
       }
       case 'array': {
@@ -282,6 +291,14 @@ function readLocation(pointer: Ptr): Value {
   }
 }
 
+function shownFields(cls: ClassInfo): FieldInfo[] {
+  return cls.isLibrarySource ? [] : cls.ownFields.filter((field) => !field.name.startsWith('\0'));
+}
+
+function isShownAsChar(type: Type): boolean {
+  return isCharType(type) && !(type.kind === 'int' && type.enumeration);
+}
+
 function hasScalarElements(type: Type): boolean {
   if (type.kind === 'array') return hasScalarElements(type.of);
   if (type.kind === 'class') {
@@ -304,3 +321,19 @@ function shortestFloat(value: number): number {
 }
 
 export type { Store };
+
+/**
+ * The object a member function runs on, undefined when its lifetime has ended: a frame may stay on the stack after
+ * that, as `await_suspend` does when resuming a continuation destroys its coroutine, as long as it reads no member.
+ * It is read raw, since reading a member of a union would make that member the active one.
+ */
+function aliveReceiver(frame: Frame): CObject | undefined {
+  try {
+    // Not readLocation: an element a container constructs in place lies past the elements the container counts.
+    const value = frame.self?.readRaw();
+    return value instanceof CObject ? value : undefined;
+  } catch (error) {
+    if (error instanceof CppRuntimeError) return undefined;
+    throw error;
+  }
+}

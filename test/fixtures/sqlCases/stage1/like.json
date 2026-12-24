@@ -1,0 +1,409 @@
+{
+  "setup": "CREATE TABLE words (id INTEGER PRIMARY KEY, w VARCHAR(20));\nINSERT INTO words VALUES (1, 'Apple');\nINSERT INTO words VALUES (2, 'apple pie');\nINSERT INTO words VALUES (3, 'APPLE');\nINSERT INTO words VALUES (4, 'pineapple');\nINSERT INTO words VALUES (5, ' apple');\nINSERT INTO words VALUES (6, 'a_b');\nINSERT INTO words VALUES (7, 'a%b');\nINSERT INTO words VALUES (8, 'axb');\nINSERT INTO words VALUES (9, '');\nINSERT INTO words VALUES (10, NULL);\nINSERT INTO words VALUES (11, 'a\\b');",
+  "queries": [
+    {
+      "name": "ESCAPE で _ を文字として",
+      "dialects": {
+        "sqlite": {
+          "name": "ESCAPE で _ を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!_b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "ESCAPE で _ を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!_b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "ESCAPE で _ を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!_b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "ESCAPE で _ を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!_b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "6"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "ESCAPE で % を文字として",
+      "dialects": {
+        "sqlite": {
+          "name": "ESCAPE で % を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!%b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "ESCAPE で % を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!%b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "ESCAPE で % を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!%b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "ESCAPE で % を文字として",
+          "sql": "SELECT id FROM words WHERE w LIKE 'a!%b' ESCAPE '!' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "7"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "UPPER で揃えて比べる",
+      "dialects": {
+        "sqlite": {
+          "name": "UPPER で揃えて比べる",
+          "sql": "SELECT id FROM words WHERE UPPER(w) LIKE 'APP%' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "UPPER で揃えて比べる",
+          "sql": "SELECT id FROM words WHERE UPPER(w) LIKE 'APP%' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "UPPER で揃えて比べる",
+          "sql": "SELECT id FROM words WHERE UPPER(w) LIKE 'APP%' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "UPPER で揃えて比べる",
+          "sql": "SELECT id FROM words WHERE UPPER(w) LIKE 'APP%' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "先頭の空白",
+      "dialects": {
+        "sqlite": {
+          "name": "先頭の空白",
+          "sql": "SELECT id FROM words WHERE w LIKE ' %' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "先頭の空白",
+          "sql": "SELECT id FROM words WHERE w LIKE ' %' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "先頭の空白",
+          "sql": "SELECT id FROM words WHERE w LIKE ' %' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "先頭の空白",
+          "sql": "SELECT id FROM words WHERE w LIKE ' %' ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

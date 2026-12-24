@@ -1,0 +1,360 @@
+{
+  "case": "stage2/having.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), qty INTEGER);\nINSERT INTO sales VALUES (1, 'A', 3);\nINSERT INTO sales VALUES (2, 'A', 1);\nINSERT INTO sales VALUES (3, 'B', 2);\nINSERT INTO sales VALUES (4, 'B', NULL);\nINSERT INTO sales VALUES (5, 'C', 5);\nINSERT INTO sales VALUES (6, 'D', 1);\nINSERT INTO sales VALUES (7, 'D', 1);\nINSERT INTO sales VALUES (8, 'D', 1);\n",
+  "queries": [
+    {
+      "name": "件数の条件",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales GROUP BY shop HAVING COUNT(*) >= 2 ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "D"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "合計の条件",
+      "sql": "SELECT shop, SUM(qty) AS s FROM sales GROUP BY shop HAVING SUM(qty) > 2 ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "s",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "decimal",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "decimal",
+              "value": "5"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "D"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "WHERE と HAVING",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales WHERE qty IS NOT NULL GROUP BY shop HAVING COUNT(*) = 1 ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT にない集計で条件",
+      "sql": "SELECT shop FROM sales GROUP BY shop HAVING MAX(qty) = MIN(qty) ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "D"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "別名を HAVING で使う",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales GROUP BY shop HAVING c >= 2 ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "D"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "まとめた列の条件を HAVING に",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales GROUP BY shop HAVING shop <> 'A' ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "D"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GROUP BY のない HAVING",
+      "sql": "SELECT COUNT(*) AS c FROM sales HAVING COUNT(*) > 5;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "8"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GROUP BY のない HAVING（当てはまらない）",
+      "sql": "SELECT COUNT(*) AS c FROM sales HAVING COUNT(*) > 100;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "AVG の条件",
+      "sql": "SELECT shop, AVG(qty) AS a FROM sales GROUP BY shop HAVING AVG(qty) < 2 ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "a",
+            "type": "NEWDECIMAL"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "D"
+            },
+            {
+              "type": "decimal",
+              "value": "1.0000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL を数えた条件",
+      "sql": "SELECT shop FROM sales GROUP BY shop HAVING COUNT(qty) < COUNT(*);",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

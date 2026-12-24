@@ -10,8 +10,6 @@ void _requireUtf8(Encoding encoding) {
   if (encoding is! Utf8Codec) _unavailable("組み込みの UTF-8 以外の encoding によるファイルと標準入出力の読み書き");
 }
 
-external String _textOfBytes(List<int> bytes);
-
 /** The text a UTF-8 decoder gives for a file's contents, which drops one byte order mark at the start. */
 String _withoutBom(String text) => text.startsWith("\uFEFF") ? text.substring(1) : text;
 
@@ -587,7 +585,7 @@ class _File extends FileSystemEntity implements File {
   File copySync(String newPath) {
     final failure = "Cannot copy file to '" + newPath + "'";
     _requireFile(failure);
-    _write(newPath, _read(path, failure) as String, false, failure, path);
+    _copy(path, newPath, failure);
     return File(newPath);
   }
   Future<File> copy(String newPath) => Future(() => copySync(newPath));
@@ -655,10 +653,33 @@ class _File extends FileSystemEntity implements File {
     });
   }
   void writeAsBytesSync(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) {
-    writeAsStringSync(_textOfBytes(bytes), mode: mode);
+    if (mode == FileMode.read) {
+      _length(path, "Cannot open file");
+      if (bytes.isNotEmpty) throw FileSystemException("writeFrom failed", path, const OSError("Bad file descriptor", 9));
+      return;
+    }
+    _writeBytes(path, bytes, mode._appends, "Cannot open file");
   }
-  Future<File> writeAsBytes(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) =>
-      writeAsString(_textOfBytes(bytes), mode: mode);
+  Future<File> writeAsBytes(List<int> bytes, {FileMode mode = FileMode.write, bool flush = false}) {
+    if (mode == FileMode.read) return Future(() {
+      writeAsBytesSync(bytes, mode: mode);
+      return this;
+    });
+    return _OpenedFile._openFile(path, mode._appends).then((opened) {
+      final written = Completer<File>.sync();
+      scheduleMicrotask(() {
+        try {
+          opened._writeOpenedBytes(bytes);
+        } catch (error, stackTrace) {
+          opened.close();
+          written.completeError(error, stackTrace);
+          return;
+        }
+        opened.close().then((_) => Timer.run(() => written.complete(this)), onError: written.completeError);
+      });
+      return written.future;
+    });
+  }
   IOSink openWrite({FileMode mode = FileMode.write, Encoding encoding = utf8}) {
     if (mode != FileMode.write && mode != FileMode.append && mode != FileMode.writeOnly && mode != FileMode.writeOnlyAppend) {
       throw ArgumentError("Invalid file mode for this operation");
@@ -684,7 +705,9 @@ class _File extends FileSystemEntity implements File {
   external static Object _read(String path, String failure);
   external static List<int> _readBytes(String path, String failure);
   external static int _length(String path, String failure);
-  external static void _write(String path, String contents, bool append, String failure, [String? shownPath]);
+  external static void _write(String path, String contents, bool append, String failure);
+  external static void _writeBytes(String path, List<int> bytes, bool append, String failure);
+  external static void _copy(String path, String newPath, String failure);
   external static void _create(String path, bool recursive, bool exclusive);
 }
 
@@ -763,7 +786,6 @@ class _StreamSinkImpl<T> implements StreamSink<T> {
       throw StateError("StreamSink is bound to a stream");
     }
     if (_controllerInstance == null) {
-      _requireCompleteFileWrite();
       return Future.value(this);
     }
     _isBound = true;
@@ -771,12 +793,7 @@ class _StreamSinkImpl<T> implements StreamSink<T> {
     _controllerInstance!.close();
     return future.whenComplete(() {
       _isBound = false;
-      _requireCompleteFileWrite();
     });
-  }
-  void _requireCompleteFileWrite() {
-    final target = _target;
-    if (target is _FileStreamConsumer) (target as _FileStreamConsumer)._opened?._requireCompleteWrite();
   }
   Future close() {
     if (_isBound) {
@@ -965,7 +982,6 @@ class _OpenedFile {
   Future<void> close() {
     try {
       _requireOpen();
-      _requireCompleteWrite();
       _isClosed = true;
     } catch (error, stackTrace) {
       return Future.error(error, stackTrace);
@@ -975,7 +991,6 @@ class _OpenedFile {
   external void _open(String path, bool appends);
   external void _writeOpened(String contents);
   external void _writeOpenedBytes(List<int> bytes);
-  external void _requireCompleteWrite();
 }
 
 abstract interface class Directory implements FileSystemEntity {

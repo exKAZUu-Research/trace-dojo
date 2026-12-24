@@ -3,7 +3,8 @@ import { useImmer } from 'use-immer';
 
 import { Box, Table, TableContainer, Tbody, Td, Th, Thead, Tr } from '@/infrastructures/useClient/chakra';
 import type { BrowserReadyLanguage } from '@/interpreter/browserReadyInterpreters';
-import type { DisplayNode, TraceItemVariable, TraceScalar } from '@/problems/trace';
+import { formatTraceValue } from '@/problems/formatTraceValue';
+import type { DisplayNode, TraceItemVariable } from '@/problems/trace';
 
 interface VariablesProps {
   programmingLanguageId: BrowserReadyLanguage;
@@ -12,10 +13,11 @@ interface VariablesProps {
 }
 
 type DisplayRow =
-  | { kind: 'scalar'; path: string; depth: number; text: string }
+  | { kind: 'scalar'; id: string; label: string; depth: number; text: string }
   | {
       kind: 'reference';
-      path: string;
+      id: string;
+      label: string;
       depth: number;
       node: Extract<DisplayNode, { kind: 'object' | 'array' }>;
       expanded: boolean;
@@ -41,7 +43,7 @@ export const Variables: React.FC<VariablesProps> = ({ programmingLanguageId, tra
         <Tbody>
           {rows.map((row) =>
             row.kind === 'reference' ? (
-              <Tr key={row.path}>
+              <Tr key={row.id}>
                 <Td colSpan={2} p={0}>
                   <Box
                     _focusVisible={{ outline: '2px solid', outlineColor: 'blue.500', outlineOffset: '2px' }}
@@ -66,7 +68,7 @@ export const Variables: React.FC<VariablesProps> = ({ programmingLanguageId, tra
                     w="100%"
                     onClick={() => {
                       updateExpandedPaths((draft) => {
-                        draft[row.path] = !row.expanded;
+                        draft[row.id] = !row.expanded;
                       });
                     }}
                   >
@@ -74,7 +76,7 @@ export const Variables: React.FC<VariablesProps> = ({ programmingLanguageId, tra
                       {row.expanded ? '▾' : '▸'}
                     </Box>
                     <Box as="span" flexShrink={0}>
-                      {row.path}
+                      {row.label}
                     </Box>
                     <Box as="span" color="gray.400" minW={0} ml="16px" overflowWrap="anywhere" whiteSpace="normal">
                       {formatSummary(row.node, programmingLanguageId)}
@@ -83,9 +85,9 @@ export const Variables: React.FC<VariablesProps> = ({ programmingLanguageId, tra
                 </Td>
               </Tr>
             ) : (
-              <Tr key={row.path}>
+              <Tr key={row.id}>
                 <Td fontFamily="mono" pl={`${32 + row.depth * 16}px`} py="8px">
-                  {row.path}
+                  {row.label}
                 </Td>
                 <Td isNumeric fontFamily="mono" py="8px">
                   {row.text}
@@ -107,68 +109,86 @@ const buildDisplayRows = (
 ): DisplayRow[] => {
   const references = Object.entries(referenceVars);
   const referencePaths = new Set(references.flatMap(([name, node]) => collectPaths(name, node)));
-  const rows: DisplayRow[] = Object.entries(traceItemVars)
+  const scalarRows = Object.entries(traceItemVars)
     .filter(([name]) => !referencePaths.has(name))
-    .map(([path, value]) => ({
+    .map(([label, value]): DisplayRow => ({
       kind: 'scalar',
-      path,
-      text: Array.isArray(value) ? value.join(', ') : formatLiteral(value, programmingLanguageId),
+      id: JSON.stringify(label),
+      label,
+      text: Array.isArray(value) ? value.join(', ') : formatTraceValue(value, programmingLanguageId),
       depth: 0,
     }));
-
-  for (const [path, node] of references) appendReferenceRows(rows, path, node, 0, expandedPaths, programmingLanguageId);
-  return rows;
+  return [
+    ...scalarRows,
+    ...references.flatMap(([label, node]) =>
+      buildReferenceRows(JSON.stringify(label), label, node, 0, expandedPaths, programmingLanguageId)
+    ),
+  ];
 };
 
-const appendReferenceRows = (
-  rows: DisplayRow[],
-  path: string,
+const buildReferenceRows = (
+  id: string,
+  label: string,
   node: DisplayNode,
   depth: number,
   expandedPaths: Record<string, boolean>,
   programmingLanguageId: BrowserReadyLanguage
-): void => {
+): DisplayRow[] => {
   if (node.kind === 'value') {
-    rows.push({ kind: 'scalar', path, text: formatScalar(node, programmingLanguageId), depth });
-    return;
+    return [{ kind: 'scalar', id, label, text: formatScalar(node, programmingLanguageId), depth }];
   }
 
-  const expanded = expandedPaths[path] ?? path === (programmingLanguageId === 'python' ? 'self' : 'this');
-  rows.push({ kind: 'reference', path, node, depth, expanded });
-  if (!expanded) return;
-  for (const [key, child] of Object.entries(node.entries)) {
-    appendReferenceRows(rows, childPath(path, node.kind, key), child, depth + 1, expandedPaths, programmingLanguageId);
-  }
+  const expanded = expandedPaths[id] ?? label === (programmingLanguageId === 'python' ? 'self' : 'this');
+  const row: DisplayRow = { kind: 'reference', id, label, node, depth, expanded };
+  if (!expanded) return [row];
+  return [
+    row,
+    ...node.entries.flatMap(([key, child]) =>
+      buildReferenceRows(
+        `${id},${JSON.stringify(key)}`,
+        childLabel(label, node.kind, key),
+        child,
+        depth + 1,
+        expandedPaths,
+        programmingLanguageId
+      )
+    ),
+  ];
 };
 
 const collectPaths = (path: string, node: DisplayNode): string[] => {
   if (node.kind === 'value') return [path];
-  return [
-    path,
-    ...Object.entries(node.entries).flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child)),
-  ];
+  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(rawChildPath(path, node.kind, key), child))];
 };
 
-const childPath = (path: string, kind: 'object' | 'array', key: string): string =>
+const UNQUOTED_ARRAY_INDEX = /^(?:0|[1-9]\d*)$/;
+const QUOTED_OBJECT_KEY = /[.[\]"'\\\s\p{Cc}]/u;
+
+const childLabel = (label: string, kind: 'object' | 'array', key: string): string => {
+  if (kind === 'array') {
+    return UNQUOTED_ARRAY_INDEX.test(key) || key === '…' ? `${label}[${key}]` : `${label}[${JSON.stringify(key)}]`;
+  }
+  return key.length > 0 && !QUOTED_OBJECT_KEY.test(key) ? `${label}.${key}` : `${label}[${JSON.stringify(key)}]`;
+};
+
+const rawChildPath = (path: string, kind: 'object' | 'array', key: string): string =>
   kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
 
 const formatSummary = (node: DisplayNode, programmingLanguageId: BrowserReadyLanguage): string => {
   if (node.kind === 'value') return formatScalar(node, programmingLanguageId);
-  const entries = Object.entries(node.entries);
-  if (entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
+  if (node.entries.length === 0) return node.kind === 'array' ? '[]' : '{}';
   if (node.kind === 'array') return formatPreview(node, programmingLanguageId);
-  return entries.map(([key, child]) => `${key}=${formatPreview(child, programmingLanguageId)}`).join(', ');
+  return node.entries.map(([key, child]) => `${key}=${formatPreview(child, programmingLanguageId)}`).join(', ');
 };
 
 const formatPreview = (node: DisplayNode, programmingLanguageId: BrowserReadyLanguage, depth = 0): string => {
   if (node.kind === 'value') return formatScalar(node, programmingLanguageId);
   if (depth >= 2) return node.kind === 'array' ? '[…]' : '{…}';
-  const entries = Object.entries(node.entries);
-  const preview = entries
+  const preview = node.entries
     .slice(0, 3)
     .map(([key, child]) => `${key}=${formatPreview(child, programmingLanguageId, depth + 1)}`)
     .join(', ');
-  const suffix = entries.length > 3 ? ', …' : '';
+  const suffix = node.entries.length > 3 ? ', …' : '';
   return node.kind === 'array' ? `[${preview}${suffix}]` : `{${preview}${suffix}}`;
 };
 
@@ -176,12 +196,4 @@ const formatScalar = (
   { value, verbatim }: Extract<DisplayNode, { kind: 'value' }>,
   programmingLanguageId: BrowserReadyLanguage
 ): string =>
-  typeof value === 'string' && !verbatim ? JSON.stringify(value) : formatLiteral(value, programmingLanguageId);
-
-const formatLiteral = (value: TraceScalar, programmingLanguageId: BrowserReadyLanguage): string => {
-  if (programmingLanguageId === 'go' && value === null) return 'nil';
-  if (programmingLanguageId !== 'python') return String(value);
-  if (value === null) return 'None';
-  if (typeof value === 'boolean') return value ? 'True' : 'False';
-  return String(value);
-};
+  typeof value === 'string' && !verbatim ? JSON.stringify(value) : formatTraceValue(value, programmingLanguageId);

@@ -77,8 +77,12 @@ export function saveJavaDraft(
   }
 }
 
-export function removeJavaDraft(key: string): boolean {
+export function removeJavaDraft(key: string, submittedCode?: string): boolean {
   try {
+    if (submittedCode !== undefined) {
+      const raw = localStorage.getItem(key);
+      if (!raw || parseDraft(raw)?.code !== submittedCode) return true;
+    }
     localStorage.removeItem(key);
     return true;
   } catch {

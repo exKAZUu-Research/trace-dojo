@@ -85,8 +85,20 @@ MyTurtle_new m
     { line: 4, vars: { 'this[speed]': '2' } },
   ]);
   expect(trace.traceItems.at(-1)?.referenceVars).toMatchObject({
-    this: { kind: 'object', entries: { t: { kind: 'object' }, speed: { kind: 'value', value: '2' } } },
-    m: { kind: 'object', entries: { t: { kind: 'object' }, speed: { kind: 'value', value: '2' } } },
+    this: {
+      kind: 'object',
+      entries: [
+        ['t', { kind: 'object' }],
+        ['speed', { kind: 'value', value: '2' }],
+      ],
+    },
+    m: {
+      kind: 'object',
+      entries: [
+        ['t', { kind: 'object' }],
+        ['speed', { kind: 'value', value: '2' }],
+      ],
+    },
   });
 });
 

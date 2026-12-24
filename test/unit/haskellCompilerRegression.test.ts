@@ -83,9 +83,18 @@ test('sum-type traces retain their constructors', () => {
   const source =
     'data Shape = Circle Double | Square Double\nmain = do\n  let a = Circle 2.0\n      b = Square 2.0\n      e = Left 3 :: Either Int Int\n  print 1';
   const refs = traceProgram('haskell', source, source).traceItems.at(-1)?.referenceVars;
-  expect(refs?.a).toMatchObject({ kind: 'object', entries: { '<constructor>': { kind: 'value', value: 'Circle' } } });
-  expect(refs?.b).toMatchObject({ kind: 'object', entries: { '<constructor>': { kind: 'value', value: 'Square' } } });
-  expect(refs?.e).toMatchObject({ kind: 'object', entries: { '<constructor>': { kind: 'value', value: 'Left' } } });
+  expect(refs?.a).toMatchObject({
+    kind: 'object',
+    entries: expect.arrayContaining([['<constructor>', { kind: 'value', value: 'Circle' }]]),
+  });
+  expect(refs?.b).toMatchObject({
+    kind: 'object',
+    entries: expect.arrayContaining([['<constructor>', { kind: 'value', value: 'Square' }]]),
+  });
+  expect(refs?.e).toMatchObject({
+    kind: 'object',
+    entries: expect.arrayContaining([['<constructor>', { kind: 'value', value: 'Left' }]]),
+  });
 });
 
 test('strict map transformations evaluate their root before children', () => {

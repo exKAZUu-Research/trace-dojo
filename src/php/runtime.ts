@@ -553,8 +553,8 @@ export class Runtime {
   readonly iniSettings = new Map<string, string>();
 
   /** Prints an error message that starts with a newline, as the `display_errors` setting asks. */
-  displayError(text: string): void {
-    if (this.displayErrors === 'stdout') this.echo(text);
+  displayError(text: string, buffered = true): void {
+    if (this.displayErrors === 'stdout') this.echo(text, buffered);
     else if (this.displayErrors === 'stderr') this.echoError(text.slice(1));
   }
 

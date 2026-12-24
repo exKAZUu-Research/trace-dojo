@@ -11147,23 +11147,41 @@ Future<void> main() async {
   });
 });
 
-test.each(['await sink.flush();', 'await Future(() => file.lengthSync());', 'await sink.close();'])(
-  'Dart diagnoses observation of an unfinished file byte write with %s',
-  (observe) => {
-    const source = `import 'dart:io';
+test('Dart keeps arbitrary bytes across File byte APIs, copy, and IOSink.add', () => {
+  const source = `import 'dart:convert';
+import 'dart:io';
 Future<void> main() async {
-  final file = File('output.txt');
-  final sink = file.openWrite();
-  sink.add([195]);
-  ${observe}
-  sink.add([169]);
-}`;
-    expect(executeProgram('dart', source)).toMatchObject({
-      kind: 'executed',
-      uncaughtException: expect.stringContaining('は、この採点環境では使えません。'),
-    });
+  File('b').writeAsBytesSync([200, 201]);
+  print(File('b').readAsBytesSync());
+  print([File('b').lengthSync(), await File('b').openRead(1, 2).first]);
+  File('b').copySync('c');
+  await File('c').writeAsBytes([202], mode: FileMode.append);
+  print(await File('c').readAsBytes());
+  try {
+    File('b').readAsStringSync();
+  } on FileSystemException catch (e) {
+    print(e);
   }
-);
+  print(File('b').readAsStringSync(encoding: const Utf8Codec(allowMalformed: true)).codeUnits);
+  final sink = File('d').openWrite();
+  sink.add([0xE3]);
+  await sink.flush();
+  print([File('d').lengthSync(), File('d').readAsBytesSync()]);
+  sink.add([0x81]);
+  sink.add([0x82]);
+  await sink.close();
+  print(File('d').readAsStringSync());
+}`;
+  expect(executeProgram('dart', source)).toMatchObject({
+    kind: 'executed',
+    stdout:
+      '[200, 201]\n[2, [201]]\n[200, 201, 202]\n' +
+      "FileSystemException: Failed to decode data using encoding 'utf-8', path = 'b'\n" +
+      '[65533, 65533]\n[1, [227]]\nあ\n',
+    finalFiles: { b: '\uFFFD\uFFFD', c: '\uFFFD\uFFFD\uFFFD', d: 'あ' },
+    uncaughtException: undefined,
+  });
+});
 
 test('Dart file streams read bounded byte blocks and preserve ranges across UTF-8 boundaries', () => {
   const program = `import 'dart:io';
@@ -11203,7 +11221,7 @@ Future<void> main() async {
   });
 });
 
-test('Dart file sinks reject an incomplete UTF-8 write before a flush exposes it', () => {
+test('Dart file sinks write raw bytes at their byte position after another handle rewrites the file', () => {
   const program = `import 'dart:io';
 Future<void> main() async {
   final file = File('partial.txt');
@@ -11212,13 +11230,18 @@ Future<void> main() async {
   await sink.flush();
   sink.add([0xC3]);
   await sink.flush();
+  print(file.readAsBytesSync());
   file.writeAsStringSync('replacement');
   sink.add([0xA9]);
   await sink.close();
+  print(file.readAsBytesSync());
 }`;
-  const result = executeProgram('dart', program);
-  expect(result).toMatchObject({ kind: 'executed', finalFiles: { 'partial.txt': 'prefix' } });
-  expect(result.kind === 'executed' && result.uncaughtException).toContain('は、この採点環境では使えません。');
+  expect(executeProgram('dart', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '[112, 114, 101, 102, 105, 120, 195]\n[114, 101, 112, 108, 97, 99, 101, 169, 101, 110, 116]\n',
+    finalFiles: { 'partial.txt': 'replace\uFFFDent' },
+    uncaughtException: undefined,
+  });
 });
 
 test('a File at /dev/stdin or /dev/fd/0 reads what remains of standard input, as SDK 3.13.7 does', () => {

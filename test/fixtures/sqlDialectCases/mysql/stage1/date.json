@@ -1,0 +1,519 @@
+{
+  "case": "stage1/date.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, title VARCHAR(20), held DATE);\nINSERT INTO events VALUES (1, 'open', '2024-01-15');\nINSERT INTO events VALUES (2, 'sale', '2024-02-29');\nINSERT INTO events VALUES (3, 'close', '2023-12-31');\nINSERT INTO events VALUES (4, 'tbd', NULL);\n",
+  "queries": [
+    {
+      "name": "日付の値",
+      "sql": "SELECT id, held FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "held",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "date",
+              "value": "2024-01-15"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "date",
+              "value": "2024-02-29"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "date",
+              "value": "2023-12-31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の比較",
+      "sql": "SELECT id FROM events WHERE held >= '2024-01-01' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の等号",
+      "sql": "SELECT id FROM events WHERE held = '2024-02-29';",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の順",
+      "sql": "SELECT id FROM events ORDER BY held, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の定数",
+      "sql": "SELECT id FROM events WHERE held < DATE '2024-01-01';",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "年と月を取り出す",
+      "sql": "SELECT id, EXTRACT(YEAR FROM held) AS y, EXTRACT(MONTH FROM held) AS m FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "y",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "m",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2024"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2024"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "2023"
+            },
+            {
+              "type": "integer",
+              "value": "12"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付どうしの引き算",
+      "sql": "SELECT id, held - held AS zero FROM events WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "zero",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の差（日数）",
+      "sql": "SELECT e2.held - e1.held AS days FROM events e1, events e2 WHERE e1.id = 1 AND e2.id = 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "days",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "114"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付に1を足す",
+      "sql": "SELECT held + 1 AS next_day FROM events WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "next_day",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "20240116"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ない日付を入れる",
+      "sql": "INSERT INTO events VALUES (5, 'bad', '2024-02-30');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_TRUNCATED_WRONG_VALUE",
+        "message": "Incorrect date value: '2024-02-30' for column 'held' at row 1"
+      },
+      "tables": [
+        {
+          "name": "events",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "title",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "held",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "open"
+              },
+              {
+                "type": "date",
+                "value": "2024-01-15"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "sale"
+              },
+              {
+                "type": "date",
+                "value": "2024-02-29"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "close"
+              },
+              {
+                "type": "date",
+                "value": "2023-12-31"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "tbd"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "形の違う日付を入れる",
+      "sql": "INSERT INTO events VALUES (5, 'slash', '2024/03/01');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "events",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "title",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "held",
+              "type": "DATE"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "open"
+              },
+              {
+                "type": "date",
+                "value": "2024-01-15"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "sale"
+              },
+              {
+                "type": "date",
+                "value": "2024-02-29"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "close"
+              },
+              {
+                "type": "date",
+                "value": "2023-12-31"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "tbd"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "5"
+              },
+              {
+                "type": "text",
+                "value": "slash"
+              },
+              {
+                "type": "date",
+                "value": "2024-03-01"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "日付の列を文字列と LIKE",
+      "sql": "SELECT id FROM events WHERE held LIKE '2024%' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,726 @@
+{
+  "case": "stage2/group-by.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), city VARCHAR(10), qty INTEGER, sold DATE);\nINSERT INTO sales VALUES (1, 'A', 'Tokyo', 3, '2024-01-05');\nINSERT INTO sales VALUES (2, 'A', 'Tokyo', 1, '2024-01-20');\nINSERT INTO sales VALUES (3, 'B', 'tokyo', 2, '2024-02-01');\nINSERT INTO sales VALUES (4, 'B', 'Osaka', NULL, '2024-02-10');\nINSERT INTO sales VALUES (5, NULL, 'Osaka', 5, '2024-02-15');\nINSERT INTO sales VALUES (6, NULL, NULL, 4, '2024-03-01');\nINSERT INTO sales VALUES (7, 'C', 'Osaka', 2, '2024-03-02');\nCREATE TABLE empty_sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), qty INTEGER);\n",
+  "queries": [
+    {
+      "name": "1つの列でまとめる",
+      "sql": "SELECT shop, COUNT(*) AS c, SUM(qty) AS s FROM sales GROUP BY shop ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          },
+          {
+            "name": "s",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            null,
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "9"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NULL のグループ",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales WHERE shop IS NULL GROUP BY shop;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            null,
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "複数の列でまとめる",
+      "sql": "SELECT shop, city, COUNT(*) AS c FROM sales WHERE shop IS NOT NULL GROUP BY shop, city ORDER BY shop, city;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "city",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Tokyo"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Osaka"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "tokyo"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "text",
+              "value": "Osaka"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列でまとめる（大文字と小文字）",
+      "sql": "SELECT city, COUNT(*) AS c FROM sales WHERE city IS NOT NULL GROUP BY city ORDER BY c, city;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "city",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "tokyo"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Tokyo"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Osaka"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "式でまとめる",
+      "sql": "SELECT MOD(id, 2) AS odd, COUNT(*) AS c FROM sales GROUP BY MOD(id, 2) ORDER BY odd;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "odd",
+            "type": "int4"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "別名でまとめる",
+      "sql": "SELECT MOD(id, 2) AS odd, COUNT(*) AS c FROM sales GROUP BY odd ORDER BY odd;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "odd",
+            "type": "int4"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "列の番号でまとめる",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales WHERE shop IS NOT NULL GROUP BY 1 ORDER BY 1;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "まとめていない列を SELECT",
+      "sql": "SELECT shop, city, COUNT(*) AS c FROM sales WHERE shop = 'A' GROUP BY shop;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "42803",
+        "message": "column \"sales.city\" must appear in the GROUP BY clause or be used in an aggregate function"
+      }
+    },
+    {
+      "name": "主キーでまとめて他の列を SELECT",
+      "sql": "SELECT id, shop, COUNT(*) AS c FROM sales GROUP BY id ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            },
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            },
+            null,
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "6"
+            },
+            null,
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "7"
+            },
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "集計の結果で並べる",
+      "sql": "SELECT shop, SUM(qty) AS s FROM sales WHERE shop IS NOT NULL GROUP BY shop ORDER BY SUM(qty) DESC, shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "s",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "並べない GROUP BY",
+      "sql": "SELECT shop, COUNT(*) AS c FROM sales WHERE shop IS NOT NULL GROUP BY shop;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT にない列でまとめる",
+      "sql": "SELECT COUNT(*) AS c FROM sales GROUP BY city ORDER BY c;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "空の表でまとめる",
+      "sql": "SELECT shop, COUNT(*) AS c FROM empty_sales GROUP BY shop;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "グループごとの AVG",
+      "sql": "SELECT shop, AVG(qty) AS a FROM sales WHERE shop IS NOT NULL GROUP BY shop ORDER BY shop;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "shop",
+            "type": "varchar"
+          },
+          {
+            "name": "a",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "decimal",
+              "value": "2.0000000000000000"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "decimal",
+              "value": "2.0000000000000000"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "C"
+            },
+            {
+              "type": "decimal",
+              "value": "2.0000000000000000"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GROUP BY と DISTINCT",
+      "sql": "SELECT DISTINCT COUNT(*) AS c FROM sales GROUP BY city ORDER BY c;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

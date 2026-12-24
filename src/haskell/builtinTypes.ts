@@ -416,21 +416,3 @@ export function unboxedTupleType(size: number): TypeEntity {
   }
   return type;
 }
-
-const unboxedSums = new Map<number, TypeEntity>();
-
-/** The name of an alternative of an unboxed sum, `(#_|#)` for the first of two. */
-export function unboxedSumConName(alternative: number, arity: number): string {
-  return `(#${'|'.repeat(alternative)}_${'|'.repeat(arity - 1 - alternative)}#)`;
-}
-
-/** An unboxed sum, `(# a | b #)`, as UnboxedSums writes it, whose alternatives are its constructors. */
-export function unboxedSumType(arity: number): TypeEntity {
-  let type = unboxedSums.get(arity);
-  if (!type) {
-    type = { ...primType(`(#${'|'.repeat(arity - 1)}#)`, arity, 'unboxedSum'), sort: 'data' };
-    for (let index = 0; index < arity; index++) addConstructor(type, unboxedSumConName(index, arity), [gen(index)]);
-    unboxedSums.set(arity, type);
-  }
-  return type;
-}

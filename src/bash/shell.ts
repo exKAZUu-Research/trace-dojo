@@ -196,6 +196,7 @@ export class Shell implements ArithmeticHost {
     finish: (writerOpen?: boolean) => void;
   }[] = [];
   /** Whether a `>(...)` command was left unrun as its command stopped early, which a coprocess that waited checks. */
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Read through `child.shell`.
   private leftSubstitutionUnrun = false;
   /**
    * The simple command this subshell runs as a pipeline element or with `&`, whose own failure the parent's pipeline

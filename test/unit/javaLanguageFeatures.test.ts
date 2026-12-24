@@ -2293,3 +2293,237 @@ public class Main { static void t(String n, Supplier<Object> s) { try { System.o
       'm2 java.lang.UnsupportedOperationException: remove\nsm java.lang.UnsupportedOperationException\nem ok\nhm {}\nm0 ok\n',
   });
 });
+
+test("Java's TreeMap and TreeSet navigable views match the JDK", () => {
+  const program = `import java.io.Serializable;
+import java.util.*;
+import java.util.stream.*;
+
+public class Main {
+  static void run(String label, Runnable r) {
+    try {
+      r.run();
+      System.out.println(label + ": ok");
+    } catch (RuntimeException e) {
+      System.out.println(label + ": " + e.getClass().getSimpleName() + ":" + e.getMessage());
+    }
+  }
+
+  public static void main(String[] args) {
+    TreeMap<Integer, String> m = new TreeMap<>();
+    for (int i = 1; i <= 6; i++) m.put(i, "v" + i);
+
+    SortedMap<Integer, String> head = m.headMap(4);
+    SortedMap<Integer, String> tail = m.tailMap(4);
+    SortedMap<Integer, String> sub = m.subMap(2, 5);
+    NavigableMap<Integer, String> desc = m.descendingMap();
+    NavigableMap<Integer, String> subInc = m.subMap(2, false, 5, true);
+    NavigableMap<Integer, String> dsub = subInc.descendingMap();
+
+    System.out.println("views: " + head + " | " + tail + " | " + sub + " | " + desc + " | " + dsub);
+    System.out.println("classes: " + head.getClass().getName() + " " + desc.getClass().getName() + " " + m.navigableKeySet().getClass().getName());
+    System.out.println("serial: " + (head instanceof Serializable) + " " + (desc instanceof Serializable) + " " + (m.navigableKeySet() instanceof Serializable));
+    System.out.println("same: " + (m.keySet() == m.navigableKeySet()) + " " + (m.descendingMap() == desc) + " " + (m.descendingKeySet() == desc.navigableKeySet()));
+
+    head.put(0, "v0");
+    m.put(3, "V3");
+    sub.remove(2);
+    System.out.println("mutated: " + m + " | sub=" + sub + " | desc=" + desc);
+
+    run("put low", () -> subInc.put(2, "x"));
+    run("put high", () -> subInc.put(6, "x"));
+    run("putIfAbsent", () -> subInc.putIfAbsent(2, "x"));
+    run("compute non-null", () -> subInc.compute(2, (k, v) -> "x"));
+    run("compute null", () -> System.out.println("  cnull=" + subInc.compute(2, (k, v) -> null)));
+    run("computeIfAbsent non-null", () -> subInc.computeIfAbsent(2, k -> "x"));
+    run("computeIfAbsent null", () -> System.out.println("  cianull=" + subInc.computeIfAbsent(2, k -> null)));
+    run("computeIfPresent", () -> System.out.println("  cip=" + subInc.computeIfPresent(2, (k, v) -> "x")));
+    run("merge", () -> subInc.merge(2, "x", (a, b) -> a + b));
+    run("replace", () -> System.out.println("  rep=" + subInc.replace(2, "x")));
+    System.out.println("oor reads: " + subInc.get(2) + " " + subInc.containsKey(2) + " " + subInc.remove(2) + " " + subInc.containsValue("v0") + " " + subInc.containsValue("V3"));
+
+    run("from>to", () -> m.subMap(5, 2));
+    run("desc from>to", () -> desc.subMap(2, 5));
+    run("nested from<", () -> subInc.subMap(1, true, 4, true));
+    run("nested from==inc", () -> subInc.subMap(2, true, 4, true));
+    run("nested from==exc", () -> System.out.println("  nfe=" + subInc.subMap(2, false, 4, true)));
+    run("nested to>", () -> subInc.headMap(6, true));
+    run("nested dsub from==inc", () -> dsub.tailMap(5, true));
+    run("nested dsub to==inc", () -> dsub.headMap(2, true));
+    run("nested dsub to==exc", () -> System.out.println("  dte=" + dsub.headMap(2, false)));
+    System.out.println("desc head/tail/sub: " + desc.headMap(4) + " | " + desc.tailMap(4) + " | " + desc.subMap(5, 2));
+
+    System.out.println("subInc nav: first=" + subInc.firstKey() + " last=" + subInc.lastKey()
+        + " lower3=" + subInc.lowerKey(3) + " floor3=" + subInc.floorKey(3) + " ceil3=" + subInc.ceilingKey(3) + " high3=" + subInc.higherKey(3)
+        + " ceil0=" + subInc.ceilingKey(0) + " floor9=" + subInc.floorKey(9));
+    System.out.println("dsub nav: first=" + dsub.firstKey() + " last=" + dsub.lastKey()
+        + " lower4=" + dsub.lowerKey(4) + " floor4=" + dsub.floorKey(4) + " ceil4=" + dsub.ceilingKey(4) + " high4=" + dsub.higherKey(4)
+        + " lower9=" + dsub.lowerKey(9) + " ceil9=" + dsub.ceilingKey(9) + " floor0=" + dsub.floorKey(0) + " high0=" + dsub.higherKey(0));
+    System.out.println("poll: " + dsub.pollFirstEntry() + " " + dsub.pollLastEntry() + " m=" + m);
+    run("empty firstKey", () -> m.subMap(3, false, 4, false).firstKey());
+
+    NavigableSet<Integer> nks = m.navigableKeySet();
+    NavigableSet<Integer> dks = m.descendingKeySet();
+    System.out.println("nks/dks: " + nks + " | " + dks + " | sub=" + nks.subSet(1, true, 6, false) + " | desc=" + nks.descendingSet());
+    run("nks add", () -> nks.add(99));
+    run("nks headSet add", () -> nks.headSet(4).add(2));
+    System.out.println("nks pollFirst=" + nks.pollFirst() + " m=" + m);
+
+    NavigableMap<Integer, String> sub2 = m.subMap(1, true, 4, true);
+    System.out.println("eq/hc: " + sub2.equals(Map.of(1, "v1", 4, "v4")) + " " + (sub2.hashCode() == Map.of(1, "v1", 4, "v4").hashCode()));
+    sub2.replaceAll((k, v) -> v + "!");
+    System.out.println("after replaceAll: " + m);
+    List<String> walked = new ArrayList<>();
+    m.descendingMap().forEach((k, v) -> walked.add(k + "=" + v));
+    System.out.println("desc forEach: " + walked);
+    Map<Integer, String> unmod = Collections.unmodifiableMap(sub2);
+    System.out.println("unmod: " + unmod + " get1=" + unmod.get(1) + " get6=" + unmod.get(6));
+    run("unmod put", () -> unmod.put(2, "z"));
+
+    Iterator<Integer> it = sub2.keySet().iterator();
+    it.next();
+    m.put(10, "v10");
+    run("sub iter CME", () -> it.next());
+    Iterator<Integer> endIt = m.subMap(1, true, 1, true).keySet().iterator();
+    endIt.next();
+    m.put(11, "v11");
+    run("sub iter end NSE", () -> endIt.next());
+    Iterator<Integer> emptyClearIt = m.keySet().iterator();
+    m.subMap(2, 3).clear();
+    System.out.println("after empty sub clear next=" + emptyClearIt.next());
+    run("sub replaceAll CME", () -> sub2.replaceAll((k, v) -> { m.put(12, "v12"); return v; }));
+    TreeMap<Integer, String> lastMod = new TreeMap<>(Map.of(1, "a", 5, "b", 9, "c"));
+    lastMod.tailMap(5).forEach((k, v) -> { if (k == 9) lastMod.remove(9); });
+    lastMod.headMap(5, true).replaceAll((k, v) -> { if (k == 5) lastMod.put(10, "d"); return v + "!"; });
+    lastMod.navigableKeySet().forEach(k -> { if (k == 10) lastMod.put(11, "e"); });
+    System.out.println("last-entry mod: " + lastMod);
+    run("root forEach last CME", () -> lastMod.forEach((k, v) -> { if (k == 11) lastMod.remove(11); }));
+    sub2.clear();
+    System.out.println("after sub2 clear: " + m);
+
+    TreeMap<String, Integer> ci = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    ci.put("b", 2); ci.put("a", 1); ci.put("c", 3);
+    System.out.println("ci comp: " + (ci.comparator() == String.CASE_INSENSITIVE_ORDER) + " " + (ci.descendingMap().descendingMap().comparator() == String.CASE_INSENSITIVE_ORDER));
+    System.out.println("ci desc: " + ci.descendingMap() + " copySorted=" + new TreeMap<>(ci.descendingMap()) + " copyMap=" + new TreeMap<>((Map<String, Integer>) ci.descendingMap()));
+
+    TreeSet<Integer> ts = new TreeSet<>(List.of(1, 2, 3, 4, 5));
+    SortedSet<Integer> tsHead = ts.headSet(4);
+    SortedSet<Integer> tsTail = ts.tailSet(3);
+    SortedSet<Integer> tsSub = ts.subSet(2, 5);
+    NavigableSet<Integer> tsDesc = ts.descendingSet();
+    System.out.println("ts views: " + tsHead + " | " + tsTail + " | " + tsSub + " | " + tsDesc);
+    System.out.println("ts classes: " + tsHead.getClass().getName() + " " + tsDesc.getClass().getName());
+    tsHead.add(0);
+    tsDesc.remove(5);
+    System.out.println("ts mutated: " + ts + " | sub=" + tsSub);
+    run("tsSub add oor", () -> tsSub.add(5));
+    System.out.println("tsSub contains/remove oor: " + tsSub.contains(0) + " " + tsSub.remove(0));
+    Iterator<Integer> dit = ts.descendingIterator();
+    List<Integer> rev = new ArrayList<>();
+    while (dit.hasNext()) {
+      int x = dit.next();
+      rev.add(x);
+      if (x % 2 == 0) dit.remove();
+    }
+    System.out.println("descIter: " + rev + " ts=" + ts);
+    Iterator<Integer> cmeDit = ts.descendingIterator();
+    cmeDit.next();
+    ts.add(9);
+    run("ts descIter CME", () -> cmeDit.next());
+    System.out.println("ts copySorted=" + new TreeSet<>(ts.descendingSet()) + " copyColl=" + new TreeSet<>((Collection<Integer>) ts.descendingSet()));
+    PriorityQueue<Integer> pq = new PriorityQueue<>(ts.descendingSet());
+    System.out.println("pq from descSet: " + pq.poll() + "," + pq.poll());
+    TreeMap<Integer, String> revMap = new TreeMap<>(Comparator.reverseOrder());
+    revMap.put(2, "b"); revMap.put(1, "a"); revMap.put(3, "c");
+    PriorityQueue<Integer> pqUnmod = new PriorityQueue<>(Collections.unmodifiableMap(revMap).keySet());
+    PriorityQueue<Integer> pqUnmodSub = new PriorityQueue<>(Collections.unmodifiableMap(revMap.headMap(1)).keySet());
+    System.out.println("pq unmod: " + pqUnmod.poll() + " " + pqUnmod.size() + " " + pqUnmodSub.poll());
+    System.out.println("stream/join: " + ts.subSet(1, true, 9, true).stream().map(String::valueOf).collect(Collectors.joining(",")));
+    ts.subSet(1, true, 4, true).clear();
+    System.out.println("ts after sub clear: " + ts);
+    TreeSet<Integer> rm1 = new TreeSet<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+    run("set removeAll headSet CME", () -> rm1.removeAll(rm1.headSet(4)));
+    TreeSet<Integer> rm2 = new TreeSet<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+    rm2.removeAll(rm2.headSet(2));
+    TreeMap<Integer, Integer> rmMap = new TreeMap<>();
+    for (int i = 1; i <= 5; i++) rmMap.put(i, i);
+    run("keySet removeAll headMap CME", () -> rmMap.keySet().removeAll(rmMap.headMap(3).keySet()));
+    TreeSet<Integer> rm3 = new TreeSet<>(List.of(1, 2, 3, 4, 5, 6, 7, 8));
+    rm3.headSet(5).removeAll(rm3);
+    System.out.println("removeAll states: " + rm1 + " | " + rm2 + " | " + rmMap + " | " + rm3);
+  }
+}`;
+  expect(executeProgram('java', program)).toMatchObject({
+    kind: 'executed',
+    stdout: `views: {1=v1, 2=v2, 3=v3} | {4=v4, 5=v5, 6=v6} | {2=v2, 3=v3, 4=v4} | {6=v6, 5=v5, 4=v4, 3=v3, 2=v2, 1=v1} | {5=v5, 4=v4, 3=v3}
+classes: java.util.TreeMap$AscendingSubMap java.util.TreeMap$DescendingSubMap java.util.TreeMap$KeySet
+serial: true true false
+same: true true true
+mutated: {0=v0, 1=v1, 3=V3, 4=v4, 5=v5, 6=v6} | sub={3=V3, 4=v4} | desc={6=v6, 5=v5, 4=v4, 3=V3, 1=v1, 0=v0}
+put low: IllegalArgumentException:key out of range
+put high: IllegalArgumentException:key out of range
+putIfAbsent: IllegalArgumentException:key out of range
+compute non-null: IllegalArgumentException:key out of range
+  cnull=null
+compute null: ok
+computeIfAbsent non-null: IllegalArgumentException:key out of range
+  cianull=null
+computeIfAbsent null: ok
+  cip=null
+computeIfPresent: ok
+merge: IllegalArgumentException:key out of range
+  rep=null
+replace: ok
+oor reads: null false null false true
+from>to: IllegalArgumentException:fromKey > toKey
+desc from>to: IllegalArgumentException:fromKey > toKey
+nested from<: IllegalArgumentException:fromKey out of range
+nested from==inc: IllegalArgumentException:fromKey out of range
+  nfe={3=V3, 4=v4}
+nested from==exc: ok
+nested to>: IllegalArgumentException:toKey out of range
+nested dsub from==inc: ok
+nested dsub to==inc: IllegalArgumentException:toKey out of range
+  dte={5=v5, 4=v4, 3=V3}
+nested dsub to==exc: ok
+desc head/tail/sub: {6=v6, 5=v5} | {4=v4, 3=V3, 1=v1, 0=v0} | {5=v5, 4=v4, 3=V3}
+subInc nav: first=3 last=5 lower3=null floor3=3 ceil3=3 high3=4 ceil0=3 floor9=5
+dsub nav: first=5 last=3 lower4=5 floor4=4 ceil4=4 high4=3 lower9=null ceil9=5 floor0=3 high0=null
+poll: 5=v5 3=V3 m={0=v0, 1=v1, 4=v4, 6=v6}
+empty firstKey: NoSuchElementException:null
+nks/dks: [0, 1, 4, 6] | [6, 4, 1, 0] | sub=[1, 4] | desc=[6, 4, 1, 0]
+nks add: UnsupportedOperationException:null
+nks headSet add: UnsupportedOperationException:null
+nks pollFirst=0 m={1=v1, 4=v4, 6=v6}
+eq/hc: true true
+after replaceAll: {1=v1!, 4=v4!, 6=v6}
+desc forEach: [6=v6, 4=v4!, 1=v1!]
+unmod: {1=v1!, 4=v4!} get1=v1! get6=null
+unmod put: UnsupportedOperationException:null
+sub iter CME: ConcurrentModificationException:null
+sub iter end NSE: NoSuchElementException:null
+after empty sub clear next=1
+sub replaceAll CME: ConcurrentModificationException:null
+last-entry mod: {1=a!, 5=b!, 10=d, 11=e}
+root forEach last CME: ConcurrentModificationException:null
+after sub2 clear: {6=v6, 10=v10, 11=v11, 12=v12}
+ci comp: true true
+ci desc: {c=3, b=2, a=1} copySorted={c=3, b=2, a=1} copyMap={a=1, b=2, c=3}
+ts views: [1, 2, 3] | [3, 4, 5] | [2, 3, 4] | [5, 4, 3, 2, 1]
+ts classes: java.util.TreeSet java.util.TreeSet
+ts mutated: [0, 1, 2, 3, 4] | sub=[2, 3, 4]
+tsSub add oor: IllegalArgumentException:key out of range
+tsSub contains/remove oor: false false
+descIter: [4, 3, 2, 1, 0] ts=[1, 3]
+ts descIter CME: ConcurrentModificationException:null
+ts copySorted=[9, 3, 1] copyColl=[1, 3, 9]
+pq from descSet: 9,3
+pq unmod: 1 2 2
+stream/join: 1,3,9
+ts after sub clear: [9]
+set removeAll headSet CME: ConcurrentModificationException:null
+keySet removeAll headMap CME: ConcurrentModificationException:null
+removeAll states: [2, 3, 4, 5, 6, 7, 8] | [2, 3, 4, 5, 6, 7, 8] | {2=2, 3=3, 4=4, 5=5} | [5, 6, 7, 8]
+`,
+  });
+});

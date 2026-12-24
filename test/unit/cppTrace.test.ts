@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
@@ -29,6 +31,78 @@ int main() { int sum = fixed + folded + Settings::value; }`;
   expect(trace.traceItems.map(({ vars }) => vars.fixed)).toEqual(expect.arrayContaining([0, 7]));
   expect(trace.traceItems.at(-1)?.vars).toMatchObject({ fixed: 7, fraction: 3.5, 'Settings::value': 7, sum: 17 });
   expect(trace.traceItems.some(({ vars }) => Object.hasOwn(vars, 'folded'))).toBe(false);
+});
+
+test('hides implementation fields of library classes written in C++', () => {
+  const program = `#include <bitset>
+#include <forward_list>
+#include <functional>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <variant>
+struct Node : std::enable_shared_from_this<Node> { int value = 7; };
+int main() {
+  std::optional<int> empty = std::nullopt;
+  std::optional<int> held = 5;
+  auto shared = std::make_shared<Node>();
+  std::weak_ptr<Node> weak = shared;
+  std::variant<int, double> either = 2.5;
+  std::tuple<int, char> pair{1, 'c'};
+  std::string_view view = std::string_view("hello world").substr(0, 5);
+  std::forward_list<int> items{1, 2};
+  std::bitset<70> bits(5);
+  int target = 3;
+  std::reference_wrapper<int> wrapper = std::ref(target);
+  std::initializer_list<int> list = {4, 5};
+  int end = 0;
+}`;
+  const last = traceProgram('cpp', program, program).traceItems.at(-1);
+  expect(last?.vars).toEqual({ target: 3, end: 0 });
+  expect(last?.referenceVars).toEqual({
+    empty: { kind: 'object', entries: [] },
+    held: { kind: 'object', entries: [] },
+    shared: { kind: 'object', entries: [] },
+    weak: { kind: 'object', entries: [] },
+    either: { kind: 'object', entries: [] },
+    pair: { kind: 'object', entries: [] },
+    view: { kind: 'object', entries: [] },
+    items: { kind: 'object', entries: [] },
+    bits: { kind: 'object', entries: [] },
+    wrapper: { kind: 'object', entries: [] },
+    list: { kind: 'object', entries: [] },
+  });
+});
+
+test('shows direct declared fields of a derived class and treats lambda calls as atomic in traces', () => {
+  const derivedProgram = `struct First { int y = 3; };
+struct Base { int x = 1; };
+struct Derived : First, Base { int x; int z = 4; };
+int main() { Derived d; int n = d.Base::x; }`;
+  const derivedLast = traceProgram('cpp', derivedProgram, derivedProgram).traceItems.at(-1);
+  expect(derivedLast?.vars).toEqual({ n: 1 });
+  expect(derivedLast?.referenceVars.d).toEqual({
+    kind: 'object',
+    entries: [['z', { kind: 'value', value: 4 }]],
+  });
+
+  const lambdaProgram = `#include <cstdio>
+int x = 12;
+int count = 3;
+int main() {
+  int x = 5;
+  auto f = [x] {
+    int local = 9;
+    count += local;
+    std::printf("%d %d %d", x, ::x, count);
+  };
+  f();
+}`;
+  const trace = traceProgram('cpp', lambdaProgram, lambdaProgram);
+  expect(trace.traceItems.some((item) => item.line >= 7 && item.line <= 9)).toBe(false);
+  expect(trace.traceItems.at(-1)?.vars).toEqual({ x: 5, count: 12 });
 });
 
 test.each([
@@ -347,6 +421,131 @@ test.each([
   const recording = traceProgram('cpp', program, program);
   expect(recording.finalTurtles).toEqual(turtles);
   expect(recording.traceItems.at(-1)?.turtles).toEqual(turtles);
+});
+
+test.each([
+  [
+    'unique_ptr in main',
+    '#include <memory>\nint main() { auto t = std::make_unique<Turtle>(); t->forward(); }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'shared_ptr in main',
+    '#include <memory>\nint main() { auto a = std::make_shared<Turtle>(); auto b = a; a->forward(); a.reset(); }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'unique_ptr array in main',
+    '#include <memory>\nint main() { auto a = std::make_unique<Turtle[]>(2); a[0].forward(); a[1].turnRight(); a[1].forward(); }',
+    [
+      { x: 0, y: 1, dir: 'N' },
+      { x: 1, y: 0, dir: 'E' },
+    ],
+  ],
+  [
+    'vector of unique_ptr',
+    '#include <memory>\n#include <vector>\nint main() { std::vector<std::unique_ptr<Turtle>> v; v.push_back(std::make_unique<Turtle>(1, 0)); v[0]->forward(); }',
+    [{ x: 1, y: 1 }],
+  ],
+  [
+    'static unique_ptr',
+    '#include <memory>\nstd::unique_ptr<Turtle> g;\nint main() { g = std::make_unique<Turtle>(); g->forward(); }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'std::any and std::function holding shared_ptr',
+    '#include <any>\n#include <functional>\n#include <memory>\nint main() { auto a = std::make_shared<Turtle>(1, 0); std::any box = a; a.reset(); std::any_cast<std::shared_ptr<Turtle>&>(box)->forward(); auto b = std::make_shared<Turtle>(2, 0); std::function<void()> fn = [b]() { b->forward(); }; b.reset(); fn(); }',
+    [
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ],
+  ],
+  [
+    'member unique_ptr turtle advanced in user destructor',
+    '#include <memory>\nstruct Holder { std::unique_ptr<Turtle> t = std::make_unique<Turtle>(); ~Holder() { t->forward(); } };\nint main() { Holder h; }',
+    [{ x: 0, y: 1 }],
+  ],
+  [
+    'local unique_ptr expiring at destructor scope exit',
+    '#include <memory>\nstruct Holder { std::unique_ptr<Turtle> t = std::make_unique<Turtle>(); ~Holder() { auto last = std::move(t); last->forward(); } };\nint main() { Holder h; }',
+    [{ x: 0, y: 1 }],
+  ],
+])('keeps smart-pointer-owned turtles in finalTurtles after main ends for %s', (_, program, turtles) => {
+  const expected = turtles.map((turtle) => ({ dir: 'N', color: '#', ...turtle }));
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: expected });
+  const recording = traceProgram('cpp', program, program);
+  expect(recording.finalTurtles).toEqual(expected);
+  expect(recording.traceItems.at(-1)?.turtles).toEqual(expected);
+});
+
+test('keeps coroutine-owned turtles in finalTurtles when an RAII owner destroys the frame after main ends', () => {
+  const program = `#include <coroutine>
+#include <memory>
+struct Gen {
+  struct promise_type {
+    Gen get_return_object() { return Gen{std::coroutine_handle<promise_type>::from_promise(*this)}; }
+    std::suspend_always initial_suspend() { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    std::suspend_always yield_value(int) { return {}; }
+    void return_void() {}
+    void unhandled_exception() {}
+  };
+  std::coroutine_handle<promise_type> h;
+  ~Gen() { h.destroy(); }
+};
+Gen walk() {
+  Turtle a(0, 0);
+  a.forward();
+  auto b = std::make_unique<Turtle>(1, 0);
+  b->forward();
+  co_yield 1;
+}
+int main() {
+  Gen g = walk();
+  g.h.resume();
+}`;
+  const expected = [
+    { x: 0, y: 1, color: '#', dir: 'N' },
+    { x: 1, y: 1, color: '#', dir: 'N' },
+  ];
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: expected });
+  expect(traceProgram('cpp', program, program).finalTurtles).toEqual(expected);
+});
+
+test.each([
+  [
+    'unique_ptr reset before main ends',
+    '#include <memory>\nint main() { auto t = std::make_unique<Turtle>(); t->forward(); t.reset(); }',
+  ],
+  [
+    'shared_ptr released before main ends',
+    '#include <memory>\nint main() { auto a = std::make_shared<Turtle>(); auto b = a; a.reset(); b.reset(); }',
+  ],
+  [
+    'smart pointer destroyed in inner scope before main ends',
+    '#include <memory>\nint main() { { auto t = std::make_unique<Turtle>(); t->forward(); } int done = 1; }',
+  ],
+  [
+    'unique_ptr reset inside user destructor after main ends',
+    '#include <memory>\nstruct D { std::unique_ptr<Turtle>* p; ~D() { p->reset(); } };\nint main() { auto t = std::make_unique<Turtle>(); D d{&t}; }',
+  ],
+  [
+    'shared_ptr reset inside user destructor after main ends',
+    '#include <memory>\nstruct D { std::shared_ptr<Turtle>* p; ~D() { p->reset(); } };\nint main() { auto t = std::make_shared<Turtle>(); D d{&t}; }',
+  ],
+  [
+    'vector clear inside user destructor after main ends',
+    '#include <memory>\n#include <vector>\nstruct D { std::vector<std::unique_ptr<Turtle>>* v; ~D() { v->clear(); } };\nint main() { std::vector<std::unique_ptr<Turtle>> v; v.push_back(std::make_unique<Turtle>()); v[0]->forward(); D d{&v}; }',
+  ],
+  [
+    'custom deleter running explicit delete',
+    '#include <memory>\nstruct Del { void operator()(Turtle* p) const { delete p; } };\nint main() { std::unique_ptr<Turtle, Del> t(new Turtle()); t->forward(); }',
+  ],
+])('removes smart-pointer-owned turtles from finalTurtles for %s', (_, program) => {
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', finalTurtles: [] });
+  const recording = traceProgram('cpp', program, program);
+  expect(recording.finalTurtles).toEqual([]);
+  expect(recording.traceItems.at(-1)?.turtles).toEqual([]);
 });
 
 test.each([
@@ -1684,6 +1883,19 @@ int main() {
   expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
 });
 
+test('tracing continues past a string_view of dead or unwritten characters', () => {
+  const program = `#include <iostream>
+#include <string>
+#include <string_view>
+int main() {
+  std::string_view dangling = std::string("hello world, long string beyond sso");
+  char buf[8];
+  std::string_view unwritten(buf, 8);
+  std::cout << "ok";
+}`;
+  expect(traceProgram('cpp', program, program)).toMatchObject({ stdout: 'ok' });
+});
+
 test('a character pointer can refer to one character without representing a C string', () => {
   const program = `int main() {
   char c = 'A';
@@ -1713,7 +1925,7 @@ test('character arrays show elements beyond the C string terminator', () => {
   expect(traceItems.find(({ line }) => line === 4)).toMatchObject({
     vars: { bytes: ['a', 'b', '\0', 'X'], text: 'ab' },
     referenceVars: {
-      bytes: { kind: 'array', entries: { 3: { kind: 'value', value: 'X' } } },
+      bytes: { kind: 'array', entries: expect.arrayContaining([['3', { kind: 'value', value: 'X' }]]) },
     },
   });
 });
@@ -1731,12 +1943,48 @@ int main() {
   const { traceItems } = traceProgram('cpp', program, program);
   expect(traceItems.at(-1)?.referenceVars.entries).toEqual({
     kind: 'array',
-    entries: {
-      0: { kind: 'object', entries: { first: { kind: 'value', value: 'a' }, second: { kind: 'value', value: 20 } } },
-      1: { kind: 'object', entries: { first: { kind: 'value', value: 'b' }, second: { kind: 'value', value: 10 } } },
-      2: { kind: 'object', entries: { first: { kind: 'value', value: 'b' }, second: { kind: 'value', value: 30 } } },
-      3: { kind: 'object', entries: { first: { kind: 'value', value: 'b' }, second: { kind: 'value', value: 40 } } },
-    },
+    entries: [
+      [
+        '0',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'a' }],
+            ['second', { kind: 'value', value: 20 }],
+          ],
+        },
+      ],
+      [
+        '1',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'b' }],
+            ['second', { kind: 'value', value: 10 }],
+          ],
+        },
+      ],
+      [
+        '2',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'b' }],
+            ['second', { kind: 'value', value: 30 }],
+          ],
+        },
+      ],
+      [
+        '3',
+        {
+          kind: 'object',
+          entries: [
+            ['first', { kind: 'value', value: 'b' }],
+            ['second', { kind: 'value', value: 40 }],
+          ],
+        },
+      ],
+    ],
   });
 });
 
@@ -1757,7 +2005,9 @@ int main() {
   const recording = traceProgram('cpp', program, program);
   const node = recording.traceItems.at(-1)?.referenceVars.entries;
   if (node?.kind !== 'array') throw new Error('Expected an ordered snapshot of entries');
-  const keys = Object.values(node.entries).map((entry) => (entry.kind === 'object' ? entry.entries.first : undefined));
+  const keys = node.entries.map(([, entry]) =>
+    entry.kind === 'object' ? entry.entries.find(([key]) => key === 'first')?.[1] : undefined
+  );
   expect(keys).toEqual(
     recording.stdout
       .trim()
@@ -1971,7 +2221,7 @@ int main() { Derived object; object.set(); }`;
     expect.objectContaining({
       vars: expect.objectContaining({ 'this->value': 3 }),
       referenceVars: expect.objectContaining({
-        this: { kind: 'object', entries: { value: { kind: 'value', value: 3 } } },
+        this: { kind: 'object', entries: [['value', { kind: 'value', value: 3 }]] },
       }),
     })
   );
@@ -1988,7 +2238,7 @@ int main() { int n = 1; Ref holder{n}; holder.set(); int done = 0; }`;
     expect.objectContaining({
       vars: expect.objectContaining({ 'this->value': 7 }),
       referenceVars: expect.objectContaining({
-        this: { kind: 'object', entries: { value: { kind: 'value', value: 7 } } },
+        this: { kind: 'object', entries: [['value', { kind: 'value', value: 7 }]] },
       }),
     })
   );
@@ -2206,10 +2456,10 @@ test.each([
 });
 
 test('the interpreter rejects the syntax it leaves out with a message naming it', () => {
-  const execution = executeProgram('cpp', 'int main() {\n  auto f = [](int x) { return x; };\n}');
+  const execution = executeProgram('cpp', 'int main() {\n  asm("nop");\n}');
   expect(execution).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: 'ラムダ式は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 1, message: 'インラインアセンブリ（asm）は、この採点環境では使えません。' }],
   });
 });
 
@@ -2236,4 +2486,283 @@ void save(A a) { saved = a.cells; }
 int main() { ${body} }`;
   const execution = executeProgram('cpp', program);
   expect(execution).toMatchObject({ kind: 'executed', uncaughtException: expect.stringContaining(message) });
+});
+
+test.each(['coroutineTasks.cpp', 'coroutineNestedResumeTemporaries.cpp'])(
+  'traces %s, whose coroutines end while their awaiters are on the stack, as it runs',
+  (name) => {
+    const program = readFileSync(`test/fixtures/cppParity/${name}`, 'utf8');
+    const trace = traceProgram('cpp', program, program);
+    const execution = executeProgram('cpp', program);
+    expect(execution.kind).toBe('executed');
+    expect(trace).toMatchObject({
+      uncaughtException: undefined,
+      stdout: execution.kind === 'executed' ? execution.stdout : '',
+    });
+  }
+);
+
+test('shows the members of an element that a container constructs in place', () => {
+  const program = `#include <vector>
+struct Item {
+  int price;
+  Item(int p) : price(p) {
+    p++;
+  }
+};
+int main() {
+  std::vector<Item> items;
+  items.reserve(2);
+  items.emplace_back(100);
+}`;
+  expect(steps('cpp', program).filter(({ vars }) => 'p' in vars)).toMatchObject([
+    { vars: { p: 100, 'this.price': 100 } },
+    { vars: { p: 101, 'this.price': 100 } },
+  ]);
+});
+
+test.each([
+  [
+    '50k list with tail iterator and 80k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 80000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *tail << ' ' << values.size();
+}`,
+    '49999 50000',
+  ],
+  [
+    '50k list with short prefix traversal, tail iterator, and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  auto prefix = values.begin();
+  for (int i = 0; i < 64; ++i) ++prefix;
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *prefix << ' ' << *tail;
+}`,
+    '64 49999',
+  ],
+  [
+    '50k list with geometric checkpoints, tail iterator, and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+#include <vector>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  std::vector<std::list<int>::iterator> marks;
+  auto it = values.begin();
+  int next = 1;
+  for (int i = 0; i < 50000; ++i, ++it) {
+    if (i == next) { marks.push_back(it); next *= 2; }
+  }
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *marks.back() << ' ' << *tail;
+}`,
+    '32768 49999',
+  ],
+  [
+    '50k list with 10k tracked prefix iterators, tail iterator, and 20k front push/pop pairs',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 50000; ++i) values.push_back(i);
+  auto it = values.begin();
+  for (int i = 0; i < 10000; ++i) ++it;
+  auto tail = values.end();
+  --tail;
+  for (int i = 0; i < 20000; ++i) {
+    values.push_front(i);
+    values.pop_front();
+  }
+  std::cout << *it << ' ' << *tail;
+}`,
+    '10000 49999',
+  ],
+  [
+    '30k list traversed once then popped from the front until empty',
+    `#include <iostream>
+#include <list>
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 30000; ++i) values.push_back(i);
+  long long sum = 0;
+  for (int v : values) sum += v;
+  while (!values.empty()) values.pop_front();
+  std::cout << sum << ' ' << values.size();
+}`,
+    '449985000 0',
+  ],
+  [
+    '11k interleaved list sorted with a custom comparator function',
+    `#include <iostream>
+#include <list>
+bool cmp(int a, int b) { return a < b; }
+int main() {
+  std::list<int> values;
+  for (int i = 0; i < 11000; ++i) values.push_back((i * 7919) % 11000);
+  values.sort(cmp);
+  std::cout << values.front() << ' ' << values.back() << ' ' << values.size();
+}`,
+    '0 10999 11000',
+  ],
+  [
+    '20k scattered insertions into std::set',
+    `#include <iostream>
+#include <set>
+int main() {
+  std::set<int> s;
+  for (int i = 0; i < 20000; ++i) s.insert((i * 7919) % 30001);
+  std::cout << s.size();
+}`,
+    '20000',
+  ],
+  [
+    '10k scattered insertions into std::multiset',
+    `#include <iostream>
+#include <set>
+int main() {
+  std::multiset<int> s;
+  for (int i = 0; i < 10000; ++i) s.insert((i * 7919) % 5003);
+  std::cout << s.size();
+}`,
+    '10000',
+  ],
+  [
+    '20k push_front operations on std::deque with retained reference',
+    `#include <deque>
+#include <iostream>
+int main() {
+  std::deque<int> d;
+  d.push_back(-1);
+  int& tail = d.back();
+  for (int i = 0; i < 20000; ++i) d.push_front(i);
+  std::cout << d.front() << ' ' << tail << ' ' << d.size();
+}`,
+    '19999 -1 20001',
+  ],
+])('scales container edits under the default limits for %s', (_label, program, stdout) => {
+  vi.restoreAllMocks();
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout, uncaughtException: undefined });
+});
+
+test.each([
+  ['set<int>', 'std::set<int> c{1, 2}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['multiset<int>', 'std::multiset<int> c{1, 1}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['map<int, int>', 'std::map<int, int> c{{1, 2}}; auto it = c.begin(); c.erase(it); return it->second;'],
+  ['list<int>', 'std::list<int> c{1, 2}; auto it = c.begin(); c.erase(it); return *it;'],
+  ['list<int> remove', 'std::list<int> c{1, 2}; auto it = c.begin(); c.remove(1); return *it;'],
+  [
+    'list<int> remove_if',
+    'std::list<int> c{1, 2}; auto it = c.begin(); c.remove_if([](int x) { return x == 1; }); return *it;',
+  ],
+  ['list<int> unique', 'std::list<int> c{1, 1}; auto it = c.begin(); ++it; c.unique(); return *it;'],
+  [
+    'list<std::string> remove',
+    'std::list<std::string> c{"a", "b"}; auto it = c.begin(); c.remove("a"); return it->size();',
+  ],
+  ['set<Item> with destructor', 'std::set<Item> c; c.emplace(1); auto it = c.begin(); c.erase(it); return it->value;'],
+  [
+    'map<int, Item> with destructor',
+    'std::map<int, Item> c; c.emplace(1, 2); auto it = c.begin(); c.erase(it); return it->second.value;',
+  ],
+  [
+    'list<Item> with destructor',
+    'std::list<Item> c; c.emplace_back(1); auto it = c.begin(); c.erase(it); return it->value;',
+  ],
+  [
+    'vector<int> stale iterator in std::distance',
+    'std::vector<int> c{1, 2, 3}; auto it = c.begin() + 1; c.push_back(4); return std::distance(c.begin(), it);',
+  ],
+  [
+    'deque<int> stale iterator in std::distance',
+    'std::deque<int> c{1, 2, 3}; auto it = c.begin() + 1; c.erase(c.begin() + 1); return std::distance(c.begin(), it);',
+  ],
+])('rejects dereferencing an erased iterator in %s', (_label, body) => {
+  const program = `#include <deque>
+#include <iterator>
+#include <list>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+struct Item {
+  int value;
+  Item(int v) : value(v) {}
+  ~Item() {}
+  bool operator<(const Item& other) const { return value < other.value; }
+};
+int main() { ${body} }`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    uncaughtException: expect.stringContaining('使えなくなったイテレータ'),
+  });
+});
+
+test('keeps tracked ordered-container nodes bound to pre-assignment elements during copy assignment', () => {
+  const destructing = `#include <iostream>
+#include <set>
+struct Item {
+  int v;
+  ~Item() { std::cout << "~" << v << " "; }
+  bool operator<(const Item& o) const { return v < o.v; }
+};
+int main() {
+  std::set<Item> a, b;
+  a.insert(Item{1}); a.insert(Item{2}); a.insert(Item{3});
+  b.insert(Item{9});
+  for (const Item& x : a) std::cout << x.v << " ";
+  a = b;
+  std::cout << "| " << a.size();
+}`;
+  expect(executeProgram('cpp', destructing)).toMatchObject({
+    kind: 'executed',
+    stdout: '~1 ~2 ~3 ~9 1 2 3 ~1 ~3 | 1~9 ~9 ',
+    uncaughtException: undefined,
+  });
+
+  const assigning = `#include <iostream>
+#include <set>
+struct Item {
+  int v;
+  Item(int x) : v(x) {}
+  Item& operator=(const Item& o) { std::cout << v << "<-" << o.v << " "; v = o.v; return *this; }
+  bool operator<(const Item& o) const { return v < o.v; }
+};
+int main() {
+  std::set<Item> a, b;
+  a.insert(Item(10)); a.insert(Item(20));
+  for (int x : {2, 1, 3}) b.insert(Item(x));
+  for (const Item& x : a) std::cout << x.v << " ";
+  a = b;
+  std::cout << "| ";
+  for (const Item& x : a) std::cout << x.v << " ";
+}`;
+  expect(executeProgram('cpp', assigning)).toMatchObject({
+    kind: 'executed',
+    stdout: '10 20 10<-2 20<-3 | 1 2 3 ',
+    uncaughtException: undefined,
+  });
 });

@@ -16,7 +16,6 @@ int multiply(int a, int b) { return a * b; }
 struct Choice {
   int value;
   Choice(int number = 0) : value(number) {}
-  Choice(Choice& source) : value(source.value) { std::cout << 'M'; }
   Choice(const Choice& source) : value(source.value) { std::cout << 'C'; }
 };
 

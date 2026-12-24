@@ -1,5 +1,18 @@
 import { CLASS_DATA } from './unicodeClassData';
 
+type ClassName = keyof typeof CLASS_DATA;
+
+const CLASS_NAMES = Object.keys(CLASS_DATA) as ClassName[];
+const CLASS_BITS = Object.fromEntries(CLASS_NAMES.map((name, index) => [name, 1 << index])) as Record<
+  ClassName,
+  number
+>;
+const ALNUM_BITS = CLASS_BITS.alpha | CLASS_BITS.numeric;
+/** The code points below this have their classes in a bit table, since most text consists of them. */
+const TABLED_CODES = 0x1_00;
+
+let decoded: { runs: Record<ClassName, number[]>; tabled: Uint16Array } | undefined;
+
 /**
  * The character classes of str's predicates, as CPython 3.14's Unicode database (16.0.0) decides them rather than the
  * JavaScript engine's, whose Unicode version differs and whose classes leave out numeric ideographs such as 京 and 壹.
@@ -18,6 +31,17 @@ export function isNumericCode(code: number): boolean {
 
 export function isAlphaCode(code: number): boolean {
   return isInClass('alpha', code);
+}
+
+export function isAlnumCode(code: number): boolean {
+  const { runs, tabled } = tables();
+  if (code >= 0 && code < TABLED_CODES) return (tabled[code] & ALNUM_BITS) !== 0;
+  return runIndex(runs.alpha, code) % 2 === 1 || runIndex(runs.numeric, code) % 2 === 1;
+}
+
+/** Whether a code point is whitespace to `str.isspace()`, `split()`, `strip()`, and `re`'s `\s`. */
+export function isSpaceCode(code: number): boolean {
+  return isInClass('space', code);
 }
 
 /** Whether `repr()` shows a code point as it is and `str.isprintable()` accepts it. */
@@ -51,32 +75,20 @@ export function decimalDigitValue(code: number): number | undefined {
   return index % 2 === 1 ? (code - bounds[index - 1]) % 10 : undefined;
 }
 
-type ClassName = keyof typeof CLASS_DATA;
-
-const CLASS_NAMES = Object.keys(CLASS_DATA) as ClassName[];
-const CLASS_BITS = Object.fromEntries(CLASS_NAMES.map((name, index) => [name, 1 << index])) as Record<
-  ClassName,
-  number
->;
-/** The code points below this have their classes in a bit table, since most text consists of them. */
-const TABLED_CODES = 0x1_00;
-
-let decoded: { runs: Record<ClassName, number[]>; tabled: Uint8Array } | undefined;
-
 function isInClass(name: ClassName, code: number): boolean {
   const { runs, tabled } = tables();
-  if (code < TABLED_CODES) return (tabled[code] & CLASS_BITS[name]) !== 0;
+  if (code >= 0 && code < TABLED_CODES) return (tabled[code] & CLASS_BITS[name]) !== 0;
   // An odd count of bounds at or below the code point places it inside a run.
   return runIndex(runs[name], code) % 2 === 1;
 }
 
-function tables(): { runs: Record<ClassName, number[]>; tabled: Uint8Array } {
+function tables(): { runs: Record<ClassName, number[]>; tabled: Uint16Array } {
   if (decoded) return decoded;
   const runs = Object.fromEntries(CLASS_NAMES.map((name) => [name, decodeRuns(CLASS_DATA[name])])) as Record<
     ClassName,
     number[]
   >;
-  const tabled = new Uint8Array(TABLED_CODES);
+  const tabled = new Uint16Array(TABLED_CODES);
   for (const name of CLASS_NAMES) {
     for (let code = 0; code < TABLED_CODES; code++)
       if (runIndex(runs[name], code) % 2 === 1) tabled[code] |= CLASS_BITS[name];

@@ -67,7 +67,6 @@ import {
   ok,
   onPanic,
   option,
-  ordering,
   panic,
   placeOf,
   some,
@@ -904,6 +903,4 @@ natives['[SliceOf]::join'] = ([self, sep], ctx) => {
   const separator = normalize(shallow((normalize(shallow(ctx.typeArgs[2])) as Type & { kind: 'ref' }).target));
   return joinSlices(ctx, deref(self), separator.kind === 'slice' ? deref(sep) : [deref(sep)]);
 };
-void ordering;
-void placeOf;
 define(natives);

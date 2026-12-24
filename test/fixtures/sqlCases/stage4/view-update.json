@@ -1,0 +1,246 @@
+{
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), price INTEGER);\nINSERT INTO items VALUES (1, 'pen', 120);\nINSERT INTO items VALUES (2, 'note', 250);\nCREATE VIEW cheap AS SELECT id, name, price FROM items WHERE price < 200;\nCREATE VIEW totals AS SELECT COUNT(*) AS n, SUM(price) AS total FROM items;",
+  "queries": [
+    {
+      "name": "集計のビューを UPDATE",
+      "dialects": {
+        "sqlite": {
+          "name": "集計のビューを UPDATE",
+          "sql": "UPDATE totals SET n = 0;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "SQLITE_ERROR",
+            "message": "cannot modify totals because it is a view"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(10)"
+                },
+                {
+                  "name": "price",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "120"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "250"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "集計のビューを UPDATE",
+          "sql": "UPDATE totals SET n = 0;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "55000",
+            "message": "cannot update view \"totals\""
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "price",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "120"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "250"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "集計のビューを UPDATE",
+          "sql": "UPDATE totals SET n = 0;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ER_NON_UPDATABLE_TABLE",
+            "message": "The target table totals of the UPDATE is not updatable"
+          },
+          "tables": [
+            {
+              "name": "items",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "price",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "120"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "250"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "集計のビューを UPDATE",
+          "sql": "UPDATE totals SET n = 0;",
+          "ordered": false,
+          "error": {
+            "statement": 1,
+            "code": "ORA-01732",
+            "message": "ORA-01732: data manipulation operation not legal on this view\nHelp: https://docs.oracle.com/error-help/db/ora-01732/"
+          },
+          "tables": [
+            {
+              "name": "ITEMS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(10)"
+                },
+                {
+                  "name": "PRICE",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "pen"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "120"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "note"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "250"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

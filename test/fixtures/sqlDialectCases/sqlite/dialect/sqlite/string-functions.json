@@ -1,0 +1,207 @@
+{
+  "case": "dialect/sqlite/string-functions.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(20));\nINSERT INTO texts VALUES (1, 'xxHelloxx');\nINSERT INTO texts VALUES (2, 'abc');\n",
+  "queries": [
+    {
+      "name": "trim で指定した文字を除く",
+      "sql": "SELECT id, trim(s, 'x') AS t, ltrim(s, 'x') AS l, rtrim(s, 'x') AS r FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "t",
+            "type": ""
+          },
+          {
+            "name": "l",
+            "type": ""
+          },
+          {
+            "name": "r",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Hello"
+            },
+            {
+              "type": "text",
+              "value": "Helloxx"
+            },
+            {
+              "type": "text",
+              "value": "xxHello"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "printf",
+      "sql": "SELECT printf('%05d', 42) AS a, printf('%.2f', 3.14159) AS b, printf('%s-%s', 'a', 'b') AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          },
+          {
+            "name": "c",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "00042"
+            },
+            {
+              "type": "text",
+              "value": "3.14"
+            },
+            {
+              "type": "text",
+              "value": "a-b"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "format",
+      "sql": "SELECT format('%d items', 3) AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "3 items"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "char と unicode",
+      "sql": "SELECT char(65, 66) AS a, unicode('A') AS b;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          },
+          {
+            "name": "b",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "AB"
+            },
+            {
+              "type": "integer",
+              "value": "65"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "hex と length（バイト）",
+      "sql": "SELECT hex('あ') AS h, length(CAST('あ' AS BLOB)) AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "h",
+            "type": ""
+          },
+          {
+            "name": "n",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "E38182"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "substr の長さが負",
+      "sql": "SELECT substr('abcdef', 4, -2) AS a;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "bc"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

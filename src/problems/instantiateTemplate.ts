@@ -40,9 +40,20 @@ export async function instantiateTemplate(
   };
 }
 
-export function instantiateNumbers(template: string, seed: string): string {
+export function instantiateNumbers(template: string, seed: string): string;
+export function instantiateNumbers(template: string, seed: string, draw: number): string | undefined;
+export function instantiateNumbers(template: string, seed: string, draw = 0): string | undefined {
   const random = new Random(seed);
-  return template.replaceAll(randomNumberRegex, (_, min: string, max: string) =>
-    random.getInteger(Number(min), Number(max)).toString()
-  );
+  let remaining = draw;
+  const source = template.replaceAll(randomNumberRegex, (_, min: string, max: string) => {
+    const start = Number(min);
+    const width = Number(max) - start;
+    const first = random.getInteger(start, Number(max));
+    if (width <= 1) return first.toString();
+    // Each placeholder consumes one mixed-radix digit, starting at its seeded value.
+    const offset = remaining % width;
+    remaining = Math.floor(remaining / width);
+    return (start + ((first - start + offset) % width)).toString();
+  });
+  return remaining > 0 ? undefined : source;
 }

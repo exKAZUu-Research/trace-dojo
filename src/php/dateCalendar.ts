@@ -95,13 +95,27 @@ export function rangeLimit(start: number, end: number, adjust: number, value: nu
   return [value, carry];
 }
 
+/** Applies `rangeLimit` to a field of `fields`, carrying into its next larger field. */
+export function limitField<Field extends string>(
+  fields: Record<Field, number>,
+  field: Field,
+  larger: Field,
+  start: number,
+  end: number,
+  adjust: number
+): void {
+  const [value, carry] = rangeLimit(start, end, adjust, fields[field], fields[larger]);
+  fields[field] = value;
+  fields[larger] = carry;
+}
+
 /** Transcribes timelib_do_normalize, which carries out-of-range fields into the larger ones. */
 export function normalizeFields(t: CivilFields): void {
-  [t.us, t.s] = rangeLimit(0, 1_000_000, 1_000_000, t.us, t.s);
-  [t.s, t.i] = rangeLimit(0, 60, 60, t.s, t.i);
-  [t.i, t.h] = rangeLimit(0, 60, 60, t.i, t.h);
-  [t.h, t.d] = rangeLimit(0, 24, 24, t.h, t.d);
-  [t.m, t.y] = rangeLimit(1, 13, 12, t.m, t.y);
+  limitField(t, 'us', 's', 0, 1_000_000, 1_000_000);
+  limitField(t, 's', 'i', 0, 60, 60);
+  limitField(t, 'i', 'h', 0, 60, 60);
+  limitField(t, 'h', 'd', 0, 24, 24);
+  limitField(t, 'm', 'y', 1, 13, 12);
   const date = dateFromEpochDays(epochDays(t.y, t.m, 1) + t.d - 1);
   t.y = date.y;
   t.m = date.m;

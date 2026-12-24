@@ -1,0 +1,188 @@
+{
+  "case": "dialect/mysql/concat-logic.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE people (id INTEGER PRIMARY KEY, first_name VARCHAR(20), last_name VARCHAR(20), age INTEGER);\nINSERT INTO people VALUES (1, 'Taro', 'Sato', 25);\nINSERT INTO people VALUES (2, 'Hanako', NULL, 31);\n",
+  "queries": [
+    {
+      "name": "CONCAT と数",
+      "sql": "SELECT id, CONCAT(first_name, '(', age, ')') AS label FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "label",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro(25)"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako(31)"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT_WS は NULL を飛ばす",
+      "sql": "SELECT id, CONCAT_WS(' ', first_name, last_name) AS full_name FROM people ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "full_name",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Taro Sato"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "Hanako"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "|| は OR",
+      "sql": "SELECT id FROM people WHERE age > 30 || last_name = 'Sato' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "&& は AND",
+      "sql": "SELECT id FROM people WHERE age > 20 && age < 30 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "XOR",
+      "sql": "SELECT 1 XOR 0 AS a, 1 XOR 1 AS b, 1 XOR NULL AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "b",
+            "type": "LONGLONG"
+          },
+          {
+            "name": "c",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "! は NOT",
+      "sql": "SELECT id FROM people WHERE !(age > 30) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

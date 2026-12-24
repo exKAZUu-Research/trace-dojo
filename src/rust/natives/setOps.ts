@@ -325,7 +325,10 @@ function stitchIntersection(a: SortedIter, b: SortedIter, cmp: Context['cmp']): 
 // code-gauge-allow functionCognitiveComplexity -- Follows std's `Difference::next`.
 function stitchDifference(self: SortedIter, other: SortedIter, cmp: Context['cmp'], peeked?: Next): Step {
   const peek = (): Next => (peeked ??= other.next());
-  const advance = (): void => void (peeked === undefined ? other.next() : (peeked = undefined));
+  const advance = (): void => {
+    if (peeked === undefined) other.next();
+    else peeked = undefined;
+  };
   return {
     next: () => {
       let selfNext = self.next();

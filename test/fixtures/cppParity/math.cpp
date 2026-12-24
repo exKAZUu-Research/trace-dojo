@@ -21,4 +21,6 @@ int main() {
   cout << 17 / 5 << " " << 17 % -5 << " " << abs(-17) % 5 << endl;
   cout << hexfloat << std::nextafter(1.0f, 2.0f) << ' ' << std::nextafterf(0.0f, -1.0f) << ' '
        << std::nextafter(1.0, 2.0) << ' ' << std::nextafter(1.0f, 2.0) << '\n';
+  int shift = 3;
+  cout << defaultfloat << std::ldexp(1, shift) << ' ' << std::ilogb(8) << ' ' << std::scalbn(2, 2) << ' ' << std::scalbln(3, 2L) << '\n';
 }

@@ -1,0 +1,18 @@
+a=42
+suspend? 1
+resumed 1
+suspend? 2
+main: suspended, done=0
+before resumed 2 after
+suspend? 30
+main: done=0
+8
+resumed 30
+m.value=6
+big
+sum=6
+return_void
+main: done=1
+caught await_suspend failed
+return_void
+failing: done=1

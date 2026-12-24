@@ -783,7 +783,7 @@ export abstract class ConstructorCompiler extends AssignmentCompiler {
       if (runs.length === 0) continue;
       const exec = (frame: Frame): undefined => {
         for (const { slot, run } of runs) (frame.receiver as DartObject).fields[slot] = run(frame);
-        return undefined;
+        return;
       };
       const stepped = this.withStep(
         member,

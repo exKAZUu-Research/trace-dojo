@@ -1,0 +1,58 @@
+[
+  {
+    "name": "templated_superclass",
+    "repository": "https://github.com/dterei/Scraps",
+    "commit": "2827fb076c884e366b279df7bfd4904d29bf73e2",
+    "path": "cpp/templated_superclass.cpp",
+    "license": "BSD-3-Clause"
+  },
+  {
+    "name": "factorial",
+    "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
+    "commit": "5e904bf1ac164e32fd891a1caf53ca8af2619d3e",
+    "path": "math/factorial.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "avltree",
+    "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
+    "commit": "5e904bf1ac164e32fd891a1caf53ca8af2619d3e",
+    "path": "data_structures/avltree.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "debug_rep_specialization",
+    "repository": "https://github.com/Mooophy/Cpp-Primer",
+    "commit": "09bbce2f14a9049576f123841f47ce1b937444c0",
+    "path": "ch16/ex16.65.66.67/main.cpp",
+    "license": "CC0-1.0"
+  },
+  {
+    "name": "command",
+    "repository": "https://github.com/downdemo/Design-Patterns-in-Cpp17",
+    "commit": "c631ce7b1594d86e3ed91b1711577e48ec3e8cff",
+    "path": "src/command.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "zip_iterator",
+    "repository": "https://github.com/PacktPublishing/Cpp17-STL-Cookbook",
+    "commit": "b56b954c9c17852160aa60c3ab100c1867f42878",
+    "path": "Chapter03/zip_iterator.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "huffman_coding",
+    "repository": "https://github.com/mandliya/algorithms_and_data_structures",
+    "commit": "60f95dae236d13bd17f20df63268b524a776c8e1",
+    "path": "greedy_problems/huffman_coding.cpp",
+    "license": "GPL-2.0"
+  },
+  {
+    "name": "bridge",
+    "repository": "https://github.com/damirlj/modern_cpp_tutorials",
+    "commit": "0b0ef2a464671d258a020c7a15c467deddfe682e",
+    "path": "src/desing_patterns/Bridge.cpp",
+    "license": "MIT"
+  }
+]

@@ -734,9 +734,13 @@ export class Converter {
     const parts: StrPart[] = [];
     let literal = '';
     for (const child of namedChildren(node)) {
-      if (child.type === 'string_content') {
-        literal += child.text;
-      } else if (child.type === 'escape_sequence') {
+      if (child.type === 'string_content' || child.type === 'escape_sequence') {
+        if (
+          child.type === 'escape_sequence' &&
+          (node.type === 'bare_string' || node.type === 'bare_symbol') &&
+          /\\(?:c|C-|M-)\\?[\r\n]/.test(child.text)
+        )
+          this.unsupported(child, '単語配列の制御文字の改行エスケープ');
         literal += child.text;
       } else if (child.type === 'interpolation') {
         if (literal) {
@@ -769,13 +773,6 @@ export class Converter {
     const items = namedChildren(node)
       .filter((child) => child.type !== 'comment')
       .map((child): Expr => {
-        if (
-          interpolates &&
-          child.namedChildren.some(
-            (part) => part?.type === 'escape_sequence' && /^\\(?:c|C-|M-)/.test(part.text) && part.text.includes('\n')
-          )
-        )
-          this.unsupported(child, '単語配列の制御文字の改行エスケープ');
         const parts: StrPart[] = interpolates
           ? this.stringParts(child)
           : [

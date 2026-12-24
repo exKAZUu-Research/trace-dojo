@@ -1,0 +1,730 @@
+{
+  "setup": "CREATE TABLE t (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO t VALUES (1, 'It''s');\nINSERT INTO t VALUES (2, 'name');",
+  "queries": [
+    {
+      "name": "単引用符を重ねる",
+      "dialects": {
+        "sqlite": {
+          "name": "単引用符を重ねる",
+          "sql": "SELECT id, name FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "name",
+                "type": "VARCHAR(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "It's"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "name"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "単引用符を重ねる",
+          "sql": "SELECT id, name FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "name",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "It's"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "name"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "単引用符を重ねる",
+          "sql": "SELECT id, name FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "name",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "It's"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "name"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "単引用符を重ねる",
+          "sql": "SELECT id, name FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "NAME",
+                "type": "VARCHAR2(20)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "text",
+                  "value": "It's"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "text",
+                  "value": "name"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "数の書き方",
+      "dialects": {
+        "sqlite": {
+          "name": "数の書き方",
+          "sql": "SELECT 10 AS a, 1.50 AS b, .5 AS c, 1e3 AS d, -0 AS e;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": ""
+              },
+              {
+                "name": "b",
+                "type": ""
+              },
+              {
+                "name": "c",
+                "type": ""
+              },
+              {
+                "name": "d",
+                "type": ""
+              },
+              {
+                "name": "e",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "float",
+                  "value": "1.5"
+                },
+                {
+                  "type": "float",
+                  "value": "0.5"
+                },
+                {
+                  "type": "float",
+                  "value": "1000"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "数の書き方",
+          "sql": "SELECT 10 AS a, 1.50 AS b, .5 AS c, 1e3 AS d, -0 AS e;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "int4"
+              },
+              {
+                "name": "b",
+                "type": "numeric"
+              },
+              {
+                "name": "c",
+                "type": "numeric"
+              },
+              {
+                "name": "d",
+                "type": "numeric"
+              },
+              {
+                "name": "e",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1.50"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0.5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1000"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "数の書き方",
+          "sql": "SELECT 10 AS a, 1.50 AS b, .5 AS c, 1e3 AS d, -0 AS e;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "LONGLONG"
+              },
+              {
+                "name": "b",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "c",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "d",
+                "type": "DOUBLE"
+              },
+              {
+                "name": "e",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "10"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1.50"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0.5"
+                },
+                {
+                  "type": "float",
+                  "value": "1000"
+                },
+                {
+                  "type": "integer",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "数の書き方",
+          "sql": "SELECT 10 AS a, 1.50 AS b, .5 AS c, 1e3 AS d, -0 AS e;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "A",
+                "type": "NUMBER"
+              },
+              {
+                "name": "B",
+                "type": "NUMBER"
+              },
+              {
+                "name": "C",
+                "type": "NUMBER"
+              },
+              {
+                "name": "D",
+                "type": "NUMBER"
+              },
+              {
+                "name": "E",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "10"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1.5"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1000"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "小数の定数の型",
+      "dialects": {
+        "sqlite": {
+          "name": "小数の定数の型",
+          "sql": "SELECT 1.0 AS a, 100.00 AS b;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": ""
+              },
+              {
+                "name": "b",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "float",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "100"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "小数の定数の型",
+          "sql": "SELECT 1.0 AS a, 100.00 AS b;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "numeric"
+              },
+              {
+                "name": "b",
+                "type": "numeric"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1.0"
+                },
+                {
+                  "type": "decimal",
+                  "value": "100.00"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "小数の定数の型",
+          "sql": "SELECT 1.0 AS a, 100.00 AS b;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "a",
+                "type": "NEWDECIMAL"
+              },
+              {
+                "name": "b",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1.0"
+                },
+                {
+                  "type": "decimal",
+                  "value": "100.00"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "小数の定数の型",
+          "sql": "SELECT 1.0 AS a, 100.00 AS b;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "A",
+                "type": "NUMBER"
+              },
+              {
+                "name": "B",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "decimal",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "100"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "日本語の別名",
+      "dialects": {
+        "sqlite": {
+          "name": "日本語の別名",
+          "sql": "SELECT id AS 番号 FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "番号",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "日本語の別名",
+          "sql": "SELECT id AS 番号 FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "番号",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "日本語の別名",
+          "sql": "SELECT id AS 番号 FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "番号",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "日本語の別名",
+          "sql": "SELECT id AS 番号 FROM t ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "番号",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "文の最後のセミコロンなし",
+      "dialects": {
+        "sqlite": {
+          "name": "文の最後のセミコロンなし",
+          "sql": "SELECT id FROM t ORDER BY id",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "文の最後のセミコロンなし",
+          "sql": "SELECT id FROM t ORDER BY id",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "文の最後のセミコロンなし",
+          "sql": "SELECT id FROM t ORDER BY id",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "文の最後のセミコロンなし",
+          "sql": "SELECT id FROM t ORDER BY id",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -5,11 +5,13 @@ import { CppRuntimeError, overflowError } from '../errors';
 import { evaluatesWithoutSideEffects, type Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
 import { constructArray, initializeAt, withTemporaries } from '../objectCompiler';
+import { memberOperators } from '../operatorOverloads';
 import { type Frame, holdAll } from '../runtime';
 import {
   BOOL,
   ClassInfo,
   classType,
+  everyHeldType,
   type FunctionInfo,
   intMax,
   isArithmetic,
@@ -46,6 +48,7 @@ import { pairClass } from './associative';
 import { sequenceAddress } from './containerValues';
 import {
   assignElement,
+  callableCallback,
   type CallbackOperand,
   callbackOperands,
   constructElementFromRvalue,
@@ -54,10 +57,11 @@ import {
   elementOperations,
   equalTo,
   functionCallback,
-  lessThan,
+  lessOperator,
   moveAssignElement,
   moveValue,
   predicateCallback,
+  programCallable,
   requireMoveConstruction,
   requireMoves,
   swapElements,
@@ -327,8 +331,8 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       const call = predicateOf(arg, ...operands);
       return call && ((frame) => (a, b) => truthy(call(frame, a, b)));
     }
-    const less = sameType(left, right, false) ? lessThan(left) : undefined;
-    if (less) return (frame) => (a, b) => less(a.read(), b.read(), frame) < 0;
+    const less = sameType(left, right, false) ? lessOperator(left) : undefined;
+    if (less) return (frame) => (a, b) => less(a.read(), b.read(), frame);
     const compare = locationComparison(compiler(), '<', left, right, row);
     return compare && ((frame) => (a, b) => compare(frame, a, b));
   };
@@ -338,7 +342,7 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
     ...operands: CallbackOperand[]
   ): ((frame: Frame, ...locations: Ptr[]) => Value) | undefined => {
     if (!arg) return undefined;
-    return predicateCallback(compiler(), unqualified(arg.type), arg.functions, operands, arg.row);
+    return predicateCallback(compiler(), unqualified(arg.type), arg.functions, operands, arg.row, arg);
   };
 
   /** Stops when an algorithm gets iterators of a weaker category than it needs, as libc++ rejects them. */
@@ -367,10 +371,11 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       const type = unqualified(info.element);
       requireMoves(compiler(), type, args[0].row);
       const ops = elementOperations(compiler(), type, args[0].row);
+      let trivialAssignment: boolean | undefined;
       return native(name, params(args), VOID, ([first, last], { frame }) => {
         const values = mutableRange(first, last, info, frame, ops, true);
         if (name === 'sort') introsort(values, less(frame));
-        else stableSort(values, less(frame), frame, ops);
+        else stableSort(values, less(frame), frame, ops, (trivialAssignment ??= hasTrivialCopyAssignment(type)));
         return;
       });
     });
@@ -421,6 +426,39 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       }
       return;
     });
+  });
+
+  define('sample', [[0, 1], [2], [3], [4]], (args) => {
+    const info = rangeAt(args, 0);
+    const output = outputOf(args[2]);
+    const engineArg = args[4];
+    if (!info || !output || args.length !== 5 || !isInteger(unqualified(args[3].type))) return;
+    if (engineArg?.type.kind !== 'class' || engineArg.type.cls.library?.kind !== 'engine') return;
+    if (isConstType(engineArg.type)) return;
+    const engineType = engineArg.isLvalue ? referenceTo(engineArg.type) : engineArg.type;
+    const assign = outputAssignment(compiler(), iteratorOperand(info), output, args[2].row);
+    return native(
+      'sample',
+      [...params(args).slice(0, 4), engineType],
+      unqualified(args[2].type),
+      ([first, last, start, count, engine], { frame }) => {
+        const values = range(first, last, info, frame);
+        const generator = readArg(engine, engineType) as EngineValue;
+        const out = new Output(start as Ptr, output, frame, assign);
+        // libc++'s selection sampling of forward iterators (Knuth's Algorithm S).
+        let unsampled = BigInt(values.length);
+        let wanted = BigInt(count as number | bigint);
+        if (wanted > unsampled) wanted = unsampled;
+        for (let index = 0; wanted > 0n; index++) {
+          unsampled--;
+          if (uniformInteger(generator, 0n, unsampled, 64) < wanted) {
+            out.write(values.location(index));
+            wanted--;
+          }
+        }
+        return out.end;
+      }
+    );
   });
 
   // Searching and counting ------------------------------------------------------------------------------------------
@@ -755,7 +793,7 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       isConstType(args[1].type)
     )
       return;
-    if (type.kind === 'class' && type.cls.isNoncopyable) return;
+    if (type.kind === 'class' && type.cls.library && type.cls.isNoncopyable) return;
     const ops = elementOperations(compiler(), type, args[0].row, 'swap');
     return native('swap', [referenceTo(type), referenceTo(type)], VOID, ([a, b], { frame }) => {
       swapElements(frame, a as Ptr, b as Ptr, ops);
@@ -792,6 +830,40 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
       });
     });
   }
+  define('move', [[0, 1], [2]], (args) => {
+    const info = rangeAt(args, 0);
+    const output = outputOf(args[2]);
+    if (!info || !output || args.length !== 3) return;
+    const assign = outputAssignment(compiler(), { type: info.element, category: 'xvalue' }, output, args[2].row);
+    return native('move', params(args), unqualified(args[2].type), ([first, last, start], { frame }) => {
+      const values = range(first, last, info, frame);
+      values.checkCopyDestination(start as Ptr, output, false);
+      const out = new Output(start as Ptr, output, frame, assign);
+      for (let index = 0; index < values.length; index++) out.write(values.location(index));
+      return out.end;
+    });
+  });
+  for (const name of ['copy_backward', 'move_backward']) {
+    define(name, [[0, 1], [2]], (args) => {
+      const info = rangeAt(args, 0);
+      const output = outputOf(args[2]);
+      if (!info || !output || output.isOutput || args.length !== 3) return;
+      const operand: CallbackOperand =
+        name === 'move_backward' ? { type: info.element, category: 'xvalue' } : iteratorOperand(info);
+      const assign = outputAssignment(compiler(), operand, output, args[2].row);
+      return native(name, params(args), unqualified(args[2].type), ([first, last, end], { frame }) => {
+        const values = range(first, last, info, frame);
+        const destination = (offset: number): Ptr =>
+          (end as Ptr).offset(output.isReverse ? offset : -offset, true).element(output.isReverse);
+        // The last element is written first, so that a destination after the source in the same range is safe.
+        for (let index = values.length - 1; index >= 0; index--) {
+          const offset = values.length - index;
+          withTemporaries(frame, () => assign(frame, () => destination(offset), values.location(index)));
+        }
+        return (end as Ptr).offset(output.isReverse ? values.length : -values.length, true);
+      });
+    });
+  }
   define('transform', transformTemplateParameters, (args) => {
     const info = rangeAt(args, 0);
     if (!info || (args.length !== 4 && args.length !== 5)) return;
@@ -825,12 +897,43 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
   define('for_each', [[0, 1], [2]], (args) => {
     const info = rangeAt(args, 0);
     const callback = args[2];
-    if (!info || args.length !== 3 || !callback.functions) return;
-    const action = functionCallback(compiler(), callback.functions, [iteratorOperand(info)], callback.row);
-    return native('for_each', params(args), VOID, ([first, last], { frame }) => {
+    if (!info || args.length !== 3) return;
+    const action = callback.functions
+      ? functionCallback(compiler(), callback.functions, [iteratorOperand(info)], callback.row)
+      : callableCallback(compiler(), callback, [iteratorOperand(info)]);
+    if (!action) return;
+    // The copy of the function object, which the calls may change, is returned.
+    const functionObject = callback.functions ? undefined : unqualified(callback.type);
+    return native('for_each', params(args), functionObject ?? VOID, ([first, last, f], { frame }) => {
       const values = range(first, last, info, frame);
       for (let index = 0; index < values.length; index++) action(frame, values.location(index));
-      return;
+      return functionObject && (f as Value);
+    });
+  });
+  define('generate', [[0, 1], [2]], (args) => {
+    const info = writableRangeAt(args, 0);
+    if (!info || args.length !== 3) return;
+    const operation = compileOperation(compiler(), args[2], []);
+    if (!operation) return;
+    const assign = outputAssignment(compiler(), operation, info, args[0].row);
+    return native('generate', params(args), VOID, ([first, last], { frame }) => {
+      const { length } = range(first, last, info, frame);
+      const out = new Output(first as Ptr, info, frame, assign);
+      for (let index = 0; index < length; index++)
+        withTemporaries(frame, () => out.write(invokeOperation(frame, operation)));
+    });
+  });
+  define('generate_n', [[0], [1], [2]], (args) => {
+    const output = args.length === 3 ? outputOf(args[0]) : undefined;
+    if (!output || !isInteger(unqualified(args[1].type))) return;
+    const operation = compileOperation(compiler(), args[2], []);
+    if (!operation) return;
+    const assign = outputAssignment(compiler(), operation, output, args[0].row);
+    return native('generate_n', params(args), unqualified(args[0].type), ([first, count], { frame }) => {
+      const out = new Output(first as Ptr, output, frame, assign);
+      for (let index = 0; index < Number(count); index++)
+        withTemporaries(frame, () => out.write(invokeOperation(frame, operation)));
+      return out.end;
     });
   });
 
@@ -937,7 +1040,6 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
         if (x < 0n) x = -x;
         if (y < 0n) y = -y;
         if (x > limit || y > limit) return;
-        const gcd = (p: bigint, q: bigint): bigint => (q === 0n ? p : gcd(q, p % q));
         const result = name === 'gcd' ? gcd(x, y) : x === 0n || y === 0n ? 0n : (x / gcd(x, y)) * y;
         if (result > limit) return;
         return isWide(common) ? result : Number(result);
@@ -1110,6 +1212,10 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
   return functions;
 }
 
+function gcd(p: bigint, q: bigint): bigint {
+  return q === 0n ? p : gcd(q, p % q);
+}
+
 function advanceIterator(iterator: Ptr, info: IteratorInfo, steps: number): Ptr {
   if (steps < 0 && info.category === 'forward') throw new CppRuntimeError('invalidIterator');
   return iterator.offset(info.isReverse ? -steps : steps, true);
@@ -1145,7 +1251,7 @@ function bitIteratorOrder(
   const proxy = iteratorOperand(info);
   const local = { type: info.element };
   const bind = (left: CallbackOperand, right: CallbackOperand): ReturnType<typeof predicateCallback> =>
-    predicateCallback(compiler, unqualified(arg.type), arg.functions, [left, right], arg.row);
+    predicateCallback(compiler, unqualified(arg.type), arg.functions, [left, right], arg.row, arg);
   const twoProxies = bind(proxy, proxy);
   const proxyLeft = bind(proxy, local);
   const proxyRight = bind(local, proxy);
@@ -1293,10 +1399,11 @@ const params = (args: Expr[]): Type[] =>
   args.map((arg) => {
     if (arg.functions) return { kind: 'function', ret: VOID, params: [] };
     const type = arg.type.kind === 'array' ? { kind: 'pointer' as const, to: arg.type.of } : unqualified(arg.type);
-    const kind = type.kind === 'class' ? type.cls.library?.kind : undefined;
-    return type.kind === 'class' && kind !== 'iterator' && kind !== 'functor' && kind !== 'back_insert_iterator'
-      ? constRef(type)
-      : type;
+    if (type.kind !== 'class') return type;
+    const kind = type.cls.library?.kind;
+    if (kind === 'iterator' || kind === 'functor' || kind === 'back_insert_iterator') return type;
+    // Algorithms take a function object by value, so the calls change their own copy, not the caller's object.
+    return !type.cls.library && memberOperators(type.cls, 'operator()').length > 0 ? type : constRef(type);
   });
 
 const range = (first: unknown, last: unknown, info: IteratorInfo, frame: Frame): Range =>
@@ -1342,7 +1449,55 @@ function backInserter(library: Library, container: Type, appendMethod: FunctionI
   const cls = new ClassInfo(`std::back_insert_iterator<${typeName(container)}>`, 'class');
   cls.isComplete = true;
   const element = unqualified(nonReference(appendMethod.params[0].type));
-  cls.library = { kind: 'back_insert_iterator', args: [element], size: 8, align: 8, outputContainer: container };
+  cls.library = {
+    kind: 'back_insert_iterator',
+    args: [element],
+    size: 8,
+    align: 8,
+    outputContainer: container,
+    // `*it = value` appends the value unless the value is another iterator, which the copy assignment takes; `*it` and
+    // `++it` give an lvalue of the iterator itself, and `it++` a copy (C++20 [back.insert.iter.ops]).
+    operator: (compiler, operator, operands, row) => {
+      const [iterator, value] = operands;
+      if (!iterator || iterator.type.kind !== 'class' || iterator.type.cls !== cls) return;
+      // Its operators are non-const members, which a const iterator cannot call.
+      if (isConstType(iterator.type)) return;
+      if ((operator === '*' || operator === '++') && operands.length === 1)
+        return { ...compiler.materialize(iterator), isXvalue: false };
+      if (operator === 'x++' && operands.length === 1) return compiler.rvalue(iterator);
+      if (operator !== '=' || !value) return;
+      // The assignments are member functions, which a temporary iterator (`std::back_inserter(v) = x`) calls too.
+      const self = iterator.isLvalue ? iterator : { ...compiler.materialize(iterator), isXvalue: false };
+      if (value.type.kind === 'class' && value.type.cls === cls) {
+        if (iterator.isLvalue) return;
+        const copied = compiler.rvalue(value).run;
+        return {
+          ...self,
+          run: (frame) => {
+            copied(frame);
+            return self.run(frame);
+          },
+        };
+      }
+      const location = self.run;
+      const target: Expr = {
+        type: container,
+        isLvalue: true,
+        row,
+        run: (frame) => (location(frame) as Ptr).read() as Ptr,
+      };
+      const append = compiler.callWith(compiler.member(target, 'push_back', row), [value], row).run;
+      return {
+        type: iterator.type,
+        isLvalue: true,
+        row,
+        run: (frame) => {
+          append(frame);
+          return location(frame);
+        },
+      };
+    },
+  };
   cls.operations = {
     copyIsNoexcept: true,
     copy: (_frame, value) => value,
@@ -1631,14 +1786,14 @@ function compileOperation(
   operands: CallbackOperand[]
 ): ElementOperation | undefined {
   const type = operation.type;
-  if (!operation.functions && !(type.kind === 'class' && type.cls.library?.kind === 'functor')) return;
+  const callable = programCallable(operation);
+  if (!operation.functions && !callable && !(type.kind === 'class' && type.cls.library?.kind === 'functor')) return;
   const { row } = operation;
   const functions = operation.functions;
-  return makeOperation(compiler, operands, row, (args) =>
-    functions
-      ? compiler.callCallback(functions, args, row)
-      : compiler.callWith({ ...operation, run: () => {} }, args, row)
-  );
+  return makeOperation(compiler, operands, row, (args) => {
+    if (functions) return compiler.callCallback(functions, args, row);
+    return compiler.callWith(callable ?? { ...operation, run: () => {} }, args, row);
+  });
 }
 
 function binaryStep(
@@ -2080,8 +2235,8 @@ function sortPart(
   }
 }
 
-function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperations): void {
-  const threshold = hasTrivialCopyAssignment(ops.type) ? 128 : 0;
+function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperations, trivialAssignment: boolean): void {
+  const threshold = trivialAssignment ? 128 : 0;
   const length = values.length;
   if (length <= Math.max(2, threshold)) {
     stableSortSmall(values, 0, length, less);
@@ -2100,18 +2255,11 @@ function stableSort(values: Range, less: Less, frame: Frame, ops: ElementOperati
 }
 
 function hasTrivialCopyAssignment(type: Type): boolean {
-  if (type.kind === 'array') return type.length === 0 || hasTrivialCopyAssignment(type.of);
-  if (type.kind !== 'class') return type.kind !== 'reference' && !isConstType(type);
-  const { cls } = type;
-  const array = cls.library?.aggregateArray;
-  if (array) return hasTrivialCopyAssignment(array.type);
-  return (
-    !cls.library &&
-    !cls.isAssignmentDeleted &&
-    cls.virtuals.size === 0 &&
-    (!cls.base || hasTrivialCopyAssignment(classType(cls.base))) &&
-    cls.ownFields.every(({ type: fieldType }) => hasTrivialCopyAssignment(fieldType))
-  );
+  return everyHeldType(type, {
+    nonClass: (leaf) => leaf.kind !== 'reference' && !isConstType(leaf),
+    emptyArray: 'all',
+    class: ({ cls }) => (!cls.library && !cls.isAssignmentDeleted && cls.virtuals.size === 0 ? undefined : false),
+  });
 }
 
 function stableSortSmall(values: Range, first: number, last: number, less: Less): void {

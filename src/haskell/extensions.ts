@@ -98,7 +98,6 @@ const IMPLICATIONS: Record<string, string> = {
   FunctionalDependencies: '+MultiParamTypeClasses',
   MultiParamTypeClasses: '+ConstrainedClassMethods',
   TypeFamilyDependencies: '+TypeFamilies',
-  UnboxedTuples: '+UnboxedSums',
   AutoDeriveTypeable: '+DeriveDataTypeable',
   ParallelArrays: '+ParallelListComp',
   JavaScriptFFI: '+InterruptibleFFI',
@@ -225,10 +224,10 @@ export function readExtensions(source: string): Extensions {
 }
 
 /**
- * What each extension that this environment does not support changes, for its message. These change what programs
- * mean without syntax of their own to reject, so enabling them is rejected.
+ * What each extension that this environment does not support changes, for its message.
  */
 export const UNSUPPORTED_EXTENSIONS: Record<string, string> = {
+  UnboxedSums: 'ボックス化されない和型（UnboxedSums）',
   RebindableSyntax: '構文の読み替え（RebindableSyntax）',
   NPlusKPatterns: 'n+k パターン（NPlusKPatterns。Haskell 2010 で言語から外された書き方）',
   ParallelArrays: '並列配列（ParallelArrays）',

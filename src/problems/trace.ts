@@ -12,10 +12,11 @@ export interface TurtleTrace {
 /** An integer is a bigint only when a number cannot hold it exactly. */
 export type TraceScalar = number | bigint | string | boolean | null;
 
+export type DisplayEntry = [string, DisplayNode];
+
 export type DisplayNode =
   /** A value; `verbatim` text, such as a symbol's description, is shown without quotes. */
-  | { kind: 'value'; value: TraceScalar; verbatim?: true }
-  | { kind: 'object' | 'array'; entries: Record<string, DisplayNode> };
+  { kind: 'value'; value: TraceScalar; verbatim?: true } | { kind: 'object' | 'array'; entries: DisplayEntry[] };
 
 export interface TraceItem {
   /** The 1-based line of the statement that has just run, or 0 for the state before the program runs. */

@@ -97,12 +97,35 @@ export class OutputSizes {
       if (!identities || value === null) this.addPath(size, path, depth);
       return;
     }
+    if (identities && isDisplayContainer(value)) {
+      this.addDisplayContainer(size, value, path, depth, pending);
+      return;
+    }
     size.nodes++;
     size.characters += 2;
     if (identities) this.addPath(size, path, depth);
     for (const [key, child] of Object.entries(value)) {
       size.characters += 1 + (Array.isArray(value) ? 0 : this.stringSize(key) + 1);
       pending.push({ value: child, path: path + this.stringSize(key) * 3 + 1, depth: depth + 1 });
+    }
+  }
+
+  private addDisplayContainer(
+    size: OutputSize,
+    value: DisplayContainerJson,
+    path: number,
+    depth: number,
+    pending: JsonEntry[]
+  ): void {
+    const entriesPath = path + this.stringSize('entries') * 3 + 1;
+    // Charge the DisplayNode and its entries list without counting each [key, child] tuple as its own node/path.
+    size.nodes += 2;
+    size.characters += 6 + this.stringSize('kind') + this.stringSize(value.kind) + this.stringSize('entries') + 2;
+    this.addPath(size, path, depth);
+    this.addPath(size, entriesPath, depth + 1);
+    for (const [key, child] of value.entries) {
+      size.characters += this.stringSize(key) + 4;
+      pending.push({ value: child, path: entriesPath + this.stringSize(key) * 3 + 1, depth: depth + 2 });
     }
   }
 
@@ -120,4 +143,21 @@ export class OutputSizes {
     }
     return size;
   }
+}
+
+interface DisplayContainerJson {
+  kind: 'object' | 'array';
+  entries: [string, unknown][];
+}
+
+function isDisplayContainer(value: object): value is DisplayContainerJson {
+  if (Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 2 || !Object.hasOwn(value, 'kind') || !Object.hasOwn(value, 'entries')) return false;
+  const { kind, entries } = value as { kind: unknown; entries: unknown };
+  return (
+    (kind === 'object' || kind === 'array') &&
+    Array.isArray(entries) &&
+    entries.every((item) => Array.isArray(item) && item.length === 2 && typeof item[0] === 'string')
+  );
 }

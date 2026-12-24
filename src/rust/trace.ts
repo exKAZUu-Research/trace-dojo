@@ -3,7 +3,7 @@ import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordSizedTrace, TRACE_NODE_COST, traceBudget, type TraceVariables } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { buildProgram } from './build';
 import { runProgram } from './execute';
 import { floatNumber } from './floatBits';
@@ -271,7 +271,10 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
     if (!v.state.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: v.state.x }, y: { kind: 'value', value: v.state.y } },
+      entries: [
+        ['x', { kind: 'value', value: v.state.x }],
+        ['y', { kind: 'value', value: v.state.y }],
+      ],
     };
   }
   const scalar = scalarOf(v, t);
@@ -308,29 +311,26 @@ function containerNodeOf(v: Value, t: Type, seen: Set<unknown>): DisplayNode | u
 }
 
 function arrayNodeOf(items: Value[], elem: Type, seen: Set<unknown>): DisplayNode {
-  const entries: Record<string, DisplayNode> = {};
-  for (const [index, item] of items.entries()) entries[index] = displayNodeOf(item, elem, seen) ?? NULL_NODE;
+  const entries: DisplayEntry[] = items.map((item, index) => [
+    String(index),
+    displayNodeOf(item, elem, seen) ?? NULL_NODE,
+  ]);
   return { kind: 'array', entries };
 }
 
 function tupleNodeOf(items: Value[], types: Type[], seen: Set<unknown>): DisplayNode {
-  const entries: Record<string, DisplayNode> = {};
+  const entries: DisplayEntry[] = [];
   for (const [index, item] of items.entries()) {
-    if (item !== MOVED) entries[index] = displayNodeOf(item, types[index], seen) ?? NULL_NODE;
+    if (item !== MOVED) entries.push([String(index), displayNodeOf(item, types[index], seen) ?? NULL_NODE]);
   }
   return { kind: 'object', entries };
 }
 
-function fieldEntries(
-  values: Value[],
-  fields: { name: string }[],
-  types: Type[],
-  seen: Set<unknown>
-): Record<string, DisplayNode> {
-  const entries: Record<string, DisplayNode> = {};
+function fieldEntries(values: Value[], fields: { name: string }[], types: Type[], seen: Set<unknown>): DisplayEntry[] {
+  const entries: DisplayEntry[] = [];
   for (const [index, field] of fields.entries()) {
     const node = displayNodeOf(values[index], types[index], seen);
-    if (node) entries[field.name] = node;
+    if (node) entries.push([field.name, node]);
   }
   return entries;
 }
@@ -342,15 +342,15 @@ function enumNodeOf(v: EnumValue, t: Type & { kind: 'adt' }, seen: Set<unknown>)
   if (v.fields.length === 0) return { kind: 'value', value: variant.name };
   const types = fieldTypes(t.def, t.args, v.variant);
   const entries = fieldEntries(v.fields, variant.fields, types, seen);
-  return { kind: 'object', entries: { [variant.name]: { kind: 'object', entries } } };
+  return { kind: 'object', entries: [[variant.name, { kind: 'object', entries }]] };
 }
 
 function mapNodeOf(v: MapValue, t: Type & { kind: 'adt' }, seen: Set<unknown>): DisplayNode {
-  const entries = Object.create(null) as Record<string, DisplayNode>;
+  const entries = new Map<string, DisplayNode>();
   const items = [...v.entries.values()];
   for (const [key, item] of items)
-    entries[keyLabel(key, t.args[0])] = displayNodeOf(item, t.args[1], seen) ?? NULL_NODE;
-  return { kind: 'object', entries };
+    entries.set(keyLabel(key, t.args[0]), displayNodeOf(item, t.args[1], seen) ?? NULL_NODE);
+  return { kind: 'object', entries: [...entries] };
 }
 
 /** Writes map keys that are no scalars as `{:?}` does, without running the program's own `Debug` impls. */

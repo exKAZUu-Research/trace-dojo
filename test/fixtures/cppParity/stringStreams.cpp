@@ -21,4 +21,9 @@ int main() {
   signed char signedByte;
   bytes >> unsignedByte >> signedByte;
   cout << int(unsignedByte) << ' ' << int(signedByte) << '\n';
+  stringstream both;
+  both << "12 34\nzz";
+  cout << char(both.peek());
+  both.ignore();
+  cout << char(both.get()) << '\n';
 }

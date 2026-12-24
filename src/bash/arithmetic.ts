@@ -108,7 +108,9 @@ interface ScannerSnapshot {
   current: LexToken;
 }
 
-const MAX_RECURSION_DEPTH = 256;
+// Kept below browser worker host-stack limits (~100 expressions on Chromium, fewer on WebKit) so recursive variable
+// expansion hits this diagnostic instead of overflowing the worker stack.
+const MAX_RECURSION_DEPTH = 32;
 const MIN_INT64 = -(2n ** 63n);
 const SIMPLE_IDENTIFIER_EXPRESSION = /^[ \t\n]*([A-Za-z_][A-Za-z0-9_]*)[ \t\n]*$/;
 
@@ -233,17 +235,6 @@ class ExpressionSession {
         if (!nextRaw) return 0n;
         current = nextRaw;
       }
-    } catch (error) {
-      if (error instanceof RangeError) {
-        throw formatError(
-          this.commandName,
-          current,
-          undefined,
-          firstNonSpace(current),
-          'expression recursion level exceeded'
-        );
-      }
-      throw error;
     } finally {
       this.depth -= entered;
     }

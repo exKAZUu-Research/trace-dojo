@@ -26,5 +26,5 @@ export function rejectNullArguments(caller: Frame, nonNullParams: number[], args
 
 function isNonNullClassType(type: KType): boolean {
   const actual = resolved(type);
-  return actual.kind === 'class' && !actual.nullable;
+  return actual.kind === 'class' && !actual.nullable && !actual.platform;
 }

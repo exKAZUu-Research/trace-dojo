@@ -15,5 +15,6 @@ export function generatePythonExercise(input: GenerationInput): TurtleExercise |
         rules.map((rule) => rule.selector)
       ),
     acceptsRepairFailure: (failure) => failure.kind === 'compileError',
+    requiresEffectiveBlank: true,
   });
 }

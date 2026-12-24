@@ -2,6 +2,7 @@ import { findEntry, javaEquals, putEntry, removeEntry } from './builtinCollectio
 import { checkModifiable, uncountedMapClasses } from './builtinCollectionSupport';
 import { callFunction } from './builtinFunctions';
 import { accessedEntry } from './builtinLinkedHashMap';
+import { backingStoreOf, hasEntries, navigableViews, orderedEntriesOf } from './builtinNavigable';
 import { classType, extendsOf, superOf } from './builtinStreamSupport';
 import { addMethod } from './builtinSupport';
 import { type Frame, throwBuiltin } from './runtime';
@@ -72,12 +73,12 @@ function defineMapReplaceAll(mapClass: ClassInfo, functions: ComputeFunctions, m
     // Collections.emptyMap overrides replaceAll to do nothing, unlike the other unmodifiable maps.
     if (map.cls.isBuiltin && map.cls.name === 'EmptyMap') return;
     checkModifiable(frame, receiver, false);
-    const store = map.store;
+    const store = hasEntries(map) ? backingStoreOf(map) : undefined;
     if (!store) return throwBuiltin(frame, 'UnsupportedOperationException');
     const apply = (entry: HashEntry): void => {
       entry.value = callFunction(frame, functions.biFunction, fn, [entry.key, entry.value]);
     };
-    if (failsFast(map)) replaceFailingFast(frame, map, store, apply);
+    if (failsFast(map)) replaceFailingFast(frame, map, store, orderedEntriesOf(frame, map), apply);
     else replaceByPosition(frame, map, store, apply);
   });
 }
@@ -110,16 +111,25 @@ function failsFast(map: JavaObject): boolean {
 }
 
 /** Replaces each value as a hash or tree map does, failing after each entry for a sorted map and at the end. */
-function replaceFailingFast(frame: Frame, map: JavaObject, store: HashStore, apply: (entry: HashEntry) => void): void {
+function replaceFailingFast(
+  frame: Frame,
+  map: JavaObject,
+  store: HashStore,
+  entries: HashEntry[],
+  apply: (entry: HashEntry) => void
+): void {
   const expectedModCount = map.modCount;
+  // NavigableSubMap inherits Map.replaceAll, which checks modCount only when its iterator advances to the next entry.
+  const isView = navigableViews.has(map);
   const check = (): void => {
     if (map.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
   };
-  for (const entry of store.ordered()) {
+  for (const entry of entries) {
+    if (isView) check();
     apply(entry);
-    if (store.compare) check();
+    if (!isView && store.compare) check();
   }
-  check();
+  if (!isView) check();
 }
 
 /**

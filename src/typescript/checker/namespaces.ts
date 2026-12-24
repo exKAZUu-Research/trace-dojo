@@ -390,7 +390,9 @@ export class Namespaces {
   /** Reports a default import of a module without a default export, and a name a module does not export. */
   checkImport(node: TreeNode): void {
     const source = node.childForFieldName('source');
-    const clause = node.childForFieldName('import_clause');
+    const clause = node.namedChildren.find(
+      (child) => child.type === 'import_clause' || child.type === 'import_require_clause'
+    );
     if (!this.checkImportPlacementAndSyntax(node, source, clause)) return;
     if (!source || !clause || clause.type === 'import_require_clause') return;
     const module = this.moduleNamed(stringValue(source));
@@ -418,7 +420,11 @@ export class Namespaces {
     );
   }
 
-  private checkImportPlacementAndSyntax(node: TreeNode, source: TreeNode | null, clause: TreeNode | null): boolean {
+  private checkImportPlacementAndSyntax(
+    node: TreeNode,
+    source: TreeNode | null,
+    clause: TreeNode | undefined
+  ): boolean {
     const specifier = source ?? clause?.childForFieldName('source');
     if (isNamespaceBody(node.parent)) {
       this.c.error(specifier ?? node, '名前空間内のインポート宣言は、モジュールを参照できません。');

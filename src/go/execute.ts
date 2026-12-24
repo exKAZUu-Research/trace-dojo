@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { utf8Decode } from './literals';
@@ -59,7 +60,7 @@ function describeUncaught(error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
   if (error instanceof GoPanic) return describePanicSafely(error);
   if (error instanceof GoFatal) return error.description;
-  if (error instanceof RangeError && /call stack/i.test(error.message)) {
+  if (isHostStackOverflow(error)) {
     return 'runtime: goroutine stack exceeds 1000000000-byte limit\nfatal error: stack overflow';
   }
   throw error;

@@ -436,6 +436,7 @@ export class Tree {
     }
   }
 
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Called on the parser of a nested definition.
   private parseDefinition(): void {
     const context = 'define clause';
     const name = this.expectOneOf(ITEM_STRING, ITEM_RAW_STRING, context);

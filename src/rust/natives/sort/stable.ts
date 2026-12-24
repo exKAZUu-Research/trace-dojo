@@ -221,5 +221,9 @@ function stablePartition(
 }
 
 function reverseRange(v: unknown[], from: number, to: number): void {
-  for (let i = from, j = to - 1; i < j; i++, j--) [v[i], v[j]] = [v[j], v[i]];
+  for (let i = from, j = to - 1; i < j; i++, j--) {
+    const element = v[i];
+    v[i] = v[j];
+    v[j] = element;
+  }
 }

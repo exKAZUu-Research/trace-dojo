@@ -1,3 +1,5 @@
+body
+destroy 1
 C1 cp11 caught 11 ~E11 ~E1 
 C2 caught 2 ~E2 
 C3 inner cp13 outer 13 ~E13 ~E3 
@@ -15,7 +17,7 @@ b
 std::exception
 C
 M
-L1
-L1
-L L
+C1
+C1
+C C
 C

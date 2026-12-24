@@ -1,0 +1,248 @@
+{
+  "case": "dialect/mysql/show-describe.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20) NOT NULL, price DECIMAL(6, 2) DEFAULT 0);\nCREATE TABLE tags (id INTEGER);\n",
+  "queries": [
+    {
+      "name": "SHOW TABLES",
+      "sql": "SHOW TABLES;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "Tables_in_sqlref",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "items"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "tags"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DESCRIBE",
+      "sql": "DESCRIBE items;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "Field",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "Type",
+            "type": "BLOB"
+          },
+          {
+            "name": "Null",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "Key",
+            "type": "STRING"
+          },
+          {
+            "name": "Default",
+            "type": "BLOB"
+          },
+          {
+            "name": "Extra",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "id"
+            },
+            {
+              "type": "text",
+              "value": "int"
+            },
+            {
+              "type": "text",
+              "value": "NO"
+            },
+            {
+              "type": "text",
+              "value": "PRI"
+            },
+            null,
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "name"
+            },
+            {
+              "type": "text",
+              "value": "varchar(20)"
+            },
+            {
+              "type": "text",
+              "value": "NO"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            null,
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "price"
+            },
+            {
+              "type": "text",
+              "value": "decimal(6,2)"
+            },
+            {
+              "type": "text",
+              "value": "YES"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            {
+              "type": "text",
+              "value": "0.00"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SHOW COLUMNS",
+      "sql": "SHOW COLUMNS FROM items;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "Field",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "Type",
+            "type": "BLOB"
+          },
+          {
+            "name": "Null",
+            "type": "VAR_STRING"
+          },
+          {
+            "name": "Key",
+            "type": "STRING"
+          },
+          {
+            "name": "Default",
+            "type": "BLOB"
+          },
+          {
+            "name": "Extra",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "id"
+            },
+            {
+              "type": "text",
+              "value": "int"
+            },
+            {
+              "type": "text",
+              "value": "NO"
+            },
+            {
+              "type": "text",
+              "value": "PRI"
+            },
+            null,
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "name"
+            },
+            {
+              "type": "text",
+              "value": "varchar(20)"
+            },
+            {
+              "type": "text",
+              "value": "NO"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            null,
+            {
+              "type": "text",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "price"
+            },
+            {
+              "type": "text",
+              "value": "decimal(6,2)"
+            },
+            {
+              "type": "text",
+              "value": "YES"
+            },
+            {
+              "type": "text",
+              "value": ""
+            },
+            {
+              "type": "text",
+              "value": "0.00"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,188 @@
+{
+  "case": "dialect/oracle/rownum.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE ranking (id INTEGER PRIMARY KEY, score INTEGER);\nINSERT INTO ranking VALUES (1, 70);\nINSERT INTO ranking VALUES (2, 95);\nINSERT INTO ranking VALUES (3, 80);\nINSERT INTO ranking VALUES (4, 60);\n",
+  "queries": [
+    {
+      "name": "ROWNUM で先頭の行",
+      "sql": "SELECT COUNT(*) AS c FROM ranking WHERE ROWNUM <= 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "並べてから ROWNUM",
+      "sql": "SELECT id, score FROM (SELECT id, score FROM ranking ORDER BY score DESC) WHERE ROWNUM <= 2 ORDER BY score DESC;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "SCORE",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "95"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "80"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ROWNUM の値",
+      "sql": "SELECT ROWNUM AS rn, id FROM (SELECT id FROM ranking ORDER BY id) ORDER BY rn;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "RN",
+            "type": "NUMBER"
+          },
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "decimal",
+              "value": "4"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ROWNUM > 1 は行がない",
+      "sql": "SELECT id FROM ranking WHERE ROWNUM > 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "ROWNUM = 1",
+      "sql": "SELECT COUNT(*) AS c FROM ranking WHERE ROWNUM = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ROWNUM で範囲を取る",
+      "sql": "SELECT id FROM (SELECT ROWNUM AS rn, id FROM (SELECT id FROM ranking ORDER BY id)) WHERE rn BETWEEN 2 AND 3 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

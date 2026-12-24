@@ -28,7 +28,17 @@ import type {
   UnaryOperator,
   VariableDeclaration,
 } from './ast';
-import { LiteralDecoder, parseFloatText, parseIntegerText, validateCommentText } from './literals';
+import {
+  CONTAINER_DOC_PLACEMENT_ERROR,
+  DOC_PLACEMENT_ERROR,
+  docTargetError,
+  inlineDocError,
+  isComment,
+  LiteralDecoder,
+  parseFloatText,
+  parseIntegerText,
+  validateCommentText,
+} from './literals';
 // code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
 import { unavailableMessage } from './unavailable';
 
@@ -39,7 +49,7 @@ export function convertFile(root: Node, text: string, budget = new ExecutionBudg
   source = text;
   validateCommentText(root, source, budget);
   checkDocComments(root);
-  literals = new LiteralDecoder(budget);
+  literals = new LiteralDecoder(budget, source);
   functions = [];
   const { members, fields, tests, comptimeBlocks } = containerBody(root.namedChildren);
   return { members, fields, functions, tests, comptimeBlocks };
@@ -85,10 +95,6 @@ function isExpressionNode(child: Node): boolean {
   return KEYWORD_VALUES.has(child.type);
 }
 
-function isComment(node: Node): boolean {
-  return node.type === 'comment' || node.type === 'doc_comment' || node.type === 'container_doc_comment';
-}
-
 function hasToken(node: Node, token: string): boolean {
   return node.children.some((child) => !child.isNamed && child.type === token);
 }
@@ -114,39 +120,39 @@ const DOCUMENTED_TYPES: ReadonlySet<string> = new Set([
   'variable_declaration',
   'container_field',
 ]);
-/** The items that a `///` may document in the lists outside containers that hold them. */
-const DOCUMENTED_LIST_ITEMS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['error_set_declaration', new Set(['identifier'])],
-  ['parameters', new Set(['parameter'])],
-]);
-
 /** Rejects the documentation comments that Zig's parser does not attach to a declaration. */
 function checkDocComments(root: Node): void {
   for (const node of root.descendantsOfType(['doc_comment', 'container_doc_comment'])) {
     conversionBudget.spend();
-    if (source.slice(node.startIndex - node.startPosition.column, node.startIndex).trim() !== '')
-      fail(node, 'ドキュメントコメントは、コードと同じ行には書けません（行の先頭から書いてください）。');
+    const inlineError = inlineDocError(source, node);
+    if (inlineError) fail(node, inlineError);
     const parent = node.parent as Node;
     if (node.type === 'container_doc_comment') {
-      // A container's header (such as enum(u8)) precedes its body's opening brace.
-      let previous = node.previousSibling;
-      while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
-        previous = previous.previousSibling;
-      const atBodyStart = !previous || previous.type === '{';
-      if (!CONTAINER_TYPES.has(parent.type) || !atBodyStart)
-        fail(node, '//! のドキュメントコメントは、ファイルや型の宣言の先頭にだけ書けます。');
+      if (!atContainerStart(node, parent)) fail(node, CONTAINER_DOC_PLACEMENT_ERROR);
       continue;
     }
-    let next = node.nextNamedSibling;
-    while (next && isComment(next)) next = next.nextNamedSibling;
-    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'test_declaration')
-      fail(node, '/// のドキュメントコメントは、test には付けられません。');
-    if (CONTAINER_TYPES.has(parent.type) && next?.type === 'comptime_declaration')
-      fail(node, '/// のドキュメントコメントは、comptime ブロックには付けられません。');
-    const documented = CONTAINER_TYPES.has(parent.type) ? DOCUMENTED_TYPES : DOCUMENTED_LIST_ITEMS.get(parent.type);
-    if (!next || !documented?.has(next.type))
-      fail(node, '/// のドキュメントコメントは、宣言・フィールド・引数・エラーの名前の直前にだけ書けます。');
+    checkDeclarationDoc(node, parent);
   }
+}
+
+function checkDeclarationDoc(node: Node, parent: Node): void {
+  let next = node.nextNamedSibling;
+  while (next && isComment(next)) next = next.nextNamedSibling;
+  if (CONTAINER_TYPES.has(parent.type)) {
+    const message = docTargetError(next?.type);
+    if (message) fail(node, message);
+    if (next && DOCUMENTED_TYPES.has(next.type)) return;
+  } else if (parent.type === 'parameters' && next?.type === 'parameter') return;
+  else if (parent.type === 'error_set_declaration' && next?.type === 'identifier') return;
+  fail(node, DOC_PLACEMENT_ERROR);
+}
+
+function atContainerStart(comment: Node, parent: Node): boolean {
+  if (!CONTAINER_TYPES.has(parent.type)) return false;
+  let previous = comment.previousSibling;
+  while (previous?.type === 'comment' || previous?.type === 'container_doc_comment')
+    previous = previous.previousSibling;
+  return !previous || previous.type === '{';
 }
 
 function containerBody(children: readonly Node[], containerKind?: Container['containerKind']): ContainerBody {
@@ -270,8 +276,9 @@ function parameters(node: Node): Parameter[] {
   const result: Parameter[] = [];
   for (const child of node.namedChildren) {
     if (child.type !== 'parameter') continue;
+    const span = spanOf(child);
     if (hasToken(child, '...')) {
-      result.push({ ...spanOf(child), name: '_', isComptime: false, isNoalias: false, isVarargs: true });
+      result.push({ ...span, name: '_', isComptime: false, isNoalias: false, isVarargs: true });
       continue;
     }
     const nameNode = child.childForFieldName('name');
@@ -282,7 +289,7 @@ function parameters(node: Node): Parameter[] {
     if (unnamedComptime) typeNode = typeNode.namedChildren[0];
     const isAnytype = typeNode.type === 'builtin_type' && typeNode.text === 'anytype';
     result.push({
-      ...spanOf(child),
+      ...span,
       ...(nameNode ? identifierName(nameNode) : { name: '_' }),
       type: isAnytype ? undefined : typeExpression(typeNode),
       isComptime: unnamedComptime || hasToken(child, 'comptime'),
@@ -346,6 +353,7 @@ function containerField(node: Node, tupleElement = false): ContainerField {
 }
 
 function container(node: Node): Container {
+  if (hasToken(node, 'bitpack')) unavailable(node, 'syntax:bitpack');
   const containerKind =
     node.type === 'struct_declaration'
       ? 'struct'
@@ -504,7 +512,7 @@ function variableStatement(node: Node): Statement {
   };
 }
 
-const ASSIGN_OPERATORS = new Set<string>([
+export const ASSIGN_OPERATORS: ReadonlySet<string> = new Set<string>([
   '=',
   '*=',
   '*%=',
@@ -573,6 +581,9 @@ function typeExpression(node: Node): Expression {
   return expression(node);
 }
 
+export const INITIALIZER_SUFFIX_ERROR =
+  '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。';
+
 const SUFFIX_EXPRESSIONS: ReadonlySet<string> = new Set([
   'field_expression',
   'call_expression',
@@ -585,7 +596,7 @@ export function expression(node: Node): Expression {
   const span = spanOf(node);
   // Zig's grammar puts a typed initializer `T{...}` after the suffixes of its type, so it takes no suffix itself.
   if (SUFFIX_EXPRESSIONS.has(node.type) && node.namedChildren[0]?.type === 'struct_initializer')
-    fail(node.namedChildren[0], '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。');
+    fail(node.namedChildren[0], INITIALIZER_SUFFIX_ERROR);
   if (!node.isNamed) {
     switch (node.type) {
       case 'null': {
@@ -687,8 +698,7 @@ export function expression(node: Node): Expression {
       return { kind: 'try', ...span, operand: onlyChild(node) };
     }
     case 'catch_expression': {
-      const [operand, handler] = catchParts(node);
-      return catchChain(expression(operand), node, handler, span);
+      return catchExpression(node, span);
     }
     case 'if_statement':
     case 'if_expression':
@@ -867,55 +877,30 @@ function intoPrefixType(object: Expression, build: (inner: Expression) => Expres
   }
 }
 
-const CATCH_LEVEL: ReadonlySet<string> = new Set(['orelse', '&', '^', '|']);
-
-function catchParts(node: Node): [operand: Node, handler: Node] {
+function catchExpression(node: Node, span: Span): Expression {
   const [operand, handler] = expressionChildren(node).filter((child) => child.type !== 'payload');
-  return [operand, handler];
-}
-
-/**
- * `operand catch handler`, grouped as Zig groups `catch` with `orelse`, `&`, `^`, and `|`: left to right at one
- * precedence. tree-sitter-zig parses `catch` right-associatively, so its handler swallows the operators that follow.
- */
-function catchChain(operand: Expression, catchNode: Node, handler: Node, span: Span): Expression {
-  if (handler.type === 'binary_expression' && CATCH_LEVEL.has((handler.childForFieldName('operator') as Node).type)) {
-    const left = catchChain(operand, catchNode, handler.childForFieldName('left') as Node, span);
-    return binaryWith(handler, span, left, expression(handler.childForFieldName('right') as Node));
-  }
-  if (handler.type === 'catch_expression') {
-    const [innerOperand, innerHandler] = catchParts(handler);
-    return catchChain(catchChain(operand, catchNode, innerOperand, span), handler, innerHandler, span);
-  }
-  checkOperatorSpacing(catchNode.children.find((child) => child.type === 'catch') as Node);
-  const capture = catchNode.namedChildren.find((child) => child.type === 'payload');
+  const value = expression(operand);
+  checkOperatorSpacing(node.children.find((child) => child.type === 'catch') as Node);
+  const capture = node.namedChildren.find((child) => child.type === 'payload');
   return {
     kind: 'catch',
     ...span,
-    operand,
+    operand: value,
     capture: capture ? single(payload(capture), capture) : undefined,
     handler: expression(handler),
   };
 }
 
 function binaryExpression(node: Node, span: Span): Expression {
-  return binaryWith(
-    node,
-    span,
-    expression(node.childForFieldName('left') as Node),
-    expression(node.childForFieldName('right') as Node)
-  );
-}
-
-/** A binary expression with the operator of `node` and the given operands, which may differ from its children. */
-function binaryWith(node: Node, span: Span, leftOperand: Expression, rightOperand: Expression): Expression {
+  const left = node.childForFieldName('left') as Node;
+  const right = node.childForFieldName('right') as Node;
+  const leftOperand = expression(left);
+  const rightOperand = expression(right);
   const operatorNode = node.childForFieldName('operator') as Node;
   const operator = operatorNode.type as BinaryOperator;
   // Zig 0.17 has no `**` operator; its tokenizer reads two `*`s, which its parser rejects.
   if (operator === '**') fail(operatorNode, '演算子 ** はありません（配列を繰り返すには @splat を使います）。');
   checkOperatorSpacing(operatorNode);
-  const left = node.childForFieldName('left') as Node;
-  const right = node.childForFieldName('right') as Node;
   // Zig's grammar does not chain comparisons, which tree-sitter's parses as nested binary expressions.
   if (COMPARISONS.has(operator)) {
     for (const operand of [left, right]) {
@@ -935,27 +920,10 @@ interface RangeParts {
   end: Expression | undefined;
 }
 
-/**
- * The two ends of a range such as `0..n - 1` in a for operand or a slice. Zig parses each end as a whole expression,
- * while tree-sitter's grammar binds `..` tighter than any operator (`(0..n) - 1`), so the operators around it are
- * moved back to the end they belong to. Returns undefined when `node` holds no range.
- */
 function rangeParts(node: Node): RangeParts | undefined {
-  if (node.type === 'range_expression') {
-    const end = node.childForFieldName('right');
-    return { start: expression(node.childForFieldName('left') as Node), end: end ? expression(end) : undefined };
-  }
-  if (node.type !== 'binary_expression') return undefined;
-  const left = node.childForFieldName('left') as Node;
-  const right = node.childForFieldName('right') as Node;
-  const leftParts = rangeParts(left);
-  if (leftParts) {
-    if (!leftParts.end) fail(node, '書き方に誤りがあります。');
-    return { start: leftParts.start, end: binaryWith(node, spanOf(node), leftParts.end, expression(right)) };
-  }
-  const rightParts = rangeParts(right);
-  if (!rightParts) return undefined;
-  return { start: binaryWith(node, spanOf(node), expression(left), rightParts.start), end: rightParts.end };
+  if (node.type !== 'range_expression') return undefined;
+  const end = node.childForFieldName('right');
+  return { start: expression(node.childForFieldName('left') as Node), end: end ? expression(end) : undefined };
 }
 
 function isSpace(char: string): boolean {

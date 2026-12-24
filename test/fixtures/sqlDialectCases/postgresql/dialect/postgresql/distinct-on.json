@@ -1,0 +1,68 @@
+{
+  "case": "dialect/postgresql/distinct-on.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE scores (id INTEGER PRIMARY KEY, team VARCHAR(5), name VARCHAR(10), score INTEGER);\nINSERT INTO scores VALUES (1, 'A', 'Aoki', 80);\nINSERT INTO scores VALUES (2, 'A', 'Baba', 95);\nINSERT INTO scores VALUES (3, 'B', 'Chiba', 70);\nINSERT INTO scores VALUES (4, 'B', 'Doi', 90);\n",
+  "queries": [
+    {
+      "name": "グループごとの最高点の行",
+      "sql": "SELECT DISTINCT ON (team) team, name, score FROM scores ORDER BY team, score DESC;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "varchar"
+          },
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "score",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            {
+              "type": "integer",
+              "value": "95"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Doi"
+            },
+            {
+              "type": "integer",
+              "value": "90"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ORDER BY と合わない DISTINCT ON",
+      "sql": "SELECT DISTINCT ON (team) team, name FROM scores ORDER BY name;",
+      "ordered": true,
+      "error": {
+        "statement": 1,
+        "code": "42P10",
+        "message": "SELECT DISTINCT ON expressions must match initial ORDER BY expressions"
+      }
+    }
+  ]
+}

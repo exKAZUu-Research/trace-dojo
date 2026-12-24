@@ -1,0 +1,353 @@
+{
+  "case": "dialect/postgresql/boolean.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title VARCHAR(10), done BOOLEAN);\nINSERT INTO tasks VALUES (1, 'a', TRUE);\nINSERT INTO tasks VALUES (2, 'b', FALSE);\nINSERT INTO tasks VALUES (3, 'c', NULL);\n",
+  "queries": [
+    {
+      "name": "列だけを条件に",
+      "sql": "SELECT id FROM tasks WHERE done ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT と列",
+      "sql": "SELECT id FROM tasks WHERE NOT done ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "IS TRUE と IS NOT TRUE",
+      "sql": "SELECT id, done IS TRUE AS t, done IS NOT TRUE AS nt FROM tasks ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "t",
+            "type": ""
+          },
+          {
+            "name": "nt",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列で真偽値を入れる",
+      "sql": "INSERT INTO tasks VALUES (4, 'd', 'yes');\nINSERT INTO tasks VALUES (5, 'e', 'f');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "tasks",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "done",
+              "type": "BOOLEAN"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "b"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "c"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "d"
+              },
+              {
+                "type": "text",
+                "value": "yes"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "5"
+              },
+              {
+                "type": "text",
+                "value": "e"
+              },
+              {
+                "type": "text",
+                "value": "f"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "数で真偽値を入れる",
+      "sql": "INSERT INTO tasks VALUES (4, 'd', 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "tasks",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "title",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "done",
+              "type": "BOOLEAN"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "b"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "c"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "d"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "真偽値で並べる",
+      "sql": "SELECT id, done FROM tasks ORDER BY done, id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          },
+          {
+            "name": "done",
+            "type": "BOOLEAN"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            null
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "真偽値を数える",
+      "sql": "SELECT COUNT(*) FILTER (WHERE done) AS n_done FROM tasks;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n_done",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

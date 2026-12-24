@@ -112,7 +112,7 @@ function removeFromView(
 ): boolean {
   let expectedModCount = collection.modCount;
   let isRemoved = false;
-  for (const entry of view.entries()) {
+  for (const entry of view.entries(frame)) {
     if (collection.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
     if (!matches(view.elementOf(entry))) continue;
     // The iterator's remove checks for a change the predicate made first, then rejects as its iterator does.
@@ -130,8 +130,9 @@ export function removeAllOf(frame: Frame, receiver: Value, removed: Value[]): bo
   if (removed.length === 0) return false;
   checkRemovable(frame, receiver);
   const object = receiver as JavaObject;
-  if (object.elements) return removeElements(frame, receiver, (item) => removed.includes(item));
+  if (object.elements || mapViewSources.has(object)) {
+    return removeElements(frame, receiver, (item) => removed.includes(item));
+  }
   for (const item of removed) removeEntry(frame, receiver, item);
-  object.modCount = (object.modCount ?? 0) + 1;
   return true;
 }

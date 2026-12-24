@@ -1,0 +1,55 @@
+{
+  "case": "dialect/oracle/minus.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE spring (name VARCHAR(10));\nINSERT INTO spring VALUES ('Aoki');\nINSERT INTO spring VALUES ('Baba');\nINSERT INTO spring VALUES ('Aoki');\nCREATE TABLE autumn (name VARCHAR(10));\nINSERT INTO autumn VALUES ('Baba');\n",
+  "queries": [
+    {
+      "name": "MINUS",
+      "sql": "SELECT name FROM spring MINUS SELECT name FROM autumn ORDER BY name;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "MINUS ALL",
+      "sql": "SELECT name FROM spring MINUS ALL SELECT name FROM autumn ORDER BY name;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(10)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

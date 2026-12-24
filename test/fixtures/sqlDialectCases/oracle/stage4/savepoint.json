@@ -1,0 +1,212 @@
+{
+  "case": "stage4/savepoint.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE logs (id INTEGER PRIMARY KEY, msg VARCHAR(10));\nINSERT INTO logs VALUES (1, 'start');\n",
+  "queries": [
+    {
+      "name": "SAVEPOINT まで戻す",
+      "sql": "INSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK TO SAVEPOINT sp1;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "LOGS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "MSG",
+              "type": "VARCHAR2(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SAVEPOINT を省いた ROLLBACK TO",
+      "sql": "INSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK TO sp1;\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "LOGS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "MSG",
+              "type": "VARCHAR2(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2つの SAVEPOINT",
+      "sql": "SAVEPOINT sp1;\nINSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp2;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK TO SAVEPOINT sp1;\nINSERT INTO logs VALUES (4, 'c');\nCOMMIT;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "LOGS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "MSG",
+              "type": "VARCHAR2(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "4"
+              },
+              {
+                "type": "text",
+                "value": "c"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SAVEPOINT の後に全体を ROLLBACK",
+      "sql": "INSERT INTO logs VALUES (2, 'a');\nSAVEPOINT sp1;\nINSERT INTO logs VALUES (3, 'b');\nROLLBACK;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "LOGS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "MSG",
+              "type": "VARCHAR2(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ない SAVEPOINT に戻す",
+      "sql": "INSERT INTO logs VALUES (2, 'a');\nROLLBACK TO SAVEPOINT missing_sp;",
+      "ordered": false,
+      "error": {
+        "statement": 2,
+        "code": "ORA-01086",
+        "message": "ORA-01086: savepoint 'MISSING_SP' never established in this session or is invalid\nHelp: https://docs.oracle.com/error-help/db/ora-01086/"
+      },
+      "tables": [
+        {
+          "name": "LOGS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "MSG",
+              "type": "VARCHAR2(10)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "start"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

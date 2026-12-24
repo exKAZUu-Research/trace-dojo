@@ -574,7 +574,9 @@ export class Lzma1Decoder implements LzDecoderCoder {
       this.sequence = SEQ_IS_REP2;
       return CONTINUE;
     }
-    [this.rep0, this.rep1] = [this.rep1, this.rep0];
+    const rep0 = this.rep0;
+    this.rep0 = this.rep1;
+    this.rep1 = rep0;
     return this.toRepLength();
   }
 

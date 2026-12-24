@@ -1,0 +1,1056 @@
+{
+  "setup": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO depts VALUES (10, 'Sales');\nINSERT INTO depts VALUES (20, 'Dev');\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER REFERENCES depts (id));\nINSERT INTO staff VALUES (1, 'Aoki', 10);\nINSERT INTO staff VALUES (2, 'Baba', NULL);",
+  "queries": [
+    {
+      "name": "ある親を参照",
+      "dialects": {
+        "sqlite": {
+          "name": "ある親を参照",
+          "sql": "INSERT INTO staff VALUES (3, 'Chiba', 20);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "3"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Chiba"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "ある親を参照",
+          "sql": "INSERT INTO staff VALUES (3, 'Chiba', 20);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "3"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Chiba"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "ある親を参照",
+          "sql": "INSERT INTO staff VALUES (3, 'Chiba', 20);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "3"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Chiba"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "ある親を参照",
+          "sql": "INSERT INTO staff VALUES (3, 'Chiba', 20);",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "DEPTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "STAFF",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "DEPT_ID",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "3"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Chiba"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "参照を NULL に",
+      "dialects": {
+        "sqlite": {
+          "name": "参照を NULL に",
+          "sql": "UPDATE staff SET dept_id = NULL WHERE id = 1;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "参照を NULL に",
+          "sql": "UPDATE staff SET dept_id = NULL WHERE id = 1;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "参照を NULL に",
+          "sql": "UPDATE staff SET dept_id = NULL WHERE id = 1;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "参照を NULL に",
+          "sql": "UPDATE staff SET dept_id = NULL WHERE id = 1;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "DEPTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "20"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Dev"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "STAFF",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "DEPT_ID",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  null
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "参照されていない親を消す",
+      "dialects": {
+        "sqlite": {
+          "name": "参照されていない親を消す",
+          "sql": "DELETE FROM depts WHERE id = 20;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "INTEGER"
+                },
+                {
+                  "name": "name",
+                  "type": "VARCHAR(20)"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "INTEGER"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "postgresql": {
+          "name": "参照されていない親を消す",
+          "sql": "DELETE FROM depts WHERE id = 20;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "int4"
+                },
+                {
+                  "name": "name",
+                  "type": "varchar"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "int4"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "mysql": {
+          "name": "参照されていない親を消す",
+          "sql": "DELETE FROM depts WHERE id = 20;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "depts",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "staff",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": "LONG"
+                },
+                {
+                  "name": "name",
+                  "type": "VAR_STRING"
+                },
+                {
+                  "name": "dept_id",
+                  "type": "LONG"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        },
+        "oracle": {
+          "name": "参照されていない親を消す",
+          "sql": "DELETE FROM depts WHERE id = 20;",
+          "ordered": false,
+          "tables": [
+            {
+              "name": "DEPTS",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Sales"
+                  }
+                ]
+              ]
+            },
+            {
+              "name": "STAFF",
+              "columns": [
+                {
+                  "name": "ID",
+                  "type": "NUMBER(38,0)"
+                },
+                {
+                  "name": "NAME",
+                  "type": "VARCHAR2(20)"
+                },
+                {
+                  "name": "DEPT_ID",
+                  "type": "NUMBER(38,0)"
+                }
+              ],
+              "rows": [
+                [
+                  {
+                    "type": "integer",
+                    "value": "1"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Aoki"
+                  },
+                  {
+                    "type": "integer",
+                    "value": "10"
+                  }
+                ],
+                [
+                  {
+                    "type": "integer",
+                    "value": "2"
+                  },
+                  {
+                    "type": "text",
+                    "value": "Baba"
+                  },
+                  null
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

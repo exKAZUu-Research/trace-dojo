@@ -1,0 +1,25 @@
+{
+  "case": "dialect/sqlite/date-functions.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, '2024-01-31');\nINSERT INTO events VALUES (2, '2024-02-29');\nINSERT INTO events VALUES (3, '2023-12-31');\n",
+  "queries": [
+    {
+      "name": "ない日付を date に渡す",
+      "sql": "SELECT date('2024-02-30') AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "d",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -173,7 +173,10 @@ public class Main {
   expect(asJava(afterEachAssignment)).toEqual(asJava(traceProgram('java', java, java).traceItems.slice(0, -1)));
   expect(steps.at(-1)?.referenceVars.$grid).toMatchObject({
     kind: 'array',
-    entries: { 0: { entries: { value: { value: 0 } } }, 1: { entries: { value: { value: 1 } } } },
+    entries: [
+      ['0', { entries: [['value', { value: 0 }]] }],
+      ['1', { entries: [['value', { value: 1 }]] }],
+    ],
   });
 });
 
@@ -253,7 +256,10 @@ $b->f();`;
   expect(items.find((item) => item.vars.$n === 1)).toMatchObject({ vars: { $n: 1, '$this->x': 1 } });
   expect(items.find((item) => item.referenceVars.$b)?.referenceVars.$b).toMatchObject({
     kind: 'object',
-    entries: { 'A::$x': { kind: 'value', value: 1 }, 'B::$x': { kind: 'value', value: 2 } },
+    entries: [
+      ['A::$x', { kind: 'value', value: 1 }],
+      ['B::$x', { kind: 'value', value: 2 }],
+    ],
   });
 });
 
@@ -350,10 +356,10 @@ update();
   const step = recording.traceItems.find(({ line }) => line === 2);
   expect(step?.vars).not.toHaveProperty('$a');
   const preview = step?.referenceVars?.$a;
-  expect(preview).toMatchObject({ kind: 'array', entries: { 0: expect.any(Object) } });
+  expect(preview).toMatchObject({ kind: 'array', entries: expect.arrayContaining([['0', expect.any(Object)]]) });
   expect(recording.traceItems.at(-1)).toMatchObject({
     line: 9,
-    referenceVars: { $a: { kind: 'array', entries: { 0: { value: 42 } } } },
+    referenceVars: { $a: { kind: 'array', entries: expect.arrayContaining([['0', { kind: 'value', value: 42 }]]) } },
   });
 });
 
@@ -388,7 +394,7 @@ function f(&$a) {
   const recording = traceProgram('php', program, program);
   expect(recording.traceItems.at(-1)).toMatchObject({
     line: 3,
-    referenceVars: { $a: { kind: 'object', entries: { [entryKey]: { kind: 'value', value: 2 } } } },
+    referenceVars: { $a: { kind: 'object', entries: [[entryKey, { kind: 'value', value: 2 }]] } },
   });
 });
 

@@ -108,9 +108,7 @@ export function whenAsIf(expression: Extract<Expression, { kind: 'when' }>, exha
         : entry.guard;
     if (!condition) throw new Error('A when branch without a condition or guard');
     chain = {
-      row: entry.row,
       endRow: entry.body.endRow,
-      isBraced: true,
       statements: [
         {
           kind: 'expressionStatement',
@@ -150,7 +148,7 @@ function subjectStatement(
 
 const nameOf = (row: number, name: string): Expression => ({ kind: 'name', row, name });
 
-const block = (row: number, statements: Statement[]): Block => ({ row, endRow: row, isBraced: true, statements });
+const block = (endRow: number, statements: Statement[]): Block => ({ endRow, statements });
 
 const expressionStatement = (expression: Expression, isSynthetic?: true): Statement => ({
   kind: 'expressionStatement',

@@ -1,0 +1,162 @@
+{
+  "case": "dialect/postgresql/cast-operator.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE inputs (id INTEGER PRIMARY KEY, s VARCHAR(20), x DECIMAL(6, 2));\nINSERT INTO inputs VALUES (1, '123', 3.70);\nINSERT INTO inputs VALUES (2, '2024-02-29', -3.50);\n",
+  "queries": [
+    {
+      "name": "文字列を整数に",
+      "sql": "SELECT s::integer AS n FROM inputs WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "123"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数を整数に",
+      "sql": "SELECT id, x::integer AS n FROM inputs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "n",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "-4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列を日付に",
+      "sql": "SELECT s::date AS d FROM inputs WHERE id = 2;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "d",
+            "type": "date"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "date",
+              "value": "2024-02-29"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数を文字列にして連結",
+      "sql": "SELECT id::text || '番' AS label FROM inputs ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "label",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "1番"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "2番"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "整数の割り算を小数に",
+      "sql": "SELECT 7 / 2 AS a, 7::numeric / 2 AS b, 7 / 2::float AS c;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "a",
+            "type": "int4"
+          },
+          {
+            "name": "b",
+            "type": "numeric"
+          },
+          {
+            "name": "c",
+            "type": "float8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "decimal",
+              "value": "3.5000000000000000"
+            },
+            {
+              "type": "float",
+              "value": "3.5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "数でない文字列を整数に",
+      "sql": "SELECT 'abc'::integer AS n;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "22P02",
+        "message": "invalid input syntax for type integer: \"abc\""
+      }
+    }
+  ]
+}

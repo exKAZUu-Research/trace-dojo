@@ -32,15 +32,22 @@ vi.mock('../../src/utils/sessionOnNode', () => ({
 vi.mock('../../src/app/utils/withAuth', () => ({
   withAuthorizationOnServer:
     (page: (props: object) => Promise<ReactNode>) =>
-    async ({ params }: { params: Promise<object> }) =>
-      page({ params: await params, session: { superTokensUserId: auth.userId }, searchParams: {} }),
+    async ({ params, searchParams }: { params: Promise<object>; searchParams?: Promise<object> }) =>
+      page({
+        params: await params,
+        session: { superTokensUserId: auth.userId },
+        searchParams: (await searchParams) ?? {},
+      }),
 }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND');
   },
+  redirect: (url: string) => {
+    throw new Error(`NEXT_REDIRECT:${url}`);
+  },
   useParams: () => ({ courseId: 'test', lectureId: 'test' }),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/problems/[problemId]/pageOnClient', () => ({
   ProblemPageOnClient: () => {},
@@ -71,6 +78,10 @@ vi.mock('../../src/problems/courses/registeredCourses', async (original) => {
       },
     ])
   );
+  const practiceExtras = {
+    practiceGenerated1: { ...extras.fillInBlank1, title: 'practiceGenerated1' },
+    practiceGenerated2: { ...extras.fillInBlank2, title: 'practiceGenerated2' },
+  };
   return {
     bindCourses: (config: ConfiguredLectureIds) =>
       bindCourses(config).map((course) => {
@@ -81,8 +92,13 @@ vi.mock('../../src/problems/courses/registeredCourses', async (original) => {
           lectures: [
             {
               ...lecture,
-              problems: { ...lecture.problems, ...extras },
+              problems: { ...lecture.problems, ...extras, ...practiceExtras },
               main: lecture.main.slice(0, 1),
+              practice: {
+                ...lecture.practice,
+                fillInBlank: ['practiceGenerated1', 'practiceGenerated2'],
+                bugFix: ['practiceGenerated1', 'practiceGenerated2'],
+              },
             },
             {
               id: config.test?.[1],
@@ -124,7 +140,11 @@ let serverCaller: Record<string, (input: object) => Promise<unknown>>;
 let runtimeCaller: { mutation: (procedure: string, input: object) => Promise<unknown> };
 let instantiateProblem: typeof instantiateProblemType;
 let challenge: { regular: string[]; fillInBlank: string[]; bugFix: string[] };
-let regularMap: Record<string, string[][]>;
+let practice: { regular: string[]; fillInBlank: string[]; bugFix: string[] };
+let defaultPracticeRegular: string[];
+let practiceBank: string[];
+let beginner1Challenge: { regular: string[]; fillInBlank: string[]; bugFix: string[] };
+let defaultBeginner1Regular: string[];
 
 function offerGenerated(...ids: string[]): void {
   challenge.fillInBlank = ids;
@@ -177,8 +197,12 @@ beforeAll(async () => {
   ) as BrowserSideCaller;
   const problemData = await import('../../src/problems/problemData');
   challenge = problemData.getLecture('test', 'test')!.challenge;
-  regularMap = problemData.courseIdToLectureIndexToProblemIds;
-});
+  practice = problemData.getLecture('test', 'test')!.practice;
+  defaultPracticeRegular = [...practice.regular];
+  practiceBank = practice.regular;
+  beginner1Challenge = problemData.getLecture('tuBeginner1', 'lecture1')!.challenge;
+  defaultBeginner1Regular = [...beginner1Challenge.regular];
+}, 30_000);
 
 beforeEach(() => {
   // Learning-period visibility is evaluated per request, so a test must not straddle a period boundary.
@@ -195,6 +219,11 @@ beforeEach(() => {
     .run();
   offerGenerated('fillInBlank2');
   challenge.regular = ['test1'];
+  practice.regular = [...defaultPracticeRegular];
+  practiceBank = practice.regular;
+  practice.fillInBlank = [];
+  practice.bugFix = [];
+  beginner1Challenge.regular = [...defaultBeginner1Regular];
 });
 
 afterEach(() => {
@@ -282,6 +311,22 @@ test('stores identity and seed with a durable snapshot, returning a safe DTO', a
   expect(await start()).toEqual(first);
 });
 
+test('an empty challenge list allows only the owner to resume a saved attempt', async () => {
+  const exercise = await start();
+  offerGenerated();
+  challenge.regular = [];
+  const { default: page } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/page');
+  const open = page as unknown as (props: { params: Promise<Location> }) => Promise<ReactNode>;
+  await expect(open({ params: Promise.resolve(locationOnly()) })).resolves.toBeDefined();
+  expect(await start()).toEqual(exercise);
+  auth.userId = 'other';
+  await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
+  await expect(open({ params: Promise.resolve({ ...locationOnly(), lectureId: 'missing' }) })).rejects.toThrow(
+    'NEXT_NOT_FOUND'
+  );
+});
+
 test('uses explicit challenge membership and distinguishes empty and invalid configurations', async () => {
   const exercise = await start();
   expect(exercise.problemId).toBe('fillInBlank2');
@@ -293,10 +338,6 @@ test('uses explicit challenge membership and distinguishes empty and invalid con
   });
   await expect(caller.startExercise({ courseId: 'test', lectureId: 'missing' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
-  });
-  offerGenerated('notRegistered');
-  await expect(caller.startExercise(locationOnly())).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
   });
   offerGenerated('test1');
   await expect(caller.startExercise(locationOnly())).resolves.toMatchObject({ problemId: 'test1' });
@@ -419,10 +460,9 @@ test('deduplicates concurrent start, correct replay, and Next while isolating or
 
 test('stores distinct concurrent incorrect submissions', async () => {
   const exercise = await start();
-  const results = await Promise.all([
-    caller.submitExercise(await submission(exercise.sessionId, ['x'])),
-    caller.submitExercise(await submission(exercise.sessionId, ['x + 2'])),
-  ]);
+  const first = await submission(exercise.sessionId, ['x']);
+  const second = await submission(exercise.sessionId, ['x + 2']);
+  const results = await Promise.all([caller.submitExercise(first), caller.submitExercise(second)]);
   expect(results.map(({ status }) => status)).toEqual(['incorrect', 'incorrect']);
   expect(sqlite.prepare('SELECT code, status FROM ExerciseSubmission ORDER BY id').all()).toEqual([
     { code: await source(exercise.sessionId, ['x']), status: 'incorrect' },
@@ -431,7 +471,7 @@ test('stores distinct concurrent incorrect submissions', async () => {
   expect(await start()).toMatchObject({ sessionId: exercise.sessionId, completed: false });
 });
 
-test('keeps a completed session visible when Next configuration fails and creates one successor on retry', async () => {
+test('keeps a completed session visible when Next has no candidates and creates one successor on retry', async () => {
   const exercise = await start();
   expect(
     await caller.submitExercise(await submission(exercise.sessionId, await modelAnswers(exercise.sessionId)))
@@ -442,9 +482,9 @@ test('keeps a completed session visible when Next configuration fails and create
   expect(completed).toMatchObject({ sessionId: exercise.sessionId, completed: true });
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(1);
 
-  offerGenerated('fillInBlank2', 'notRegistered');
-  await expect(caller.nextExercise({ ...locationOnly(), sessionId: exercise.sessionId })).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+  offerGenerated();
+  await expect(caller.nextExercise({ ...locationOnly(), sessionId: exercise.sessionId })).resolves.toEqual({
+    status: 'noProblems',
   });
   expect(await start()).toEqual(completed);
   expect(one(z.object({ count: z.number() }), 'SELECT COUNT(*) AS count FROM ExerciseSession').count).toBe(1);
@@ -564,7 +604,7 @@ test('keeps regular incorrect verdicts in execution-result mode and derives comp
   expect(submissions.map(({ status }) => status)).toEqual([...Array.from({ length: 4 }, () => 'incorrect'), 'correct']);
 });
 
-test('rejects a corrupted challenge identity without changing exercise rows', async () => {
+test('rejects submitting a corrupted challenge identity and skips it on start without modifying it', async () => {
   const regular = await startRegular();
   sqlite.prepare("UPDATE ExerciseSession SET problemId = 'does-not-exist' WHERE id = ?").run(regular.sessionId);
   const before = exerciseRows();
@@ -572,8 +612,7 @@ test('rejects a corrupted challenge identity without changing exercise rows', as
     code: 'INTERNAL_SERVER_ERROR',
   });
   expect(exerciseRows()).toEqual(before);
-  await expect(startRegular()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
-  expect(exerciseRows()).toEqual(before);
+  expectStartSkipsCorruptedRow(await startRegular(), regular.sessionId, before);
 });
 
 test('switches regular exercise one way, resumes step 1, then advances and completes at the final trace item', async () => {
@@ -788,10 +827,28 @@ test('completes a step session whose stored index is past the final trace item o
   expect(await submitRegular(resumed, 'past-final', true)).toMatchObject({ completed: true });
 });
 
-test('refuses to resume a regular session whose problem definition no longer exists', async () => {
-  const regular = await startRegular();
-  sqlite.prepare("UPDATE ExerciseSession SET problemId = 'removedProblem' WHERE id = ?").run(regular.sessionId);
-  await expect(startRegular()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+test('refuses to resume or advertise a regular session whose problem is unavailable or moved to practice', async () => {
+  const { getAvailableExerciseFormats } =
+    await import('../../src/infrastructures/trpcBackend/routers/exerciseEligibility');
+  for (const unavailableId of ['removedProblem', defaultPracticeRegular[0]!]) {
+    sqlite.exec('DELETE FROM ExerciseSubmission; DELETE FROM ExerciseSession');
+    challenge.regular = ['test1'];
+    const regular = await startRegular();
+    sqlite.prepare('UPDATE ExerciseSession SET problemId = ? WHERE id = ?').run(unavailableId, regular.sessionId);
+    challenge.regular = [];
+    expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual([
+      'fillInBlank',
+      'bugFix',
+    ]);
+    await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'regular' })).resolves.toEqual({
+      status: 'noProblems',
+    });
+    challenge.regular = ['test1'];
+    const before = exerciseRows();
+    const fresh = await startRegular();
+    expect(fresh.problemId).toBe('test1');
+    expectStartSkipsCorruptedRow(fresh, regular.sessionId, before);
+  }
 });
 
 test('rejects switching blank, later-step, and corrupt regular states', async () => {
@@ -907,7 +964,7 @@ test('practice resumes independently, repeats through step mode, and leaves over
   const gradedBefore = normalRows();
   const challenge = await startRegular();
   expect(challenge.sessionId).not.toBe(practice.sessionId);
-  expect(Object.values(regularMap).flat(Infinity)).not.toContain(practice.problemId);
+  expect(practiceBank).toContain(practice.problemId);
   expect(await startPractice()).toEqual(practice);
   expect(await startRegular()).toEqual(challenge);
 
@@ -1090,19 +1147,20 @@ test('practice and challenge reject each other’s session IDs on submit, switch
   expect(exerciseRows()).toEqual(before);
 });
 
-test('practice rejects blank format and client-authored selectors without creating sessions', async () => {
+test('practice rejects omitted format and client-authored selectors without creating sessions', async () => {
   const before = exerciseRows();
-  for (const extra of [{}, { problemFormat: 'fillInBlank' as const }]) {
-    const input = { ...locationOnly(), learningMode: 'practice' as const, ...extra };
-    await expect(runtimeCaller.mutation('startExercise', input)).rejects.toMatchObject({
-      data: { code: 'BAD_REQUEST' },
-    });
-  }
-  for (const extra of [{ problemId: 'test1' }, { seed: 'client-seed' }, { source: 'class Main {}' }]) {
-    const input = { ...locationOnly(), learningMode: 'practice' as const, problemFormat: 'regular' as const, ...extra };
-    await expect(runtimeCaller.mutation('startExercise', input)).rejects.toMatchObject({
-      data: { code: 'BAD_REQUEST' },
-    });
+  await expect(
+    runtimeCaller.mutation('startExercise', { ...locationOnly(), learningMode: 'practice' as const })
+  ).rejects.toMatchObject({
+    data: { code: 'BAD_REQUEST' },
+  });
+  for (const problemFormat of ['regular', 'fillInBlank', 'bugFix'] as const) {
+    for (const extra of [{ problemId: 'test1' }, { seed: 'client-seed' }, { source: 'class Main {}' }]) {
+      const input = { ...locationOnly(), learningMode: 'practice' as const, problemFormat, ...extra };
+      await expect(runtimeCaller.mutation('startExercise', input)).rejects.toMatchObject({
+        data: { code: 'BAD_REQUEST' },
+      });
+    }
   }
   expect(exerciseRows()).toEqual(before);
 });
@@ -1122,7 +1180,7 @@ test('practice rejects unknown and inherited course or lecture names without cre
   expect(exerciseRows()).toEqual(before);
 });
 
-test('practice rejects blank submission and Next even when given a valid challenge session', async () => {
+test('practice rejects blank submission and Next when given a challenge session', async () => {
   const blank = await start();
   await runtimeCaller.mutation(
     'submitExercise',
@@ -1132,12 +1190,13 @@ test('practice rejects blank submission and Next even when given a valid challen
   const submit = {
     ...(await submission(blank.sessionId, await modelAnswers(blank.sessionId))),
     learningMode: 'practice' as const,
+    problemFormat: 'fillInBlank' as const,
   };
   await expect(runtimeCaller.mutation('submitExercise', submit)).rejects.toMatchObject({
-    data: { code: 'BAD_REQUEST' },
+    data: { code: 'UNAUTHORIZED' },
   });
   const next = { ...practiceSession(blank.sessionId), problemFormat: 'fillInBlank' as const };
-  await expect(runtimeCaller.mutation('nextExercise', next)).rejects.toMatchObject({ data: { code: 'BAD_REQUEST' } });
+  await expect(runtimeCaller.mutation('nextExercise', next)).rejects.toMatchObject({ data: { code: 'UNAUTHORIZED' } });
   expect(exerciseRows()).toEqual(before);
 });
 
@@ -1153,7 +1212,7 @@ test('practice Next skips a newer session whose problem left the bank and contin
     await runtimeCaller.mutation('nextExercise', { ...practiceSession(first.sessionId), problemFormat: 'regular' })
   );
   expect(next.sessionId).not.toBe(second.sessionId);
-  expect(next.problemId).toMatch(/^practiceEasyV1TestL1/);
+  expect(practiceBank).toContain(next.problemId);
   const after = exerciseRows();
   expect(after.sessions.slice(0, corrupted.sessions.length)).toEqual(corrupted.sessions);
   expect(after.sessions).toHaveLength(corrupted.sessions.length + 1);
@@ -1586,17 +1645,17 @@ test('explicit End validates ownership and unfinished state without changing his
   expect(exerciseRows()).toEqual(ended);
 });
 
-test('explicit End succeeds without candidate generation after failed Next and refresh recovery', async () => {
+test('explicit End succeeds without candidate generation after exhausting the bank and reloading', async () => {
   const first = await start();
   await completeFormat(first, 'fillInBlank');
-  offerGenerated('notRegistered');
-  await expect(nextFormat(first, 'fillInBlank')).rejects.toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
+  offerGenerated();
+  await expect(regularCaller().nextExercise(endInput(first.sessionId, 'fillInBlank'))).resolves.toEqual({
+    status: 'noProblems',
   });
   expect(await start()).toMatchObject({ sessionId: first.sessionId, completed: true });
   await endExercise(first.sessionId, 'fillInBlank');
   const ended = exerciseRows();
-  await expect(start()).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
   expect(exerciseRows()).toEqual(ended);
   offerGenerated('fillInBlank2');
   const fresh = await start();
@@ -1610,8 +1669,9 @@ test.each([
   'explicit End sent right after a submission waits for its $verdict verdict',
   async ({ verdict, answers }) => {
     const first = await start();
+    const submitted = await submission(first.sessionId, [...answers]);
     const [, outcome] = await Promise.all([
-      caller.submitExercise({ ...(await submission(first.sessionId, [...answers])), status: verdict }),
+      caller.submitExercise({ ...submitted, status: verdict }),
       endExercise(first.sessionId, 'fillInBlank').then(
         (value) => ({ value }),
         (error: unknown) => ({ error })
@@ -1820,4 +1880,247 @@ test('bugFix rejects wrong ownership, location, format and expired attempts with
     code: 'NOT_FOUND',
   });
   expect(exerciseRows()).toEqual(expired);
+});
+
+test('generated practice runs in isolation, rejects withdrawn attempts, redirects to remaining options or lecture, and preserves submissions', async () => {
+  practice.fillInBlank = ['practiceGenerated1', 'practiceGenerated2'];
+  practice.bugFix = ['practiceGenerated1'];
+  const normal = db
+    .insert(problemSessions)
+    .values({
+      userId: 'student',
+      courseId: 'test',
+      lectureId: 'test',
+      problemId: 'test1',
+      problemVariablesSeed: 'generated-practice-isolation',
+      problemType: 'executionResult',
+      traceItemIndex: 0,
+    })
+    .returning()
+    .get()!;
+  const normalBefore = normalRows();
+  const challengeBlank = await start();
+
+  const blankPractice = asExercise(
+    await runtimeCaller.mutation('startExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'fillInBlank',
+    })
+  );
+  expect(['practiceGenerated1', 'practiceGenerated2']).toContain(blankPractice.problemId);
+  expect(blankPractice.sessionId).not.toBe(challengeBlank.sessionId);
+
+  const wrongSubmission = await runtimeCaller.mutation('submitExercise', {
+    ...locationOnly(),
+    learningMode: 'practice',
+    problemFormat: 'fillInBlank',
+    sessionId: blankPractice.sessionId,
+    code: 'class Main { public static void main(String[] args) {} }',
+  });
+  expect(wrongSubmission).toMatchObject({ status: 'incorrect' });
+
+  // Challenge cannot submit against a practice session.
+  await expect(
+    caller.submitExercise({
+      ...locationOnly(),
+      sessionId: blankPractice.sessionId,
+      code: removeBlankMarkers(blankPrograms.fillInBlank1).trim(),
+    })
+  ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  // Withdraw fillInBlank during the open attempt; keep regular and bugFix.
+  practice.fillInBlank = [];
+  const submissionsBeforeWithdrawal = exerciseRows().submissions;
+  await expect(
+    runtimeCaller.mutation('submitExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'fillInBlank',
+      sessionId: blankPractice.sessionId,
+      code: removeBlankMarkers(blankPrograms.fillInBlank1).trim(),
+    })
+  ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+  expect(exerciseRows().submissions).toEqual(submissionsBeforeWithdrawal);
+
+  const { default: practicePage } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/practice/page');
+  const openPractice = practicePage as unknown as (props: {
+    params: Promise<Location>;
+    searchParams?: Promise<{ format?: string }>;
+  }) => Promise<ReactNode>;
+
+  await expect(
+    openPractice({ params: Promise.resolve(locationOnly()), searchParams: Promise.resolve({ format: 'fillInBlank' }) })
+  ).rejects.toThrow('NEXT_REDIRECT:/courses/test/lectures/test/practice');
+
+  const remainingPage = await openPractice({ params: Promise.resolve(locationOnly()) });
+  expect(
+    z
+      .object({
+        props: z.object({
+          availableFormats: z.array(z.string()),
+          initialFormat: z.string().optional(),
+        }),
+      })
+      .parse(remainingPage).props
+  ).toEqual({ availableFormats: ['regular', 'bugFix'], initialFormat: undefined });
+
+  // Remaining generated practice format (bugFix) works end-to-end (submit, complete, next, end).
+  const bugPractice = asExercise(
+    await runtimeCaller.mutation('startExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'bugFix',
+    })
+  );
+  expect(bugPractice.problemId).toBe('practiceGenerated1');
+  const correctBugCode = removeBlankMarkers(blankPrograms.fillInBlank1).trim();
+  expect(
+    await runtimeCaller.mutation('submitExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'bugFix',
+      sessionId: bugPractice.sessionId,
+      code: correctBugCode,
+    })
+  ).toMatchObject({ status: 'correct' });
+  const nextBug = asExercise(
+    await runtimeCaller.mutation('nextExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'bugFix',
+      sessionId: bugPractice.sessionId,
+    })
+  );
+  expect(nextBug.sessionId).not.toBe(bugPractice.sessionId);
+  expect(
+    await runtimeCaller.mutation('submitExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'bugFix',
+      sessionId: nextBug.sessionId,
+      code: correctBugCode,
+    })
+  ).toMatchObject({ status: 'correct' });
+  await expect(
+    runtimeCaller.mutation('endExercise', {
+      ...locationOnly(),
+      learningMode: 'practice',
+      problemFormat: 'bugFix',
+      sessionId: nextBug.sessionId,
+    })
+  ).resolves.toEqual({ status: 'ended' });
+
+  // Withdraw all remaining practice formats -> stale practice routes redirect to the lecture while keeping history.
+  practice.regular = [];
+  practice.bugFix = [];
+  await expect(openPractice({ params: Promise.resolve(locationOnly()) })).rejects.toThrow(
+    'NEXT_REDIRECT:/courses/test/lectures/test'
+  );
+  await expect(
+    openPractice({ params: Promise.resolve(locationOnly()), searchParams: Promise.resolve({ format: 'bugFix' }) })
+  ).rejects.toThrow('NEXT_REDIRECT:/courses/test/lectures/test');
+  expect(
+    sqlite.prepare('SELECT COUNT(*) AS count FROM ExerciseSubmission WHERE sessionId = ?').get(blankPractice.sessionId)
+  ).toEqual({ count: 1 });
+  expect(await start()).toEqual(challengeBlank);
+  expect(normalRows()).toEqual(normalBefore);
+  expect(normal.id).toBeGreaterThan(0);
+});
+
+test('challenge menu and router share one eligibility rule across owners, periods, completion awaiting end, and resume policies', async () => {
+  const { getAvailableExerciseFormats } =
+    await import('../../src/infrastructures/trpcBackend/routers/exerciseEligibility');
+  const { default: challengePage } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/challenge/page');
+  const openChallenge = challengePage as unknown as (props: {
+    params: Promise<Location>;
+    searchParams?: Promise<{ format?: string }>;
+  }) => Promise<ReactNode>;
+
+  // Start and complete fillInBlank (awaiting explicit end), start unfinished regular on checking course (`availableProgram`),
+  // and start unfinished regular on university course (`currentList`).
+  const blank = await start();
+  await completeFormat(blank, 'fillInBlank');
+  const checkingRegular = await startRegular();
+  const uniLocation = { courseId: 'tuBeginner1', lectureId: 'lecture1' };
+  const uniRegular = await regularCaller().startExercise({ ...uniLocation, problemFormat: 'regular' });
+  expect(uniRegular.problemFormat).toBe('regular');
+
+  // Empty all challenge banks on both courses.
+  offerGenerated();
+  challenge.regular = [];
+  beginner1Challenge.regular = [];
+
+  // Owner on checking course (`availableProgram`) sees both regular (saved) and fillInBlank (completed awaiting end).
+  expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual([
+    'regular',
+    'fillInBlank',
+  ]);
+  const ownerPage = await openChallenge({ params: Promise.resolve(locationOnly()) });
+  expect(
+    z.object({ props: z.object({ availableFormats: z.array(z.string()) }) }).parse(ownerPage).props.availableFormats
+  ).toEqual(['regular', 'fillInBlank']);
+  await expect(
+    openChallenge({ params: Promise.resolve(locationOnly()), searchParams: Promise.resolve({ format: 'bugFix' }) })
+  ).rejects.toThrow('NEXT_REDIRECT:/courses/test/lectures/test/challenge');
+  expect(await start()).toMatchObject({ sessionId: blank.sessionId, completed: true });
+  expect(await startRegular()).toMatchObject({ sessionId: checkingRegular.sessionId });
+
+  // Owner on university course (`currentList`) does NOT see regular once withdrawn from current list, while keeping configured formats.
+  expect(getAvailableExerciseFormats({ userId: 'student', ...uniLocation, mode: 'challenge' })).toEqual([
+    'fillInBlank',
+    'bugFix',
+  ]);
+  await expect(regularCaller().startExercise({ ...uniLocation, problemFormat: 'regular' })).resolves.toEqual({
+    status: 'noProblems',
+  });
+
+  // LecturePage uses the same eligibility rule for its rendered challenge trigger.
+  const { default: lecturePage } =
+    await import('../../src/app/(withAuth)/courses/[courseId]/lectures/[lectureId]/page');
+  const openLecture = lecturePage as unknown as (props: { params: Promise<Location> }) => Promise<ReactNode>;
+  const ownerLecture = await openLecture({ params: Promise.resolve(locationOnly()) });
+  expect(
+    z.object({ props: z.object({ availableChallengeFormats: z.array(z.string()) }) }).parse(ownerLecture).props
+      .availableChallengeFormats
+  ).toEqual(['regular', 'fillInBlank']);
+
+  // Another learner sees neither saved challenge on the empty bank and is redirected to the lecture.
+  auth.userId = 'other';
+  expect(getAvailableExerciseFormats({ userId: 'other', ...locationOnly(), mode: 'challenge' })).toEqual([]);
+  const otherLecture = await openLecture({ params: Promise.resolve(locationOnly()) });
+  expect(
+    z.object({ props: z.object({ availableChallengeFormats: z.array(z.string()) }) }).parse(otherLecture).props
+      .availableChallengeFormats
+  ).toEqual([]);
+  await expect(openChallenge({ params: Promise.resolve(locationOnly()) })).rejects.toThrow(
+    'NEXT_REDIRECT:/courses/test/lectures/test'
+  );
+  await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
+
+  // Explicit End removes the completed fillInBlank session from both menu and router.
+  auth.userId = 'student';
+  await endExercise(blank.sessionId, 'fillInBlank');
+  expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual(['regular']);
+  await expect(
+    openChallenge({ params: Promise.resolve(locationOnly()), searchParams: Promise.resolve({ format: 'fillInBlank' }) })
+  ).rejects.toThrow(`NEXT_REDIRECT:/courses/${locationOnly().courseId}/lectures/${locationOnly().lectureId}/challenge`);
+  const remainingPage = await openChallenge({ params: Promise.resolve(locationOnly()) });
+  expect(
+    z.object({ props: z.object({ availableFormats: z.array(z.string()) }) }).parse(remainingPage).props.availableFormats
+  ).toEqual(['regular']);
+  await expect(caller.startExercise(locationOnly())).resolves.toEqual({ status: 'noProblems' });
+
+  // Rolling over the learning period removes the remaining saved regular challenge for both menu and router.
+  sqlite.prepare('UPDATE ExerciseSession SET createdAt = 0 WHERE id = ?').run(checkingRegular.sessionId);
+  vi.setSystemTime(new Date('2026-07-15T12:00:00+09:00'));
+  expect(getAvailableExerciseFormats({ userId: 'student', ...locationOnly(), mode: 'challenge' })).toEqual([]);
+  await expect(openChallenge({ params: Promise.resolve(locationOnly()) })).rejects.toThrow(
+    `NEXT_REDIRECT:/courses/${locationOnly().courseId}/lectures/${locationOnly().lectureId}`
+  );
+  await expect(regularCaller().startExercise({ ...locationOnly(), problemFormat: 'regular' })).resolves.toEqual({
+    status: 'noProblems',
+  });
 });
