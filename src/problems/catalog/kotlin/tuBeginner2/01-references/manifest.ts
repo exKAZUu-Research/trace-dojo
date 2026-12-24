@@ -1,0 +1,13 @@
+// code-gauge-allow-file duplicateLines -- Each lecture lists its own problems in teaching order and its own challenge bank, as the Java lectures do.
+import { defineLecture } from '../../../../courses/manifest';
+import { problems } from './problems';
+
+const challenges: never[] = [];
+
+export const references = defineLecture({
+  id: 'references',
+  title: '参照',
+  problems,
+  main: [],
+  challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
+});
