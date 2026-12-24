@@ -66,7 +66,7 @@ INSERT INTO stations (name) VALUES ('大橋');`,
         'INSERT INTO stations (name) VALUES (NULL);',
         "INSERT INTO stations (name) VALUES ('あいうえおかきくけこさ');",
       ],
-      checks: ["INSERT INTO stations (name) VALUES ('新駅');\nSELECT * FROM stations;"],
+      checks: ["INSERT INTO stations (name) VALUES ('あいうえおかきくけこ');\nSELECT * FROM stations;"],
       requiredSyntax: [
         { pattern: String.raw`\bGENERATED\s+ALWAYS\s+AS\s+IDENTITY\b`, label: 'GENERATED ALWAYS AS IDENTITY' },
       ],
