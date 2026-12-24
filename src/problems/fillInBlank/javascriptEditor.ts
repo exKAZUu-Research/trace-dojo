@@ -92,17 +92,21 @@ const declarations = [
 export const javascriptEditor = scriptEditor({
   language: javascriptLanguage,
   keywords,
+  isTurtleReceiver: isConstructedTurtle,
   completesProgramClassesAfterNew: false,
 });
 export const typescriptEditor = scriptEditor({
   language: typescriptLanguage,
   keywords: [...keywords, ...typescriptKeywords],
+  isTurtleReceiver: isTypedTurtle,
   completesProgramClassesAfterNew: true,
 });
 
 interface ScriptLanguage {
   language: LRLanguage;
   keywords: readonly Completion[];
+  /** @param from Where the member name being completed starts. */
+  isTurtleReceiver: (context: CompletionContext, from: number) => boolean | Promise<boolean>;
   completesProgramClassesAfterNew: boolean;
 }
 
@@ -118,27 +122,27 @@ function scriptEditor(script: ScriptLanguage): ScriptEditor {
       language,
       language.data.of({ autocomplete: (context: CompletionContext) => scriptCompletion(context, script) }),
       EditorView.updateListener.of(({ transactions, view }) => {
-        if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
+        if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view, script);
       }),
       EditorView.domEventHandlers({
-        compositionend: (_event, view) => resumeMethodCompletion(view),
+        compositionend: (_event, view) => resumeMethodCompletion(view, script),
       }),
     ],
     hasIncompletePlaceholders: (source: string) => hasIncompletePlaceholders(language, source),
   };
 }
 
-function resumeMethodCompletion(view: EditorView): void {
+function resumeMethodCompletion(view: EditorView, script: ScriptLanguage): void {
   const { doc, selection } = view.state;
-  queueMicrotask(() => {
+  queueMicrotask(async () => {
     const { state } = view;
     if (!view.hasFocus || !state.facet(EditorView.editable) || completionStatus(state)) return;
     if (!selection.main.empty || doc !== state.doc || !selection.eq(state.selection)) return;
     if (!canComplete(state, view)) return;
     const pos = selection.main.head;
     if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
-    const path = receiverPath(new CompletionContext(state, pos, true, view));
-    if (path && isTurtleReceiver(state, path, pos)) startCompletion(view);
+    const context = new CompletionContext(state, pos, true, view);
+    if ((await script.isTurtleReceiver(context, nameStart(context))) && view.state === state) startCompletion(view);
   });
 }
 
@@ -152,19 +156,17 @@ function hasIncompletePlaceholders(language: LRLanguage, source: string): boolea
   return false;
 }
 
-function scriptCompletion(context: CompletionContext, script: ScriptLanguage): CompletionResult | null {
+async function scriptCompletion(context: CompletionContext, script: ScriptLanguage): Promise<CompletionResult | null> {
   const { state, pos } = context;
   if (!canComplete(state, context.view)) return null;
-  const path = receiverPath(context);
-  if (!path) return null;
   const tree = syntaxTree(state);
-  const from = context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? pos;
-  if (path.length > 0) {
-    if (!isTurtleReceiver(state, path, from)) return null;
+  const from = nameStart(context);
+  if (await script.isTurtleReceiver(context, from)) {
     const result = callOptions(methods, from);
     if (!hasArgumentList(tree.resolveInner(pos, -1))) return result;
     return repairOptions(result, from, state.sliceDoc(from, pos));
   }
+  if (completionPath(context)?.path.length !== 0) return null;
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
     return classCompletion(state, from, script.completesProgramClassesAfterNew);
@@ -173,6 +175,10 @@ function scriptCompletion(context: CompletionContext, script: ScriptLanguage): C
     from,
     options: nameOptions(state, from, pos, script.keywords).map((option) => replaceIdentifier(option)),
   };
+}
+
+function nameStart(context: CompletionContext): number {
+  return context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? context.pos;
 }
 
 function classCompletion(state: EditorState, from: number, completesProgramClasses: boolean): CompletionResult | null {
@@ -272,73 +278,25 @@ function hasArgumentList(node: SyntaxNode): boolean {
   return (parent?.name === 'NewExpression' || parent?.name === 'CallExpression') && !!parent.getChild('ArgList');
 }
 
-/** `completionPath` finds no path through `this` or an index, whose last part `[]` stands for any index. */
-function receiverPath(context: CompletionContext): readonly string[] | undefined {
+function isConstructedTurtle(context: CompletionContext, from: number): boolean {
   const path = completionPath(context)?.path;
-  if (path) return path;
-  const { state } = context;
-  const node = syntaxTree(state).resolveInner(context.pos, -1);
-  const receiver = ['.', 'PropertyName'].includes(node.name) ? node.parent?.firstChild : undefined;
-  if (receiver?.name !== 'MemberExpression') return undefined;
-  const field = receiver.getChild('PropertyName');
-  if (field) return ['this', state.sliceDoc(field.from, field.to)];
-  const array = receiver.firstChild;
-  return array?.name === 'VariableName' ? [state.sliceDoc(array.from, array.to), '[]'] : undefined;
+  return path?.length === 1 && isTurtleBinding(context.state, path[0], from);
 }
 
-function isTurtleReceiver(state: EditorState, path: readonly string[], pos: number): boolean {
-  if (path.length === 1) return isTurtleBinding(state, path[0], pos);
-  if (path.length !== 2) return false;
-  return path[1] === '[]' ? isTurtleArray(state, path[0], pos) : isTurtleField(state, path[1]);
-}
-
-function isTurtleArray(state: EditorState, name: string, pos: number): boolean {
-  const annotation = nextCodeNode(sourceNames(state, pos).bindings.get(name)?.binding);
-  const elements = annotation?.name === 'TypeAnnotation' && annotation.getChild('ArrayType');
-  return !!elements && annotatesTurtle(state, elements);
+async function isTypedTurtle({ state }: CompletionContext, from: number): Promise<boolean> {
+  if (!/\.\s*$/.test(state.sliceDoc(0, from))) return false;
+  // Only this editor needs the type checker, and the server, which renders the editor too, must not load it.
+  const { isTurtleReceiver } = await import('./typescriptReceiver');
+  return isTurtleReceiver(state.doc.toString(), from);
 }
 
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
   const binding = sourceNames(state, pos).bindings.get(name)?.binding;
-  let next = nextCodeNode(binding);
-  if (next?.name === 'TypeAnnotation') {
-    if (annotatesTurtle(state, next)) return true;
-    next = nextCodeNode(next);
-  }
-  if (next?.name !== 'Equals') return false;
-  const initializer = nextCodeNode(next);
+  const assignment = nextCodeNode(binding);
+  if (assignment?.name !== 'Equals') return false;
+  const initializer = nextCodeNode(assignment);
   if (initializer?.name !== 'NewExpression' || initializer.to > pos) return false;
-  return namesTurtle(state, initializer.getChild('VariableName'));
-}
-
-/** The receiver's class is not resolved, so every class that declares the field has to annotate it as a turtle. */
-function isTurtleField(state: EditorState, name: string): boolean {
-  const declarations: SyntaxNode[] = [];
-  syntaxTree(state).iterate({
-    enter({ name: type, node }) {
-      const field = type === 'PropertyDeclaration' && node.getChild('PropertyDefinition');
-      if (field && state.sliceDoc(field.from, field.to) === name) declarations.push(node);
-    },
-  });
-  return (
-    declarations.length > 0 &&
-    declarations.every((declaration) => {
-      const annotation = declaration.getChild('TypeAnnotation');
-      return !!annotation && annotatesTurtle(state, annotation);
-    })
-  );
-}
-
-function annotatesTurtle(state: EditorState, annotation: SyntaxNode): boolean {
-  const type = annotation.getChild('TypeName');
-  return (
-    !!type &&
-    namesTurtle(state, type) &&
-    !sourceNames(state, type.from, type.from, 'TypeDefinition').bindings.has('Turtle')
-  );
-}
-
-function namesTurtle(state: EditorState, type: SyntaxNode | null): boolean {
+  const type = initializer.getChild('VariableName');
   return (
     !!type && state.sliceDoc(type.from, type.to) === 'Turtle' && !sourceNames(state, type.from).bindings.has('Turtle')
   );
@@ -355,20 +313,15 @@ interface SourceNames {
   words: Set<string>;
 }
 
-function sourceNames(
-  state: EditorState,
-  from: number,
-  pos = from,
-  definition: 'VariableDefinition' | 'TypeDefinition' = 'VariableDefinition'
-): SourceNames {
+function sourceNames(state: EditorState, from: number, pos = from): SourceNames {
   const bindings: SourceNames['bindings'] = new Map();
   const words = new Set<string>();
   syntaxTree(state).iterate({
     enter(ref) {
-      if (![definition, 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
+      if (!['VariableDefinition', 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
       const name = state.sliceDoc(ref.from, ref.to);
       if (from < pos && (ref.from > from || ref.to < pos)) words.add(name);
-      if (ref.name !== definition) return;
+      if (ref.name !== 'VariableDefinition') return;
       const binding = ref.node;
       const scope = bindingScope(binding);
       if (!scope || from < scope.from || from > scope.to) return;
