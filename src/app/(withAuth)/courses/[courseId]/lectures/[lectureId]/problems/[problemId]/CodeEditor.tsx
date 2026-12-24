@@ -68,9 +68,15 @@ export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'bash') return <BashEditor {...props} />;
   if (props.language === 'c') return <CEditor {...props} />;
   if (props.language === 'ruby') return <RubyEditor {...props} />;
+  if (props.language === 'dart') return <DartEditor {...props} />;
   if (props.language === 'zig') return <ZigEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
+
+const DartEditor = lazy(async () => {
+  const { dartEditor } = await import('@/problems/fillInBlank/dartEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={dartEditor} /> };
+});
 
 const PythonEditor = lazy(async () => {
   const { pythonEditor } = await import('@/problems/fillInBlank/pythonEditor');

@@ -97,6 +97,11 @@ describe.each(browserEngines)('%s', (engine) => {
     },
     { name: 'Ruby', language: 'ruby', programTemplate: 't = Turtle.new(<1-3>, 2)\nt.前に進む\nt.右を向く' },
     {
+      name: 'Dart',
+      language: 'dart',
+      programTemplate: 'void main() {\n  final t = Turtle(<1-3>, 2);\n  t.forward();\n  t.turnRight();\n}',
+    },
+    {
       name: 'Zig',
       language: 'zig',
       programTemplate:
