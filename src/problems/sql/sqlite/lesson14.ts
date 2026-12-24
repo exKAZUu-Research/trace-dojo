@@ -75,7 +75,10 @@ INSERT INTO pots VALUES (1, 12), (2, 18);`,
         'INSERT INTO pots VALUES (3, 0);',
         'INSERT INTO pots VALUES (3, -5);',
       ],
-      checks: ['INSERT INTO pots VALUES (3, 1);\nSELECT * FROM pots;'],
+      checks: [
+        // Only a column of exactly INTEGER PRIMARY KEY gets a number here, and only an integer column turns '1' into one.
+        "INSERT INTO pots (size) VALUES ('1');\nSELECT id, size, TYPEOF(size) FROM pots;",
+      ],
     },
     {
       id: 'create-table-wishes',
@@ -97,8 +100,17 @@ INSERT INTO wishes (name) VALUES ('オリーブ'), ('ラベンダー');`,
         "INSERT INTO wishes (name) VALUES ('オリーブ');",
         "INSERT INTO wishes (name, price) VALUES ('もみじ', NULL);",
       ],
-      requiredSyntax: [{ pattern: String.raw`\bINTO\s+WISHES\s*\(\s*NAME\s*\)`, label: 'name だけを指定した INSERT' }],
-      checks: ["INSERT INTO wishes (name) VALUES ('もみじ');\nSELECT * FROM wishes;"],
+      requiredSyntax: [
+        {
+          // Every INSERT into the table, so that none writes an ID or a price out.
+          pattern: String.raw`^(?![\s\S]*\bINTO\s+WISHES\b(?!\s*\(\s*NAME\s*\)))[\s\S]*\bINTO\s+WISHES\b`,
+          label: 'name だけを指定した INSERT',
+        },
+      ],
+      checks: [
+        "INSERT INTO wishes (name) VALUES ('もみじ');\nSELECT * FROM wishes;",
+        "INSERT INTO wishes (name, price) VALUES (123, '45');\nSELECT TYPEOF(name), TYPEOF(price) FROM wishes;",
+      ],
     },
     {
       id: 'create-table-unique-pair',
@@ -119,8 +131,11 @@ INSERT INTO waterings SELECT id, '2026-04-01' FROM plants WHERE place = '室内'
         "INSERT INTO waterings VALUES (NULL, '2026-04-02');",
         'INSERT INTO waterings VALUES (1, NULL);',
       ],
-      // A constraint on one of the columns alone also refuses the same pair, but refuses these rows too.
-      checks: ["INSERT INTO waterings VALUES (1, '2026-04-02'), (2, '2026-04-01');\nSELECT * FROM waterings;"],
+      checks: [
+        // A constraint on one of the columns alone also refuses the same pair, but refuses these rows too.
+        "INSERT INTO waterings VALUES (1, '2026-04-02'), (2, '2026-04-01');\nSELECT * FROM waterings;",
+        "INSERT INTO waterings VALUES ('4', 20260401);\nSELECT TYPEOF(plant_id), TYPEOF(watered_on) FROM waterings;",
+      ],
     },
   ],
 };

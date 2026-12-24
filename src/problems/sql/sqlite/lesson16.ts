@@ -49,8 +49,17 @@ FROM expenses;`,
       title: 'その日までの支出の合計',
       dialect: 'sqlite',
       statement:
-        '家計簿の表 expenses から、使った日 spent_on、品名 item、金額 amount と、最も早い日からその日までの金額の合計を、この列の順に取り出してください。SUM の OVER に ORDER BY を書くと、先頭の行からその行までの合計になります。合計の列の名前は total にします。',
-      ...EXPENSES,
+        '家計簿の表 expenses から、使った日 spent_on、品名 item、金額 amount と、最も早い日からその日までの金額の合計を、この列の順に取り出してください。SUM の OVER に ORDER BY を書くと、先頭の行からその行までの合計になり、ORDER BY の列の値が同じ行どうしは、まとめて足されます。合計の列の名前は total にします。',
+      schema: EXPENSES.schema,
+      datasets: [
+        ...EXPENSES.datasets,
+        // Two expenses of one day, whose totals both include the other.
+        `INSERT INTO expenses VALUES
+  (1, '卵', '食費', 260, '2026-04-10', NULL),
+  (2, '電池', '日用品', 450, '2026-04-22', NULL),
+  (3, '豆腐', '食費', 120, '2026-04-22', NULL),
+  (4, '絵の具', '趣味', 980, '2026-05-09', NULL);`,
+      ],
       answer: 'SELECT spent_on, item, amount, SUM(amount) OVER (ORDER BY spent_on) AS total FROM expenses;',
       columnNames: true,
     },

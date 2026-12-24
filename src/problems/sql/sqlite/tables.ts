@@ -47,8 +47,8 @@ export const EXPENSES: SqlTables = {
 
 // Each dataset has Blue Sky, a title that starts with a small `b`, a song without a rating, and ratings that tie, and no
 // two songs of a dataset have the same length. The first has a song of exactly 240 seconds, and the second has one of
-// 180 and one of 241, and an artist whose songs last exactly 600 seconds in total. The ratings of the first average to
-// an integer.
+// 180 and one of 241, and an artist whose songs last exactly 600 seconds in total. The third has one of exactly 240 that
+// is rated 4. The ratings of the first average to an integer.
 export const SONGS: SqlTables = {
   schema: `CREATE TABLE songs (
   id INTEGER PRIMARY KEY,
@@ -81,7 +81,7 @@ export const SONGS: SqlTables = {
   (4, 'button', 'ツムギ', 263, 4),
   (5, '月の船', 'イブキ', 421, NULL),
   (6, 'Breakfast', 'レン', 232, 4),
-  (7, 'Echo', 'イブキ', 240, 2),
+  (7, 'Echo', 'イブキ', 240, 4),
   (8, 'Zoo', 'ツムギ', 150, NULL),
   (9, '風', 'レン', 208, 5);`,
   ],
@@ -117,6 +117,18 @@ INSERT INTO rentals VALUES (1, 2, 2, 2), (2, 2, 1, 4), (3, 1, 2, 5), (4, 5, 4, 3
     `INSERT INTO riders VALUES (1, '金子', '川沿い'), (2, '銅谷', '駅前'), (3, '鉄本', '山手');
 INSERT INTO bikes VALUES (1, 'ポニー', '子ども用', 120), (2, 'コスモ', '電動', 480), (3, 'ノヴァ', '普通', 220), (4, 'ルナ', '電動', 420), (5, 'ソル', '普通', 200);
 INSERT INTO rentals VALUES (1, 3, 4, 3), (2, 1, 2, 2), (3, 3, 5, 5), (4, 1, 5, 4), (5, 1, 3, 1);`,
+  ],
+};
+
+// The fourth dataset has riders, bikes, and rentals that only their IDs tell apart, so that a name in GROUP BY and DISTINCT
+// merge what a problem keeps apart.
+export const RENTALS_WITH_LOOKALIKES: SqlTables = {
+  schema: RENTALS.schema,
+  datasets: [
+    ...RENTALS.datasets,
+    `INSERT INTO riders VALUES (1, '高橋', '駅前'), (2, '高橋', '駅前'), (3, '森', '港町');
+INSERT INTO bikes VALUES (1, 'つむじ', '電動', 300), (2, 'つむじ', '電動', 300), (3, 'そよ風', '普通', 200), (4, 'そよ風', '普通', 200);
+INSERT INTO rentals VALUES (1, 1, 1, 4), (2, 2, 2, 4), (3, 1, 1, 4), (4, 2, 2, 4);`,
   ],
 };
 

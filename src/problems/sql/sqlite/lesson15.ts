@@ -1,5 +1,5 @@
 import type { SqlLesson } from '../lesson';
-import { EXPENSES, RENTALS, SONGS } from './tables';
+import { EXPENSES, RENTALS_WITH_LOOKALIKES, SONGS } from './tables';
 
 export const lesson15: SqlLesson = {
   title: 'ビューとトランザクション',
@@ -64,8 +64,10 @@ SELECT * FROM daily_goods;`,
       ...SONGS,
       answer: `CREATE VIEW favorite_songs AS SELECT title, artist, seconds FROM songs WHERE rating >= 4;
 SELECT * FROM favorite_songs WHERE seconds < 240;`,
-      // A table made from the same SELECT keeps the old ratings, where a view shows the new ones.
-      checks: ['UPDATE songs SET rating = 5;\nSELECT * FROM favorite_songs;'],
+      // A table made from the same SELECT keeps the old ratings, where a view shows the new ones. Some songs keep a low
+      // rating, so that a view of all songs differs too.
+      checks: ['UPDATE songs SET rating = 5 WHERE seconds >= 240;\nSELECT * FROM favorite_songs;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+FAVORITE_SONGS\b`, label: 'FROM favorite_songs' }],
     },
     {
       id: 'view-bike-usage',
@@ -73,8 +75,8 @@ SELECT * FROM favorite_songs WHERE seconds < 240;`,
       title: '自転車の利用状況のビュー',
       dialect: 'sqlite',
       statement:
-        '貸出の表 rentals と自転車の表 bikes をつないで、貸し出されたことのある自転車ごとに、自転車の名前を name、貸出の回数を times、時間 hours の合計を total という列名にして、この順に取り出すビュー bike_usage を作り、そのビューから回数が 2 回以上の行のすべての列を取り出してください。',
-      ...RENTALS,
+        '貸出の表 rentals と自転車の表 bikes をつないで、貸し出されたことのある自転車ごとに、自転車の名前を name、貸出の回数を times、時間 hours の合計を total という列名にして、この順に取り出すビュー bike_usage を作り（同じ名前の自転車があっても、id が違えば別の行にします）、そのビューから回数が 2 回以上の行のすべての列を取り出してください。',
+      ...RENTALS_WITH_LOOKALIKES,
       answer: `CREATE VIEW bike_usage AS
 SELECT b.name, COUNT(*) AS times, SUM(t.hours) AS total
 FROM rentals t JOIN bikes b ON t.bike_id = b.id
@@ -82,6 +84,7 @@ GROUP BY b.id, b.name;
 SELECT * FROM bike_usage WHERE times >= 2;`,
       columnNames: true,
       checks: ['UPDATE rentals SET hours = hours + 10;\nSELECT * FROM bike_usage;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+BIKE_USAGE\b`, label: 'FROM bike_usage' }],
     },
     {
       id: 'transaction-tidy-expenses',
@@ -96,8 +99,11 @@ UPDATE expenses SET category = '生活費' WHERE category = '日用品';
 DELETE FROM expenses WHERE amount < 500;
 COMMIT;`,
       requiredSyntax: [
-        { pattern: String.raw`\bBEGIN\b`, label: 'BEGIN' },
-        { pattern: String.raw`\bCOMMIT\b`, label: 'COMMIT' },
+        {
+          // One transaction, so nothing between its ends may end it or start another.
+          pattern: String.raw`\bBEGIN\b(?=(?:(?!\b(?:BEGIN|COMMIT|ROLLBACK)\b)[\s\S])*?\bUPDATE\b)(?=(?:(?!\b(?:BEGIN|COMMIT|ROLLBACK)\b)[\s\S])*?\bDELETE\b)(?:(?!\b(?:BEGIN|ROLLBACK)\b)[\s\S])*?\bCOMMIT\b`,
+          label: 'BEGIN、UPDATE と DELETE、COMMIT の順',
+        },
       ],
     },
   ],

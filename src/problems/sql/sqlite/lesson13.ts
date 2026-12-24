@@ -26,7 +26,7 @@ export const lesson13: SqlLesson = {
       title: '同じ番号の行があれば加えない',
       dialect: 'sqlite',
       statement:
-        '貸し自転車の利用者の表 riders、自転車の表 bikes、貸出の表 rentals がある所で、次の SQL を実行します。INSERT OR IGNORE は、同じ主キーの行がすでにある行だけを、加えずに飛ばします。',
+        '貸し自転車の利用者の表 riders、自転車の表 bikes、貸出の表 rentals がある所で、次の SQL を実行します。INSERT OR IGNORE は、同じ主キーの行がすでにある行を、加えずに飛ばします。',
       ...RENTALS,
       answer: "INSERT OR IGNORE INTO riders VALUES (2, '水野', '川沿い'), (9, '金田', '川沿い');",
       mistakes: [

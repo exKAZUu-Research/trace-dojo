@@ -1,5 +1,6 @@
+// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
-import { EXPENSES, RENTALS, SONGS } from './tables';
+import { EXPENSES, RENTALS_WITH_LOOKALIKES, SONGS } from './tables';
 
 export const lesson12: SqlLesson = {
   title: '場合分けと名前付きの問い合わせ',
@@ -63,7 +64,7 @@ FROM songs;`,
       title: '食費とそれ以外を横に並べる',
       dialect: 'sqlite',
       statement:
-        "家計簿の表 expenses から、分類 category が '食費' の支出の金額 amount の合計と、それ以外の支出の金額の合計を、1 行 2 列で、この順に取り出してください。列の名前は、順に food と others にします。IIF や CASE で、合計に入れない行の金額を 0 に置き換えてから SUM で合計します。",
+        "家計簿の表 expenses から、分類 category が '食費' の支出の金額 amount の合計と、それ以外の支出の金額の合計を、1 行 2 列で、この順に取り出してください。列の名前は、順に food と others にします。IIF や CASE で、合計に入れない行の金額を 0 に置き換えると、SUM で合計できます。",
       ...EXPENSES,
       answer: `SELECT
   SUM(IIF(category = '食費', amount, 0)) AS food,
@@ -78,7 +79,7 @@ FROM expenses;`,
       dialect: 'sqlite',
       statement:
         '貸出の表 rentals から利用者 rider_id ごとの時間 hours の合計を求める問い合わせに WITH で名前を付け、それを利用者の表 riders とつないで、合計が 7 時間以上の利用者の名前 name、地区 area、時間の合計を、この順に取り出してください。時間の合計の列の名前は total にします。',
-      ...RENTALS,
+      ...RENTALS_WITH_LOOKALIKES,
       answer: `WITH totals AS (SELECT rider_id, SUM(hours) AS total FROM rentals GROUP BY rider_id)
 SELECT r.name, r.area, t.total
 FROM totals t JOIN riders r ON t.rider_id = r.id
