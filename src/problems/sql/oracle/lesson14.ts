@@ -64,7 +64,8 @@ INSERT INTO stations (name) VALUES ('大橋');`,
       refusedStatements: [
         'UPDATE stations SET id = 1;',
         'INSERT INTO stations (name) VALUES (NULL);',
-        "INSERT INTO stations (name) VALUES ('あいうえおかきくけこさ');",
+        // Eleven characters in fewer bytes than the ten of the check, so that a limit in bytes fails one of the two.
+        "INSERT INTO stations (name) VALUES ('abcdefghijk');",
       ],
       checks: ["INSERT INTO stations (name) VALUES ('あいうえおかきくけこ');\nSELECT * FROM stations;"],
       requiredSyntax: [
