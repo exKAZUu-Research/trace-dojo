@@ -215,7 +215,7 @@ $t->後に戻る();`,
     generation: generation.exceptions,
     title: '長さの違う層をたどる',
     program: `<?php
-$layers = [[[<0-3>], [1, 1]], [[1]]];
+$layers = [[[<1-4>], [1, 1]], [[1]]];
 $total = 0;
 foreach ($layers as $layer) {
     foreach ($layer as $row) {
