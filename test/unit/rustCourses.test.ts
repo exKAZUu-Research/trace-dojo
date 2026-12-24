@@ -1,6 +1,11 @@
 import { assert, expect, test } from 'vitest';
 
-import { lecturesByCourse, mainEntriesById, sourcesById } from '../../src/problems/courses/mainEntries';
+import {
+  getRegularProgram,
+  lecturesByCourse,
+  mainEntriesById,
+  sourcesById,
+} from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
@@ -26,6 +31,8 @@ const problems = lectures.flatMap(({ lecture, limit }) =>
   [...lecture.main, ...lecture.challenge.regular].map((id) => ({ id, program: sourcesById.get(id)!.program, limit }))
 );
 const challengeIds = lectures.flatMap(({ lecture }) => lecture.challenge.regular);
+// Each seed also draws the source's random numbers, so several seeds cover several of its programs.
+const seeds = ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3'];
 
 test.each(lectures.map(({ courseId, lecture, java }) => ({ courseId, id: lecture.id, lecture, java })))(
   '$courseId $id practises every topic of its Java lecture without exceeding its problem counts',
@@ -102,11 +109,28 @@ test.each(problems)(
   }
 );
 
+test.each(challengeIds)('%s generates playable regular exercises', async (id) => {
+  const template = getRegularProgram(id, 'challenge');
+  assert.isDefined(template);
+  const programs = new Set<string>();
+  for (const seed of seeds) {
+    const { displayProgram, traceItems, uncaughtException } = await instantiateTemplate(
+      nodeRunner,
+      template,
+      seed,
+      'rust'
+    );
+    expect(uncaughtException, seed).toBeUndefined();
+    expect(traceItems.length, seed).toBeGreaterThan(1);
+    programs.add(displayProgram);
+  }
+  expect(programs.size).toBeGreaterThan(1);
+});
+
 test.each(challengeIds.flatMap((id) => (['fillInBlank', 'bugFix'] as const).map((format) => ({ id, format }))))(
   '$id generates playable $format exercises',
   async ({ id, format }) => {
-    // Each seed also draws the source's random numbers, so several seeds cover several of its programs.
-    for (const seed of ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3']) {
+    for (const seed of seeds) {
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, `${id} ${seed}`);
       expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'rust')).toEqual({
