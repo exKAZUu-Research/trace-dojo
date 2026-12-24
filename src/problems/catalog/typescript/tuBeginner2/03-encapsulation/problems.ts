@@ -3,7 +3,7 @@ import { generation } from '../../../java/selectors';
 
 export const problems = {
   typescriptEncapsulation: {
-    title: 'カプセル化',
+    title: 'カプセル化(1)',
     program: `class MyTurtle {
   // private は型チェックでクラスの外からの使用を禁じるだけで、実行時に値を隠すわけではない。
   private t: Turtle = new Turtle(<1-4>, 0);

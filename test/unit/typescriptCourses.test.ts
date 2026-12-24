@@ -73,14 +73,12 @@ function topicOf(title: string): string {
 
 test.each(lectures)('$name numbers the problems of each topic in the order it lists them', ({ lecture }) => {
   const titles = lecture.main.map((id) => sourcesById.get(id)!.title);
-  const counts = topicCounts(lecture.main);
   const numbered = new Map<string, number>();
   for (const title of titles) {
     const topic = topicOf(title);
     const number = (numbered.get(topic) ?? 0) + 1;
     numbered.set(topic, number);
-    // A topic with one problem, such as the introduction to encapsulation, may leave its title unnumbered.
-    if (counts.get(topic) !== 1 || title !== topic) expect(title).toBe(`${topic}(${number})`);
+    expect(title).toBe(`${topic}(${number})`);
   }
 });
 
