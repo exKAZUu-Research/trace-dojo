@@ -18,7 +18,7 @@ import { FunctionChecker } from './functions';
 import { isGenericObjectOrIndexType } from './genericTypes';
 import { mergedPatternIndexes } from './indexInfos';
 import { TypeInference } from './inference';
-import { libraryScope, libraryTree, localeOptionsTree, markUnsupported } from './library';
+import { libraryRoot, libraryScope, libraryTree, localeOptionsTree, markUnsupported } from './library';
 import { LiteralChecker } from './literals';
 import { MemberChecker } from './members';
 import { intersectConstructSignatures } from './mixinConstructors';
@@ -150,7 +150,7 @@ export class Checker {
     readonly budget = new ExecutionBudget()
   ) {
     startTypeCaches();
-    this.libraryBinder = new Binder(libraryTree.rootNode, libraryScope(), { deferLibraryTypes: true });
+    this.libraryBinder = new Binder(libraryRoot, libraryScope(), { deferLibraryTypes: true });
     this.localeOptionsBinder = new Binder(localeOptionsTree.rootNode, this.libraryBinder.moduleScope);
     markUnsupported(this.libraryBinder.moduleScope);
     // A program with an import or an export is a module, whose declarations shadow the globals rather than merge with them.
