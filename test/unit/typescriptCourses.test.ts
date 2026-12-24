@@ -172,14 +172,16 @@ test.each(lectures.flatMap(({ lecture }) => lecture.challenge.regular))(
   }
 );
 
-// This seed draws a comparison in an else if that never runs unless blanks in code that does not matter are rejected.
-test('the blank of typescriptChallengeI5SkippedElseIf takes only its own answer', async () => {
-  const exercise = await instantiateGeneratedChallenge('typescriptChallengeI5SkippedElseIf', 'probe-15', 'fillInBlank');
+// These seeds draw a blank in code that never runs or for a value that nothing reads unless such blanks are rejected.
+test.each([
+  { id: 'typescriptChallengeI5SkippedElseIf', seed: 'probe-15', answers: ['===', '!==', '<', '>'] },
+  { id: 'typescriptChallengeI5SkippedElseIf', seed: 'probe-23', answers: ['else if (false)'] },
+  { id: 'typescriptChallengeI2HeightFirst', seed: 'probe-67', answers: ['0', '50'] },
+  { id: 'typescriptChallengeI8DifferentLabel', seed: 'probe-1', answers: ['0', '50'] },
+])('the blank of $id drawn by $seed takes none of $answers', async ({ id, seed, answers }) => {
+  const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
-  const wrongAnswers = ['===', '!==', '<', '>', '前に進む', '後に戻る', '右を向く', '左を向く'].filter(
-    (answer) => answer !== exercise.answer
-  );
-  for (const answer of wrongAnswers) {
+  for (const answer of answers.filter((text) => text !== exercise.answer)) {
     const program = exercise.displayProgram.replace('【1】', answer);
     expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'typescript'), answer).toMatchObject({
       status: 'incorrect',
