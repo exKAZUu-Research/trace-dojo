@@ -1244,52 +1244,49 @@ function containsValueReturn(statements: Statement[]): boolean {
 /** Lists in each scope the locals that lambdas or local functions capture, which then live in fresh cells. */
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
 // code-gauge-allow functionCognitiveComplexity -- Each branch handles one case of the C# rule that the function applies.
-function markCapturedLocals(block: BoundBlock): void {
-  const visit = (statement: BoundStatement): void => {
-    switch (statement.kind) {
-      case 'block': {
-        statement.capturedLocals = statement.locals.filter((local) => local.isCaptured);
-        for (const inner of statement.statements) visit(inner);
-        break;
-      }
-      case 'if': {
-        visit(statement.consequence);
-        if (statement.alternative) visit(statement.alternative);
-        break;
-      }
-      case 'while':
-      case 'do':
-      case 'lock':
-      case 'using': {
-        visit(statement.body);
-        break;
-      }
-      case 'for': {
-        statement.capturedLocals = statement.locals.filter((local) => local.isCaptured);
-        for (const initializer of statement.initializers) visit(initializer);
-        visit(statement.body);
-        break;
-      }
-      case 'foreach': {
-        visit(statement.body);
-        break;
-      }
-      case 'switch': {
-        for (const section of statement.sections) for (const inner of section.statements) visit(inner);
-        break;
-      }
-      case 'try': {
-        visit(statement.body);
-        for (const clause of statement.catches) visit(clause.body);
-        if (statement.finally) visit(statement.finally);
-        break;
-      }
-      default: {
-        break;
-      }
+function markCapturedLocals(statement: BoundStatement): void {
+  switch (statement.kind) {
+    case 'block': {
+      statement.capturedLocals = statement.locals.filter((local) => local.isCaptured);
+      for (const inner of statement.statements) markCapturedLocals(inner);
+      break;
     }
-  };
-  visit(block);
+    case 'if': {
+      markCapturedLocals(statement.consequence);
+      if (statement.alternative) markCapturedLocals(statement.alternative);
+      break;
+    }
+    case 'while':
+    case 'do':
+    case 'lock':
+    case 'using': {
+      markCapturedLocals(statement.body);
+      break;
+    }
+    case 'for': {
+      statement.capturedLocals = statement.locals.filter((local) => local.isCaptured);
+      for (const initializer of statement.initializers) markCapturedLocals(initializer);
+      markCapturedLocals(statement.body);
+      break;
+    }
+    case 'foreach': {
+      markCapturedLocals(statement.body);
+      break;
+    }
+    case 'switch': {
+      for (const section of statement.sections) for (const inner of section.statements) markCapturedLocals(inner);
+      break;
+    }
+    case 'try': {
+      markCapturedLocals(statement.body);
+      for (const clause of statement.catches) markCapturedLocals(clause.body);
+      if (statement.finally) markCapturedLocals(statement.finally);
+      break;
+    }
+    default: {
+      break;
+    }
+  }
 }
 
 export type { LocalSymbol };

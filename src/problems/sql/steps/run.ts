@@ -84,7 +84,7 @@ export async function runStep(
 
 /**
  * Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. The
- * syntax that the problem requires is due in the step whose clause has it, as learners cannot change a finished step.
+ * SQL must also have the required syntax that the model answer has in this step, as learners cannot return to it later.
  */
 export async function gradeStep(
   execute: ExecuteSql,
@@ -94,15 +94,16 @@ export async function gradeStep(
   sources: readonly SqlSource[]
 ): Promise<Pick<SqlGrade, 'verdict' | 'missing'>> {
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
-  const { expected, part, start, end } = step;
+  const { expected } = step;
   const passed = executions.map((execution, index) => {
     const attempt = stepAttemptOf(execution, step, sources);
     return attempt.kind === 'executed' && stepTablesMatch(expected[index], attempt.table);
   });
   if (!passed[0]) return { verdict: 'incorrect' };
   if (!passed.every(Boolean)) return { verdict: 'incorrectOnHidden' };
-  // The query that the SELECT reads runs without the `EXISTS` around it.
-  const missing = part ? undefined : missingSyntax(problem, query, problem.answer.slice(start, end));
+  // The steps of the query of `EXISTS` run SQL rewritten from the model answer, in which their offsets do not hold.
+  const modelPart = step.part === 'exists' ? '' : problem.answer.slice(step.start, step.end);
+  const missing = missingSyntax(problem, query, modelPart);
   return missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing };
 }
 

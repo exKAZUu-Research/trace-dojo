@@ -640,7 +640,9 @@ export function* nmin(
     let right = buffer.length - 1;
     let storeIndex = 0;
     const swap = (i: number, j: number): void => {
-      [buffer[i], buffer[j]] = [buffer[j], buffer[i]];
+      const item = buffer[i];
+      buffer[i] = buffer[j];
+      buffer[j] = item;
     };
     for (;;) {
       let pivotIndex = left + Math.floor((right - left) / 2);

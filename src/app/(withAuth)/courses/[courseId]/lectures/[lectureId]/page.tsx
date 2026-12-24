@@ -16,7 +16,7 @@ const LecturePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId; lectureId:
 }) => {
   const { index: lectureIndex } = getLecture(params.courseId, params.lectureId) ?? notFound();
 
-  const periodFilter = getLearningPeriodFilter();
+  const periodFilter = getLearningPeriodFilter(params.courseId);
   const currentUserProblemSessions = await db.query.problemSessions.findMany({
     orderBy: { createdAt: 'asc' },
     with: { submissions: { columns: { isCorrect: true } } },

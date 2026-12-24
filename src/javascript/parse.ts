@@ -15,13 +15,12 @@ const parser = await loadParser('@willbooster/tree-sitter-javascript/tree-sitter
  * @param trace Makes the statements that record steps report their rows, for a model program.
  */
 export function parseJavaScript(source: string, trace?: TraceOptions): Program {
-  return parseSource(
-    parser,
-    source,
-    { identifier: '名前' },
-    (root) => new ProgramConverter(source, trace).convert(root),
-    { locateErrors: scriptSyntaxErrors }
-  );
+  return withJavaScriptSyntaxTree(source, (root) => new ProgramConverter(source, trace).convert(root));
+}
+
+/** The tree is alive only during the callback. */
+export function withJavaScriptSyntaxTree<T>(source: string, convert: (root: Node) => T): T {
+  return parseSource(parser, source, { identifier: '名前' }, convert, { locateErrors: scriptSyntaxErrors });
 }
 
 /** The `// atomic` annotations of a script, read from its comment tokens. */

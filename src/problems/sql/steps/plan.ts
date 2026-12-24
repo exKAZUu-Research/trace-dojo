@@ -11,7 +11,6 @@ import {
   stepTableOf,
 } from './columns';
 import type { NamedQueryKind } from './namedQuery';
-import { selectRows } from './operations';
 import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
 /** A part of the model answer whose table learners make. */
@@ -46,6 +45,11 @@ export interface SqlStepPlan {
   steps: SqlStep[];
   /** The columns that the model answer's `SELECT` takes. */
   selected: SelectItem[];
+  /**
+   * For each column of the result, the name that it gets with `AS`, when the statement asks for names and the model
+   * answer's column does not have its name already.
+   */
+  aliases?: (string | undefined)[];
   /** The columns that `ORDER BY` orders rows by although `SELECT` does not take them. */
   hiddenSortKeys: ColumnId[];
   /** The columns that the model answer's `SET` changes. */
@@ -100,16 +104,13 @@ export function planSteps(
       },
     ];
   });
-  // SQLite gives a column beside `MAX` the value of one row of the group, which learners could not pick from the group.
-  const selecting = steps.find(({ clause }) => clause === 'select');
-  if (
-    selecting &&
-    selectRows(selecting, selected)
-      .flat()
-      .some(({ kind }) => kind === 'ambiguous')
-  )
-    return 'unsupported';
-  return { sources, steps, selected, hiddenSortKeys, assigned: [] };
+  const aliases =
+    problem.columnNames &&
+    selected.map((item, index) => {
+      const name = select.columns[index];
+      return item.kind === 'column' && item.column.split('.')[1] === name ? undefined : name;
+    });
+  return { sources, steps, selected, aliases, hiddenSortKeys, assigned: [] };
 }
 
 /** Reads the parts of the model answer that learners make, or returns `undefined` when the parts offered cannot make one. */
@@ -180,15 +181,15 @@ function parseHiddenSortKeys(
 }
 
 /**
- * Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases, `DISTINCT`,
- * joins on several conditions, `GLOB`, or conditions that compare two columns.
+ * Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, `DISTINCT`, joins
+ * on several conditions, `GLOB`, or conditions that compare two columns.
  */
 function canAssemble(
-  { answer, columnNames }: SqlProblem,
+  { answer }: SqlProblem,
   clauses: readonly SqlClauseTable[],
   sources: readonly SqlSource[]
 ): boolean {
-  if (columnNames || answer.match(/\bSELECT\b/gi)?.length !== 1) return false;
+  if (answer.match(/\bSELECT\b/gi)?.length !== 1) return false;
   return clauses.every(({ clause, start, end }) => {
     const sql = answer.slice(start, end);
     if (clause === 'from') return !/\bAND\b/i.test(sql);

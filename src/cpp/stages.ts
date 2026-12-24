@@ -52,39 +52,35 @@ const UNSUPPORTED_SPECIFIERS: Record<string, string> = {
  * Rejects the first use, in source order, of syntax the interpreter leaves out, and the syntax clang++ rejects that
  * the grammar accepts.
  */
-export function rejectUnsupportedSyntax(root: Syntax): void {
-  const visit = (node: Syntax): void => {
-    const feature = UNSUPPORTED_NODES[node.type];
-    if (feature) unsupported(node.row, feature);
-    const later = LATER_STANDARD_NODES[node.type];
-    if (later) compileError(node.row, `${later[0]} は ${later[1]} の書き方なので、C++20 では使えません。`);
-    if (MODULE_NODES.has(node.type))
-      compileError(
-        node.row,
-        'モジュール（module・import・export）は、1つのファイルのプログラムでは使えません（clang++ -std=c++20 は .cpp のファイルをモジュールとして読みません）。'
-      );
-    if (node.type === 'preproc_include') return checkInclude(node);
-    if (node.type === 'preproc_call') return checkDirective(node);
-    // The preprocessor expands every macro it knows, so the name here is undefined.
-    if (node.type === 'macro_specifier')
-      return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
-    if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list')
-      return checkParameters(node, visit);
-    // The grammar takes `A::::b` as a qualified name whose name is a qualified one without a scope, as `::b` is.
-    const inner = node.type === 'qualified_identifier' ? fieldOf(node, 'name') : undefined;
-    if (inner?.type === 'qualified_identifier' && !fieldOf(inner, 'scope'))
-      compileError(node.row, `${inner.text} の :: の前に名前を書いてください。`);
-    checkLocalSyntax(node);
-    for (const child of node.children) visit(child);
-  };
-  visit(root);
+export function rejectUnsupportedSyntax(node: Syntax): void {
+  const feature = UNSUPPORTED_NODES[node.type];
+  if (feature) unsupported(node.row, feature);
+  const later = LATER_STANDARD_NODES[node.type];
+  if (later) compileError(node.row, `${later[0]} は ${later[1]} の書き方なので、C++20 では使えません。`);
+  if (MODULE_NODES.has(node.type))
+    compileError(
+      node.row,
+      'モジュール（module・import・export）は、1つのファイルのプログラムでは使えません（clang++ -std=c++20 は .cpp のファイルをモジュールとして読みません）。'
+    );
+  if (node.type === 'preproc_include') return checkInclude(node);
+  if (node.type === 'preproc_call') return checkDirective(node);
+  // The preprocessor expands every macro it knows, so the name here is undefined.
+  if (node.type === 'macro_specifier')
+    return compileError(node.row, `${fieldOf(node, 'name')?.text ?? node.text} は宣言されていません。`);
+  if (node.type === 'parameter_list' || node.type === 'parameter_or_argument_list') return checkParameters(node);
+  // The grammar takes `A::::b` as a qualified name whose name is a qualified one without a scope, as `::b` is.
+  const inner = node.type === 'qualified_identifier' ? fieldOf(node, 'name') : undefined;
+  if (inner?.type === 'qualified_identifier' && !fieldOf(inner, 'scope'))
+    compileError(node.row, `${inner.text} の :: の前に名前を書いてください。`);
+  checkLocalSyntax(node);
+  for (const child of node.children) rejectUnsupportedSyntax(child);
 }
 
-function checkParameters(node: Syntax, visit: (child: Syntax) => void): void {
+function checkParameters(node: Syntax): void {
   const comma = emptyListItem(node.all);
   for (const child of node.all) {
     if (child === comma) compileError(child.row, 'コンマで区切った項目を空にすることはできません。');
-    if (child.isNamed) visit(child);
+    if (child.isNamed) rejectUnsupportedSyntax(child);
   }
 }
 

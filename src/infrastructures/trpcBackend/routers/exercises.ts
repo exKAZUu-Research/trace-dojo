@@ -5,6 +5,7 @@ import { and, asc, eq, gt, gte, isNotNull } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
+import { isInLearningPeriod } from '@/learningPeriod';
 import { getExerciseCandidates } from '@/problems/courses/exerciseCandidates';
 import { getLecture, getRegularProgram } from '@/problems/courses/mainEntries';
 import type { ExerciseDisplay, JavaProblemPresentation } from '@/problems/fillInBlank/exerciseProblem';
@@ -198,7 +199,7 @@ export const exerciseProcedures = {
       const userId = ctx.session.superTokensUserId;
       const mode = input.learningMode;
       return await lockedStart(`${userId}:${input.courseId}:${input.lectureId}:${mode}:${format}`, () => {
-        const start = periodStart();
+        const start = periodStart(input.courseId);
         const previous = ownedSession(input.sessionId, userId, input.courseId, input.lectureId, format, mode);
         assertSentByCurrentPage(input.problemFormat === 'regular' ? input.tracesInBrowser : input.generatesInBrowser);
         assertNotEnded(previous);
@@ -348,8 +349,7 @@ const ownedSession = (
   at = new Date()
 ): ExerciseSession => {
   const session = db.select().from(exerciseSessions).where(eq(exerciseSessions.id, id)).get();
-  const start = periodStart(at);
-  if (!session || (start && session.createdAt < start)) throw new TRPCError({ code: 'NOT_FOUND' });
+  if (!session || !isInLearningPeriod(session, at)) throw new TRPCError({ code: 'NOT_FOUND' });
   if (
     session.userId !== userId ||
     session.courseId !== courseId ||
@@ -385,7 +385,9 @@ const createFromCandidates = (
   const candidates = configured.length > 1 ? configured.filter((id) => id !== previous?.problemId) : configured;
   const seed = confirmation?.seed ?? randomUUID();
   const ticket = createHmac('sha256', ticketKey)
-    .update(JSON.stringify([userId, courseId, lectureId, mode, format, predecessor, periodStart()?.getTime(), seed]))
+    .update(
+      JSON.stringify([userId, courseId, lectureId, mode, format, predecessor, periodStart(courseId)?.getTime(), seed])
+    )
     .digest('hex');
   if (format !== 'regular' && !confirmation) {
     return {
@@ -548,7 +550,7 @@ const saveJavaSubmission = (
 };
 
 const assertNotEnded = (session: ExerciseSession, at = new Date()): void => {
-  const start = periodStart(at);
+  const start = periodStart(session.courseId, at);
   const ended = db
     .select({ id: exerciseSessions.id })
     .from(exerciseSessions)

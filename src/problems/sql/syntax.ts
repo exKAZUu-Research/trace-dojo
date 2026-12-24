@@ -1,23 +1,53 @@
+import type { SqlDialectName } from '../../sql/dialects';
 import type { SqlWritingProblem } from './types';
 
 /**
- * The comments, string literals, and quoted identifiers of SQL, which are blanked so that a word in them does not count
- * as syntax. A block comment ends at its first closing mark, as in PostgreSQL when it holds no nested comment.
+ * Comments, string literals, and quoted names. A block comment ends at its first closing mark, as in PostgreSQL when it
+ * holds no nested comment.
  */
-const NON_CODE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g;
-/** MySQL also has `#` comments, backslash escapes, and backticks, and needs a space after the `--` of a comment. */
-const MYSQL_NON_CODE =
-  /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g;
+const STANDARD_NON_CODE = /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g;
+const NON_CODE: Record<SqlDialectName, RegExp> = {
+  // MySQL also has `#` comments and backslash escapes, and needs a space after the `--` of a comment.
+  mysql:
+    /#[^\n]*|--(?=\s|$)[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^'\\]|\\[\s\S]|'')*(?:'|$)|"(?:[^"\\]|\\[\s\S]|"")*(?:"|$)|`[^`]*(?:`|$)/g,
+  oracle: STANDARD_NON_CODE,
+  postgresql: STANDARD_NON_CODE,
+  // SQLite also quotes names as MySQL and SQL Server do.
+  sqlite: new RegExp(STANDARD_NON_CODE.source + /|`[^`]*(?:`|$)|\[[^\]]*(?:\]|$)/.source, 'g'),
+};
+
+/** The quoted names that mean the same without their quotes, which depends on how a DBMS folds the case of a name. */
+const PLAIN_NAMES: Record<SqlDialectName, RegExp> = {
+  mysql: /^`[a-z_]\w*`$/i,
+  oracle: /^"[A-Z]\w*"$/,
+  postgresql: /^"[a-z_]\w*"$/,
+  sqlite: /^["`[][a-z_]\w*["`\]]$/i,
+};
 
 /**
- * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. For SQL up to a step, only the syntax
- * in the part of the model answer that the step makes is due.
+ * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. For SQL of one step, `modelPart` is
+ * the part of the model answer that the step makes, and only the syntax that this part has is required.
  */
-export function missingSyntax(problem: SqlWritingProblem, query: string, part?: string): string | undefined {
-  const codeOf = (sql: string): string =>
-    sql.replaceAll(problem.dialect === 'mysql' ? MYSQL_NON_CODE : NON_CODE, ' ').toUpperCase();
-  return problem.requiredSyntax?.find(({ pattern }) => {
+export function missingSyntax(problem: SqlWritingProblem, query: string, modelPart?: string): string | undefined {
+  const hasSyntax = (sql: string, pattern: string): boolean => {
     const syntax = new RegExp(pattern);
-    return (part === undefined || syntax.test(codeOf(part))) && !syntax.test(codeOf(query));
-  })?.label;
+    return syntax.test(codeOf(problem.dialect, sql, syntax));
+  };
+  return problem.requiredSyntax?.find(
+    ({ pattern }) => !hasSyntax(query, pattern) && (modelPart === undefined || hasSyntax(modelPart, pattern))
+  )?.label;
+}
+
+/**
+ * The SQL in upper case with its comments and quoted text blanked, so that a word in them does not count as syntax. A
+ * quoted name that means the same without its quotes stays, as `FROM "drinks"` reads the view that `FROM drinks` does,
+ * unless the name alone would count as the syntax, as `AS "between"` would.
+ */
+function codeOf(dialect: SqlDialectName, sql: string, syntax: RegExp): string {
+  return sql
+    .replaceAll(NON_CODE[dialect], (part) => {
+      const name = part.slice(1, -1);
+      return PLAIN_NAMES[dialect].test(part) && !syntax.test(name.toUpperCase()) ? name : ' ';
+    })
+    .toUpperCase();
 }
