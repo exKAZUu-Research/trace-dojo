@@ -61,8 +61,16 @@ const libraryNames: Completion[] = [
   'mod',
   'even',
   'odd',
+  'min',
+  'max',
   'length',
   'reverse',
+  'head',
+  'last',
+  'take',
+  'drop',
+  'takeWhile',
+  'filter',
   'zip',
   'words',
   'sum',
@@ -156,7 +164,7 @@ function programNames(state: EditorState, from: number, to: number): Completion[
   const names = new Set<string>();
   syntaxTree(state).iterate({
     enter(node) {
-      if (!/^(?:variable|type)Name$/.test(node.name) || (node.to >= from && node.from <= to)) return;
+      if (!/^(?:variable|type)Name(?:\.standard)?$/.test(node.name) || (node.to >= from && node.from <= to)) return;
       if (state.doc.lineAt(node.from).text.startsWith('import ')) return;
       const name = state.sliceDoc(node.from, node.to);
       if (NAME.test(name) && !fixedNames.has(name)) names.add(name);
