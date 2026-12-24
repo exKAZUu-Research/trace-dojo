@@ -10,7 +10,8 @@ const MAX_GENERATION_MILLISECONDS = 3000;
 
 /**
  * Sample distinct source ranges uniformly, then sample valid replacements within the selected range.
- * A blank range is viable unless deleting its text already reaches the target; a bug range needs a valid replacement.
+ * A blank range is viable unless deleting its text or a program of the adapter's `neutralize` reaches the target; a bug
+ * range needs a valid replacement.
  * A source whose final state no edit could change yields nothing, since grading against it would accept any answer.
  * A random permutation followed by the first viable range is uniform over viable ranges: mutation count never weights a range.
  * Eligibility is exhaustive and seed-independent. Resource caps reject the whole input, never a prefix of its ranges.
