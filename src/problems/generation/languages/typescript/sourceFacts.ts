@@ -12,7 +12,7 @@ const SCOPES = new Set([
 const LOOPS = new Set(['for_statement', 'for_in_statement', 'while_statement', 'do_statement']);
 const PARAMETERS = new Set(['required_parameter', 'optional_parameter']);
 /** The field of each node type that names the variable it declares. */
-const BINDING_FIELDS: Record<string, string> = { variable_declarator: 'name', for_in_clause: 'left' };
+const BINDING_FIELDS: Record<string, string> = { variable_declarator: 'name', for_in_statement: 'left' };
 
 export function meaningfulChildren(node: Node): Node[] {
   return node.namedChildren.filter((child): child is Node => !!child && child.type !== 'comment');
@@ -53,7 +53,7 @@ export function isVariableUse(node: Node): boolean {
   const is = (field: string): boolean => parent.childForFieldName(field)?.id === node.id;
   if (parent.type === 'variable_declarator') return is('value');
   if (PARAMETERS.has(parent.type) || parent.type === 'rest_pattern') return is('value');
-  if (parent.type === 'for_in_clause') return is('right');
+  if (parent.type === 'for_in_statement') return is('right');
   if (parent.type === 'call_expression') return !is('function');
   if (parent.type === 'new_expression') return !is('constructor');
   if (parent.type === 'member_expression') return is('object');

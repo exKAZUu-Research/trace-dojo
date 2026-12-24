@@ -33,8 +33,7 @@ const rules: Rule[] = [
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
       keywords(node, emit, ['for']);
-      const header = node.childForFieldName('header');
-      if (header) fields(header, emit, ['initializer', 'condition', 'increment']);
+      fields(node, emit, ['initializer', 'condition', 'increment']);
     },
   },
   {
@@ -42,8 +41,7 @@ const rules: Rule[] = [
     nodeTypes: ['for_in_statement'],
     collect: (node, emit) => {
       keywords(node, emit, ['for']);
-      const header = node.childForFieldName('header');
-      if (header) fields(header, emit, ['left', 'right']);
+      fields(node, emit, ['left', 'right']);
     },
   },
   {
