@@ -180,7 +180,7 @@ int main(void) {
     generation: generation.jumps,
   },
   cChallengeI6BreakBeforeAction: {
-    title: '進む前に終了',
+    title: '動く前のbreak',
     program: `int main(void) {
   Turtle *t = new_turtle(<0-5>, <0-4>);
   for (int i = 0; i < 4; i++) {

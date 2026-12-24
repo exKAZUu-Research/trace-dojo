@@ -152,7 +152,7 @@ export const problems = {
 }`,
   },
   cChallengeI3StrideCounter: {
-    title: '二つずつ数える',
+    title: '飛び飛びに数える',
     program: `int main(void) {
   Turtle *t = new_turtle(<0-5>, <0-5>);
   for (int i = 0; i < <3-7>; i += 2) {
@@ -165,7 +165,7 @@ export const problems = {
     generation: generation.loops,
   },
   cChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: '使うと減る残り',
     program: `int main(void) {
   Turtle *t = new_turtle(<0-6>, <0-4>);
   int budget = <5-7>;
@@ -180,7 +180,7 @@ export const problems = {
     generation: generation.loops,
   },
   cChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛けて増えるカウンター',
     program: `int main(void) {
   Turtle *t = new_turtle(<0-6>, <0-4>);
   int n = 1;
@@ -230,7 +230,7 @@ export const problems = {
     generation: generation.loops,
   },
   cChallengeI3RemainderOrigin: {
-    title: '合計の余りから出発',
+    title: '合計の商と余り',
     program: `int main(void) {
   int sum = <1-5>;
   for (int i = 1; i <= 2; i++) {

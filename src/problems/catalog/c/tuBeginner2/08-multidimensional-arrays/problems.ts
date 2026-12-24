@@ -249,7 +249,7 @@ int main(void) {
     generation: generation.exceptions,
   },
   cChallengeII8DiagonalComparison: {
-    title: '対角の値を比べる',
+    title: '二つの要素を比べる',
     program: `int main(void) {
   int grid[2][2] = {{1, <0-4>}, {<0-5>, 4}};
   int x = grid[0][1];
@@ -289,7 +289,7 @@ int main(void) {
   cChallengeII8MatrixDependency: {
     title: '書き換えた要素を使う',
     program: `int main(void) {
-  int grid[2][2] = {{<0-4>, <0-3>}, {3, 1}};
+  int grid[2][2] = {{<0-4>, <0-3>}, {1, 1}};
   grid[1][0] = grid[0][1] + 2;
   int x = grid[1][0];
   int y = grid[0][0] + 1;

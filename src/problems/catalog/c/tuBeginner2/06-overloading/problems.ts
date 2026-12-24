@@ -319,7 +319,7 @@ int main(void) {
 }
 
 int main(void) {
-  int values[] = {<0-3>, <0-3>};
+  int values[] = {<1-3>, <0-3>};
   double_all(values, 2);
   Turtle *t = new_turtle(values[0], values[1]);
   右を向く(t);

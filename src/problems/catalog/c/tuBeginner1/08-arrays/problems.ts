@@ -206,7 +206,7 @@ int main(void) {
   cChallengeI8ReverseArray: {
     title: '後ろから読む配列',
     program: `int main(void) {
-  int values[] = {1, <2-5>, 3};
+  int values[] = {1, <4-7>, 3};
   int x = 0;
   for (int i = 2; i >= 1; i--) {
     x = values[i] - x;
@@ -222,7 +222,7 @@ int main(void) {
   cChallengeI8MutateBeforeRead: {
     title: '書き換えてから読む',
     program: `int main(void) {
-  int values[] = {1, <0-3>};
+  int values[] = {5, <0-3>};
   values[0] = values[1] + 1;
   int total = 0;
   for (int i = 0; i < 2; i++) {

@@ -366,7 +366,7 @@ int main(void) {
     generation: generation.modifiers,
   },
   cChallengeII4OffsetReturn: {
-    title: 'グローバル変数を足して返す関数',
+    title: 'グローバル変数を使って計算する関数',
     program: `int shift = 1;
 
 int position(int origin) {

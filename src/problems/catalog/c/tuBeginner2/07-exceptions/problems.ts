@@ -206,7 +206,7 @@ int main(void) {
 }`,
   },
   cChallengeII7ValidateBeforeMove: {
-    title: '進む前に断る',
+    title: '引数を確かめて断る',
     program: `#include <stdbool.h>
 
 bool advance(Turtle *t, int count) {
@@ -235,7 +235,7 @@ int main(void) {
     generation: generation.exceptions,
   },
   cChallengeII7PartialProgress: {
-    title: '途中まで進んだ後の失敗',
+    title: '関数の途中で起きる失敗',
     program: `#include <stdbool.h>
 
 bool risky(Turtle *t, int count) {
@@ -261,7 +261,7 @@ int main(void) {
     generation: generation.exceptions,
   },
   cChallengeII7RethrowHeading: {
-    title: '向きを変えてから呼び出し元へ伝える',
+    title: '後始末をしてから呼び出し元へ伝える',
     program: `#include <stdbool.h>
 
 bool inner(Turtle *t, int n) {
@@ -292,7 +292,7 @@ int main(void) {
     generation: generation.exceptions,
   },
   cChallengeII7SecondRequestRejected: {
-    title: '二度目の依頼で返るエラーコード',
+    title: '依頼を断るエラーコード',
     program: `typedef enum { OK, EMPTY } Status;
 
 Status request(Turtle *t, int amount) {

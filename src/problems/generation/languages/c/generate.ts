@@ -16,5 +16,6 @@ export function generateCExercise(input: GenerationInput): TurtleExercise | unde
       ),
     // A repair of a type error or of an invalid memory access would teach the compiler's rules, not the lecture's.
     acceptsRepairFailure: () => false,
+    requiresEffectiveBlank: true,
   });
 }

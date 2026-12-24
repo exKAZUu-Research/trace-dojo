@@ -686,7 +686,7 @@ Vault *new_vault(void) {
   Vault *self = malloc(sizeof(Vault));
   self->t = new_turtle(<0-4>, <0-7>);
   self->width = 1;
-  self->height = 1;
+  self->height = 3;
   return self;
 }
 
@@ -704,7 +704,7 @@ void mark(Vault *self) {
     generation: generation.modifiers,
   },
   cChallengeII3ThresholdPulse: {
-    title: '二回の要求で一度だけ進む',
+    title: '要求がたまるのを待つ',
     program: `#include <stdlib.h>
 
 // vault.h の内容。main からは、型の名前と関数だけが見える。
@@ -745,7 +745,7 @@ void request(Vault *self) {
     generation: generation.modifiers,
   },
   cChallengeII3ConsumeOldValue: {
-    title: '古い値を返してから更新する',
+    title: '更新前の値を返す関数',
     program: `#include <stdlib.h>
 
 // vault.h の内容。main からは、型の名前と関数だけが見える。

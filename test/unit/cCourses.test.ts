@@ -3,7 +3,7 @@ import { assert, expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
-import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const cCourses = [
@@ -16,6 +16,7 @@ const lectures = cCourses.flatMap(({ courseId, javaCourseId }) => {
     lecture: `${courseId} ${index + 1}`,
     c: lecture,
     java: javaLectures[index],
+    ids: [...lecture.main, ...lecture.challenge.regular],
     /**
      * The share of random choices that the most common final board may take, which is the chance that a copied
      * answer fits. The movement lecture and the second course, built around structs and pointers, have fewer values to vary than the rest.
@@ -23,8 +24,8 @@ const lectures = cCourses.flatMap(({ courseId, javaCourseId }) => {
     limit: courseId === 'cTuBeginner1' && index > 0 ? 1 / 3 : 1 / 2,
   }));
 });
+const boardShareLimits = new Map(lectures.flatMap(({ ids, limit }) => ids.map((id) => [id, limit] as const)));
 const cSources = [...sourcesById.values()].filter(({ courseId }) => courseId.startsWith('cTu'));
-const randomNumber = /<(\d+)-(\d+)>/;
 
 test.each(lectures)('$lecture keeps its problem counts within those the requirements allow', ({ c, java }) => {
   expect(c.main.length).toBeLessThanOrEqual(java.main.length);
@@ -52,22 +53,26 @@ function topicsOf(ids: readonly string[]): Map<string, number[]> {
   return topics;
 }
 
-test.each(lectures)('$lecture has no two programs that differ only in their numbers', ({ c }) => {
-  const ids = [...c.main, ...c.challenge.regular];
+test.each(lectures)('$lecture has no two programs that differ only in their numbers', ({ ids }) => {
   const shapes = ids.map((id) => sourcesById.get(id)!.program.replaceAll(/<\d+-\d+>|\d+/g, '#'));
   expect(new Set(shapes).size).toBe(ids.length);
 });
 
 test.each(cSources.map(({ sourceId, program }) => ({ sourceId, program })))(
-  '$sourceId runs to its end and leaves turtles that learners can place',
+  '$sourceId runs to its end, leaves turtles that learners can place and rarely repeats a final board',
   async ({ sourceId, program }) => {
+    const choices = programChoices(program);
     const executedLines = new Set<string>();
-    for (const choice of programChoices(program)) {
+    const finalBoards = new Map<string, number>();
+    for (const choice of choices) {
       const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'c');
       assert.isAbove(traceItems.length, 1, `${sourceId} does not run:\n${choice}`);
       executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
       expect(uncaughtException, choice).toBeUndefined();
-      expect(traceItems.at(-1)?.turtles).not.toEqual([]);
+      const { board, turtles: finalTurtles } = traceItems.at(-1)!;
+      expect(finalTurtles).not.toEqual([]);
+      const answer = JSON.stringify([board, finalTurtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
+      finalBoards.set(answer, (finalBoards.get(answer) ?? 0) + 1);
       for (const { turtles } of traceItems) {
         // The board editor puts only black turtles, one on each cell.
         expect(turtles.every(({ color }) => color === '#')).toBe(true);
@@ -76,35 +81,20 @@ test.each(cSources.map(({ sourceId, program }) => ({ sourceId, program })))(
     }
     // A random number must not skip the construct the problem teaches, such as an else branch.
     expect(executedLines.size).toBe(1);
-  }
-);
-
-test.each(lectures.flatMap(({ c, limit }) => [...c.main, ...c.challenge.regular].map((id) => ({ id, limit }))))(
-  '$id gives one final board to at most $limit of its random choices',
-  async ({ id, limit }) => {
-    const choices = programChoices(sourcesById.get(id)!.program);
-    const counts = new Map<string, number>();
-    for (const choice of choices) {
-      const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'c');
-      const { board, turtles } = traceItems.at(-1)!;
-      const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
-      counts.set(answer, (counts.get(answer) ?? 0) + 1);
-    }
-    expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
+    const limit = boardShareLimits.get(sourceId);
+    assert.isDefined(limit, 'every source is published');
+    expect(Math.max(...finalBoards.values()) / choices.length).toBeLessThanOrEqual(limit);
   }
 );
 
 /** Every program a template can become, one for each choice of its random numbers. */
 function programChoices(template: string): string[] {
-  let programs = [template];
-  while (randomNumber.test(programs[0]))
-    programs = programs.flatMap((program) => {
-      const [marker, min, max] = randomNumber.exec(program)!;
-      return Array.from({ length: Number(max) - Number(min) }, (_, i) =>
-        program.replace(marker, String(Number(min) + i))
-      );
-    });
-  return programs;
+  const programs: string[] = [];
+  for (let draw = 0; ; draw++) {
+    const program = instantiateNumbers(template, '', draw);
+    if (program === undefined) return programs;
+    programs.push(program);
+  }
 }
 
 test.each(lectures.flatMap(({ c }) => c.challenge.regular.map((id) => ({ id }))))(
@@ -125,3 +115,15 @@ test.each(lectures.flatMap(({ c }) => c.challenge.regular.map((id) => ({ id })))
   },
   120_000
 );
+
+// These seeds draw a blank in code that never runs, for an unused value, or in an assignment that could change nothing.
+test.each([
+  { id: 'cChallengeI5OverlappingRanges', seed: 'q21', answer: 'new_turtle(0, 0)' },
+  { id: 'cChallengeII3PairedUpdate', seed: 'q55', answer: ';' },
+  { id: 'cChallengeII8AliasedRow', seed: 'q83', answer: '7' },
+])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
+  const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
+  assert.isDefined(exercise);
+  const program = exercise.displayProgram.replace('【1】', answer);
+  expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'c')).toMatchObject({ status: 'incorrect' });
+});

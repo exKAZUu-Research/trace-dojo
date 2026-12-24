@@ -30,8 +30,8 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The C counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
- * calls expose the call, name and arguments, and operators and literals expose themselves.
+ * Unlike the Java rules, headers do not expose structural keywords such as `if`: they have no replacement, so
+ * `requiresEffectiveBlank` would never offer them.
  * C has no classes, so `construction` exposes `new_turtle`, the functions that return a struct and the initializers of
  * structs, `member` the members and the `*` and `&` of pointers, and `modifier` the `static` that makes a variable
  * outlive a call. `throw` exposes nothing: C reports an error by `return`.
@@ -41,7 +41,6 @@ const rules: Rule[] = [
     selector: 'for',
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['for']);
       if (callsFunction(node.childForFieldName('body'))) fields(node, emit, ['condition', 'update']);
       const initializer = node.childForFieldName('initializer');
       if (initializer?.type === 'declaration')
@@ -52,24 +51,17 @@ const rules: Rule[] = [
   {
     selector: 'while',
     nodeTypes: ['while_statement', 'do_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while', 'do']);
-      emit(conditionOf(node));
-    },
+    collect: (node, emit) => emit(conditionOf(node)),
   },
   {
     selector: 'if',
-    nodeTypes: ['if_statement', 'else_clause'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if', 'else']);
-      emit(conditionOf(node));
-    },
+    nodeTypes: ['if_statement'],
+    collect: (node, emit) => emit(conditionOf(node)),
   },
   {
     selector: 'switch',
     nodeTypes: ['switch_statement', 'case_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['switch', 'case', 'default']);
       emit(conditionOf(node));
       fields(node, emit, ['value']);
     },

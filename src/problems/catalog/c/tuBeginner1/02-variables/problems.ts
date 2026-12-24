@@ -254,10 +254,10 @@ export const problems = {
   cChallengeI2SequentialAssignment: {
     title: '順に代入する座標',
     program: `int main(void) {
-  int x = <0-4>;
-  int y = <2-6>;
+  int x = 0;
+  int y = <2-5>;
   x = y - 1;
-  y = x + 1;
+  y = x + 2;
   Turtle *t = new_turtle(x, y);
   右を向く(t);
   前に進む(t);
