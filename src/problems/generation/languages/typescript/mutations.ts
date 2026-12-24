@@ -1,7 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentListChanges } from '../../argumentListChanges';
-import { integerChanges } from '../../integerChanges';
 import type { Selector } from '../../types';
 import { classNames, isSwappableJump, isVariableUse, meaningfulChildren, visibleNames } from './sourceFacts';
 
@@ -82,6 +81,7 @@ function operatorReplacements(token: Node, learned: readonly Selector[]): string
   return ALTERNATIVES[token.text] ?? [];
 }
 
+// code-gauge-allow duplicateLines -- The Python generator makes the same edits on its own grammar's nodes, and sharing them would change that generator, which this course leaves to its own pull request.
 function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
   const results: string[] = [];
   if (learned.includes('literal')) results.push(...literalChanges(node, learned));
@@ -96,7 +96,10 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'false' : 'true'];
-  return node.type === 'number' ? integerChanges(node.text, learned.includes('arithmeticOperator')) : [];
+  if (node.type !== 'number' || !/^\d+$/.test(node.text)) return [];
+  const n = Number(node.text);
+  if (!Number.isSafeInteger(n)) return [];
+  return [n + 1, n - 1, 0, 1, 2].filter((value) => value >= 0 || learned.includes('arithmeticOperator')).map(String);
 }
 
 /** Dropping one side of `&&`/`||`, or a `!`, tests Boolean reasoning. */

@@ -1,7 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentListChanges } from '../../argumentListChanges';
-import { integerChanges } from '../../integerChanges';
 import type { Selector } from '../../types';
 import { classNames, isConstruction, isInLoop, isVariableUse, meaningfulChildren, visibleNames } from './sourceFacts';
 
@@ -94,7 +93,10 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'False' : 'True'];
-  return node.type === 'integer' ? integerChanges(node.text, learned.includes('arithmeticOperator')) : [];
+  if (node.type !== 'integer' || !/^\d+$/.test(node.text)) return [];
+  const n = Number(node.text);
+  if (!Number.isSafeInteger(n)) return [];
+  return [n + 1, n - 1, 0, 1, 2].filter((value) => value >= 0 || learned.includes('arithmeticOperator')).map(String);
 }
 
 /** Dropping one side of `and`/`or`, or a `not`, tests Boolean reasoning. */

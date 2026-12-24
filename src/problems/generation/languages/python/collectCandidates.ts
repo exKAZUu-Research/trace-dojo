@@ -1,11 +1,10 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { trimmedRange, uniqueCandidates } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
-import { applyRules, type NodeRule } from '../../visit';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
 import { isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
+import { applyRules, type NodeRule } from './visit';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
 
@@ -176,7 +175,7 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
       emitter(source, candidates, selectors),
       (node) => node.type === 'comment' || node.type === 'string'
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -189,10 +188,10 @@ function emitter(source: string, candidates: Candidate[], selectors: readonly Se
       start = node.startIndex;
       end = node.endIndex;
     }
-    const range = trimmedRange(source, start, end, false);
-    if (range.start >= range.end) return;
-    const text = source.slice(range.start, range.end);
-    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
+    while (start < end && /\s/.test(source[start])) start++;
+    while (end > start && /\s/.test(source[end - 1])) end--;
+    if (start >= end) return;
+    candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
   };
 }
 

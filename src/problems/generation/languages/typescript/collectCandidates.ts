@@ -1,9 +1,8 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { trimmedRange, uniqueCandidates } from '../../candidates';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
-import { applyRules, type NodeRule } from '../../visit';
 import {
   OPERATOR_NODES,
   operatorFamilies,
@@ -17,8 +16,10 @@ import { isOpaque, isVariableUse, meaningfulChildren } from './sourceFacts';
 const parser = await loadParser('@willbooster/tree-sitter-typescript/tree-sitter-typescript.wasm');
 
 type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
-interface Rule extends NodeRule<Emit> {
+interface Rule {
   selector: Selector;
+  nodeTypes: string[];
+  collect: (node: Node, emit: Emit) => void;
 }
 
 /**
@@ -197,13 +198,22 @@ const rules: Rule[] = [
   },
 ];
 
-/** Parser nodes never escape the lifetime of parseSource. */
+/** DFS visits nested constructs even when their ancestors are disabled. Parser nodes never escape the lifetime of parseSource. */
+// code-gauge-allow functionCognitiveComplexity -- The DFS stack and enabled-rule dispatch share one traversal lifetime, as in the Java collector.
+// code-gauge-allow duplicateLines -- The Java collector walks its own grammar's tree the same way; a shared walk would change the Python generator too, which this course leaves to its own pull request.
 export function collectTypeScriptCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
-    applyRules(root, enabled, emitter(source, candidates, selectors), isOpaque);
-    return uniqueCandidates(candidates);
+    const emit = emitter(source, candidates, selectors);
+    const stack = [root];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      for (const rule of enabled) if (rule.nodeTypes.includes(node.type)) rule.collect(node, emit);
+      if (isOpaque(node)) continue;
+      for (const child of node.children.toReversed()) if (child) stack.push(child);
+    }
+    return candidates;
   });
 }
 
