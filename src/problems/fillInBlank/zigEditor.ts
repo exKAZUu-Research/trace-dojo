@@ -71,7 +71,7 @@ function complete(context: CompletionContext): CompletionResult | null {
   const typed = context.matchBefore(/(?:@"?)?[\p{L}\d_]*/u);
   if (!typed || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   const { from, text } = typed;
-  const to = pos + (/^[\p{L}_\d]*"?/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const to = pos + (restOfName(text).exec(state.sliceDoc(pos))?.[0].length ?? 0);
   const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   const code = codeOf(state);
   const before = code.slice(0, from);
@@ -86,6 +86,12 @@ function complete(context: CompletionContext): CompletionResult | null {
     to,
     options: [...keywords, turtleConstruction(state, before, to, call), ...programNames(code, from, to)],
   };
+}
+
+/** What follows the cursor of the name begun with `text`, of which `@"name"` is one token wherever the cursor is. */
+function restOfName(text: string): RegExp {
+  if (text === '@') return /^(?:"[^"\n]*"?)?/;
+  return text.startsWith('@') ? /^[^"\n]*"/ : /^[\p{L}_\d]*(?:@"[^"\n]*"?)?/u;
 }
 
 function memberOptions(members: ReturnType<typeof receiverMembers>, isQuoted: boolean, call: string): Completion[] {

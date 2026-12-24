@@ -1,4 +1,9 @@
-import { type Completion, CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
+import {
+  type Completion,
+  CompletionContext,
+  type CompletionResult,
+  type CompletionSource,
+} from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { expect, test } from 'vitest';
 
@@ -59,16 +64,32 @@ test.each([
   expect(options?.find(({ label }) => label === 'Turtle')?.apply).toBe(expected);
 });
 
+test.each(['', '左', '@', '@"', '@"右を', '@"右を向く'])(
+  'replaces a whole turtle call from after `t.%s`',
+  async (typed) => {
+    const call = '@"右を向く"();';
+    const head = 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.';
+    const doc = head + (call.startsWith(typed) ? call : typed + call);
+    const result = await completeAt(doc, head.length + typed.length);
+    const { apply } = result!.options.find(({ displayLabel }) => displayLabel === '@"左を向く"')!;
+    expect(`${doc.slice(0, result!.from)}${String(apply)}${doc.slice(result!.to)}`).toBe(`${head}@"左を向く"();`);
+  }
+);
+
 async function completionsAfter(doc: string, position?: number): Promise<string[] | undefined> {
   const options = await optionsAfter(doc, position);
   return options?.map(({ label, displayLabel }) => displayLabel ?? label);
 }
 
-async function optionsAfter(doc: string, position = doc.length): Promise<readonly Completion[] | undefined> {
+async function optionsAfter(doc: string, position?: number): Promise<readonly Completion[] | undefined> {
+  const result = await completeAt(doc, position);
+  return result?.options;
+}
+
+async function completeAt(doc: string, position = doc.length): Promise<CompletionResult | undefined> {
   const state = EditorState.create({ doc, extensions: zigEditor.extensions });
   // The mode's own word list would be a second source, which also completes inside strings and comments.
   const [complete, ...others] = state.languageDataAt<CompletionSource>('autocomplete', position);
   expect(others).toEqual([]);
-  const result = await complete?.(new CompletionContext(state, position, false));
-  return result?.options;
+  return (await complete?.(new CompletionContext(state, position, false))) ?? undefined;
 }
