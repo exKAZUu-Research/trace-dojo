@@ -63,7 +63,7 @@ WHERE department = (SELECT department FROM employees WHERE name = '青木');`,
       title: '一番長く泊まった客の泊数',
       dialect: 'mysql',
       statement:
-        '宿泊の表 stays の客 guest_id ごとの泊数 nights の合計を、列名 total にして求める副問い合わせを FROM に書き、その合計の中で最も大きい数を取り出してください。MySQL では、FROM に書いた副問い合わせに AS t のような別名が必要です。',
+        '宿泊の表 stays の客 guest_id ごとの泊数 nights の合計を求める副問い合わせを FROM に書き、その合計の中で最も大きい数を取り出してください。合計の列に total のような別名を付けると、外側の SELECT で使えます。MySQL では、FROM に書いた副問い合わせに AS t のような別名が必要です。',
       ...HOTEL,
       answer: 'SELECT MAX(total) FROM (SELECT guest_id, SUM(nights) AS total FROM stays GROUP BY guest_id) AS t;',
       requiredSyntax: [{ pattern: String.raw`\bFROM\s*\([\s(]*(?:SELECT|WITH)\b`, label: 'FROM に書いた副問い合わせ' }],
