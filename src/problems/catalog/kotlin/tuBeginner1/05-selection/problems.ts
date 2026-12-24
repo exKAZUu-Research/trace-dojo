@@ -171,7 +171,7 @@ export const problems = {
     generation: generation.selection,
   },
   kotlinChallengeI5GroupedState: {
-    title: '値を返すwhen式',
+    title: '値を返す分岐',
     program: `fun main() {
     var x = <0-3>
     for (n in 1 until 4) {
@@ -188,7 +188,7 @@ export const problems = {
     generation: generation.selection,
   },
   kotlinChallengeI5DefaultTransition: {
-    title: 'elseから次の状態へ',
+    title: 'どれにも当たらないときの次の状態',
     program: `fun main() {
     val t = Turtle(<0-5>, <0-7>)
     var state = 4
@@ -226,7 +226,7 @@ export const problems = {
     generation: generation.selection,
   },
   kotlinChallengeI5SwitchThenCondition: {
-    title: 'when式で決めた値を調べる',
+    title: '分岐で決めた値を調べる',
     program: `fun main() {
     val t = Turtle(<0-5>, <0-7>)
     for (i in 0 until 2) {
@@ -264,7 +264,7 @@ export const problems = {
     generation: generation.selection,
   },
   kotlinChallengeI5NestedSelection: {
-    title: 'whenの中のif文',
+    title: '分岐の中でもう一度調べる',
     program: `fun main() {
     val t = Turtle(<0-4>, <0-6>)
     for (i in 0 until 3) {

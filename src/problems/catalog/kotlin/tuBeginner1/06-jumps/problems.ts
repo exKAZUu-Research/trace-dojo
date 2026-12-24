@@ -153,7 +153,7 @@ export const problems = {
     generation: generation.jumps,
   },
   kotlinChallengeI6BreakBeforeAction: {
-    title: '動く前の break',
+    title: '動く前に抜けるループ',
     program: `fun main() {
     val t = Turtle(<0-6>, <0-5>)
     for (i in 0 until 4) {
@@ -169,7 +169,7 @@ export const problems = {
     generation: generation.jumps,
   },
   kotlinChallengeI6BreakAfterAction: {
-    title: '動いた後の break',
+    title: '動いた後に抜けるループ',
     program: `fun main() {
     val t = Turtle(<0-6>, <0-5>)
     for (i in 0 until 4) {
@@ -185,7 +185,7 @@ export const problems = {
     generation: generation.jumps,
   },
   kotlinChallengeI6InnerBreak: {
-    title: '内側のループだけを抜ける break',
+    title: '内側のループだけを抜ける',
     program: `fun main() {
     val t = Turtle(<0-5>, <0-6>)
     for (i in 0 until 2) {
@@ -218,7 +218,7 @@ export const problems = {
     generation: generation.jumps,
   },
   kotlinChallengeI6ProgressBeforeContinue: {
-    title: '減らしてから continue',
+    title: '減らしてから次の回へ',
     program: `fun main() {
     val t = Turtle(<0-6>, <0-5>)
     var remaining = 3
@@ -235,7 +235,7 @@ export const problems = {
     generation: generation.jumps,
   },
   kotlinChallengeI6SkipThenStop: {
-    title: 'continue と break を一つのループに',
+    title: '飛ばす回と抜ける回',
     program: `fun main() {
     val t = Turtle(<0-6>, <0-5>)
     for (i in 0 until 5) {
@@ -286,7 +286,7 @@ export const problems = {
     generation: generation.jumps,
   },
   kotlinChallengeI6SwitchAndLoopExit: {
-    title: 'when の中の break',
+    title: '分岐の中で抜けるループ',
     program: `fun main() {
     val t = Turtle(<1-7>, <0-6>)
     for (i in 0 until 4) {

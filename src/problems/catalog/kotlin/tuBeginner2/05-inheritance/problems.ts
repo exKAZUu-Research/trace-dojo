@@ -315,7 +315,7 @@ class CurveTurtle(p: Int) : MyTurtle(p, p + 1) {
 }`,
   },
   kotlinChallengeII5ProtectedCounter: {
-    title: '子クラスが変えるprotectedなプロパティ',
+    title: '子クラスだけが変えられるプロパティ',
     program: `fun main() {
     val b = Boost()
     b.act()
@@ -373,7 +373,7 @@ class Reverse(x: Int, y: Int) : Base(x, y) {
     generation: generation.modifiers,
   },
   kotlinChallengeII5SuperSuffix: {
-    title: 'superの後に足す処理',
+    title: '親の動作の後に足す処理',
     program: `fun main() {
     val a: Base = Returner()
     a.act()
@@ -571,7 +571,7 @@ class Changed : Base() {
     generation: generation.modifiers,
   },
   kotlinChallengeII5SuperChain: {
-    title: '三段階のsuper呼び出し',
+    title: '三段階の親の呼び出し',
     program: `fun main() {
     val a: Base = Last()
     a.act()
@@ -605,7 +605,7 @@ class Last : Middle() {
     generation: generation.modifiers,
   },
   kotlinChallengeII5StateOverride: {
-    title: '状態によって呼ぶsuper',
+    title: '状態によって呼ぶ親の動作',
     program: `fun main() {
     val a: Base = Alternating()
     a.act()
