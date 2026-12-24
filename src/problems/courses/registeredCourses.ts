@@ -22,6 +22,8 @@ import { bindRustTuBeginner1 } from '../catalog/rust/tuBeginner1/manifest';
 import { bindRustTuBeginner2 } from '../catalog/rust/tuBeginner2/manifest';
 import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
 import { bindTypeScriptTuBeginner2 } from '../catalog/typescript/tuBeginner2/manifest';
+import { bindZigTuBeginner1 } from '../catalog/zig/tuBeginner1/manifest';
+import { bindZigTuBeginner2 } from '../catalog/zig/tuBeginner2/manifest';
 import type { ConfiguredLectureIds } from './manifest';
 
 const binders = [
@@ -49,6 +51,8 @@ const binders = [
   bindRubyTuBeginner2,
   bindDartTuBeginner1,
   bindDartTuBeginner2,
+  bindZigTuBeginner1,
+  bindZigTuBeginner2,
 ];
 type Course = ReturnType<(typeof binders)[number]>;
 export type CourseId = Course['id'];

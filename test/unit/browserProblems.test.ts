@@ -101,6 +101,12 @@ describe.each(browserEngines)('%s', (engine) => {
       language: 'dart',
       programTemplate: 'void main() {\n  final t = Turtle(<1-3>, 2);\n  t.forward();\n  t.turnRight();\n}',
     },
+    {
+      name: 'Zig',
+      language: 'zig',
+      programTemplate:
+        'pub fn main() void {\n    const t = Turtle.init(<1-3>, 2);\n    t.@"前に進む"();\n    t.@"右を向く"();\n}',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {
