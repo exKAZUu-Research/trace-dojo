@@ -176,9 +176,8 @@ test.each(lectures.flatMap(({ lecture }) => lecture.challenge.regular))(
 
 // These seeds draw a blank in code that never runs or for a value that nothing reads unless such blanks are rejected.
 test.each([
-  { id: 'typescriptChallengeI5SkippedElseIf', seed: 'probe-15', answers: ['===', '!==', '<', '>'] },
-  { id: 'typescriptChallengeI5SkippedElseIf', seed: 'probe-23', answers: ['else if (false)'] },
-  { id: 'typescriptChallengeI2HeightFirst', seed: 'probe-67', answers: ['0', '50'] },
+  { id: 'typescriptChallengeI5SkippedElseIf', seed: 'probe-28', answers: ['===', '!==', '<', '>'] },
+  { id: 'typescriptChallengeI2HeightFirst', seed: 'probe-33', answers: ['0', '50'] },
   { id: 'typescriptChallengeI8DifferentLabel', seed: 'probe-1', answers: ['0', '50'] },
 ])('the blank of $id drawn by $seed takes none of $answers', async ({ id, seed, answers }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');

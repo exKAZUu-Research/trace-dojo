@@ -23,59 +23,35 @@ interface Rule {
 }
 
 /**
- * The TypeScript counterpart of the Java rules: headers expose their keywords and parts but never their bodies, calls
- * expose the call, receiver, name and arguments, and operators and literals expose themselves. Type annotations expose
- * nothing, since an edit there only makes a type error.
+ * The TypeScript counterpart of the Java rules: headers expose their parts but neither their keywords nor their bodies,
+ * calls expose the call, receiver, name and arguments, and operators and literals expose themselves. Type annotations
+ * expose nothing, since an edit there only makes a type error.
  */
 const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      fields(node, emit, ['initializer', 'condition', 'increment']);
-    },
+    collect: (node, emit) => fields(node, emit, ['initializer', 'condition', 'increment']),
   },
   {
     selector: 'for',
     nodeTypes: ['for_in_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      fields(node, emit, ['left', 'right']);
-    },
+    collect: (node, emit) => fields(node, emit, ['left', 'right']),
   },
   {
     selector: 'while',
     nodeTypes: ['while_statement', 'do_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while', 'do']);
-      fields(node, emit, ['condition']);
-    },
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
   {
     selector: 'if',
     nodeTypes: ['if_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if']);
-      fields(node, emit, ['condition']);
-    },
-  },
-  { selector: 'if', nodeTypes: ['else_clause'], collect: (node, emit) => keywords(node, emit, ['else']) },
-  {
-    selector: 'switch',
-    nodeTypes: ['switch_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['switch']);
-      fields(node, emit, ['value']);
-    },
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
   {
     selector: 'switch',
-    nodeTypes: ['switch_case', 'switch_default'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['case', 'default']);
-      fields(node, emit, ['value']);
-    },
+    nodeTypes: ['switch_statement', 'switch_case'],
+    collect: (node, emit) => fields(node, emit, ['value']),
   },
   ...(Object.keys(operatorFamilies) as OperatorSelector[]).map((selector) => ({
     selector,
@@ -145,7 +121,6 @@ const rules: Rule[] = [
     nodeTypes: ['new_expression'],
     collect: (node, emit) => {
       emit(node);
-      keywords(node, emit, ['new']);
       emit(node.childForFieldName('constructor'), 'type');
       emitArguments(node, emit);
     },
