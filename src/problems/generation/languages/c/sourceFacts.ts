@@ -1,43 +1,19 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import {
+  declarationsBefore,
+  declaratorChain,
+  declaredName,
+  descendants,
+  isFunctionDeclarator,
+  parameterDeclarations,
+} from '../../../cDeclarations';
 import { meaningfulChildren } from '../../syntaxRanges';
-
-/** The constructs whose declarations a reference outside them cannot see. */
-const ENCLOSING = new Set(['compound_statement', 'for_statement']);
 
 function rootOf(node: Node): Node {
   let root = node;
   while (root.parent) root = root.parent;
   return root;
-}
-
-function descendants(node: Node, type: string): Node[] {
-  const found: Node[] = [];
-  const stack = [node];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (current.type === type) found.push(current);
-    for (const child of current.namedChildren) if (child) stack.push(child);
-  }
-  return found;
-}
-
-function declaredName(declarator: Node | null): string | undefined {
-  const innermost = declaratorChain(declarator).at(-1);
-  return innermost && ['identifier', 'type_identifier'].includes(innermost.type) ? innermost.text : undefined;
-}
-
-/** A declarator and those nested in it, down to the name it declares, if any: a parameter may be unnamed. */
-function declaratorChain(declarator: Node | null): Node[] {
-  const chain: Node[] = [];
-  let current: Node | null | undefined = declarator;
-  while (current) {
-    chain.push(current);
-    current =
-      current.childForFieldName('declarator') ??
-      (current.type.endsWith('parenthesized_declarator') ? meaningfulChildren(current)[0] : undefined);
-  }
-  return chain;
 }
 
 /**
@@ -54,19 +30,10 @@ function typeSuffix(declarator: Node): string {
   return /^(?:abstract_)?(?:pointer|array)_declarator$/.test(declarator.type) ? '*' : '';
 }
 
-function isFunctionDeclarator(node: Node): boolean {
-  return node.type.endsWith('function_declarator');
-}
-
 function parameterTypes(functionDeclarator: Node): string[] {
   return parameterDeclarations(functionDeclarator)
     .map((parameter) => declaredType(parameter, parameter.childForFieldName('declarator')))
     .filter((type) => type !== 'void');
-}
-
-function parameterDeclarations(functionDeclarator: Node | undefined): Node[] {
-  const parameters = functionDeclarator?.childForFieldName('parameters');
-  return parameters ? meaningfulChildren(parameters) : [];
 }
 
 /** The struct types the program declares with `typedef` or a tag. */
@@ -160,7 +127,7 @@ function visibleTypes(node: Node): Map<string, string> {
   const declared = [
     ...descendants(rootOf(node), 'function_definition').flatMap(functionOf),
     ...fileScopeVariables(node),
-    ...(definition ? [...parametersOf(definition), ...variablesDeclaredBefore(definition, node)] : []),
+    ...(definition ? declarationsBefore(definition, node.startIndex, node.endIndex).flatMap(variablesOf) : []),
   ];
   return new Map(declared.map(({ name, type }) => [name, type]));
 }
@@ -194,25 +161,6 @@ function isPrototype(declarator: Node): boolean {
     .slice(0, -1)
     .findLast((node) => node.type !== 'parenthesized_declarator');
   return !!holder && isFunctionDeclarator(holder);
-}
-
-function parametersOf(definition: Node): Variable[] {
-  const declarator = declaratorChain(definition.childForFieldName('declarator')).find(isFunctionDeclarator);
-  return parameterDeclarations(declarator).flatMap(variablesOf);
-}
-
-function variablesDeclaredBefore(definition: Node, reference: Node): Variable[] {
-  const variables: Variable[] = [];
-  const stack = [definition.childForFieldName('body') ?? definition];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (current.startIndex >= reference.startIndex) continue;
-    const isEncloser = reference.endIndex <= current.endIndex;
-    if (ENCLOSING.has(current.type) && !isEncloser) continue;
-    if (current.type === 'declaration' && !isEncloser) variables.push(...variablesOf(current));
-    for (const child of current.namedChildren.toReversed()) if (child) stack.push(child);
-  }
-  return variables;
 }
 
 /** The innermost construct that a `break` leaves; a `continue` in a `switch` belongs to the loop around it. */

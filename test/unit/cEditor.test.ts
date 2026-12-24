@@ -43,8 +43,10 @@ test.each([
     'self->base.t',
   ],
   ['an element', 'int main(void) {\n  Turtle *turtles[2];\n  ', 'turtles[0]'],
-  ['an element of a row', 'int main(void) {\n  Turtle *grid[2][3];\n  ', 'grid[0][0]'],
+  ['an element of a row', 'int main(void) {\n  Turtle *grid[sizes[1]][3];\n  ', 'grid[0][0]'],
   ['a constant pointer', 'void move(const Walker *const *const self, Turtle *const * const *t1) {\n  ', '**t1'],
+  ['the last of several declarators', 'int main(void) {\n  Turtle *t1, *t2;\n  ', 't2'],
+  ['a program with a blank', 'int main(void) {\n  Turtle *t1 = new_turtle(1, 2);\n  【1】;\n  ', 't1'],
   ['a variable named after a keyword', 'int main(void) {\n  Turtle *const亀 = new_turtle(1, 2);\n  ', 'const亀'],
   ['the function of the cursor', 'void corner(Turtle *t) {\n}\n\nint main(void) {\n  // Turtle *u\n  ', '亀'],
 ])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {
