@@ -120,7 +120,7 @@ func main() {
 	m.operate("up", "right")
 	m.operate()
 	route := []string{"right", "up"}
-	// スライスの後ろに ... を付けると、要素を1つずつの引数として渡せる。
+	// スライスの後ろに ... を付けると、そのスライスを可変長引数として渡せる。
 	m.operate(route...)
 }`,
   },
