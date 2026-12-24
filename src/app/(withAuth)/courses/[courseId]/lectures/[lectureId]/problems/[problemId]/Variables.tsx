@@ -106,7 +106,7 @@ const buildDisplayRows = (
   programmingLanguageId: BrowserReadyLanguage
 ): DisplayRow[] => {
   const references = Object.entries(referenceVars);
-  const referencePaths = new Set(references.flatMap(([name, node]) => collectPaths(name, node)));
+  const referencePaths = new Set(references.flatMap(([name, node]) => collectPaths(name, node, programmingLanguageId)));
   const rows: DisplayRow[] = Object.entries(traceItemVars)
     .filter(([name]) => !referencePaths.has(name))
     .map(([path, value]) => ({
@@ -137,20 +137,31 @@ const appendReferenceRows = (
   rows.push({ kind: 'reference', path, node, depth, expanded });
   if (!expanded) return;
   for (const [key, child] of Object.entries(node.entries)) {
-    appendReferenceRows(rows, childPath(path, node.kind, key), child, depth + 1, expandedPaths, programmingLanguageId);
+    const entryPath = childPath(path, node.kind, key, programmingLanguageId);
+    appendReferenceRows(rows, entryPath, child, depth + 1, expandedPaths, programmingLanguageId);
   }
 };
 
-const collectPaths = (path: string, node: DisplayNode): string[] => {
+const collectPaths = (path: string, node: DisplayNode, programmingLanguageId: BrowserReadyLanguage): string[] => {
   if (node.kind === 'value') return [path];
   return [
     path,
-    ...Object.entries(node.entries).flatMap(([key, child]) => collectPaths(childPath(path, node.kind, key), child)),
+    ...Object.entries(node.entries).flatMap(([key, child]) =>
+      collectPaths(childPath(path, node.kind, key, programmingLanguageId), child, programmingLanguageId)
+    ),
   ];
 };
 
-const childPath = (path: string, kind: 'object' | 'array', key: string): string =>
-  kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
+const childPath = (
+  path: string,
+  kind: 'object' | 'array',
+  key: string,
+  programmingLanguageId: BrowserReadyLanguage
+): string => {
+  if (kind === 'array') return `${path}[${key}]`;
+  // The C courses name a pointer to the struct that a function works on `self`, whose scalar members the trace also names so.
+  return programmingLanguageId === 'c' && path === 'self' ? `self->${key}` : `${path}.${key}`;
+};
 
 const formatSummary = (node: DisplayNode, programmingLanguageId: BrowserReadyLanguage): string => {
   if (node.kind === 'value') return formatScalar(node, programmingLanguageId);
