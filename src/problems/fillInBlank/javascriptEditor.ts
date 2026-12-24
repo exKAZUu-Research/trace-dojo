@@ -96,13 +96,13 @@ export const javascriptEditor = scriptEditor({
   language: javascriptLanguage,
   keywords,
   isTurtleReceiver: isConstructedTurtle,
-  completesProgramClassesAfterNew: false,
+  completesClassesAfterNew: false,
 });
 export const typescriptEditor = scriptEditor({
   language: typescriptLanguage,
   keywords: [...keywords, ...typescriptKeywords],
   isTurtleReceiver: isTypedTurtle,
-  completesProgramClassesAfterNew: true,
+  completesClassesAfterNew: true,
 });
 
 interface ScriptLanguage {
@@ -110,7 +110,7 @@ interface ScriptLanguage {
   keywords: readonly Completion[];
   /** @param from Where the member name being completed starts. */
   isTurtleReceiver: (context: CompletionContext, from: number) => boolean | Promise<boolean>;
-  completesProgramClassesAfterNew: boolean;
+  completesClassesAfterNew: boolean;
 }
 
 interface ScriptEditor {
@@ -125,19 +125,19 @@ function scriptEditor(script: ScriptLanguage): ScriptEditor {
       language,
       language.data.of({ autocomplete: (context: CompletionContext) => scriptCompletion(context, script) }),
       EditorView.updateListener.of(({ transactions, view }) => {
-        if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view, script);
+        if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
       }),
       EditorView.domEventHandlers({
-        compositionend: (_event, view) => resumeMethodCompletion(view, script),
+        compositionend: (_event, view) => resumeMethodCompletion(view),
       }),
     ],
     hasIncompletePlaceholders: (source: string) => hasIncompletePlaceholders(language, source),
   };
 }
 
-function resumeMethodCompletion(view: EditorView, script: ScriptLanguage): void {
+function resumeMethodCompletion(view: EditorView): void {
   const { doc, selection } = view.state;
-  queueMicrotask(async () => {
+  queueMicrotask(() => {
     const { state } = view;
     if (!view.hasFocus || !state.facet(EditorView.editable) || completionStatus(state)) return;
     if (!selection.main.empty || doc !== state.doc || !selection.eq(state.selection)) return;
@@ -145,8 +145,7 @@ function resumeMethodCompletion(view: EditorView, script: ScriptLanguage): void 
     const pos = selection.main.head;
     if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
     const context = new CompletionContext(state, pos, true, view);
-    const isTurtle = await script.isTurtleReceiver(context, nameStart(context));
-    if (isTurtle && view.state === state) startCompletion(view);
+    if (followsDot(state, nameStart(context))) startCompletion(view);
   });
 }
 
@@ -173,7 +172,7 @@ async function scriptCompletion(context: CompletionContext, script: ScriptLangua
   if (completionPath(context)?.path.length !== 0) return null;
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
-    return classCompletion(state, from, script.completesProgramClassesAfterNew);
+    return classCompletion(state, from, script.completesClassesAfterNew);
   }
   return {
     from,
@@ -185,13 +184,18 @@ function nameStart(context: CompletionContext): number {
   return context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? context.pos;
 }
 
-function classCompletion(state: EditorState, from: number, completesProgramClasses: boolean): CompletionResult | null {
+function followsDot(state: EditorState, from: number): boolean {
+  return /\.\s*$/.test(state.sliceDoc(0, from));
+}
+
+function classCompletion(state: EditorState, from: number, completesClasses: boolean): CompletionResult | null {
   const { bindings } = sourceNames(state, from);
-  const classes = completesProgramClasses ? constructibleClasses(bindings) : [];
+  const classes = completesClasses ? constructibleClasses(bindings) : [];
   if (!bindings.has('Turtle')) classes.push({ label: 'Turtle', type: 'class', detail: '亀を作る' });
+  if (completesClasses && !bindings.has('Error')) classes.push({ label: 'Error', type: 'class', detail: '例外を作る' });
   if (classes.length === 0) return null;
   // Without a class name, the parser does not take the parentheses after it for an argument list.
-  const hasArguments = completesProgramClasses && /^[\p{ID_Continue}$]*\s*\(/u.test(state.sliceDoc(from));
+  const hasArguments = completesClasses && /^[\p{ID_Continue}$]*\s*\(/u.test(state.sliceDoc(from));
   return callOptions(classes, from, !hasArguments);
 }
 
@@ -288,7 +292,7 @@ function isConstructedTurtle(context: CompletionContext, from: number): boolean 
 }
 
 async function isTypedTurtle({ state, view }: CompletionContext, from: number): Promise<boolean> {
-  if (!/\.\s*$/.test(state.sliceDoc(0, from))) return false;
+  if (!followsDot(state, from)) return false;
   const isTurtle = await loadReceiverCheck();
   // CodeMirror closes the list on blur, but not one that a slow load opens afterwards.
   if (!isTurtle || (view && !view.hasFocus)) return false;
