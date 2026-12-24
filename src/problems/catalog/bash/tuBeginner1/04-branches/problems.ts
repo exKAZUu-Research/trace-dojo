@@ -155,7 +155,7 @@ done
     generation: generation.branches,
   },
   bashChallengeI4IndependentConditions: {
-    title: '続けて成り立つ二つの判定',
+    title: '続けて調べる二つの判定',
     program: `turtle_new t <3-7> <1-6>
 state=1
 for (( i = 0; i < <2-4>; i++ )); do

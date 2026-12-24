@@ -1,9 +1,8 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { uniqueCandidates } from '../../candidates';
+import { applyRules, type NodeRule } from '../../applyRules';
 import type { Candidate, Selector } from '../../types';
-import { applyRules, type NodeRule } from '../python/visit';
 import {
   OPERATOR_NODES,
   operatorFamilies,
@@ -37,11 +36,13 @@ interface Rule extends NodeRule<Emit> {
 const VALUE_PARENTS = new Set(['command', 'variable_assignment', 'for_statement', 'case_item', 'binary_test', 'array']);
 
 /**
- * The Bash counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
- * commands expose themselves, their name and arguments, and operators and literals expose themselves.
+ * The Bash counterpart of the Java rules: headers expose their parts but never their bodies, commands expose
+ * themselves, their name and arguments, and operators and literals expose themselves. Unlike the Java rules, headers do
+ * not expose keywords such as `if`, and `modifier` exposes nothing: a keyword has no replacement, so
+ * `requiresEffectiveBlank` would never offer it.
  * `switch` reads as `case`, `variableDeclaration` as an assignment to a plain name, `return` as `return` and the
  * `echo` that gives a function's value, `member` as a field of an associative array such as `robot[speed]`,
- * `modifier` as `local` and `readonly`, and `throw` as `exit` and the exit status `$?`.
+ * and `throw` as `exit` and the exit status `$?`.
  */
 const rules: Rule[] = [
   {
@@ -56,14 +57,10 @@ const rules: Rule[] = [
   },
   { selector: 'while', nodeTypes: ['while_statement'], collect: conditional },
   { selector: 'if', nodeTypes: ['if_statement', 'elif_clause'], collect: conditional },
-  { selector: 'if', nodeTypes: ['else_clause'], collect: (node, emit) => keywords(node, emit, ['else']) },
   {
     selector: 'switch',
     nodeTypes: ['case_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['case']);
-      fields(node, emit, ['value']);
-    },
+    collect: (node, emit) => fields(node, emit, ['value']),
   },
   {
     selector: 'switch',
@@ -154,14 +151,6 @@ const rules: Rule[] = [
     },
   },
   {
-    selector: 'modifier',
-    nodeTypes: ['declaration_command'],
-    collect: (node, emit) => {
-      const name = node.childForFieldName('name');
-      if (name && ['local', 'readonly'].includes(name.text)) emit(name, 'keyword');
-    },
-  },
-  {
     selector: 'array',
     nodeTypes: ['array'],
     collect: (node, emit) => {
@@ -221,7 +210,7 @@ export function collectBashCandidates(source: string, selectors: readonly Select
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) => node.type === 'comment');
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -233,12 +222,7 @@ function emitter(source: string, candidates: Candidate[], selectors: readonly Se
   };
 }
 
-function keywords(node: Node, emit: Emit, words: string[]): void {
-  for (const child of node.children) if (child && !child.isNamed && words.includes(child.text)) emit(child, 'keyword');
-}
-
 function conditional(node: Node, emit: Emit): void {
-  keywords(node, emit, ['if', 'elif', 'while']);
   const [condition] = fieldNodes(node, 'condition');
   if (condition) emit(innerExpression(condition));
 }

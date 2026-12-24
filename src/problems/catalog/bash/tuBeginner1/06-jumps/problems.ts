@@ -172,7 +172,7 @@ done
     generation: generation.jumps,
   },
   bashChallengeI6GuardedExit: {
-    title: '進めないときに終了',
+    title: '進めるかを確かめて抜ける',
     program: `turtle_new t <1-6> <2-5>
 for (( i = 0; i < 6; i++ )); do
   if ! 前に進めるか "$t"; then

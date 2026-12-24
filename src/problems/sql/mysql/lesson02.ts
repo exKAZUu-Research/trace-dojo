@@ -1,3 +1,4 @@
+// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
 import { EMPLOYEES, MOVIES } from './tables';
 

@@ -2912,9 +2912,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     }
     const forward = new PropertySymbol(member.name);
     Object.assign(forward, member, { owner, isAbstract: false, root: member.root });
-    forward.get = (frame, receiver) => getPropertyValue(member, frame, delegate(receiver));
+    forward.get = (frame, receiver, callRow) => getPropertyValue(member, frame, delegate(receiver), true, callRow);
     if (member.isVar) {
-      forward.set = (frame, receiver, value) => setPropertyValue(member, frame, delegate(receiver), value);
+      forward.set = (frame, receiver, value, callRow) =>
+        setPropertyValue(member, frame, delegate(receiver), value, true, callRow);
     }
     return forward;
   }

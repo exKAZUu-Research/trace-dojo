@@ -240,7 +240,7 @@ order turn`,
     generation: generation.modifiers,
   },
   bashChallengeII6ArrayOrScalar: {
-    title: '渡した数だけ足す関数',
+    title: '渡した数を合計する関数',
     program: `sum() {
   local n total=0
   for n in "$@"; do

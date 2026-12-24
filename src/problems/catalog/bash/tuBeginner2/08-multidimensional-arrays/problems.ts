@@ -148,7 +148,7 @@ turtle_new t "$sum" <0-5>
   },
   bashChallengeII8DiagonalComparison: {
     title: '対角の値を比べる',
-    program: `declare -A grid=([0,0]=1 [0,1]=<1-5> [1,0]=3 [1,1]=4)
+    program: `declare -A grid=([0,0]=1 [0,1]=<1-4> [1,0]=3 [1,1]=4)
 x=\${grid[0,1]}
 y=\${grid[1,0]}
 turtle_new t "$x" "$y"
@@ -190,7 +190,7 @@ turtle_new t "$x" "$y"
   },
   bashChallengeII8CrossLayerSum: {
     title: '層をまたいで足す',
-    program: `declare -A cube=([0,0,0]=1 [0,0,1]=3 [1,0,0]=<0-4> [1,0,1]=1)
+    program: `declare -A cube=([0,0,0]=1 [0,0,1]=3 [1,0,0]=<1-5> [1,0,1]=1)
 x=$(( cube[0,0,0] + cube[1,0,0] ))
 y=$(( cube[0,0,1] - cube[1,0,1] ))
 turtle_new t "$x" "$y"

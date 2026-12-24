@@ -114,7 +114,7 @@ done
     generation: generation.loops,
   },
   bashChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: 'まとめて使う残り',
     program: `turtle_new t <0-6> <0-3>
 budget=<4-7>
 while (( budget > 0 )); do
@@ -126,7 +126,7 @@ done
     generation: generation.loops,
   },
   bashChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛け算で増えるカウンター',
     program: `turtle_new t <0-6> <0-3>
 n=<1-3>
 while (( n < <8-10> )); do
@@ -180,7 +180,7 @@ turtle_new t "$(( x / 2 ))" <1-5>
     generation: generation.loops,
   },
   bashChallengeI3ZeroPassSection: {
-    title: '実行されない区間',
+    title: '繰り返しの始まりと終わり',
     program: `turtle_new t <0-4> <0-5>
 前に進む "$t"
 for (( i = <3-5>; i < 2; i++ )); do

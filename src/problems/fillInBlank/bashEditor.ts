@@ -9,6 +9,7 @@ import { type IndentContext, indentService, indentUnit, StreamLanguage, syntaxTr
 import { shell } from '@codemirror/legacy-modes/mode/shell';
 import { countColumn, type EditorState } from '@codemirror/state';
 
+import { placeholderCheck } from './placeholders';
 import { turtleMethodHints } from './turtleMethodHints';
 
 const INDENT = 2;
@@ -21,12 +22,15 @@ const language = StreamLanguage.define({
     indentOnInput: /^\s*(?:fi|done|else|elif|esac|\}|\))$/,
   },
 });
-const turtleCommands = turtleMethodHints.map(([label, result, info]) => ({
-  label,
-  type: 'function',
-  detail: result === 'boolean' ? '条件に書ける' : '亀を動かす',
-  info: info.replaceAll('true', '真'),
-}));
+const turtleCommands = [
+  ...turtleMethodHints.map(([label, result, info]) => ({
+    label,
+    type: 'function',
+    detail: result === 'boolean' ? '条件に書ける' : '亀を動かす',
+    info: info.replaceAll('true', '真'),
+  })),
+  { label: 'remove', type: 'function', detail: '亀を片付ける', info: '亀を盤面から取り除く' },
+];
 const construction = { label: 'turtle_new', detail: '亀を作る', type: 'function' };
 const keywords = [
   'if',
@@ -49,6 +53,7 @@ const keywords = [
   'return',
   'exit',
   'echo',
+  'true',
 ].map((label) => ({ label, type: 'keyword' }));
 
 export const bashEditor = {
@@ -59,11 +64,7 @@ export const bashEditor = {
     indentService.of(indentation),
   ],
   // A blank such as `"$【1】"` often lies in a string, so only a comment may keep the marks.
-  hasIncompletePlaceholders: (source: string): boolean => {
-    if (!source.includes('【')) return false;
-    const tree = language.parser.parse(source);
-    return [...source.matchAll(/【[1-9]\d*】/g)].some(({ index }) => tree.resolveInner(index + 1).name !== 'comment');
-  },
+  hasIncompletePlaceholders: placeholderCheck(language, /comment/),
 };
 
 function complete(context: CompletionContext): CompletionResult | null {
@@ -89,22 +90,31 @@ function complete(context: CompletionContext): CompletionResult | null {
         hasArguments ? construction : snippetCompletion('turtle_new ${t} ${x} ${y}', construction),
       ]
     : [];
-  return { from, to, options: [...keywords, ...commands, ...names.functions, ...names.variables] };
+  return { from, to, options: [...keywords, ...commands, ...names.functions, ...names.variables, ...names.keys] };
 }
 
 // An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
-function programNames(state: EditorState, from: number, to: number): Record<'functions' | 'variables', Completion[]> {
+function programNames(
+  state: EditorState,
+  from: number,
+  to: number
+): Record<'functions' | 'variables' | 'keys', Completion[]> {
   const source = `${state.sliceDoc(0, from)} ${state.sliceDoc(to)}`;
   const find = (type: string, ...patterns: RegExp[]): Completion[] => {
     const labels = patterns.flatMap((pattern) => [...source.matchAll(pattern)].map(([, label]) => label));
     return [...new Set(labels)].map((label) => ({ label, type }));
   };
+  const variables = find(
+    'variable',
+    /(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g,
+    /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g
+  );
   return {
     functions: find('function', /^[ \t]*([\p{L}_][\p{L}\d_]*)[ \t]*\(\)/gmu),
-    variables: find(
-      'variable',
-      /(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g,
-      /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g
+    variables,
+    // The keys of associative arrays, such as `speed` in `robot[speed]`, but not a variable index as in `steps[i]`.
+    keys: find('property', /\[([A-Za-z_]\w*)\]/g).filter(
+      ({ label }) => !variables.some((variable) => variable.label === label)
     ),
   };
 }

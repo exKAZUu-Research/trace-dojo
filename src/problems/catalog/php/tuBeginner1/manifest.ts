@@ -1,0 +1,22 @@
+import { type CourseManifest, defineCourse } from '../../../courses/manifest';
+import { movement } from './01-movement/manifest';
+import { variables } from './02-variables/manifest';
+import { loops } from './03-loops/manifest';
+import { branches } from './04-branches/manifest';
+import { selection } from './05-selection/manifest';
+import { jumps } from './06-jumps/manifest';
+import { methods } from './07-methods/manifest';
+import { arrays } from './08-arrays/manifest';
+
+export const bindPhpTuBeginner1 = (): CourseManifest<'phpTuBeginner1'> =>
+  defineCourse({
+    id: 'phpTuBeginner1',
+    title: '初級プログラミングⅠ',
+    language: 'php',
+    problemIdPrefix: '',
+    mainDefaults: { title: 'original', seed: 'session' },
+    linkAvailability: 'always',
+    regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
+    lectures: [movement, variables, loops, branches, selection, jumps, methods, arrays],
+  });

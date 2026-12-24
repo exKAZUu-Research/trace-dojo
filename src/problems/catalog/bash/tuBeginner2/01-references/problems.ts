@@ -167,7 +167,7 @@ active=$second
     generation: generation.arrays,
   },
   bashChallengeII1BlockedLane: {
-    title: '隣の亀が動くと通れる',
+    title: '他の亀がいるマス',
     program: `turtle_new walker 2 <0-4>
 turtle_new blocker <3-5> 5
 左を向く "$blocker"

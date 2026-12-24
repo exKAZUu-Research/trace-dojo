@@ -306,12 +306,12 @@ convert() {
 turtle_new t <0-6> <0-5>
 convert "$t" 0
 case $? in
-  1)
-    後に戻る "$t"
-    ;;
   2)
     前に進む "$t"
     左を向く "$t"
+    ;;
+  *)
+    後に戻る "$t"
     ;;
 esac
 前に進む "$t"

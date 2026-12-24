@@ -1,6 +1,6 @@
 // oxlint-disable unicorn/no-null -- PHP's null is a value of the language, which JavaScript's null represents.
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { isHostStackOverflow } from '../interpreter/limits';
+import { type ExecutionBudget, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { bootstrap } from './bootstrap';
 import { dec } from './bytes';
@@ -34,10 +34,10 @@ import { PhpArray, PhpObject } from './values';
 
 import './library';
 
-export function executePhpProgram(source: string, input?: ProgramInput): ProgramExecution {
+export function executePhpProgram(source: string, input?: ProgramInput, budget?: ExecutionBudget): ProgramExecution {
   return executeCompiled(
     () => parsePhp(source),
-    (parsed) => runProgram(new Runtime(input), parsed)
+    (parsed) => runProgram(new Runtime(input, budget), parsed)
   );
 }
 
