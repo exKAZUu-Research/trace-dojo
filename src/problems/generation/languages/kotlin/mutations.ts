@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentListChanges } from '../../argumentListChanges';
 import type { Selector } from '../../types';
+import { alternatives, operatorFamily } from '../java/operators';
 import {
   calleeOf,
   classNames,
@@ -27,67 +28,37 @@ export type Role =
   | 'range'
   | 'statement';
 
-export const operatorFamilies = {
-  arithmeticOperator: ['+', '-', '*', '/', '%'],
-  comparisonOperator: ['<', '<=', '>', '>=', '==', '!='],
-  logicalOperator: ['&&', '||', '!'],
-  assignmentOperator: ['=', '+=', '-=', '*=', '/=', '%='],
-  updateOperator: ['++', '--'],
-} as const;
-export type OperatorSelector = keyof typeof operatorFamilies;
-const ALTERNATIVES: Record<string, string[]> = {
-  '+': ['-', '*'],
-  '-': ['+', '*'],
-  '*': ['+', '/'],
-  '/': ['*', '+'],
-  '%': ['/', '*'],
-  '<': ['<=', '>'],
-  '<=': ['<', '>='],
-  '>': ['>=', '<'],
-  '>=': ['>', '<='],
-  '==': ['!='],
-  '!=': ['=='],
-  '&&': ['||'],
-  '||': ['&&'],
-  '!': [''],
-  '=': ['+=', '-='],
-  '+=': ['-=', '='],
-  '-=': ['+=', '='],
-  '*=': ['/=', '='],
-  '/=': ['*=', '='],
-  '%=': ['/=', '='],
-  '++': ['--'],
-  '--': ['++'],
-};
 /** The ends of a range that learners confuse: whether `..` includes its end and whether `until` excludes it. */
 const RANGE_ALTERNATIVES: Record<string, string> = { '..': ' until ', until: '..' };
 const OPERATOR_NODES = new Set(['binary_expression', 'unary_expression', 'assignment']);
 const ARRAY_FACTORIES = new Set(['intArrayOf', 'arrayOf', 'listOf', 'mutableListOf']);
-
-export function operatorFamily(text: string): OperatorSelector | undefined {
-  return (Object.keys(operatorFamilies) as OperatorSelector[]).find((key) =>
-    (operatorFamilies[key] as readonly string[]).includes(text)
-  );
-}
 
 export function isArrayFactory(call: Node): boolean {
   const callee = calleeOf(call);
   return callee?.type === 'identifier' && ARRAY_FACTORIES.has(callee.text);
 }
 
+type Changes = (node: Node, text: string, learned: readonly Selector[]) => string[];
+
+/** The edits of a single token, which no unlearned operator inside it can restrict. */
+const TOKEN_CHANGES: Partial<Record<Role, Changes>> = {
+  operator: (node, _text, learned) => operatorReplacements(node, learned),
+  keyword: (node, _text, learned) => jumpChanges(node, learned),
+  range: (_node, text, learned) => (learned.includes('for') ? [RANGE_ALTERNATIVES[text]] : []),
+  modifier: (_node, text, learned) => (learned.includes('modifier') ? modifierChanges(text) : []),
+  type: (node, text, learned) =>
+    learned.includes('construction') ? classNames(node).filter((name) => name !== text) : [],
+  name: (_node, text, learned) => methodChanges(text, learned),
+};
+
 /**
  * Each edit has its own learning prerequisites, independent of which selector exposed the range. Kotlin checks types
  * when it compiles, so an edit that does not compile or that throws is left for the interpreter to reject.
  */
 export function replacementsFor(node: Node, role: Role, text: string, learned: readonly Selector[]): string[] {
-  if (role === 'operator') return operatorReplacements(node, learned);
-  if (role === 'keyword') return jumpChanges(node, learned);
-  if (role === 'range') return learned.includes('for') ? [RANGE_ALTERNATIVES[text]] : [];
-  if (role === 'modifier') return learned.includes('modifier') ? modifierChanges(text) : [];
-  if (role === 'type') return learned.includes('construction') ? classNames(node).filter((name) => name !== text) : [];
-  if (role === 'name') return methodChanges(text, learned);
-  if (!operatorsLearned(node, learned)) return [];
-  if (role === 'statement') return [];
+  const tokenChanges = TOKEN_CHANGES[role];
+  if (tokenChanges) return tokenChanges(node, text, learned);
+  if (!operatorsLearned(node, learned) || role === 'statement') return [];
   if (role === 'arguments') return invocationLearned(node.parent, learned) ? argumentChanges(node, text) : [];
   return [...new Set(expressionChanges(node, learned))].filter((value) => value !== text);
 }
@@ -99,7 +70,7 @@ function operatorReplacements(token: Node, learned: readonly Selector[]): string
   if (expression?.type === 'unary_expression' && family === 'arithmeticOperator')
     return token.text === '-' ? ['+'] : ['-'];
   if (family === 'assignmentOperator' && !learned.includes('arithmeticOperator')) return [];
-  return ALTERNATIVES[token.text] ?? [];
+  return alternatives[token.text] ?? [];
 }
 
 function expressionChanges(node: Node, learned: readonly Selector[]): string[] {

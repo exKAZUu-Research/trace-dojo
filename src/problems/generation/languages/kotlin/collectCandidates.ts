@@ -4,15 +4,8 @@ import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
 import { uniqueCandidates } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
-import {
-  argumentsOf,
-  isArrayFactory,
-  operatorFamilies,
-  operatorFamily,
-  type OperatorSelector,
-  replacementsFor,
-  type Role,
-} from './mutations';
+import { operatorFamilies, operatorFamily, type OperatorSelector } from '../java/operators';
+import { argumentsOf, isArrayFactory, replacementsFor, type Role } from './mutations';
 import { calleeOf, isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-kotlin/tree-sitter-kotlin.wasm');
