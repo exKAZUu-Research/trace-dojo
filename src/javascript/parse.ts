@@ -24,10 +24,15 @@ export function parseJavaScript(source: string, trace?: TraceOptions): Program {
 
 /** Rejects expression statements that start like a declaration, such as `function () {}()`, which the grammar accepts. */
 function rejectUnnamedDeclarations(root: Node): void {
-  const statement = root
-    .descendantsOfType('expression_statement')
-    .find(({ text }) => /^(?:(?:async[ \t]+)?function|class)(?![\p{ID_Continue}$\\])/u.test(text));
+  const statement = root.descendantsOfType('expression_statement').find(startsLikeDeclaration);
   if (statement) fail(statement, '文として書く function や class には、名前が必要です。');
+}
+
+function startsLikeDeclaration(statement: Node): boolean {
+  let first = statement;
+  while (first.firstChild) first = first.firstChild;
+  if (first.type === 'async') return ['function_expression', 'generator_function'].includes(first.parent?.type ?? '');
+  return first.type === 'function' || first.type === 'class';
 }
 
 /** The tree is alive only during the callback. */
