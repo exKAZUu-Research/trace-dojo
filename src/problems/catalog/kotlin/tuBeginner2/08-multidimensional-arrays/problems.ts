@@ -171,7 +171,7 @@ fun main() {
         listOf(TURN_LEFT, FORWARD, TURN_RIGHT, FORWARD),
     )
 
-    val turtles = Array(commands.size) { nthTurtle -> Turtle(nthTurtle + <0-4>, <0-3>) }
+    val turtles = arrayOf(Turtle(0, <0-3>), Turtle(1, <0-2>), Turtle(2, <4-6>))
 
     for (nthTurtle in 0 until commands.size) {
         for (i in 0 until commands[nthTurtle].size) {
@@ -192,7 +192,7 @@ fun main() {
         arrayOf(intArrayOf(<0-4>, <0-2>), intArrayOf(1, 1), intArrayOf(0, 3)),
         arrayOf(intArrayOf(<4-7>, 2), intArrayOf(2, 1), intArrayOf(0, 4)),
     )
-    val turtles = Array(a.size) { i -> Turtle(a[i][0][0], a[i][0][1]) }
+    val turtles = arrayOf(Turtle(a[0][0][0], a[0][0][1]), Turtle(a[1][0][0], a[1][0][1]))
     for (i in 0 until a.size) {
         for (j in 1 until a[i].size) {
             val c = a[i][j][1]
@@ -228,7 +228,7 @@ fun main() {
         arrayOf(intArrayOf(<0-4>, <0-2>), intArrayOf(FORWARD, FORWARD, TURN_RIGHT, FORWARD)),
         arrayOf(intArrayOf(<2-7>, 4), intArrayOf(TURN_LEFT, FORWARD, FORWARD)),
     )
-    val turtles = Array(arr.size) { i -> Turtle(arr[i][0][0], arr[i][0][1]) }
+    val turtles = arrayOf(Turtle(arr[0][0][0], arr[0][0][1]), Turtle(arr[1][0][0], arr[1][0][1]))
     for (i in 0 until arr.size) {
         for (j in 0 until arr[i][1].size) {
             val command = arr[i][1][j]

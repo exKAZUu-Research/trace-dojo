@@ -86,7 +86,7 @@ export const problems = {
   kotlinMultiObject6: {
     title: '複数のオブジェクトを使おう(6)',
     program: `fun main() {
-    val turtles = Array(3) { i -> Turtle(<1-3> + i * 2, 0) }
+    val turtles = arrayOf(Turtle(<1-3>, 0), Turtle(<3-5>, 0), Turtle(<5-7>, 0))
 
     for (i in 0 until <2-4>) {
         for (j in turtles.indices) {
