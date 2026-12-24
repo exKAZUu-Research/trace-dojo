@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each lecture lists its own problems in teaching order and its own challenge bank, as the Java lectures do.
 import { defineLecture } from '../../../../courses/manifest';
 import { publishedRegularFor } from '../../../java/publishedRegular';
 import { problems } from './problems';

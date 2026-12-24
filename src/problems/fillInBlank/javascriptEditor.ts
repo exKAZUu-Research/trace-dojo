@@ -279,15 +279,11 @@ function sourceNames(state: EditorState, from: number, pos = from): SourceNames 
   const words = new Set<string>();
   syntaxTree(state).iterate({
     enter(ref) {
-      const definesType = ref.name === 'TypeDefinition';
-      if (
-        !definesType &&
-        !['VariableDefinition', 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)
-      )
-        return;
+      const isDefinition = ref.name === 'VariableDefinition' || ref.name === 'TypeDefinition';
+      if (!isDefinition && !['VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
       const name = state.sliceDoc(ref.from, ref.to);
-      if (!definesType && from < pos && (ref.from > from || ref.to < pos)) words.add(name);
-      if (!definesType && ref.name !== 'VariableDefinition') return;
+      if (from < pos && (ref.from > from || ref.to < pos)) words.add(name);
+      if (!isDefinition) return;
       const binding = ref.node;
       const scope = bindingScope(binding);
       if (!scope || from < scope.from || from > scope.to) return;
