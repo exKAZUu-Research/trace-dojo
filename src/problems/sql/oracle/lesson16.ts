@@ -30,7 +30,7 @@ FROM dishes WHERE calories IS NOT NULL;`,
       title: '自転車ごとの累計',
       dialect: 'oracle',
       statement:
-        '貸し自転車の利用者の表 riders、自転車の表 bikes、貸し出しの表 rentals に、次の SQL を実行します。OVER に PARTITION BY と ORDER BY を書いた SUM は、同じグループの先頭の行からその行までの合計になります。',
+        '貸し自転車の利用者の表 riders、自転車の表 bikes、貸し出しの表 rentals に、次の SQL を実行します。OVER に PARTITION BY と ORDER BY を書いた SUM は、同じグループの先頭の行からその行までの合計になります。ORDER BY の列の値が同じ行どうしは、まとめて足されます。',
       ...RENTALS,
       answer: `SELECT id, bike_id, SUM(hours) OVER (PARTITION BY bike_id ORDER BY id) AS total_hours
 FROM rentals;`,
