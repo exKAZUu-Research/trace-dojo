@@ -125,7 +125,8 @@ INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
         "INSERT INTO coaches VALUES (3, '別人', 1000);",
       ],
       checks: [
-        "INSERT INTO coaches VALUES (3, 'あいうえおかきくけこさしすせそたちつてと', 1);\nSELECT * FROM coaches;",
+        // No coach has the ID of the team, which a foreign key to coaches itself would need.
+        "INSERT INTO coaches VALUES (4, 'あいうえおかきくけこさしすせそたちつてと', 3);\nSELECT * FROM coaches;",
       ],
     },
   ],

@@ -178,6 +178,10 @@ INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
   id INT PRIMARY KEY, name VARCHAR(10) NOT NULL, team_id INT, FOREIGN KEY (team_id) REFERENCES teams (id)
 );
 INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
+    `CREATE TABLE coaches (
+  id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, team_id INT, FOREIGN KEY (team_id) REFERENCES coaches (id)
+);
+INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
   ],
   'view-stay-details': [
     `CREATE TABLE stay_details AS
