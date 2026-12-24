@@ -16,6 +16,7 @@ import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './litera
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { ProgramConverter } from './programConverter';
+import { python2SyntaxError } from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
@@ -252,6 +253,10 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
 }
 
 function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const legacy = errors.length > 0 ? python2SyntaxError(root) : undefined;
+  // Recovery may place its error anywhere on the line of the construct.
+  if (legacy && (legacy.row <= errors[0].row || legacy.startIndex <= (diagnosticIndex(errors[0]) ?? 0)))
+    return [{ row: legacy.row, message: legacy.message }];
   const first = firstGrammarSyntaxError(root);
   if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
     return [{ row: first.node.startPosition.row, message: first.message }];

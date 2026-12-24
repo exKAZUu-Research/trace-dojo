@@ -3482,7 +3482,12 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       for (const length of lengths.slice(1).toReversed())
         elementType = { kind: 'array', of: elementType, length: this.arrayLength(length) };
       if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
-      return this.newArray(elementType, lengths[0], argsNode, node.row);
+      return this.newArray(elementType, this.compileExpression(lengths[0]), argsNode, node.row);
+    }
+    if (baseType.kind === 'array' && baseType.length !== undefined) {
+      if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
+      const length = constantExpr(SIZE_T, BigInt(baseType.length), node.row);
+      return this.newArray(baseType.of, length, argsNode, node.row);
     }
     if (baseType.kind === 'void') return this.error(node.row, 'void のオブジェクトは new で作れません。');
     const type = unqualified(baseType);
@@ -3568,9 +3573,9 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     };
   }
 
-  private newArray(elementType: Type, lengthNode: Syntax, argsNode: Syntax | undefined, row: number): Expr {
+  private newArray(elementType: Type, writtenLength: Expr, argsNode: Syntax | undefined, row: number): Expr {
     this.checkAllocatedElement(elementType, row);
-    const lengthExpr = this.rvalue(this.builtinOperand(this.compileExpression(lengthNode)));
+    const lengthExpr = this.rvalue(this.builtinOperand(writtenLength));
     if (!isInteger(lengthExpr.type))
       return this.error(row, `new[] の要素の数には整数を書いてください（${typeName(lengthExpr.type)}）。`);
     const length = convertArithmetic(lengthExpr, LONG).run;

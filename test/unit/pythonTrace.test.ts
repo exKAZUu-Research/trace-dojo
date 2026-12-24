@@ -348,6 +348,14 @@ test.each([
   ['an atomic annotation in a function body', 'def f():\n    x = 1  # atomic', '# atomic は'],
   ['an unclosed call', 't = Turtle(', '括弧が閉じていません'],
   ['a Python 2 long literal', 'x = 1L', '末尾の L は'],
+  ['a Python 2 print statement', 'x = 1\nif x: print "a"', '2: print は関数なので'],
+  ['a Python 2 print statement of a call', 'print abs(1)', 'print は関数なので'],
+  ['a Python 2 exec statement', 'exec "x = 1"', 'exec は関数なので'],
+  ['a Python 2 inequality', 'if 1 <> 2:\n    pass', '演算子 <> は'],
+  ['a Python 2 repr', 'x = 1\ny = `x`', '2: バッククォート'],
+  ['a tuple parameter', 'def f(a, (b, c)):\n    return a', '引数を ( ) で分解して'],
+  ['a tuple parameter of a lambda', 'f = lambda (a, b): a', '引数を ( ) で分解して'],
+  ['a keyword as a name', 'async = 3', 'async はキーワードなので'],
 ])('a model program with %s is rejected', (_, program, message) => {
   expect(() => traceProgram('python', program, program)).toThrow(message);
 });

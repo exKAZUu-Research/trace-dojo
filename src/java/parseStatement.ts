@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { CompileError } from '../interpreter/diagnostics';
 import type {
   Block,
   CatchClause,
@@ -195,9 +196,14 @@ export function convertSwitchParts(
   isExpression: boolean
 ): { selector: Expression; isArrowForm: boolean; groups: SwitchGroup[] } {
   const groupNodes = namedChildren(field(node, 'body'));
+  const mixed = groupNodes.find((groupNode) => groupNode.type !== groupNodes[0].type);
+  if (mixed) {
+    const message = '1つの switch の中で、「case ... ->」と「case ...:」を混ぜて使うことはできません。';
+    throw new CompileError([{ row: mixed.startPosition.row, message }]);
+  }
   return {
     selector: convertCondition(field(node, 'condition')),
-    isArrowForm: groupNodes.some((groupNode) => groupNode.type === 'switch_rule'),
+    isArrowForm: groupNodes[0]?.type === 'switch_rule',
     groups: groupNodes.map((groupNode) => convertSwitchGroup(groupNode, isExpression)),
   };
 }

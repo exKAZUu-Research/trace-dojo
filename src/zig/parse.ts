@@ -73,6 +73,8 @@ function zigSyntaxErrors(
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
   const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
+  if (node.isError && node.parent?.type === 'errdefer_statement' && node.text.startsWith('|'))
+    return [{ row: node.startPosition.row, message: 'errdefer の後には、値を受け取る |err| を書けません。' }];
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {

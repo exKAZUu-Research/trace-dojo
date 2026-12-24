@@ -2074,3 +2074,19 @@ int main() {
     });
   }
 );
+
+test('new with a parenthesized array type allocates the elements, as without the parentheses', () => {
+  const program = `#include <iostream>
+int main() {
+  auto p = new (int[3]){1, 2, 3};
+  int** q = new (int*[2])();
+  std::cout << p[2] << (sizeof(*p) == sizeof(int)) << (q[1] == nullptr);
+  delete[] p;
+  delete[] q;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '311',
+    uncaughtException: undefined,
+  });
+});

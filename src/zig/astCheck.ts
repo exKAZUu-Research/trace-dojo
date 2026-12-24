@@ -677,7 +677,7 @@ class AstChecker {
         if (operator === 'orelse' || operator === 'and' || operator === 'or') this.branchBody(expression.right);
         else {
           this.expression(expression.right, 'value');
-          if (operator !== '<<' && operator !== '>>' && operator !== '**') {
+          if (operator !== '<<' && operator !== '>>') {
             this.checkReachableOperand(expression.left, expression);
             this.checkReachableOperand(expression.right, expression);
           }

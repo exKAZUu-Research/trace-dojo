@@ -23,7 +23,6 @@ import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsu
 import { type Context, ExpressionConverter } from './expressionConverter';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
 import { literalKeyId } from './patternKeys';
-import { refuseReservedNames } from './reservedNames';
 import { fail, resolveScopes, ScopeBuilder } from './scopes';
 import { blocksOf, markAllSuspending, markSuspendingStatements } from './suspension';
 
@@ -71,7 +70,6 @@ export class ProgramConverter extends ExpressionConverter {
   }
 
   convert(root: Node): Module {
-    if (!this.library) refuseReservedNames(root);
     const nodes = namedChildren(root);
     const start = isDocstring(nodes[0]) ? 1 : 0;
     const end = nodes.findIndex((node, index) => index >= start && node.type !== 'future_import_statement');
@@ -177,12 +175,6 @@ export class ProgramConverter extends ExpressionConverter {
       }
       case 'lazy_import_statement': {
         return fail(row, 'lazy import は、この版の Python では使えません。');
-      }
-      case 'print_statement': {
-        return fail(row, 'print は関数なので、print(...) のように ( ) を付けて呼び出してください。');
-      }
-      case 'exec_statement': {
-        return fail(row, 'exec は関数なので、exec(...) のように ( ) を付けて呼び出してください。');
       }
       case 'assert_statement': {
         return [this.assertStatement(node)];

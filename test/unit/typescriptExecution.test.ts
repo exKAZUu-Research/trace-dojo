@@ -1233,3 +1233,10 @@ test('enforces variance, thenable, import-query, optional-assertion, ambient-mod
     uncaughtException: undefined,
   });
 });
+
+test('a type annotation inside parentheses is a syntax error', () => {
+  expect(diagnosticsOf('const x = 1;\nconst y = (x: number);\nif (x: any) console.log(y);')).toEqual([
+    '2: 「)」が足りません。',
+    '3: 「)」が足りません。',
+  ]);
+});

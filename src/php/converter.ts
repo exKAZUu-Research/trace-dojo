@@ -245,6 +245,9 @@ export class Converter extends DeclarationConverter {
         const e = discardRow === undefined ? value : this.discard(value, discardRow);
         return [{ k: 'expr', e, onlyCalls: onlyCalls(e), row }];
       }
+      case 'halt_compiler_statement': {
+        return this.unsupported(node, '__halt_compiler');
+      }
       case 'echo_statement': {
         const args = node.namedChildren
           .filter((child) => child.type !== 'comment')
@@ -1556,7 +1559,6 @@ export class Converter extends DeclarationConverter {
           argumentsNode
         );
       }
-      if (word === '__halt_compiler') this.unsupported(node, '__halt_compiler');
     }
     const { args, fcc } = this.args(argumentsNode);
     if (fnNode.type === 'name' || fnNode.type === 'qualified_name' || fnNode.type === 'relative_name') {

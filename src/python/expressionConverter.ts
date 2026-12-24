@@ -276,17 +276,9 @@ export abstract class ExpressionConverter {
   }
 
   private comparison(node: Node): Expression {
-    let operators = node.childrenForFieldName('operators').map((operator) => operator.type);
-    if (this.futureFeatures.has('barry_as_FLUFL')) {
-      if (operators.includes('!='))
-        GrammarError.at(
-          rowOf(node),
-          'from __future__ import barry_as_FLUFL の後では、!= の代わりに <> を使ってください。'
-        );
-      operators = operators.map((operator) => (operator === '<>' ? '!=' : operator));
-    }
-    if (operators.includes('<>'))
-      GrammarError.at(rowOf(node), '演算子 <> は Python 3 では使えません。!= を使ってください。');
+    const operators = node.childrenForFieldName('operators').map((operator) => operator.type);
+    if (this.futureFeatures.has('barry_as_FLUFL') && operators.includes('!='))
+      unsupported(node, 'from __future__ import barry_as_FLUFL');
     return {
       kind: 'compare',
       operands: node.childrenForFieldName('operands').map((operand) => this.expression(operand)),
@@ -462,14 +454,6 @@ export abstract class ExpressionConverter {
 
   private stringLiteral(node: Node): Expression {
     const strings = node.type === 'concatenated_string' ? namedChildren(node) : [node];
-    for (const string of strings) {
-      if (children(string)[0].text.endsWith('`')) {
-        GrammarError.at(
-          rowOf(string),
-          'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。'
-        );
-      }
-    }
     const prefixes = strings.map(stringPrefix);
     if (prefixes.some((prefix) => prefix.includes('b'))) return this.bytesLiteral(node, strings, prefixes);
     const parts: (string | FormattedValue)[] = [];

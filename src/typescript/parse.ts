@@ -167,7 +167,8 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       superTypeArgumentError(node) ??
       exponentiationBaseError(node) ??
       operandAssignmentError(node) ??
-      optionalIndexSignatureError(node);
+      optionalIndexSignatureError(node) ??
+      parenthesizedTypeError(node);
     if (located) errors.push(located);
     for (const child of node.children) if (child) visit(child);
   };
@@ -490,6 +491,14 @@ function optionalIndexSignatureError(node: Node): SourceDiagnostic | undefined {
   const annotation = node.childForFieldName('type');
   if (!annotation || !optionalAnnotationTypes.has(annotation.type)) return undefined;
   return { row: annotation.startPosition.row, message: 'インデックスシグネチャに ? は付けられません。' };
+}
+
+/** The type annotation in `(value: Type)`, a Flow cast that the grammar accepts. */
+function parenthesizedTypeError(node: Node): SourceDiagnostic | undefined {
+  const annotation = node.type === 'parenthesized_expression' ? node.childForFieldName('type') : undefined;
+  return annotation
+    ? sourceDiagnostic(annotation.startPosition.row, annotation.startIndex, '「)」が足りません。')
+    : undefined;
 }
 
 /** A `?` after an accessor's name, which tsc's parser rejects wherever an accessor may appear. */

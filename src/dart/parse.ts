@@ -45,10 +45,16 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 }
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
-  if (node.isMissing && node.type !== ';') return undefined;
+  // The grammar can read `f(x)` and the next line's statement as an assignment to an object pattern.
+  const isPatternAssignment = node.isMissing && node.type === '=' && node.parent?.type === 'pattern_assignment';
+  if (node.isMissing && node.type !== ';' && !isPatternAssignment) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
   const previous = tokens[index];
   if (!previous) return undefined;
+  if (isPatternAssignment) {
+    const next = tokens.at(index + 1);
+    return next && next.startPosition.row > previous.endPosition.row ? previous.endPosition.row : undefined;
+  }
   if (previous.type === '}' && isRecoveredBodyLiteral(previous.parent)) {
     return tokens[recoveredBodyEnd(tokens, index - 1)].endPosition.row;
   }
