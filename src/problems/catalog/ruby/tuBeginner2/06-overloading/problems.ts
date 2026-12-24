@@ -331,12 +331,14 @@ kame.go(<2-4>, 1)`,
     title: '引数の個数で変わる処理',
     program: `class Mover
   def initialize
-    @t = Turtle.new(<2-5>, <2-5>)
+    @t = Turtle.new(<1-6>, <4-7>)
   end
 
   def move(*steps)
     if steps.length == 1
-      @t.前に進む
+      steps[0].times do
+        @t.後に戻る
+      end
     else
       steps.each do |n|
         @t.右を向く
@@ -349,9 +351,9 @@ kame.go(<2-4>, 1)`,
 end
 
 kame = Mover.new
-kame.move(3)
+kame.move(2)
 kame.move(1, <1-3>)
-kame.move(2)`,
+kame.move(1)`,
     generation: generation.modifiers,
   },
   rubyChallengeII6KeywordSuper: {

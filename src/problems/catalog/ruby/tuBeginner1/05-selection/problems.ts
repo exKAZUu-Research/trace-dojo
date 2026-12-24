@@ -174,7 +174,7 @@ t.前に進む`,
   when 4..6
     x += 2
   else
-    x -= 1
+    x -= 2
   end
 end
 t = Turtle.new(x, <1-5>)
@@ -219,7 +219,7 @@ t.前に進む`,
   rubyChallengeI5CaseThenIf: {
     title: '選んだ値を if で調べる',
     program: `t = Turtle.new(<1-6>, <3-7>)
-state = 5
+state = 2
 2.times do |i|
   case i
   when 0

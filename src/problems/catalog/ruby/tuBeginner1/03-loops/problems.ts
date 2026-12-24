@@ -118,7 +118,7 @@ end`,
 end`,
   },
   rubyChallengeI3CountdownRetreat: {
-    title: 'downto で数えながら戻る',
+    title: 'downto で数え下ろす',
     program: `t = Turtle.new(<0-6>, <0-4>)
 t.前に進む
 t.前に進む
@@ -194,7 +194,7 @@ t.前に進む`,
     generation: generation.loops,
   },
   rubyChallengeI3DecreaseFirst: {
-    title: '先に減らして進む',
+    title: '動く前に減らす残り',
     program: `t = Turtle.new(<2-5>, <2-5>)
 残り = <2-4>
 while 残り > 0

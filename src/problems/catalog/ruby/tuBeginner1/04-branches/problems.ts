@@ -130,14 +130,14 @@ t.前に進む`,
   },
   rubyChallengeI4TwoIfs: {
     title: '続けて成り立つ二つの if',
-    program: `t = Turtle.new(<3-7>, <1-5>)
-状態 = 1
-<2-4>.times do
-  if 状態 == 1
-    状態 = 0
+    program: `t = Turtle.new(<3-7>, <3-7>)
+残り = 2
+<3-5>.times do
+  if 残り > 0
+    残り -= 1
     t.左を向く
   end
-  if 状態 == 0
+  if 残り == 0
     t.前に進む
   end
 end

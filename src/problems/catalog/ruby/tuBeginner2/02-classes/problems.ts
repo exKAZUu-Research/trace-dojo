@@ -261,7 +261,7 @@ b.use`,
 
   def store(size)
     size += @size
-    @size = size - 1
+    @size = size - 2
     if size > 1
       @t.前に進む
     end
@@ -276,12 +276,12 @@ b.use`,
   end
 end
 
-m = Memory.new(<0-3>)
+m = Memory.new(<2-4>)
 m.store(2)
 m.turn_right
 m.store(0)
 m.turn_left
-m.store(1)`,
+m.store(0)`,
     generation: generation.objects,
   },
   rubyChallengeII2SharedTurtle: {

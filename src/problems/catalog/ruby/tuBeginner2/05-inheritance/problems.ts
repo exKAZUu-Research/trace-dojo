@@ -263,7 +263,7 @@ end`,
     program: `class Base
   def initialize
     @t = Turtle.new(<2-5>, 1)
-    @count = <3-7>
+    @count = <4-7>
   end
 
   def act

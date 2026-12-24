@@ -137,10 +137,10 @@ t.前に進む`,
     title: '対角の値を比べる',
     program: `grid = [[<4-6>, 2], [1, <1-4>]]
 t = Turtle.new(grid[1][1], grid[0][1])
-if grid[0][0] > grid[1][1]
-  t.右を向く
-else
+if grid[0][0] < grid[1][1]
   t.左を向く
+else
+  t.右を向く
 end
 t.前に進む
 t.前に進む
