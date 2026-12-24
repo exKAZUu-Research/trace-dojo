@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
+import { trimmedRange } from '../../candidates';
 import {
   emitArguments,
   everyNode,
@@ -43,9 +44,7 @@ const rules: Rule[] = [
     collect: (node, emit) => {
       if (callsFunction(node.childForFieldName('body'))) fields(node, emit, ['condition', 'update']);
       const initializer = node.childForFieldName('initializer');
-      if (initializer?.type === 'declaration')
-        emit(initializer, 'statement', initializer.startIndex, initializer.endIndex - 1);
-      else emit(initializer);
+      emit(initializer, initializer?.type === 'declaration' ? 'statement' : 'expression');
     },
   },
   {
@@ -196,10 +195,10 @@ export function collectCCandidates(source: string, selectors: readonly Selector[
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
     if (!node || start === undefined || end === undefined) return;
-    while (start < end && /\s/.test(source[start])) start++;
-    while (end > start && /\s/.test(source[end - 1])) end--;
-    if (start >= end) return;
-    candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
+    const range = trimmedRange(source, start, end);
+    if (range.start >= range.end) return;
+    const text = source.slice(range.start, range.end);
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 

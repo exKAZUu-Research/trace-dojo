@@ -97,6 +97,7 @@ test.each(lectures.flatMap(({ c }) => c.challenge.regular.map((id) => ({ id })))
       for (const seed of ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3']) {
         const exercise = await instantiateGeneratedChallenge(id, seed, format);
         assert.isDefined(exercise, `${id} ${format} ${seed}`);
+        if (format === 'fillInBlank') expect(exercise.answer, id).not.toMatch(/;$/);
         expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'c'), id).toEqual({
           status: 'correct',
         });
@@ -110,9 +111,9 @@ test.each(lectures.flatMap(({ c }) => c.challenge.regular.map((id) => ({ id })))
 
 // These seeds draw a blank in code that never runs, for an unused value, or in an assignment that could change nothing.
 test.each([
-  { id: 'cChallengeI5OverlappingRanges', seed: 'q21', answer: 'new_turtle(0, 0)' },
+  { id: 'cChallengeI5OverlappingRanges', seed: 'q53', answer: 'new_turtle(0, 0)' },
   { id: 'cChallengeII3PairedUpdate', seed: 'q55', answer: ';' },
-  { id: 'cChallengeII8AliasedRow', seed: 'q83', answer: '7' },
+  { id: 'cChallengeII8AliasedRow', seed: 'q26', answer: '7' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
