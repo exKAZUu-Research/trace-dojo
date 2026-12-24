@@ -160,6 +160,8 @@ WHERE salary > (SELECT AVG(salary) FROM employees a WHERE a.department = e.depar
   'create-table-players': [
     `CREATE TABLE players (id INT PRIMARY KEY, name VARCHAR(10) NOT NULL);
 INSERT INTO players VALUES (1, '佐野'), (2, '関'), (3, '土屋');`,
+    `CREATE TABLE players (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(5) NOT NULL);
+INSERT INTO players (name) VALUES ('佐野'), ('関'), ('土屋');`,
   ],
   'create-table-season-points': [
     `CREATE TABLE season_points (team_id INT PRIMARY KEY, season INT NOT NULL, point INT NOT NULL DEFAULT 0);
@@ -171,6 +173,10 @@ INSERT INTO season_points SELECT id, 2026, 0 FROM teams;`,
   ],
   'create-table-foreign-key': [
     `CREATE TABLE coaches (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, team_id INT REFERENCES teams (id));
+INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
+    `CREATE TABLE coaches (
+  id INT PRIMARY KEY, name VARCHAR(10) NOT NULL, team_id INT, FOREIGN KEY (team_id) REFERENCES teams (id)
+);
 INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
   ],
   'view-stay-details': [
