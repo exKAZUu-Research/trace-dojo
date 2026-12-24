@@ -167,3 +167,18 @@ test.each(
   },
   60_000
 );
+
+// This seed draws a comparison in an else if that never runs unless blanks in code that does not matter are rejected.
+test('the blank of typescriptChallengeI5SkippedElseIf takes only its own answer', async () => {
+  const exercise = await instantiateGeneratedChallenge('typescriptChallengeI5SkippedElseIf', 'probe-15', 'fillInBlank');
+  assert.isDefined(exercise);
+  const wrongAnswers = ['===', '!==', '<', '>', '前に進む', '後に戻る', '右を向く', '左を向く'].filter(
+    (answer) => answer !== exercise.answer
+  );
+  for (const answer of wrongAnswers) {
+    const program = exercise.displayProgram.replace('【1】', answer);
+    expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'typescript'), answer).toMatchObject({
+      status: 'incorrect',
+    });
+  }
+});
