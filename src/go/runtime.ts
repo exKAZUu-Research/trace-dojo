@@ -215,7 +215,6 @@ export class ProgramExit extends Error {
 
 export class Runtime implements TracedRuntime<Frame> {
   readonly world = new TurtleWorld();
-  readonly budget = new ExecutionBudget();
   /** The standard streams and the files of the run. */
   readonly io: ProgramIO;
   readonly steps = new StepTracker();
@@ -230,7 +229,10 @@ export class Runtime implements TracedRuntime<Frame> {
   private readonly stdoutDecoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
   private readonly stderrDecoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
 
-  constructor(input?: ProgramInput) {
+  constructor(
+    input?: ProgramInput,
+    readonly budget = new ExecutionBudget()
+  ) {
     this.io = new ProgramIO(this.budget, input);
   }
 

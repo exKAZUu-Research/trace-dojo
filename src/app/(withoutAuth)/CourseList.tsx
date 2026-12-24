@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { FaJava, FaJsSquare, FaPhp, FaPython, FaRust } from 'react-icons/fa';
-import { SiC, SiDart, SiGnubash, SiHaskell, SiKotlin, SiRuby, SiTypescript, SiZig } from 'react-icons/si';
+import { SiC, SiDart, SiGnubash, SiGo, SiHaskell, SiKotlin, SiRuby, SiTypescript, SiZig } from 'react-icons/si';
 
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
 import { Flex, HStack, Icon, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
@@ -23,6 +23,7 @@ const languages = {
   ruby: { label: 'Ruby', icon: SiRuby },
   dart: { label: 'Dart', icon: SiDart },
   zig: { label: 'Zig', icon: SiZig },
+  go: { label: 'Go', icon: SiGo },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 
 interface Props {

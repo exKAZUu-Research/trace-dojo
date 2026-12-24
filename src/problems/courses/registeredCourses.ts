@@ -4,6 +4,8 @@ import { bindCTuBeginner1 } from '../catalog/c/tuBeginner1/manifest';
 import { bindCTuBeginner2 } from '../catalog/c/tuBeginner2/manifest';
 import { bindDartTuBeginner1 } from '../catalog/dart/tuBeginner1/manifest';
 import { bindDartTuBeginner2 } from '../catalog/dart/tuBeginner2/manifest';
+import { bindGoTuBeginner1 } from '../catalog/go/tuBeginner1/manifest';
+import { bindGoTuBeginner2 } from '../catalog/go/tuBeginner2/manifest';
 import { bindHaskellTuBeginner1 } from '../catalog/haskell/tuBeginner1/manifest';
 import { bindHaskellTuBeginner2 } from '../catalog/haskell/tuBeginner2/manifest';
 import { bindTest } from '../catalog/java/test/manifest';
@@ -53,6 +55,8 @@ const binders = [
   bindDartTuBeginner2,
   bindZigTuBeginner1,
   bindZigTuBeginner2,
+  bindGoTuBeginner1,
+  bindGoTuBeginner2,
 ];
 type Course = ReturnType<(typeof binders)[number]>;
 export type CourseId = Course['id'];
