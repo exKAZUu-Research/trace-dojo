@@ -17,5 +17,6 @@ export const bindTypeScriptTuBeginner1 = (): CourseManifest<'typescriptTuBeginne
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [movement, variables, loops, branches, selection, jumps, methods, arrays],
   });
