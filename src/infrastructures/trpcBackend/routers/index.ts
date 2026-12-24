@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { getLearningPeriodFilter } from '@/learningPeriod';
+import { isInLearningPeriod } from '@/learningPeriod';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
 import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
 import { generatedProblemSchema } from '@/problems/generation/snapshot';
@@ -182,15 +182,12 @@ export const backendRouter = router({
       })
     )
     .query(async ({ ctx, input }) => {
-      const submissions = await db.query.problemSubmissions.findMany({
-        columns: { id: true },
-        where: {
-          sessionId: input.sessionId,
-          session: { userId: ctx.session.superTokensUserId, ...getLearningPeriodFilter() },
-          isCorrect: false,
-        },
+      const session = await db.query.problemSessions.findFirst({
+        columns: { courseId: true, createdAt: true },
+        where: { id: input.sessionId, userId: ctx.session.superTokensUserId },
+        with: { submissions: { columns: { id: true }, where: { isCorrect: false } } },
       });
-      return submissions.length;
+      return session && isInLearningPeriod(session) ? session.submissions.length : 0;
     }),
 });
 

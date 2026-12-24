@@ -7,7 +7,11 @@ import { type ProblemJob, runProblemJob } from './problemJobs';
 
 declare global {
   var generateMainProblem: (input: MainGenerationInput) => ReturnType<typeof generateMainInBrowser>;
-  var gradeJavaAnswer: (target: ChallengeTarget, code: string) => ReturnType<typeof gradeFillInBlankCode>;
+  var gradeAnswer: (
+    target: ChallengeTarget,
+    code: string,
+    language: MainGenerationInput['language']
+  ) => ReturnType<typeof gradeFillInBlankCode>;
   var generateProblem: (offer: GenerationOffer) => ReturnType<typeof generateInBrowser>;
   var runProblemJobs: (jobs: ProblemJob[]) => Promise<unknown[]>;
 }
@@ -24,7 +28,7 @@ globalThis.runProblemJobs = async (jobs) => {
 
 globalThis.generateProblem = (offer) => generateInBrowser(offer, createGenerationWorker);
 globalThis.generateMainProblem = (input) => generateMainInBrowser(input, createGenerationWorker);
-globalThis.gradeJavaAnswer = (target, code) => gradeFillInBlankCode(runner, target, code);
+globalThis.gradeAnswer = (target, code, language) => gradeFillInBlankCode(runner, target, code, language);
 
 function createGenerationWorker(): Worker {
   return new Worker('/src/problems/generation/generationWorker.js', { type: 'module' });

@@ -14,7 +14,7 @@ import type { FillInBlankVerdict } from '@/problems/fillInBlank/grade';
 import { gradeInBrowser } from '@/problems/fillInBlank/gradeInBrowser';
 import { generateInBrowser } from '@/problems/generation/generateInBrowser';
 import { type Confirmation, requestExercise } from '@/problems/generation/offer';
-import type { CourseId, ProblemId } from '@/problems/problemData';
+import { type CourseId, getCourseLanguage, type ProblemId } from '@/problems/problemData';
 import type { RegularExerciseDisplay } from '@/problems/regular/exerciseProblem';
 import { isChallengeSessionStale } from '@/utils/problemSessionError';
 
@@ -362,8 +362,8 @@ function useStartExerciseEffect(
 interface ExerciseActions {
   endExercise: (sessionId: number, problemFormat: ExerciseFormat) => Promise<void>;
   regularTransport: RegularExerciseTransport;
-  javaCompletionActions: CompletionAction[];
-  gradeJava: (problem: JavaProblemPresentation, code: string) => Promise<FillInBlankVerdict>;
+  completionActions: CompletionAction[];
+  gradeCode: (problem: JavaProblemPresentation, code: string) => Promise<FillInBlankVerdict>;
 }
 
 function useExerciseActions(props: AttemptProps, state: AttemptState, back: () => void): ExerciseActions {
@@ -371,7 +371,7 @@ function useExerciseActions(props: AttemptProps, state: AttemptState, back: () =
   const { exercise, setExercise, setIsSessionStale, activeRequestRef, activeSessionRef } = state;
   const next = backendTrpcReact.nextExercise.useMutation();
   const end = backendTrpcReact.endExercise.useMutation();
-  const submitJava = backendTrpcReact.submitExercise.useMutation();
+  const submitCode = backendTrpcReact.submitExercise.useMutation();
   const submitRegular = backendTrpcReact.submitRegularExercise.useMutation();
   const switchRegular = backendTrpcReact.switchRegularExerciseToStep.useMutation();
   const isCurrentAttempt = (sessionId: number, problemFormat: ExerciseFormat): (() => boolean) =>
@@ -420,7 +420,7 @@ function useExerciseActions(props: AttemptProps, state: AttemptState, back: () =
         return value;
       },
     },
-    javaCompletionActions: buildJavaCompletionActions({
+    completionActions: buildCompletionActions({
       exercise,
       endExercise,
       fetchNext,
@@ -429,12 +429,12 @@ function useExerciseActions(props: AttemptProps, state: AttemptState, back: () =
         setExercise(display);
       },
     }),
-    gradeJava: async (problem, code) => {
-      if (!exercise || exercise.problemFormat === 'regular') throw new Error('No active Java exercise');
-      return await gradeInBrowser(problem, code, (status) =>
+    gradeCode: async (problem, code) => {
+      if (!exercise || exercise.problemFormat === 'regular') throw new Error('No active code exercise');
+      return await gradeInBrowser(problem, code, getCourseLanguage(courseId), (status) =>
         guardStale(
-          submitJava.mutateAsync(
-            buildJavaSubmissionInput(
+          submitCode.mutateAsync(
+            buildCodeSubmissionInput(
               mode,
               { courseId, lectureId, sessionId: exercise.sessionId, code, status },
               exercise.problemFormat
@@ -478,6 +478,7 @@ const ExerciseBody: React.FC<{
           : { problemId: exercise.problemId as ProblemId })}
       />
       <FillInBlankBody
+        language={getCourseLanguage(courseId)}
         draftContext={{
           userId,
           mode,
@@ -488,8 +489,8 @@ const ExerciseBody: React.FC<{
           sessionId: exercise.sessionId,
         }}
         problem={exercise}
-        gradeCode={async (code) => await actions.gradeJava(exercise, code)}
-        completionActions={actions.javaCompletionActions}
+        gradeCode={async (code) => await actions.gradeCode(exercise, code)}
+        completionActions={actions.completionActions}
         completionMessage="正解です！次の問題へ進めます。"
         isCompleted={exercise.completed}
       />
@@ -572,7 +573,7 @@ async function requestNextExercise({
   return display;
 }
 
-function buildJavaCompletionActions({
+function buildCompletionActions({
   exercise,
   endExercise,
   fetchNext,
@@ -627,7 +628,7 @@ async function detectStaleSession<T>(request: Promise<T>, isCurrent: () => boole
   }
 }
 
-const buildJavaSubmissionInput = (
+const buildCodeSubmissionInput = (
   mode: ExerciseMode,
   base: { courseId: string; lectureId: string; sessionId: number; code: string; status: 'correct' | 'incorrect' },
   problemFormat: 'fillInBlank' | 'bugFix'

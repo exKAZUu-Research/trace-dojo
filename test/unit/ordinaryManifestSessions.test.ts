@@ -12,7 +12,7 @@ import type { CourseManifest } from '../../src/problems/courses/manifest';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '../../src/problems/generation/snapshot';
 import type { ChallengeFormat } from '../../src/problems/generation/types';
-import { manifestSessionCourse } from '../helpers/manifestSessionCourse';
+import { javascriptSessionCourse, manifestSessionCourse } from '../helpers/manifestSessionCourse';
 import { nodeRunner } from '../helpers/nodeProblems';
 
 const auth = vi.hoisted(() => ({ userId: 'learner' }));
@@ -267,6 +267,26 @@ test('admission and grading cannot change a session from a previous learning per
   expect(history(page)).toEqual(before);
 });
 
+test('a self-study challenge resumes and accepts answers after a university term starts', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-02T23:59:59.999+09:00'));
+  const course = { ...location, courseId: javascriptSessionCourse.id };
+  const input = { ...course, problemFormat: 'regular', tracesInBrowser: true } as const;
+  const exercise = await caller.startExercise(input);
+  if (!('sessionId' in exercise)) throw new Error('Expected a challenge session');
+  vi.setSystemTime(new Date('2026-07-03T00:00:00+09:00'));
+  expect(await caller.startExercise(input)).toEqual(exercise);
+  await caller.submitRegularExercise({
+    ...course,
+    sessionId: exercise.sessionId,
+    requestId: 'after-term-start',
+    context: { problemType: 'executionResult', traceItemIndex: 0 },
+    isCorrect: true,
+    isLastStep: false,
+  });
+  expect(await caller.startExercise(input)).toMatchObject({ sessionId: exercise.sessionId, completed: true });
+});
+
 test('the default lecture allocates no practice or challenge sessions', async () => {
   await open('regular');
   await expect(
@@ -282,8 +302,33 @@ test('the default lecture allocates no practice or challenge sessions', async ()
   expect(await db.query.exerciseSessions.findMany()).toHaveLength(0);
 });
 
+test.each(['fillInBlank', 'bugFix'] as const)(
+  'JavaScript %s challenges resume with the same displayed code and target',
+  async (problemFormat) => {
+    const { finishGeneration } = await import('../helpers/finishGeneration');
+    const input = {
+      ...location,
+      courseId: javascriptSessionCourse.id,
+      problemFormat,
+      generatesInBrowser: true as const,
+    };
+    const exercise = await finishGeneration(caller.startExercise, input);
+    if (!exercise || !('displayProgram' in exercise)) throw new Error('Expected a generated challenge');
+    expect(exercise.finalTurtles).toEqual([{ x: 2, y: 4, dir: 'N', color: '#' }]);
+    if (problemFormat === 'fillInBlank') expect(exercise.displayProgram).toContain('【1】');
+    else {
+      const result = await nodeRunner.executeProgram('javascript', exercise.displayProgram);
+      expect(result).toMatchObject({ kind: 'executed' });
+      if (result.kind !== 'executed') throw new Error('Expected a runnable repair');
+      expect(result.uncaughtException).toBeFalsy();
+      expect([result.finalBoard, result.finalTurtles]).not.toEqual([exercise.finalBoard, exercise.finalTurtles]);
+    }
+    expect(await caller.startExercise(input)).toEqual(exercise);
+  }
+);
+
 function register(course: CourseManifest): void {
-  vi.doMock(manifestModule, () => ({ bindCourses: () => [course] }));
+  vi.doMock(manifestModule, () => ({ bindCourses: () => [course, javascriptSessionCourse] }));
 }
 
 async function connect(): Promise<void> {
@@ -314,7 +359,7 @@ async function generate(
 ): Promise<GeneratedProblemSnapshot> {
   const { instantiateMainExercise } = await import('../../src/problems/generation/instantiate');
   return generatedProblemSchema.parse(
-    instantiateMainExercise({
+    await instantiateMainExercise({
       kind: 'main',
       programTemplate: page.mainEntry.program,
       language: 'java',

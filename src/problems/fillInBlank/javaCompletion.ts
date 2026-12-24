@@ -25,6 +25,7 @@ import {
   type TargetSpan,
   type TurtleTarget,
 } from './javaTurtleTarget';
+import { turtleMethodHints } from './turtleMethodHints';
 
 interface VisibleVariable {
   name: string;
@@ -53,14 +54,7 @@ const scopeNames =
   /^(Block|ConstructorBody|SwitchBlock|ForStatement|EnhancedForStatement|MethodDeclaration|ConstructorDeclaration|LambdaExpression|CatchClause)$/;
 
 const identifier = /[\p{L}\p{N}\p{M}\p{Pc}\p{Sc}]*/u;
-const methods: Completion[] = [
-  ['前に進む', 'void', '向いている方向に1マス進む'],
-  ['後に戻る', 'void', '向きを変えずに後ろに1マス戻る'],
-  ['右を向く', 'void', '右に90度向きを変える'],
-  ['左を向く', 'void', '左に90度向きを変える'],
-  ['前に進めるか', 'boolean', '盤面の外や別の亀のいるマスでなければtrue'],
-  ['前のマスが塗られているか', 'boolean', '前のマスが塗られていればtrue'],
-].map(([label, result, info]) => ({
+const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
   label,
   type: 'method',
   detail: `${result} ${label}()`,
