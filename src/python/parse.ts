@@ -370,13 +370,13 @@ function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 }
 
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
-function firstErrorIndex(node: Node): number | undefined {
-  if (!node.hasError && !node.isMissing) return undefined;
-  for (const child of node.children) {
-    const index = firstErrorIndex(child);
-    if (index !== undefined) return index;
+function firstErrorIndex(root: Node): number | undefined {
+  let node = root;
+  for (;;) {
+    const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
+    if (!child) return node.isError || node.isMissing ? node.startIndex : undefined;
+    node = child;
   }
-  return node.isError || node.isMissing ? node.startIndex : undefined;
 }
 
 function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {

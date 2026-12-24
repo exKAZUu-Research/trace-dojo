@@ -32,7 +32,6 @@ export const functionLikeTypes = new Set([
   'call_signature',
   'construct_signature',
   'function_type',
-  'constructor_type',
 ]);
 const assignmentBoundaries = new Set([
   'lexical_declaration',

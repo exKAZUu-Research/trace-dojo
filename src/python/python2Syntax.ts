@@ -202,10 +202,13 @@ export function hasClosedBrackets(root: Node, { start, end }: { start: number; e
 /** The tokens in a range in source order, without comments, the insides of strings, and what error recovery inserts. */
 function leafTokens(root: Node, start: number, end: number): Node[] {
   const tokens: Node[] = [];
-  const visit = (node: Node): void => {
-    if (node.endIndex <= start || node.startIndex >= end) return;
+  // Code can be nested more deeply than the host's stack allows a recursive visit.
+  const pending = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.endIndex <= start || node.startIndex >= end) continue;
     if (node.childCount > 0) {
-      for (const child of node.children) visit(child);
+      // A list can have more elements than a call can have arguments.
+      for (const child of node.children.toReversed()) pending.push(child);
     } else if (
       node.endIndex > node.startIndex &&
       node.type !== 'comment' &&
@@ -213,7 +216,6 @@ function leafTokens(root: Node, start: number, end: number): Node[] {
       node.type !== 'string_content'
     )
       tokens.push(node);
-  };
-  visit(root);
+  }
   return tokens;
 }

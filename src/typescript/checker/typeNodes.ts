@@ -13,7 +13,15 @@ import { importTypeMemberChain } from './namespaces';
 import { RecursiveAliases } from './recursiveAliases';
 import type { Sym } from './scopes';
 import { nameSuggestionHint } from './spelling';
-import { hasToken, isStandaloneTypeReference, named, numberValue, propertyNameText, stringValue } from './syntax';
+import {
+  hasToken,
+  isConstructorSignature,
+  isStandaloneTypeReference,
+  named,
+  numberValue,
+  propertyNameText,
+  stringValue,
+} from './syntax';
 import {
   accessorProperty,
   aliasedDeclaredType,
@@ -125,7 +133,7 @@ export class TypeNodes {
     ['readonly_type', (node) => this.readonlyType(node)],
     ['tuple_type', (node) => this.tupleTypeFromNode(node)],
     ['function_type', (node) => this.functionTypeFromNode(node)],
-    ['constructor_type', (node) => this.functionTypeFromNode(node)],
+    ['constructor_type', (node) => this.functionTypeFromNode(named(node)[0])],
     ['object_type', (node) => this.objectTypeLiteral(node)],
     ['type_query', (node) => this.c.expressions.typeOfQuery(named(node)[0])],
     ['index_type_query', (node) => this.c.typeOperators.keyofType(this.typeFromNode(named(node)[0]))],
@@ -301,7 +309,7 @@ export class TypeNodes {
   private functionTypeFromNode(node: TreeNode): Type {
     const signature = this.eagerConstraints.prepareDeferred(() => this.c.signatures.signatureOf(node));
     const nonGeneric = isOutsideGenericDeclarations(node);
-    const member = node.type === 'function_type' ? 'callSignatures' : 'constructSignatures';
+    const member = isConstructorSignature(node) ? 'constructSignatures' : 'callSignatures';
     return anonymousObject(() => ({ ...emptyStructure(), [member]: [signature()] }), {
       isFunction: true,
       nonGeneric,

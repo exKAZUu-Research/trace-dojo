@@ -364,6 +364,11 @@ test.each([
   ['a Python 2 raise before a print statement', 'raise E, "x"; print "a"', 'raise 例外, 値'],
   ['a Python 2 print statement before an unfinished one', 'print "a"; x =', 'print は関数なので'],
   ['a keyword used twice as a name', 'def f():\n  await = 1\n  return await', '2: await はキーワードなので'],
+  [
+    'a Python 2 print statement before deeply nested code',
+    `print "a"\nx${'.x'.repeat(30_000)}\n  pass`,
+    'print は関数なので',
+  ],
   ['a continued Python 2 print statement', 'print \\\n  12', 'print は関数なので'],
   ['a keyword as a parameter', 'def f(x, await): pass', 'await はキーワードなので'],
 ])('a model program with %s is rejected', (_, program, message) => {

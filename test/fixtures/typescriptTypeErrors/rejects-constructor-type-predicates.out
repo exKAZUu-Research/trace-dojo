@@ -1,0 +1,4 @@
+(1,38): error TS1228: A type predicate is only allowed in return type position for functions and methods.
+(2,47): error TS1228: A type predicate is only allowed in return type position for functions and methods.
+(4,21): error TS1228: A type predicate is only allowed in return type position for functions and methods.
+(7,21): error TS1228: A type predicate is only allowed in return type position for functions and methods.

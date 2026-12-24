@@ -1,0 +1,11 @@
+type Assertion = new (x: unknown) => asserts x;
+type Predicate = abstract new (x: unknown) => x is string;
+const cast = {} as {
+  new (x: unknown): x is string;
+};
+interface Factory {
+  new (x: unknown): asserts x is string;
+  (x: unknown): x is string;
+}
+type Allowed = (x: unknown) => asserts x is string;
+console.log(cast);

@@ -10,6 +10,7 @@ import {
   hasToken,
   isClassConstructor,
   isConstructorName,
+  isConstructorSignature,
   isParameterProperty,
   isThisParameter,
   named,
@@ -28,7 +29,6 @@ import {
 } from './types';
 
 const methodDeclarationTypes = new Set(['method_definition', 'method_signature']);
-const constructSignatureTypes = new Set(['construct_signature', 'constructor_type']);
 const typeNameDeclarationParents = new Set(['type_parameter', 'mapped_type_clause', 'infer_type']);
 /** The declarations whose return type, without an annotation or a body, is implicitly `any`. */
 const bodilessSignatureTypes = ['function_signature', 'method_signature', 'call_signature', 'construct_signature'];
@@ -75,7 +75,7 @@ export class Signatures {
       thisType,
       predicate: returnNode ? this.predicateOf(node, returnNode, parameters) : undefined,
       declaration: node,
-      isAbstract: node.type === 'constructor_type' && node.children.some((child) => child?.type === 'abstract'),
+      isAbstract: node.parent?.type === 'constructor_type' && hasToken(node.parent, 'abstract'),
       returnType: () => {
         if (returnNode) return (returnType ??= this.c.typeNodes.annotationType(returnNode) ?? anyType);
         if (node.childForFieldName('body')) {
@@ -223,7 +223,7 @@ export class Signatures {
   /** Reports a `this` parameter after another parameter, or of a function that has no `this` of its own to type. */
   private checkThisParameterGrammar(node: TreeNode, parameterNode: TreeNode, index: number): void {
     if (index > 0) this.c.errorWhileResolving(parameterNode, "'this' 引数は、最初の引数にしてください。");
-    if (isClassConstructor(node) || constructSignatureTypes.has(node.type))
+    if (isClassConstructor(node) || isConstructorSignature(node))
       this.c.errorWhileResolving(parameterNode, "コンストラクタには 'this' 引数を書けません。");
     if (node.type === 'arrow_function')
       this.c.errorWhileResolving(parameterNode, "アロー関数には 'this' 引数を書けません。");
@@ -844,11 +844,7 @@ function varianceOf(node: TreeNode): TypeParameter['variance'] {
 }
 
 function returnTypeNode(node: TreeNode): TreeNode | undefined {
-  return (
-    node.childForFieldName('return_type') ??
-    (constructSignatureTypes.has(node.type) ? node.childForFieldName('type') : undefined) ??
-    undefined
-  );
+  return node.childForFieldName('return_type') ?? undefined;
 }
 
 function firstArgumentParameter(node: TreeNode): TreeNode | undefined {

@@ -8,7 +8,7 @@ import type { Program } from '../javascript/ast';
 import { nameOf } from '../javascript/convertNodes';
 import { unparsedAwaitMessage } from './checker/awaited';
 import { checkTypeScript } from './checker/checker';
-import { hasInvalidCharacterEscape, isRawTypeTemplateFragment } from './checker/syntax';
+import { hasInvalidCharacterEscape, isConstructorSignature, isRawTypeTemplateFragment } from './checker/syntax';
 import { javaScriptViewOf } from './jsView';
 import { TypeScriptProgramConverter } from './programConverter';
 import { rejectUnsupportedSyntax } from './unsupported';
@@ -36,6 +36,7 @@ const strictIdentifierTypes = new Set([
   'shorthand_property_identifier',
   'shorthand_property_identifier_pattern',
 ]);
+const predicateTypes = new Set(['asserts', 'asserts_annotation', 'type_predicate', 'type_predicate_annotation']);
 const strictReservedWords = new Set([
   'implements',
   'interface',
@@ -160,6 +161,7 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       numericEscapeError(node, source) ??
       characterEscapeError(node) ??
       methodModifierError(node) ??
+      constructorPredicateError(node) ??
       strictIdentifierError(node);
     if (message) errors.push({ row: node.startPosition.row, message });
     checkMixedLogicalOperators(node, errors);
@@ -174,6 +176,14 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
   };
   visit(root);
   return withNamedSyntaxErrors(root, source, errors).toSorted((left, right) => left.row - right.row);
+}
+
+function constructorPredicateError(node: Node): string | undefined {
+  if (!isConstructorSignature(node)) return undefined;
+  const returnType = node.childForFieldName('return_type')?.type;
+  return returnType && predicateTypes.has(returnType)
+    ? '型述語は、関数やメソッドの戻り値の型にしか書けません。'
+    : undefined;
 }
 
 function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
@@ -220,7 +230,10 @@ function postfixMarkedType(mark: Node): Node | undefined {
   const before = mark.previousSibling;
   if (!before || mark.parent?.childForFieldName('return_type')?.id === before.id) return undefined;
   // A parameter's annotation ends the parameter, which the `?` then follows.
-  const annotation = before.type === 'type_annotation' ? before : before.childForFieldName('type');
+  const annotation =
+    before.type === 'type_annotation'
+      ? before
+      : before.childForFieldName(before.type === 'construct_signature' ? 'return_type' : 'type');
   // A `?` after an initializer follows the value, not the type.
   if (annotation?.type !== 'type_annotation' || annotation.endIndex !== before.endIndex) return undefined;
   return annotation.namedChildren[0] ?? undefined;
