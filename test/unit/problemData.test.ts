@@ -4,16 +4,14 @@ import { mainEntriesById } from '../../src/problems/courses/mainEntries';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
 /** Problems that show how an uncaught exception stops a program. */
-const problemsEndingWithException = new Set([
-  'exception2',
-  'exception5',
-  'pythonException2',
-  'pythonException5',
-  'kotlinException2',
-  'kotlinException5',
-]);
+const problemsEndingWithException = new Set(['exception2', 'exception5']);
 
-test.each([...mainEntriesById.keys()])('Trace the program of %s', async (problemId) => {
+// pythonCourses.test.ts and kotlinCourses.test.ts run every choice of those languages' random numbers.
+const problemIds = [...mainEntriesById.values()]
+  .filter(({ language }) => language !== 'python' && language !== 'kotlin')
+  .map(({ id }) => id);
+
+test.each(problemIds)('Trace the program of %s', async (problemId) => {
   for (let i = 0; i < 100; i++) {
     const problem = await instantiateProblem(problemId, Date.now().toString());
     expect(problem.uncaughtException !== undefined).toBe(problemsEndingWithException.has(problemId));
