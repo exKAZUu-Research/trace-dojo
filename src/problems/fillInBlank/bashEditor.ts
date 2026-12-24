@@ -110,7 +110,8 @@ function programNames(
   const variables = find(
     'variable',
     /(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g,
-    /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g
+    /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g,
+    /\$(?:\{[#!]?)?([A-Za-z_]\w*)/g
   );
   return {
     functions: find('function', /^[ \t]*([\p{L}_][\p{L}\d_]*)[ \t]*\(\)/gmu),
