@@ -109,11 +109,14 @@ function nearestTurtle(before: string): string {
 function turtlesDeclaredIn(code: string, turtleMembers: ReadonlyMap<string, string>): string[] {
   const types = ['Turtle', ...turtleMembers.keys()].join('|');
   const declarations = code.matchAll(
-    new RegExp(String.raw`${wordStart}(${types})(?:\s*(\*+)\s*|\s+)(${word})${wordEnd}\s*(\[)?(?!\s*\()`, 'gu')
+    new RegExp(
+      String.raw`${wordStart}(${types})(?:\s*(\*+)\s*(?:const\s+)?|\s+)(${word})${wordEnd}\s*((?:\[[^\]]*\]\s*)*)(?!\s*\()`,
+      'gu'
+    )
   );
-  return [...declarations].flatMap(([, type, stars = '', name, bracket]) => {
+  return [...declarations].flatMap(([, type, stars = '', name, dimensions]) => {
     const member = turtleMembers.get(type);
-    const element = bracket ? `${name}[0]` : name;
+    const element = name + dimensions.replaceAll(/\[[^\]]*\]\s*/g, '[0]');
     if (type === 'Turtle') return stars ? '*'.repeat(stars.length - 1) + element : [];
     return member && stars.length <= 1 ? `${element}${stars ? '->' : '.'}${member}` : [];
   });
@@ -147,7 +150,7 @@ function programNames(state: EditorState, from: number, to: number): Completion[
   const tree = syntaxTree(state);
   for (const { 0: name, index } of state.doc.toString().matchAll(new RegExp(word, 'gu'))) {
     if (index <= to && index + name.length >= from) continue;
-    if (!/string|comment|meta/i.test(tree.resolveInner(index, 1).name)) names.add(name);
+    if (!/string|comment|meta|number/i.test(tree.resolveInner(index, 1).name)) names.add(name);
   }
   for (const label of fixedLabels) names.delete(label);
   return [...names].map((label) => ({ label, type: 'variable' }));

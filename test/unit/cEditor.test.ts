@@ -18,10 +18,11 @@ struct Walker {
 `;
 
 test('completes the turtle functions, keywords and names of the program', async () => {
-  const labels = labelsOf(await completionsAfter(`${walker}\nint main(void) {\n  int 歩数 = 3;\n  a`));
+  const labels = labelsOf(await completionsAfter(`${walker}\nint main(void) {\n  int 歩数 = 0x1F;\n  a`));
   expect(labels).toEqual(expect.arrayContaining([...turtleFunctions, 'new_turtle', 'while', 'Walker', '歩数']));
   expect(new Set(labels).size).toBe(labels.length);
   expect(labels).not.toContain('a');
+  expect(labels).not.toContain('x1F');
 });
 
 test.each([
@@ -42,6 +43,8 @@ test.each([
     'self->base.t',
   ],
   ['an element', 'int main(void) {\n  Turtle *turtles[2];\n  ', 'turtles[0]'],
+  ['an element of a row', 'int main(void) {\n  Turtle *grid[2][3];\n  ', 'grid[0][0]'],
+  ['a constant pointer', 'int main(void) {\n  Turtle *const t1 = new_turtle(1, 2);\n  ', 't1'],
   ['the function of the cursor', 'void corner(Turtle *t) {\n}\n\nint main(void) {\n  // Turtle *u\n  ', '亀'],
 ])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {
   const state = EditorState.create({ doc: `${walker}\n${code}前`, extensions: cEditor.extensions });
