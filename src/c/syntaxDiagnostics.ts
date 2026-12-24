@@ -54,6 +54,22 @@ export function cSyntaxDiagnostics(
   return [{ row, message: semicolon !== undefined ? '「;」が足りません。' : errors[0].message }];
 }
 
+/**
+ * The first statement without its `;`, which the grammar accepts when a line ends with a call or a name, as macros can
+ * be statements. The preprocessor has already expanded those.
+ */
+export function unterminatedStatement(root: Node): SourceDiagnostic | undefined {
+  for (const statement of root.descendantsOfType(['expression_statement', 'macro_block_statement'])) {
+    const code =
+      statement.type === 'macro_block_statement' ? statement.childForFieldName('macro') : statement.firstNamedChild;
+    // Recovery can also end a statement in the middle of code with another error.
+    const isRecovered = !code || code.hasError || statement.children.some(({ isError }) => isError);
+    if (!isRecovered && !statement.children.some(({ type }) => type === ';'))
+      return { row: code.endPosition.row, message: '「;」が足りません。' };
+  }
+  return undefined;
+}
+
 function declarationStarts(root: Node, budget: ExecutionBudget): number[] {
   const starts: number[] = [];
   const pending = [root];

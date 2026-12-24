@@ -162,6 +162,7 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       characterEscapeError(node) ??
       methodModifierError(node) ??
       constructorPredicateError(node) ??
+      importTypeMemberError(node) ??
       strictIdentifierError(node);
     if (message) errors.push({ row: node.startPosition.row, message });
     checkMixedLogicalOperators(node, errors);
@@ -184,6 +185,11 @@ function constructorPredicateError(node: Node): string | undefined {
   return returnType && predicateTypes.has(returnType)
     ? '型述語は、関数やメソッドの戻り値の型にしか書けません。'
     : undefined;
+}
+
+function importTypeMemberError(node: Node): string | undefined {
+  const hasMember = node.type === 'import_type' && node.nextSibling?.type === '.';
+  return hasMember && node.childForFieldName('type_arguments') ? '書き方に誤りがあります。' : undefined;
 }
 
 function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {

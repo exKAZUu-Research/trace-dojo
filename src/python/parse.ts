@@ -34,6 +34,7 @@ const REPAIR_BUDGET = 2_000_000;
 
 const FLUFL_ERROR = 'from __future__ import barry_as_FLUFL は、この採点環境では使えません。';
 
+const STATEMENT_LISTS = new Set(['module', 'block']);
 const MISSING_TOKEN_NAMES: Record<string, string> = {
   identifier: '名前',
   _indent: '字下げ（インデント）',
@@ -160,10 +161,10 @@ function parseSourceModule(
     // Past the deepest nesting CPython's parser and compiler accept, which a long chain such as `a.b.c...` reaches,
     // converting would only take long before the host's stack ran out.
     {
-      locateErrors: (root, errors) =>
-        errors.length === 0
-          ? errors
-          : earlierGrammarError(root, source, locateStarredTargetError(root, errors), futureFeatures),
+      locateErrors: (root, visible) => {
+        const errors = locateStarredTargetError(root, withJoinedStatement(root, visible));
+        return errors.length === 0 ? errors : earlierGrammarError(root, source, errors, futureFeatures);
+      },
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
       tooDeepMessage: deepNestingError().message,
     }
@@ -258,11 +259,43 @@ function normalizeIdentifiers(source: string): string {
 
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
-    const errors = locateStarredTargetError(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
+    const errors = locateStarredTargetError(
+      root,
+      withJoinedStatement(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true))
+    );
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
     if (converted) return converted;
     return earlierGrammarError(root, text, errors, futureFeatures);
   });
+}
+
+/** Adds the error of a line break missing between statements, which only the flag of the node around them shows. */
+function withJoinedStatement(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const joined = joinedStatement(root);
+  const firstIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
+  if (!joined || firstIndex <= joined.startIndex) return errors;
+  return [sourceDiagnostic(joined.startPosition.row, joined.startIndex, '書き方に誤りがあります。'), ...errors];
+}
+
+/** The first statement that follows another one on its line without a `;`, which recovery separates by a hidden token. */
+function joinedStatement(root: Node): Node | undefined {
+  let node: Node | undefined = root;
+  while (node?.hasError) {
+    let erroneous: Node | undefined;
+    let previous: Node | undefined;
+    for (const child of node.children) {
+      if (child.type === 'comment') continue;
+      const isStatement = STATEMENT_LISTS.has(node.type) && child.isNamed;
+      if (isStatement && previous?.isNamed && previous.endPosition.row === child.startPosition.row) return child;
+      if (child.hasError) {
+        erroneous = child;
+        break;
+      }
+      previous = child;
+    }
+    node = erroneous;
+  }
+  return undefined;
 }
 
 function earlierGrammarError(
@@ -378,6 +411,8 @@ function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
 function firstErrorIndex(root: Node): number | undefined {
+  const joined = joinedStatement(root);
+  if (joined) return joined.startIndex;
   let node = root;
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);

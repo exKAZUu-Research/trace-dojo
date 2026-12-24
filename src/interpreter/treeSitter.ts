@@ -78,7 +78,7 @@ export function parseSource<T>(
     maxNestingDepth = MAX_NESTING_DEPTH,
     tooDeepMessage = NESTING_TOO_DEEP,
     locateErrors = (_root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] => errors,
-    isBenignError = (_node: Node): boolean => false,
+    isBenignError,
     progress,
   }: {
     maxNestingDepth?: number;

@@ -9,7 +9,7 @@ import { Converter, declaredName, type HeaderDeclarations } from './convert';
 import { tokenize } from './lexer';
 import { lookupHeader, TURTLE_HEADER } from './library/headers';
 import { preprocess } from './preprocessor';
-import { cSyntaxDiagnostics, CSyntaxError } from './syntaxDiagnostics';
+import { cSyntaxDiagnostics, CSyntaxError, unterminatedStatement } from './syntaxDiagnostics';
 import type { TypeScope } from './syntaxTokens';
 
 const parser = await loadParser('@willbooster/tree-sitter-c/tree-sitter-c.wasm');
@@ -73,9 +73,14 @@ function parseUnit(text: string, headers: HeaderDeclarations[], typedefNames: re
         },
         {
           locateErrors: (root, errors) => {
-            if (errors.length === 0) return errors;
+            const unterminated = unterminatedStatement(root);
+            if (errors.length === 0) return unterminated ? [unterminated] : [];
             const scopes = resolveValueTypes(current, root, headers, budget);
-            return cSyntaxDiagnostics(parser, current, root, errors, { headerTypes: typedefNames, typeScopes: scopes });
+            const located = cSyntaxDiagnostics(parser, current, root, errors, {
+              headerTypes: typedefNames,
+              typeScopes: scopes,
+            });
+            return unterminated && unterminated.row <= located[0].row ? [unterminated] : located;
           },
         }
       );
