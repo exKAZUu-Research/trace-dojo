@@ -243,7 +243,7 @@ export const problems = {
     generation: generation.branches,
   },
   kotlinChallengeI4LaggedState: {
-    title: '一つ前の値で判定',
+    title: '前の回の番号で判定',
     program: `fun main() {
     val t = Turtle(<0-6>, <0-6>)
     var previous = 0

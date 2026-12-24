@@ -153,7 +153,7 @@ export const problems = {
     generation: generation.loops,
   },
   kotlinChallengeI3StrideCounter: {
-    title: '二つずつ数える',
+    title: '飛び飛びに数える step',
     program: `fun main() {
     val t = Turtle(<1-5>, <1-5>)
     for (i in 0 until <4-8> step 2) {
@@ -165,7 +165,7 @@ export const problems = {
     generation: generation.loops,
   },
   kotlinChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: '使うと減る残り',
     program: `fun main() {
     val t = Turtle(<0-4>, <0-4>)
     var budget = <3-7>
@@ -194,7 +194,7 @@ export const problems = {
     generation: generation.loops,
   },
   kotlinChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛けて増やすカウンター',
     program: `fun main() {
     val t = Turtle(<0-4>, <0-4>)
     var n = <1-3>
