@@ -32,7 +32,7 @@ export function python2SyntaxError(root: Node): LegacySyntaxError | undefined {
   for (const [index, token] of tokens.entries()) {
     const previous = index > 0 ? tokens[index - 1] : undefined;
     const message = tokenError(token, previous, tokens.at(index + 1), depth);
-    if (message) return { startIndex: token.startIndex, row: token.startPosition.row, message };
+    if (message) return { startIndex: constructStart(tokens, index), row: token.startPosition.row, message };
     if (token.type === '(' && parameters?.depth === depth && previous && [',', '(', 'lambda'].includes(previous.type)) {
       return {
         startIndex: parameters.start.startIndex,
@@ -45,6 +45,14 @@ export function python2SyntaxError(root: Node): LegacySyntaxError | undefined {
     parameters = parameterListAfter(token, depth, parameters);
   }
   return undefined;
+}
+
+/** The start of the attribute reference, definition, or import that a token names, or of the token itself. */
+function constructStart(tokens: readonly Node[], index: number): number {
+  let start = index;
+  while (tokens[start - 1]?.type === '.' && start >= 2) start -= 2;
+  if (start === index && index > 0 && NAME_PREDECESSORS.has(tokens[index - 1].type)) start--;
+  return tokens[start].startIndex;
 }
 
 /** The parameter list being read after `token`, given the bracket depth after it. */

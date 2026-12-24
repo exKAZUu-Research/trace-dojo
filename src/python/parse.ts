@@ -254,13 +254,22 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
 
 function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const legacy = errors.length > 0 ? python2SyntaxError(root) : undefined;
-  // Recovery may place its error anywhere on the line of the construct.
-  if (legacy && (legacy.row <= errors[0].row || legacy.startIndex <= (diagnosticIndex(errors[0]) ?? 0)))
+  if (legacy && legacy.startIndex <= Math.max(diagnosticIndex(errors[0]) ?? 0, firstErrorIndex(root) ?? 0))
     return [{ row: legacy.row, message: legacy.message }];
   const first = firstGrammarSyntaxError(root);
   if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
     return [{ row: first.node.startPosition.row, message: first.message }];
   return errors;
+}
+
+/** Where the first error is, which an error node around a whole statement holds as a nested one. */
+function firstErrorIndex(node: Node): number | undefined {
+  if (!node.hasError && !node.isMissing) return undefined;
+  for (const child of node.children) {
+    const index = firstErrorIndex(child);
+    if (index !== undefined) return index;
+  }
+  return node.isError || node.isMissing ? node.startIndex : undefined;
 }
 
 function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {

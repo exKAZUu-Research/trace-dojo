@@ -356,6 +356,7 @@ test.each([
   ['a tuple parameter', 'def f(a, (b, c)):\n    return a', '引数を ( ) で分解して'],
   ['a tuple parameter of a lambda', 'f = lambda (a, b): a', '引数を ( ) で分解して'],
   ['a keyword as a name', 'async = 3', 'async はキーワードなので'],
+  ['a syntax error before a Python 2 statement', 'x = ; print foo', '書き方に誤りがあります。'],
 ])('a model program with %s is rejected', (_, program, message) => {
   expect(() => traceProgram('python', program, program)).toThrow(message);
 });
