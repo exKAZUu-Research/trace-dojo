@@ -1442,7 +1442,12 @@ test('preserves PHP stdout bytes alongside decoded text for malformed UTF-8', ()
 });
 
 test('object allocation and destructor bookkeeping stay within learner budgets', () => {
-  limitTimeByReference(3);
+  // The reference allocates no objects, so that a higher cost of each allocation or release does not raise the limit.
+  createRelativeTimeLimit(() => {
+    expect(run('<?php function f($x){return $x;}$s=0;for($i=0;$i<30000;$i++){$q=f($i);$s+=$q;}echo $s;')).toMatchObject(
+      { kind: 'executed', stdout: '449985000' }
+    );
+  })(5);
   expect(run('<?php class P{public $x=1;}$s=0;for($i=0;$i<30000;$i++){$q=new P;$s+=$q->x;}echo $s;')).toMatchObject({
     kind: 'executed',
     stdout: '30000',
