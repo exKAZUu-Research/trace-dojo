@@ -218,6 +218,8 @@ export function collectGoCandidates(source: string, selectors: readonly Selector
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
     if (!node || start === undefined || end === undefined) return;
+    // A blank over a function literal would hide the statements of its body, which are candidates of their own.
+    if (node.descendantsOfType('func_literal').length > 0) return;
     const range = trimmedRange(source, start, end);
     const text = source.slice(range.start, range.end);
     const target =
