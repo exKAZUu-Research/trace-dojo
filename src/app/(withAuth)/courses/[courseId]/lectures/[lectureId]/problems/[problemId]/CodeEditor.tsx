@@ -60,6 +60,7 @@ const javaEditor: EditorSupport = {
 export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
   if (props.language === 'python') return <PythonEditor {...props} />;
+  if (props.language === 'typescript') return <TypeScriptEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
 
@@ -71,6 +72,11 @@ const PythonEditor = lazy(async () => {
 const JavaScriptEditor = lazy(async () => {
   const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={javascriptEditor} /> };
+});
+
+const TypeScriptEditor = lazy(async () => {
+  const { typescriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={typescriptEditor} /> };
 });
 
 // code-gauge-allow functionCognitiveComplexity -- The mounted view shares its refs across the composition, history, and diagnostics handlers.
@@ -147,10 +153,13 @@ const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
             { tag: tags.comment, color: '#6e7781' },
             { tag: [tags.keyword, tags.operator], color: '#cf222e' },
             { tag: tags.string, color: '#0a3069' },
-            { tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)], color: '#0550ae' },
+            {
+              tag: [tags.number, tags.bool, tags.null, tags.constant(tags.variableName)],
+              color: '#0550ae',
+            },
             {
               tag:
-                language === 'javascript'
+                language === 'javascript' || language === 'typescript'
                   ? [tags.function(tags.variableName), tags.function(tags.propertyName)]
                   : tags.function(tags.variableName),
               color: '#8250df',
@@ -164,7 +173,10 @@ const MountedEditor: React.FC<Props & { support: EditorSupport }> = ({
         EditorView.contentAttributes.of({ 'aria-label': `${languageNames[language]}コード` }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChangeRef.current(update.state.doc.toString());
-          onHistoryChangeRef.current({ canUndo: undoDepth(update.state) > 0, canRedo: redoDepth(update.state) > 0 });
+          onHistoryChangeRef.current({
+            canUndo: undoDepth(update.state) > 0,
+            canRedo: redoDepth(update.state) > 0,
+          });
         }),
         EditorView.theme({
           '&': { backgroundColor: 'white', color: '#1f2328' },

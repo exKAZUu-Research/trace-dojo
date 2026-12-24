@@ -15,3 +15,16 @@ export function uniqueCandidates(candidates: readonly Candidate[]): Candidate[] 
   }
   return [...ranges.values()].toSorted((a, b) => a.start - b.start || a.end - b.end);
 }
+
+/** The range without its surrounding blanks, and without the semicolon ending a statement when `semicolon` is set. */
+export function trimmedRange(
+  source: string,
+  start: number,
+  end: number,
+  semicolon: boolean
+): { start: number; end: number } {
+  while (start < end && /\s/.test(source[start])) start++;
+  while (end > start && /\s/.test(source[end - 1])) end--;
+  if (semicolon && source[end - 1] === ';') end--;
+  return { start, end };
+}

@@ -9,9 +9,9 @@ import {
   snippetCompletion,
   startCompletion,
 } from '@codemirror/autocomplete';
-import { completionPath, javascriptLanguage } from '@codemirror/lang-javascript';
-import { syntaxTree } from '@codemirror/language';
-import type { EditorState } from '@codemirror/state';
+import { completionPath, javascriptLanguage, typescriptLanguage } from '@codemirror/lang-javascript';
+import { type LRLanguage, syntaxTree } from '@codemirror/language';
+import type { EditorState, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import { turtleMethodHints } from './turtleMethodHints';
@@ -33,6 +33,34 @@ const keywords: Completion[] = [
   ['break', '繰り返しを終了する'],
   ['continue', '次の繰り返しに進む'],
   ['return', '関数から戻る'],
+].map(([label, detail]) => ({ label, detail, type: 'keyword' }));
+const typescriptKeywords: Completion[] = [
+  ['class', 'クラスを定義する'],
+  ['extends', 'クラスを継承する'],
+  ['implements', 'インターフェースを実装する'],
+  ['interface', 'インターフェースを定義する'],
+  ['abstract', '抽象クラス・抽象メソッドにする'],
+  ['constructor', 'コンストラクタを定義する'],
+  ['super', '親クラスを使う'],
+  ['this', 'このオブジェクト'],
+  ['private', 'クラスの外から使えなくする'],
+  ['public', 'クラスの外から使えるようにする'],
+  ['readonly', '再代入できないプロパティにする'],
+  ['static', 'クラスに属するようにする'],
+  ['number', '数値の型'],
+  ['string', '文字列の型'],
+  ['boolean', '真偽値の型'],
+  ['void', '値を返さない関数の型'],
+  ['null', '値がないことを表す'],
+  ['undefined', '値が設定されていないことを表す'],
+  ['of', '配列・文字列の要素を順に取り出す'],
+  ['switch', '値によって分岐する'],
+  ['case', 'switch の分岐先'],
+  ['default', 'どの case にも当てはまらないとき'],
+  ['throw', '例外を投げる'],
+  ['try', '例外が起きるかもしれない処理'],
+  ['catch', '例外を受け止める'],
+  ['finally', '例外の有無にかかわらず最後に実行する'],
 ].map(([label, detail]) => ({ label, detail, type: 'keyword' }));
 const statements = [
   snippetCompletion('if (${condition}) {\n\t${}\n}', { label: 'if', detail: '条件分岐', type: 'keyword' }),
@@ -61,19 +89,29 @@ const declarations = [
   }),
 ];
 
-export const javascriptEditor = {
-  extensions: [
-    javascriptLanguage,
-    javascriptLanguage.data.of({ autocomplete: javascriptCompletion }),
-    EditorView.updateListener.of(({ transactions, view }) => {
-      if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
-    }),
-    EditorView.domEventHandlers({
-      compositionend: (_event, view) => resumeMethodCompletion(view),
-    }),
-  ],
-  hasIncompletePlaceholders,
-};
+export const javascriptEditor = scriptEditor(javascriptLanguage, keywords);
+export const typescriptEditor = scriptEditor(typescriptLanguage, [...keywords, ...typescriptKeywords]);
+
+interface ScriptEditor {
+  extensions: Extension[];
+  hasIncompletePlaceholders: (source: string) => boolean;
+}
+
+function scriptEditor(language: LRLanguage, languageKeywords: readonly Completion[]): ScriptEditor {
+  return {
+    extensions: [
+      language,
+      language.data.of({ autocomplete: (context: CompletionContext) => scriptCompletion(context, languageKeywords) }),
+      EditorView.updateListener.of(({ transactions, view }) => {
+        if (transactions.some((tr) => tr.docChanged && tr.isUserEvent('delete'))) resumeMethodCompletion(view);
+      }),
+      EditorView.domEventHandlers({
+        compositionend: (_event, view) => resumeMethodCompletion(view),
+      }),
+    ],
+    hasIncompletePlaceholders: (source: string) => hasIncompletePlaceholders(language, source),
+  };
+}
 
 function resumeMethodCompletion(view: EditorView): void {
   const { doc, selection } = view.state;
@@ -89,9 +127,9 @@ function resumeMethodCompletion(view: EditorView): void {
   });
 }
 
-function hasIncompletePlaceholders(source: string): boolean {
+function hasIncompletePlaceholders(language: LRLanguage, source: string): boolean {
   if (!source.includes('【')) return false;
-  const tree = javascriptLanguage.parser.parse(source);
+  const tree = language.parser.parse(source);
   for (const marker of source.matchAll(/【[1-9]\d*】/g)) {
     const node = tree.resolveInner(marker.index + 1);
     if (!['String', 'TemplateString', 'RegExp', 'LineComment', 'BlockComment'].includes(node.name)) return true;
@@ -99,7 +137,10 @@ function hasIncompletePlaceholders(source: string): boolean {
   return false;
 }
 
-function javascriptCompletion(context: CompletionContext): CompletionResult | null {
+function scriptCompletion(
+  context: CompletionContext,
+  languageKeywords: readonly Completion[]
+): CompletionResult | null {
   const { state, pos } = context;
   if (!canComplete(state, context.view)) return null;
   const path = completionPath(context);
@@ -118,16 +159,24 @@ function javascriptCompletion(context: CompletionContext): CompletionResult | nu
     if (sourceNames(state, from).bindings.has('Turtle')) return null;
     return callOptions([{ label: 'Turtle', type: 'class', detail: '亀を作る' }], from);
   }
-  return { from, options: nameOptions(state, from, pos).map((option) => replaceIdentifier(option)) };
+  return {
+    from,
+    options: nameOptions(state, from, pos, languageKeywords).map((option) => replaceIdentifier(option)),
+  };
 }
 
 function canComplete(state: EditorState, view: EditorView | undefined): boolean {
   return !state.readOnly && !view?.compositionStarted && state.doc.length <= 20_000;
 }
 
-function nameOptions(state: EditorState, from: number, pos: number): Completion[] {
+function nameOptions(
+  state: EditorState,
+  from: number,
+  pos: number,
+  languageKeywords: readonly Completion[]
+): Completion[] {
   const { bindings, words } = sourceNames(state, from, pos);
-  const options = [...keywords, ...statements];
+  const options = [...languageKeywords, ...statements];
   if (!bindings.has('Turtle')) options.push(...declarations);
   for (const [label, { binding }] of bindings) {
     if (binding.parent?.name === 'FunctionDeclaration') {
@@ -208,7 +257,8 @@ function isTurtleBinding(state: EditorState, name: string, pos: number): boolean
 
 function nextCodeNode(node: SyntaxNode | undefined): SyntaxNode | undefined {
   let next = node?.nextSibling;
-  while (next?.name === 'BlockComment' || next?.name === 'LineComment') next = next.nextSibling;
+  while (next?.name === 'BlockComment' || next?.name === 'LineComment' || next?.name === 'TypeAnnotation')
+    next = next.nextSibling;
   return next ?? undefined;
 }
 
