@@ -72,7 +72,7 @@ function complete(context: CompletionContext): CompletionResult | null {
   const typed = context.matchBefore(/(?:@"?)?[\p{L}\d_]*/u);
   if (!typed || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   const { from, text } = typed;
-  const to = pos + (restOfName(text).exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const to = pos + lengthOfRest(text, state.sliceDoc(pos, state.doc.lineAt(pos).to));
   const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   const code = codeOf(state);
   const before = code.slice(0, from);
@@ -91,12 +91,16 @@ function complete(context: CompletionContext): CompletionResult | null {
   };
 }
 
-/** What follows the cursor of the name begun with `text`, of which `@"name"` is one token wherever the cursor is. */
-function restOfName(text: string): RegExp {
-  // The closing quote is missing while a learner still types the name.
-  const quotedRest = String.raw`(?:[^"\n();]*"|[\p{L}_\d]*)`;
-  if (text === '@') return new RegExp(`^(?:"${quotedRest})?`, 'u');
-  return new RegExp(text.startsWith('@') ? `^${quotedRest}` : String.raw`^[\p{L}_\d]*(?:@"${quotedRest})?`, 'u');
+/** How far the name begun with `text` goes on in `after`, the rest of its line. `@"name"` is one token. */
+function lengthOfRest(text: string, after: string): number {
+  const letters = /^[\p{L}_\d]*/u;
+  const opening = text === '@' ? /^"/ : text.startsWith('@') ? /^/ : /^[\p{L}_\d]*@"/u;
+  const start = opening.exec(after)?.[0].length;
+  if (start === undefined) return text === '@' ? 0 : letters.exec(after)![0].length;
+  const rest = after.slice(start);
+  // Quotes pair up on a line, so an odd number of them means that the first one closes this name.
+  const isClosed = rest.split('"').length % 2 === 0;
+  return start + (isClosed ? rest.indexOf('"') + 1 : letters.exec(rest)![0].length);
 }
 
 /**

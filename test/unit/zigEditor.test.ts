@@ -71,16 +71,18 @@ test.each([
 });
 
 test.each([
-  ['', '@"右を向く"();'],
-  ['左', '@"右を向く"();'],
-  ['@', '"右を向く"();'],
-  ['@"', '右を向く"();'],
-  ['@"右を', '向く"();'],
-  ['@"右を向く', '"();'],
-  ['@"右を', '向く();'],
-  ['@"右を', '向く'],
-  ['@"右', ' を向く"();'],
-])('replaces a whole turtle call at `t.%s|%s`', async (typed, rest) => {
+  ['', '@"右を向く"();', '();'],
+  ['左', '@"右を向く"();', '();'],
+  ['@', '"右を向く"();', '();'],
+  ['@"', '右を向く"();', '();'],
+  ['@"右を', '向く"();', '();'],
+  ['@"右を向く', '"();', '();'],
+  ['@"右を', '向く();', '();'],
+  ['@"右を', '向く', '()'],
+  ['@"右', ' を向く"();', '();'],
+  ['', '@"右を向く()"();', '();'],
+  ['@"右を', '向く + "x";', '() + "x";'],
+])('replaces a whole turtle call at `t.%s|%s`', async (typed, rest, left) => {
   const head = 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.';
   const doc = head + typed + rest;
   const pos = head.length + typed.length;
@@ -91,7 +93,7 @@ test.each([
   let state = EditorState.create({ doc });
   const view = { state, dispatch: (spec: TransactionSpec) => (state = state.update(spec).state) };
   if (typeof option.apply === 'function') option.apply(view as unknown as EditorView, option, from, pos);
-  expect(state.doc.toString()).toBe(`${head}@"左を向く"${rest.endsWith(';') ? '();' : '()'}`);
+  expect(state.doc.toString()).toBe(`${head}@"左を向く"${left}`);
 });
 
 async function completionsAfter(doc: string, position?: number): Promise<string[] | undefined> {
