@@ -233,7 +233,7 @@ t.右を向く()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8FirstOfEachRow: {
-    title: '各行の先頭を集める',
+    title: '行ごとに一つ取り出す',
     program: `grid = [[2, 5], [<1-4>, 1]]
 total = 0
 for row in grid:
@@ -246,7 +246,7 @@ t.前に進む()`,
     generation: generation.exceptions,
   },
   pythonChallengeII8CornerCheck: {
-    title: '左上と右下の大小',
+    title: '二つのマスを比べる',
     program: `grid = [[4, 1], [<1-4>, 3]]
 x = grid[1][0]
 y = grid[1][1]
