@@ -178,7 +178,7 @@ const 亀 = new Turtle(marker.x, 1);`,
   },
   classLevels: {
     generation: { bugFix: calls },
-    title: 'メソッドを呼ぶ相手を確かめよう',
+    title: '二つのメーターの値を変えよう',
     program: `class Gauge {
   level = 1;
   raise() {
