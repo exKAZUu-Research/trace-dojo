@@ -11,6 +11,30 @@ const goCourses = [
   { courseId: 'goTuBeginner1', javaCourseId: 'tuBeginner1' },
   { courseId: 'goTuBeginner2', javaCourseId: 'tuBeginner2' },
 ];
+/** The Java topics whose Go counterparts teach another construct or go by another name. */
+const goTopicOf: Record<string, string> = {
+  while文を使おう: '条件だけのfor文を使おう',
+  メソッドを使おう: '関数を使おう',
+  配列を使おう: 'スライスを使おう',
+  複数のオブジェクトを使おう: 'ポインタを使おう',
+  クラスを作ろう: '構造体を作ろう',
+  コンストラクタ: 'コンストラクタ関数',
+  カプセル化: 'フィールドを直接変えよう',
+  カプセル化なし: 'ゲッターとセッター',
+  カプセル化あり: '範囲を確かめるメソッド',
+  静的メソッド: 'パッケージレベルの関数',
+  静的フィールド: 'パッケージレベルの変数',
+  継承: '構造体の埋め込み',
+  オーバーライド: '同名のメソッド',
+  ポリモルフィズム: 'インタフェース',
+  パッケージ: '標準パッケージ',
+  オーバーロード: '可変長引数',
+  オーバーロードとオーバーライド: '関数値',
+  例外: 'エラー処理',
+  独自に定義した例外: '独自のエラー型',
+  二次元配列: '二次元スライス',
+  三次元配列: '三次元スライス',
+};
 const lectures = goCourses.flatMap(({ courseId, javaCourseId }) =>
   lecturesByCourse.get(javaCourseId)!.map((java, index) => ({
     lecture: `${courseId} ${index + 1}`,
@@ -35,7 +59,7 @@ test.each(lectures)('$lecture keeps its problem counts within those the requirem
 
   const goTopics = topicsOf(go.main);
   // Every topic of the Java lecture keeps a Go counterpart with at least two problems, numbered in display order.
-  expect(goTopics.size).toBe(topicsOf(java.main).size);
+  expect([...goTopics.keys()]).toEqual([...topicsOf(java.main).keys()].map((topic) => goTopicOf[topic] ?? topic));
   for (const numbers of goTopics.values()) {
     expect(numbers.length).toBeGreaterThanOrEqual(2);
     expect(numbers).toEqual(numbers.map((_, index) => index + 1));
