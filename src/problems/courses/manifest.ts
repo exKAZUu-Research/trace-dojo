@@ -14,6 +14,7 @@ export const languageNames = {
   c: 'C',
   ruby: 'Ruby',
   dart: 'Dart',
+  zig: 'Zig',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;

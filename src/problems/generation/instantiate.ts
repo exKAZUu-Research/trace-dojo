@@ -89,6 +89,10 @@ async function loadGenerator(
     const { generateDartExercise } = await import('./languages/dart/generate');
     return generateDartExercise;
   }
+  if (language === 'zig') {
+    const { generateZigExercise } = await import('./languages/zig/generate');
+    return generateZigExercise;
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;
 }

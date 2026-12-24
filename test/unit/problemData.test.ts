@@ -18,6 +18,7 @@ const coveredLanguages = new Set([
   'c',
   'ruby',
   'dart',
+  'zig',
 ]);
 const problemIds = [...mainEntriesById.values()]
   .filter(({ language }) => !coveredLanguages.has(language))

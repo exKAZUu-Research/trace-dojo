@@ -1,5 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { isHostStackOverflow } from '../interpreter/limits';
+import { type ExecutionBudget, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileSource } from './compiler';
 import { ExitSignal, processInit } from './library/std';
@@ -17,10 +17,10 @@ import {
 import { UnavailableOperation } from './unavailable';
 import { ErrorValue } from './values';
 
-export function executeZigProgram(source: string, input?: ProgramInput): ProgramExecution {
+export function executeZigProgram(source: string, input?: ProgramInput, budget?: ExecutionBudget): ProgramExecution {
   return executeCompiled(
     () => compileSource(source),
-    (compiled) => runProgram(new Runtime(input), compiled)
+    (compiled) => runProgram(new Runtime(input, budget), compiled)
   );
 }
 
