@@ -2,7 +2,6 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
-import { uniqueCandidates } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
 import { isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
@@ -176,7 +175,7 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
       emitter(source, candidates, selectors),
       (node) => node.type === 'comment' || node.type === 'string'
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
