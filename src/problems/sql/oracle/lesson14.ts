@@ -88,8 +88,9 @@ INSERT INTO fares (line_id) SELECT id FROM lines;`,
         'INSERT INTO fares (line_id) VALUES (1);',
         'INSERT INTO fares (line_id) VALUES (NULL);',
         'INSERT INTO fares (line_id) VALUES (1000);',
-        'UPDATE fares SET price = 99;',
-        'UPDATE fares SET price = 1001;',
+        // An INTEGER column rounds these to 99 and 1001, which its CHECK refuses as well.
+        'UPDATE fares SET price = 99.4;',
+        'UPDATE fares SET price = 1000.6;',
         "UPDATE fares SET price = 'あ';",
       ],
       checks: [

@@ -63,6 +63,11 @@ INSERT INTO stations (name) VALUES ('大橋');`,
   CHECK (price >= 100 AND price <= 1000)
 );
 INSERT INTO fares (line_id) SELECT id FROM lines;`,
+    `CREATE TABLE fares (
+  line_id INTEGER PRIMARY KEY REFERENCES lines (id),
+  price INTEGER DEFAULT 200 CHECK (price BETWEEN 100 AND 1000)
+);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
   ],
   'window-top-two-of-kind': [
     `WITH ranked AS (SELECT dishes.*, RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS r FROM dishes)
@@ -206,6 +211,11 @@ INSERT INTO fares (line_id) SELECT id FROM lines;`,
     `CREATE TABLE fares (
   line_id NUMBER PRIMARY KEY REFERENCES lines (id),
   price NUMBER DEFAULT 200 CHECK (price > 100 AND price < 1000)
+);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
+    `CREATE TABLE fares (
+  line_id NUMBER PRIMARY KEY REFERENCES lines (id),
+  price NUMBER DEFAULT 200 CHECK (price > 99 AND price < 1001)
 );
 INSERT INTO fares (line_id) SELECT id FROM lines;`,
     `CREATE TABLE fares (
