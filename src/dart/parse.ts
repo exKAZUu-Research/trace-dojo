@@ -46,7 +46,7 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   // The grammar can read `f(x)` without its `;` as an object pattern, alone or assigned the next statement.
-  if (node.isError && isCallPattern(node.lastNamedChild)) return node.endPosition.row;
+  if (node.isError && isCallPattern(node.lastChild)) return node.endPosition.row;
   const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
   if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);

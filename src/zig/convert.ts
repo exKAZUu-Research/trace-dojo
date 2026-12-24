@@ -580,7 +580,8 @@ function typeExpression(node: Node): Expression {
 
 export const INITIALIZER_SUFFIX_ERROR =
   '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。';
-export const REPETITION_ERROR = '演算子 ** はありません（配列を繰り返すには @splat を使います）。';
+export const REPETITION_ERROR =
+  '演算子 ** はありません（1つの値で配列を埋めるには @splat、配列をつなげるには ++ を使います）。';
 
 const SUFFIX_EXPRESSIONS: ReadonlySet<string> = new Set([
   'field_expression',
