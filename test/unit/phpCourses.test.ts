@@ -13,12 +13,12 @@ const phpCourses = [
   { courseId: 'phpTuBeginner2', javaCourseId: 'tuBeginner2' },
 ];
 const phpLectures = phpCourses.flatMap(({ courseId, javaCourseId }) =>
-  (lecturesByCourse.get(courseId) ?? []).map((lecture, index) => ({
-    name: `${courseId} lecture ${index + 1}`,
-    courseId,
-    lecture,
-    javaLecture: lecturesByCourse.get(javaCourseId)![index],
-  }))
+  lecturesByCourse.get(javaCourseId)!.map((javaLecture, index) => {
+    const lecture = lecturesByCourse.get(courseId)?.[index];
+    const name = `${courseId} lecture ${index + 1}`;
+    assert.isDefined(lecture, name);
+    return { name, courseId, lecture, javaLecture };
+  })
 );
 const phpSources = [...sourcesById.values()].filter(({ courseId }) => courseId.startsWith('php'));
 const challengeIds = phpLectures.flatMap(({ lecture }) => lecture.challenge.regular);
