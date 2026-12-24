@@ -76,7 +76,8 @@ INSERT INTO pots VALUES (1, 12), (2, 18);`,
         'INSERT INTO pots VALUES (3, -5);',
       ],
       checks: [
-        // Only a column of exactly INTEGER PRIMARY KEY gets a number here, and only an integer column turns '1' into one.
+        // Only a column of exactly INTEGER PRIMARY KEY gets a number here. A `size` of TEXT, REAL, or no type stores '1'
+        // otherwise than INTEGER does.
         "INSERT INTO pots (size) VALUES ('1');\nSELECT id, size, TYPEOF(size) FROM pots;",
       ],
     },
