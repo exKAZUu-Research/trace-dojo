@@ -8,8 +8,9 @@ import { completingEditor, completionSite, turtleCreation } from './turtleEditor
 import { turtleMethodHints } from './turtleMethodHints';
 
 const language = StreamLanguage.define(go);
-const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
+const methods = turtleMethodHints.map(([label, result, info]) => ({
   label,
+  hasResult: result === 'boolean',
   type: 'method',
   detail: `${label}()${result === 'boolean' ? ' bool' : ''}`,
   info,
@@ -70,10 +71,16 @@ function complete(context: CompletionContext): CompletionResult | null {
   const site = completionSite(context);
   if (!site) return null;
   const { from, to, call } = site;
-  const { receiver, members, names } = goCompletionSite(context.state.sliceDoc(), from, to);
+  const { receiver, isValue, members, names } = goCompletionSite(context.state.sliceDoc(), from, to);
   if (receiver) {
-    if (receiver.type === 'Turtle')
-      return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
+    if (receiver.type === 'Turtle') {
+      // A method without a result is a value only when it is not called, as in `act(1, t.前に進む)`.
+      const options = methods.map(({ hasResult, ...method }) => ({
+        ...method,
+        apply: method.label + (isValue && !hasResult ? '' : call),
+      }));
+      return { from, to, options };
+    }
     const functions = receiver.type ? undefined : packageFunctions.get(receiver.text);
     const options = completionsOf(functions ?? members, functions ? 'function' : 'property');
     return options.length > 0 ? { from, to, options } : null;

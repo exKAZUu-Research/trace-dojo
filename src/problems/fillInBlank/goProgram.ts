@@ -7,10 +7,14 @@ const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm
 /** Stands for the word that the learner is typing, so that the text around it parses. */
 const WORD = '入力中';
 
+const VALUE_PARENTS = new Set(['argument_list', 'expression_list', 'literal_element']);
+
 /** What a program that may still have syntax errors offers at a word. */
 export interface GoCompletionSite {
   /** The expression before the word's dot: its type without pointers, such as `Turtle` or `[]Turtle`, and its text. */
   receiver?: { type: string | undefined; text: string };
+  /** Whether the member after the receiver is a value, such as an argument, rather than a statement of its own. */
+  isValue: boolean;
   /** The fields and methods of the receiver. */
   members: string[];
   /** The names of the program, and in a struct literal its fields. */
@@ -29,7 +33,12 @@ export function goCompletionSite(source: string, from: number, to: number): GoCo
     const operand = word?.parent?.type === 'selector_expression' ? word.parent.childForFieldName('operand') : undefined;
     if (operand && operand.id !== word?.id) {
       const type = typeOf(operand);
-      return { receiver: { type, text: operand.text }, members: [...membersOf(type, root).keys()], names: [] };
+      return {
+        receiver: { type, text: operand.text },
+        isValue: VALUE_PARENTS.has(word?.parent?.parent?.type ?? ''),
+        members: [...membersOf(type, root).keys()],
+        names: [],
+      };
     }
     const packages = root
       .descendantsOfType('import_spec')
@@ -38,7 +47,7 @@ export function goCompletionSite(source: string, from: number, to: number): GoCo
       .descendantsOfType(['identifier', 'type_identifier', 'label_name'])
       .map(({ text }) => text)
       .filter((name) => name && name !== WORD && !/^_\d*_?$/.test(name));
-    return { members: [], names: [...new Set([...literalFields(word), ...packages, ...names])] };
+    return { isValue: false, members: [], names: [...new Set([...literalFields(word), ...packages, ...names])] };
   } finally {
     tree.delete();
   }

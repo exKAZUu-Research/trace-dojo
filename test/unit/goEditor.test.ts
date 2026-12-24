@@ -70,6 +70,19 @@ test('completes keywords, the names of the program and the fields of a literal',
   expect(new Set(labels).size).toBe(labels?.length);
 });
 
+test.each([
+  ['a statement', 't.|', '前に進む', '前に進む()'],
+  ['a deferred call', 'defer t.|', '前に進む', '前に進む()'],
+  ['an argument', 'act(1, t.|)', '前に進む', '前に進む'],
+  ['an assigned value', 'f := t.|', '右を向く', '右を向く'],
+  ['a condition', 'if t.| {\n\t}', '前に進めるか', '前に進めるか()'],
+  ['an argument with a result', 'act(t.|)', '前に進めるか', '前に進めるか()'],
+])('inserts a turtle method as %s needs it', async (_, statement, label, expected) => {
+  const doc = `func main() {\n\tt := NewTurtle(1, 2)\n\t${statement}\n}`;
+  const completions = await completionsAt(doc.replace('|', ''), doc.indexOf('|'));
+  expect(completions?.find((completion) => completion.label === label)?.apply).toBe(expected);
+});
+
 test('indents with a tab', () => {
   const state = EditorState.create({ extensions: goEditor.extensions });
   expect(indentString(state, getIndentUnit(state))).toBe('\t');
