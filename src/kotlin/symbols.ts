@@ -312,8 +312,9 @@ export class PropertySymbol implements MemberBase {
   backingFieldReferenced = false;
   /** Whether reading the property may return a different value each time, which rules out smart casts. */
   hasCustomGetter = false;
-  get: ((frame: Frame, receiver: Value) => Value) | undefined;
-  set: ((frame: Frame, receiver: Value, value: Value) => void) | undefined;
+  /** `callRow` is the row of the access, which a custom accessor's steps show as their caller. */
+  get: ((frame: Frame, receiver: Value, callRow?: number) => Value) | undefined;
+  set: ((frame: Frame, receiver: Value, value: Value, callRow?: number) => void) | undefined;
   /** The value of a constant initializer, such as `0` in `var count = 0`, which a trace shows before it runs. */
   constantInitializer: Value | undefined;
   constantSlot: number | undefined;

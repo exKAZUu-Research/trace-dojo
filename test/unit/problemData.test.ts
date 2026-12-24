@@ -7,9 +7,9 @@ import { instantiateProblem } from '../helpers/nodeProblems';
 const problemsEndingWithException = new Set(['exception2', 'exception5']);
 
 // The course tests of these languages run every choice of their programs' random numbers.
-const exhaustivelyTested = new Set(['python', 'typescript', 'php']);
+const coveredLanguages = new Set(['python', 'typescript', 'kotlin', 'php']);
 const problemIds = [...mainEntriesById.values()]
-  .filter(({ language }) => !exhaustivelyTested.has(language))
+  .filter(({ language }) => !coveredLanguages.has(language))
   .map(({ id }) => id);
 
 test.each(problemIds)('Trace the program of %s', async (problemId) => {

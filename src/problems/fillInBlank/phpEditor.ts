@@ -53,25 +53,26 @@ const otherWords = [
   'namespace',
   'use',
 ];
-const language = StreamLanguage.define(
-  clike({
-    name: 'php',
-    keywords: wordSet([...blockWords, ...otherWords]),
-    blockKeywords: wordSet(blockWords),
-    types: wordSet(typeWords),
-    atoms: wordSet(literalWords),
-    multiLineStrings: true,
-    dontAlignCalls: true,
-    hooks: {
-      // Read as code, the opening tag would start a statement that the first line of the program continues.
-      '<': (stream: StringStream) => (stream.match('?php') ? 'meta' : false),
-      '#': (stream: StringStream) => {
-        stream.skipToEnd();
-        return 'comment';
-      },
+const mode = clike({
+  name: 'php',
+  keywords: wordSet([...blockWords, ...otherWords]),
+  blockKeywords: wordSet(blockWords),
+  types: wordSet(typeWords),
+  atoms: wordSet(literalWords),
+  multiLineStrings: true,
+  dontAlignCalls: true,
+  hooks: {
+    // Read as code, the opening tag would start a statement that the first line of the program continues.
+    '<': (stream: StringStream) => (stream.match('?php') ? 'meta' : false),
+    '#': (stream: StringStream) => {
+      stream.skipToEnd();
+      return 'comment';
     },
-  })
-);
+  },
+});
+// The mode's own word list would also complete inside strings and comments, which `complete` leaves alone.
+const { autocomplete: _, ...languageData } = mode.languageData ?? {};
+const language = StreamLanguage.define({ ...mode, languageData });
 const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
   label,
   type: 'method',
