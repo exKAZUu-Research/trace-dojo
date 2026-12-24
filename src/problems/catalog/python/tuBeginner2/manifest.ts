@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each language binds its own course to the same lecture order as the other languages.
 import { type CourseManifest, defineCourse } from '../../../courses/manifest';
 import { references } from './01-references/manifest';
 import { classes } from './02-classes/manifest';

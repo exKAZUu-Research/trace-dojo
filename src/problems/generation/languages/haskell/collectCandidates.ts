@@ -1,9 +1,9 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { uniqueCandidates } from '../../candidates';
+import { applyRules, type NodeRule } from '../../applyRules';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
-import { applyRules, type NodeRule } from '../python/visit';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
 import {
   applicationArguments,
@@ -222,8 +222,8 @@ export function collectHaskellCandidates(source: string, selectors: readonly Sel
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { variable: '名前' }, (root) => {
     const candidates: Candidate[] = [];
-    applyRules(root, enabled, emitter(candidates, selectors), (node) => OPAQUE_NODES.has(node.type));
-    return uniqueCandidates(candidates);
+    applyRules(root, enabled, emitter(source, candidates, selectors), (node) => OPAQUE_NODES.has(node.type));
+    return candidates;
   });
 }
 
@@ -231,7 +231,7 @@ export function collectHaskellCandidates(source: string, selectors: readonly Sel
  * Records the range of a node with the edits that turn it into a bug. A range never spans lines: Haskell reads a
  * block's layout from where its lines start, which a blank or an edit over several lines would shift.
  */
-function emitter(candidates: Candidate[], selectors: readonly Selector[]): Emit {
+function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (original, role = 'expression') => {
     if (!original) return;
     // Parentheses around a whole argument stay visible, as Java keeps those around a condition.
@@ -239,10 +239,10 @@ function emitter(candidates: Candidate[], selectors: readonly Selector[]): Emit 
       role === 'expression' && original.type === 'parens'
         ? (original.childForFieldName('expression') ?? original)
         : original;
-    const text = node.text.trim();
+    const range = trimmedRange(source, node.startIndex, node.endIndex);
+    const text = source.slice(range.start, range.end);
     if (text === '' || text.includes('\n')) return;
-    const start = node.startIndex + node.text.indexOf(text);
-    candidates.push({ start, end: start + text.length, replacements: replacementsFor(node, role, text, selectors) });
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 

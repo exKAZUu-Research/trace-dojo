@@ -201,7 +201,7 @@ next x = x + 2`,
     generation: generation.methods,
   },
   haskellChallengeI7ReturnDoesNotStop: {
-    title: '処理を止めないreturn',
+    title: '途中に書いたreturn',
     program: `import Control.Monad
 
 main :: IO ()

@@ -131,7 +131,7 @@ main = do
     generation: generation.exceptions,
   },
   haskellChallengeII8SwappedRows: {
-    title: '行を入れ替えたリスト',
+    title: '行から作り直したリスト',
     program: `import Control.Monad
 
 main :: IO ()

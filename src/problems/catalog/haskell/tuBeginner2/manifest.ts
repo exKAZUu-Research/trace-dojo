@@ -17,8 +17,8 @@ export const bindHaskellTuBeginner2 = (): CourseManifest<'haskellTuBeginner2'> =
     problemIdPrefix: '',
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [
       references,
       classes,

@@ -146,7 +146,7 @@ main = do
   亀 <- newTurtleAt <0-4> <1-4>
   forM_ [1 .. <3-6>] $ \\i -> do
     case (i * (i + 1) \`div\` 2) \`mod\` 3 of
-      0 -> 前に進む 亀
+      1 -> 前に進む 亀
       _ -> 右を向く 亀`,
     generation: generation.selection,
   },

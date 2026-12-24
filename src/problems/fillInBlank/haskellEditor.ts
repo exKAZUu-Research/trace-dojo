@@ -15,12 +15,13 @@ const INDENT = '  ';
 const NAME = /^[\p{L}_][\p{L}\p{N}_']*$/u;
 
 // The mode reads only ASCII names and reports any other letter as an error, but problems name turtles and their
-// functions in Japanese; such a letter outside a string or comment starts a name.
+// functions in Japanese; such a letter outside a string or comment starts a name. A string that is not closed yet, which
+// the mode reports as an error too, stays one.
 const language = StreamLanguage.define({
   ...haskell,
   token: (stream, state) => {
     const style = haskell.token(stream, state);
-    if (style !== 'error' || /^[\p{ASCII}]*$/u.test(stream.current())) return style;
+    if (style !== 'error' || !/^\P{ASCII}/u.test(stream.current())) return style;
     stream.eatWhile(/[\p{L}\p{N}_']/u);
     return 'variable';
   },
@@ -135,7 +136,7 @@ function indentAfter(context: IndentContext, pos: number): number {
 function complete(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;
   const prefix = context.matchBefore(/[\p{L}\p{N}_']*/u);
-  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
+  if (!prefix || /string|comment|invalid/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   if (!prefix.text && !context.explicit) return null;
   const { from } = prefix;
   const to = pos + (/^[\p{L}\p{N}_']*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);

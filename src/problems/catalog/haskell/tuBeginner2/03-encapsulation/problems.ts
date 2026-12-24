@@ -137,7 +137,7 @@ moveForward m = forM_ [1 .. abs (speed m)] $ \\i -> do
   前に進む (turtle m)`,
   },
   haskellChallengeII3RejectOutOfRange: {
-    title: '範囲外の設定を受け付けない',
+    title: '範囲を確かめる関数',
     program: `import Control.Monad
 
 data Mover = Mover { turtle :: Turtle, speed :: Int }
@@ -170,11 +170,12 @@ data Mover = Mover { turtle :: Turtle, speed :: Int }
 
 main :: IO ()
 main = do
-  t <- newTurtleAt <0-5> 0
-  let m = Mover { turtle = t, speed = <1-3> }
-  let m2 = faster m
-  moveForward m2
+  t <- newTurtleAt <0-4> 0
+  let m = Mover { turtle = t, speed = <2-4> }
+  let m2 = faster (faster m)
+  moveForward m
   右を向く t
+  moveForward (slower m2)
   moveForward (slower (slower (slower m2)))
 
 faster :: Mover -> Mover
@@ -189,7 +190,7 @@ moveForward m = forM_ [1 .. speed m] $ \\i -> do
     generation: generation.modifiers,
   },
   haskellChallengeII3OldValueFirst: {
-    title: '古い値を返してから更新する',
+    title: '古い値と新しい値を返す関数',
     program: `import Control.Monad
 
 data Mover = Mover { turtle :: Turtle, speed :: Int }
@@ -213,7 +214,7 @@ moveForward m = forM_ [1 .. speed m] $ \\i -> do
     generation: generation.modifiers,
   },
   haskellChallengeII3EverySecondRequest: {
-    title: '二回目の要求で実行する',
+    title: '前の要求を覚えるフィールド',
     program: `data Mover = Mover { turtle :: Turtle, pending :: Bool }
 
 main :: IO ()

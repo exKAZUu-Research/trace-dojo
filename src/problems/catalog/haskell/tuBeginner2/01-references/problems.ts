@@ -137,16 +137,19 @@ main = do
     generation: generation.arrays,
   },
   haskellChallengeII1VanishedBlocker: {
-    title: '消えた亀と前に進めるか',
+    title: '名前を付け替えた後の前に進めるか',
     program: `main :: IO ()
 main = do
-  let x = <1-6>
-  t1 <- newTurtleAt x <0-4>
+  let x = <0-6>
+  t1 <- newTurtleAt x <1-4>
   t2 <- newTurtleAt x 5
-  let t2 = t1
   go t1
   右を向く t1
   前に進む t1
+  後に戻る t1
+  左を向く t1
+  let t2 = t1
+  go t1
 
 go :: Turtle -> IO ()
 go t = do

@@ -101,7 +101,7 @@ main = do
     左を向く 亀`,
   },
   haskellChallengeI6ThresholdStop: {
-    title: '合計が届いたら終了',
+    title: '合計で止める再帰',
     program: `import Control.Monad
 
 main :: IO ()

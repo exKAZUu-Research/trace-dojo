@@ -18,6 +18,7 @@ import { collectHaskellCandidates } from './collectCandidates';
  */
 const MAX_EDIT_OPERATIONS = 20_000;
 
+// code-gauge-allow duplicateLines -- Each language binds its own interpreter and collector to the shared generation.
 export function generateHaskellExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('haskell', rule))) return;
   return generateTurtleExercise(
@@ -32,6 +33,7 @@ export function generateHaskellExercise(input: GenerationInput): TurtleExercise 
         ),
       // A repair that only fixes a type error or a shifted layout would teach the type checker rather than the lecture.
       acceptsRepairFailure: () => false,
+      requiresEffectiveBlank: true,
     }
   );
 }

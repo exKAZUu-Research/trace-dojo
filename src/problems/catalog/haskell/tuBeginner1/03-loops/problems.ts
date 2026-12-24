@@ -95,7 +95,7 @@ main = do
     generation: generation.loops,
   },
   haskellChallengeI3StrideCounter: {
-    title: '二つずつ数える',
+    title: '飛び飛びに数える範囲',
     program: `import Control.Monad
 
 main :: IO ()
@@ -108,7 +108,7 @@ main = do
     generation: generation.loops,
   },
   haskellChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: '使うと減る残り',
     program: `import Control.Monad
 
 main :: IO ()
@@ -125,7 +125,7 @@ spend t budget = when (budget > 0) $ do
     generation: generation.loops,
   },
   haskellChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛けて増やすカウンター',
     program: `import Control.Monad
 
 main :: IO ()
@@ -159,7 +159,7 @@ approach t i limit = when (i < limit) $ do
     generation: generation.loops,
   },
   haskellChallengeI3ZeroPassSection: {
-    title: '実行されない区間',
+    title: '空の範囲',
     program: `import Control.Monad
 
 main :: IO ()

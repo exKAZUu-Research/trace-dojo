@@ -112,7 +112,7 @@ main = do
   前に進む t`,
   },
   haskellChallengeII7ThrowBeforeMove: {
-    title: '先に投げる例外',
+    title: '引数を確かめて投げる例外',
     program: `import Control.Exception
 import Control.Monad
 
@@ -123,6 +123,7 @@ instance Exception Stop
 main :: IO ()
 main = do
   t <- newTurtleAt <0-6> <0-5>
+  step t 6
   catch (step t 2) $ \\Stop -> do
     右を向く t
   前に進む t
@@ -134,7 +135,7 @@ step t n = do
     generation: generation.exceptions,
   },
   haskellChallengeII7ThrowPartway: {
-    title: '途中で投げる例外',
+    title: '繰り返しの中で投げる例外',
     program: `import Control.Exception
 import Control.Monad
 

@@ -6,6 +6,7 @@ import { instantiateGeneratedChallenge } from '../../src/problems/generation/ins
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
+import { programChoices } from '../helpers/programChoices';
 
 const haskellCourses = [
   { courseId: 'haskellTuBeginner1', javaCourseId: 'tuBeginner1' },
@@ -24,7 +25,6 @@ const problems = lectures.flatMap(({ lecture, limit }) =>
   [...lecture.main, ...lecture.challenge.regular].map((id) => ({ id, program: sourcesById.get(id)!.program, limit }))
 );
 const challengeIds = lectures.flatMap(({ lecture }) => lecture.challenge.regular);
-const randomNumber = /<(\d+)-(\d+)>/;
 
 test.each(lectures.map(({ courseId, lecture, java }) => ({ courseId, id: lecture.id, lecture, java })))(
   '$courseId $id has as many topics as its Java lecture, each with two or more problems, without exceeding its problem counts',
@@ -70,14 +70,19 @@ test.each(lectures.map(({ lecture }) => ({ id: lecture.id, lecture })))(
 );
 
 test.each(problems)(
-  '$id runs every random choice to its end on the same lines and leaves turtles that learners can place',
-  async ({ program }) => {
+  '$id runs every random choice to its end on the same lines, leaves turtles that learners can place and gives one final board to at most $limit of the choices',
+  async ({ program, limit }) => {
+    const choices = programChoices(program);
     const executedLines = new Set<string>();
-    for (const choice of programChoices(program)) {
+    const finalBoards = new Map<string, number>();
+    for (const choice of choices) {
       const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'haskell');
       executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
       expect(uncaughtException, choice).toBeUndefined();
-      expect(traceItems.at(-1)?.turtles).not.toEqual([]);
+      const { board, turtles: finalTurtles } = traceItems.at(-1)!;
+      expect(finalTurtles).not.toEqual([]);
+      const answer = JSON.stringify([board, finalTurtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
+      finalBoards.set(answer, (finalBoards.get(answer) ?? 0) + 1);
       for (const { turtles } of traceItems) {
         // The board editor puts only black turtles, one on each cell.
         expect(turtles.every(({ color }) => color === '#')).toBe(true);
@@ -86,33 +91,9 @@ test.each(problems)(
     }
     // A random number must not skip the construct the problem teaches, such as an else branch.
     expect(executedLines.size).toBe(1);
+    expect(Math.max(...finalBoards.values()) / choices.length).toBeLessThanOrEqual(limit);
   }
 );
-
-test.each(problems)('$id gives one final board to at most $limit of its random choices', async ({ program, limit }) => {
-  const choices = programChoices(program);
-  const counts = new Map<string, number>();
-  for (const choice of choices) {
-    const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'haskell');
-    const { board, turtles } = traceItems.at(-1)!;
-    const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
-    counts.set(answer, (counts.get(answer) ?? 0) + 1);
-  }
-  expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
-});
-
-/** Every program a template can become, one for each choice of its random numbers. */
-function programChoices(template: string): string[] {
-  let programs = [template];
-  while (randomNumber.test(programs[0]))
-    programs = programs.flatMap((program) => {
-      const [marker, min, max] = randomNumber.exec(program)!;
-      return Array.from({ length: Number(max) - Number(min) }, (_, i) =>
-        program.replace(marker, String(Number(min) + i))
-      );
-    });
-  return programs;
-}
 
 test.each(
   challengeIds.flatMap((id) => (['regular', 'fillInBlank', 'bugFix'] as const).map((format) => ({ id, format })))
@@ -138,3 +119,15 @@ test.each(
   },
   60_000
 );
+
+// These seeds draw a blank in code that never runs or for a value that nothing uses unless such blanks are rejected.
+test.each([
+  { id: 'haskellChallengeII2OwnCounts', seed: 'seed-17', answer: '99' },
+  { id: 'haskellChallengeII5PickedConstructor', seed: 'seed-27', answer: '99' },
+  { id: 'haskellChallengeII6OptionalTurtle', seed: 'seed-24', answer: 'undefined' },
+])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
+  const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
+  assert.isDefined(exercise);
+  const program = exercise.displayProgram.replace('【1】', answer);
+  expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'haskell')).toMatchObject({ status: 'incorrect' });
+});
