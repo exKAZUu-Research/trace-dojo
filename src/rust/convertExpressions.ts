@@ -236,8 +236,7 @@ export abstract class ExpressionConverter extends MacroConverter {
         return this.pathExpr(node, span);
       }
       case 'generic_type':
-      case 'type_identifier':
-      case 'primitive_type': {
+      case 'type_identifier': {
         return { kind: 'path', path: this.exprPath(node), span };
       }
       case 'parenthesized_expression': {

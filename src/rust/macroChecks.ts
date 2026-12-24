@@ -94,7 +94,7 @@ export function expressionExpansion(code: string, span: Span): string {
   return `fn macro_expansion() { ${code} }`;
 }
 
-const PATH_TYPES = new Set(['type_identifier', 'scoped_type_identifier', 'primitive_type', 'generic_type']);
+const PATH_TYPES = new Set(['type_identifier', 'scoped_type_identifier', 'generic_type']);
 
 const expressionFragment = (code: string): string => `const V: () = ${code};`;
 const typeFragment = (code: string): string => `type T = ${code};`;

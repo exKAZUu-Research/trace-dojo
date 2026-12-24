@@ -11711,6 +11711,7 @@ pub fn main() void {
 
 test.each([
   ['const a = [_]u8{1} ** 3; _ = a;', '演算子 ** はありません'],
+  ['const a = [_]u8{1} ** comptime f(); _ = a;', '演算子 ** はありません'],
   ['errdefer |err| std.debug.print("{}", .{err});', 'errdefer の後には'],
 ])('names the syntax that Zig 0.17 removed: %s', (statement, message) => {
   const program = `const std = @import("std");\npub fn main() !void {\n    ${statement}\n}`;

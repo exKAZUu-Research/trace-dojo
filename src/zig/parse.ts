@@ -5,7 +5,7 @@ import { ExecutionBudget } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
-import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
+import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR, isRepetition, REPETITION_ERROR } from './convert';
 import {
   CONTAINER_DOC_PLACEMENT_ERROR,
   DOC_PLACEMENT_ERROR,
@@ -69,6 +69,8 @@ function zigSyntaxErrors(
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
+  const repetition = repetitionError(root, node.startIndex);
+  if (repetition) return [repetition];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
   const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
@@ -92,6 +94,14 @@ function zigSyntaxErrors(
     return [{ row: beforeBreak.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+/** The first `**` at or before the first parse error, which its operand can cause. */
+function repetitionError(root: Node, errorIndex: number): SourceDiagnostic | undefined {
+  const repetition = root.descendantsOfType('binary_expression').find(isRepetition);
+  const operator = repetition?.childForFieldName('operator');
+  if (!operator || operator.startIndex > errorIndex) return undefined;
+  return { row: operator.startPosition.row, message: REPETITION_ERROR };
 }
 
 function separatesStatements(missing: Node, previous: Node): boolean {

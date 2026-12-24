@@ -580,6 +580,7 @@ function typeExpression(node: Node): Expression {
 
 export const INITIALIZER_SUFFIX_ERROR =
   '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。';
+export const REPETITION_ERROR = '演算子 ** はありません（配列を繰り返すには @splat を使います）。';
 
 const SUFFIX_EXPRESSIONS: ReadonlySet<string> = new Set([
   'field_expression',
@@ -888,14 +889,20 @@ function catchExpression(node: Node, span: Span): Expression {
   };
 }
 
+/** Whether a node is `a ** n` of older versions of Zig, which the grammar reads as `a` times the pointer type `*n`. */
+export function isRepetition(node: Node): boolean {
+  if (node.type !== 'binary_expression') return false;
+  const operator = node.childForFieldName('operator');
+  const next = operator?.nextSibling;
+  return operator?.type === '*' && next?.startIndex === operator.endIndex && next.text.startsWith('*');
+}
+
 function binaryExpression(node: Node, span: Span): Expression {
   const left = node.childForFieldName('left') as Node;
   const right = node.childForFieldName('right') as Node;
   const operatorNode = node.childForFieldName('operator') as Node;
   const operator = operatorNode.type as BinaryOperator;
-  // The grammar reads `a ** n`, which older versions of Zig accept, as `a` times the pointer type `*n`.
-  if (operator === '*' && right.type === 'pointer_type' && right.startIndex === operatorNode.endIndex)
-    fail(operatorNode, '演算子 ** はありません（配列を繰り返すには @splat を使います）。');
+  if (isRepetition(node)) fail(operatorNode, REPETITION_ERROR);
   const leftOperand = expression(left);
   const rightOperand = expression(right);
   checkOperatorSpacing(operatorNode);
