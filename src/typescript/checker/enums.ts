@@ -489,7 +489,7 @@ export class Enums {
       message:
         '列挙型宣言のメンバー初期化子は、他の列挙型で定義されたメンバーを含め、その後で宣言されたメンバーを参照できません。',
     });
-    return undefined;
+    return;
   }
 }
 

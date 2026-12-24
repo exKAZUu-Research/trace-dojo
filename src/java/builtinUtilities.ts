@@ -745,7 +745,9 @@ function defineCollectionsClass(
       for (let index = values.length - 1; index > 0; index--) {
         const randomClass = (random as JavaObject).cls;
         const other = frame.runtime.invokeVirtual(frame, randomClass, 'nextInt', random, [index + 1]) as number;
-        [values[index], values[other]] = [values[other], values[index]];
+        const value = values[index];
+        values[index] = values[other];
+        values[other] = value;
       }
     }
   );
