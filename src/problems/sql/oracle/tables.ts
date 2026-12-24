@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each problem set owns its tables, whose values differ.
 import type { SqlTables } from '../lesson';
 
 // Each dataset has ハナ, who is neither the oldest nor the youngest, and species with several animals. No two animals of a

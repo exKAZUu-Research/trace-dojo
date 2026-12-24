@@ -90,6 +90,29 @@ INSERT INTO scores SELECT id FROM students;`,
     `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
 INSERT INTO scores SELECT id FROM students ORDER BY COALESCE(grade, 0);`,
   ],
+  'movie-quoted-aliases': ["SELECT title AS 'movie title', genre AS 'movie genre' FROM movies;"],
+  'not-in-departments': [
+    "SELECT name, department FROM employees WHERE NOT department IN ('営業', '総務');",
+    "SELECT name, department FROM employees 社員 WHERE NOT ((社員.department) IN ('営業', '総務'));",
+  ],
+  'limit-second-to-fifth': ['SELECT name, salary FROM employees ORDER BY salary DESC LIMIT 4 OFFSET 1;'],
+  'count-high-salary': [
+    'SELECT department, COUNT(CASE WHEN salary >= 300000 THEN 1 END) AS high_count FROM employees GROUP BY department;',
+  ],
+  'insert-two-employees': [
+    `INSERT INTO employees VALUES (11, '相沢', '営業', 250000, '2026-04-01', NULL);
+INSERT INTO employees VALUES (12, '今野', '人事', 255000, '2026-04-01', NULL);`,
+  ],
+  'subquery-not-exists': [
+    'SELECT name, prefecture FROM guests g WHERE NOT ((EXISTS (SELECT * FROM stays s WHERE s.guest_id = g.id)));',
+  ],
+  'subquery-most-nights': [
+    'SELECT MAX(total) FROM ((SELECT guest_id, SUM(nights) AS total FROM stays GROUP BY guest_id)) AS t;',
+  ],
+  'window-longest-by-genre': [
+    `WITH ranked AS (SELECT movies.*, RANK() OVER (PARTITION BY genre ORDER BY minutes DESC) AS r FROM movies)
+SELECT genre, title, minutes FROM ranked WHERE r = 1;`,
+  ],
 };
 
 // SQL that a problem statement rules out but that gives the target on the dataset that learners see, so that only the
@@ -155,6 +178,100 @@ COMMIT;`,
   'window-row-number': ['SELECT name, price, ROW_NUMBER() OVER (ORDER BY price) AS no FROM products;'],
   'window-rank-partition': [
     'SELECT name, category, price, ROW_NUMBER() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
+  ],
+  'where-hired-since': ["SELECT name, hired_on FROM employees WHERE hired_on > '2020-01-01';"],
+  'not-in-departments': [
+    "SELECT name, department FROM employees WHERE department <> '営業' AND department <> '総務';",
+    "SELECT name, department FROM employees WHERE department <> '営業' AND department <> '総務'; # NOT IN (",
+    "SELECT name, department FROM employees WHERE NOT department = '営業' AND department IN ('開発', '人事', '広報');",
+  ],
+  'between-hired-dates': [
+    "SELECT name, hired_on FROM employees WHERE hired_on >= '2018-01-01' AND hired_on <= '2021-12-31';",
+  ],
+  'like-two-characters': ["SELECT name, department FROM employees WHERE name LIKE '%田';"],
+  'round-hourly-salary': ['SELECT name, salary DIV 160 AS hourly FROM employees;'],
+  'having-average-minutes': ['SELECT genre, AVG(minutes) FROM movies GROUP BY genre HAVING AVG(minutes) > 110;'],
+  'subquery-same-department': [
+    "SELECT e.name, e.department FROM employees e JOIN employees a ON e.department = a.department WHERE a.name = '青木';",
+    "SELECT name, department FROM employees WHERE department = (SELECT '営業');",
+  ],
+  'subquery-not-exists': ['SELECT name, prefecture FROM guests WHERE id NOT IN (SELECT guest_id FROM stays);'],
+  'case-score-level': [
+    `SELECT title,
+  CASE WHEN score IS NULL THEN '未評価' WHEN score > 80 THEN '高評価' ELSE '普通' END AS level
+FROM movies;`,
+  ],
+  'with-department-average': [
+    `SELECT name, department, salary FROM employees e
+WHERE salary > (SELECT AVG(salary) FROM employees a WHERE a.department = e.department);`,
+  ],
+  'create-table-players': [
+    `CREATE TABLE players (id INT PRIMARY KEY, name VARCHAR(10) NOT NULL);
+INSERT INTO players VALUES (1, '佐野'), (2, '関'), (3, '土屋');`,
+    `CREATE TABLE players (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(5) NOT NULL);
+INSERT INTO players (name) VALUES ('佐野'), ('関'), ('土屋');`,
+  ],
+  'create-table-season-points': [
+    `CREATE TABLE season_points (team_id INT PRIMARY KEY, season INT NOT NULL, point INT NOT NULL DEFAULT 0);
+INSERT INTO season_points (team_id, season) SELECT id, 2026 FROM teams;`,
+    `CREATE TABLE season_points (team_id INT, season INT, point INT NOT NULL, PRIMARY KEY (team_id, season));
+INSERT INTO season_points SELECT id, 2026, 0 FROM teams;`,
+    `CREATE TABLE season_points (team_id INT, season INT, point INT NOT NULL DEFAULT 0, PRIMARY KEY (team_id, season));
+INSERT INTO season_points SELECT id, 2026, 0 FROM teams;`,
+  ],
+  'create-table-foreign-key': [
+    `CREATE TABLE coaches (id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, team_id INT REFERENCES teams (id));
+INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
+    `CREATE TABLE coaches (
+  id INT PRIMARY KEY, name VARCHAR(10) NOT NULL, team_id INT, FOREIGN KEY (team_id) REFERENCES teams (id)
+);
+INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
+    `CREATE TABLE coaches (
+  id INT PRIMARY KEY, name VARCHAR(20) NOT NULL, team_id INT, FOREIGN KEY (team_id) REFERENCES coaches (id)
+);
+INSERT INTO coaches VALUES (1, '今村', 1), (2, '原口', 2);`,
+  ],
+  'view-stay-details': [
+    `CREATE TABLE stay_details AS
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id;
+SELECT * FROM stay_details WHERE nights >= 2;`,
+    `CREATE VIEW stay_details AS
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id WHERE s.nights >= 2;
+SELECT * FROM stay_details WHERE nights >= 2;`,
+    `CREATE VIEW stay_details AS
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id;
+SELECT g.name AS guest, r.name AS room, s.nights
+FROM stays s JOIN guests g ON s.guest_id = g.id JOIN rooms r ON s.room_id = r.id WHERE s.nights >= 2;`,
+  ],
+  'view-department-stats': [
+    `SELECT department, COUNT(*) AS members, MAX(salary) AS top_salary FROM employees
+GROUP BY department HAVING COUNT(*) >= 2;`,
+  ],
+  'transaction-move-salary': [
+    `START TRANSACTION;
+UPDATE employees SET salary = salary - 5000 WHERE id = 1;
+UPDATE employees SET salary = salary + 5000 WHERE id = 2;`,
+    `UPDATE employees SET salary = salary - 5000 WHERE id = 1;
+UPDATE employees SET salary = salary + 5000 WHERE id = 2;
+START TRANSACTION;
+COMMIT;`,
+    `START TRANSACTION;
+UPDATE employees SET salary = salary - 5000 WHERE id = 1;
+COMMIT;
+START TRANSACTION;
+UPDATE employees SET salary = salary + 5000 WHERE id = 2;
+COMMIT;`,
+  ],
+  'window-longest-by-genre': [
+    `SELECT genre, title, minutes
+FROM (SELECT movies.*, RANK() OVER (PARTITION BY genre ORDER BY minutes DESC, id) AS r FROM movies) AS ranked
+WHERE r = 1;`,
+    `SELECT m.genre, m.title, m.minutes FROM movies m
+JOIN (SELECT genre, MAX(minutes) AS longest FROM movies GROUP BY genre) AS l
+ON m.genre = l.genre AND m.minutes = l.longest;`,
   ],
   'animal-quoted-aliases': ['SELECT name AS animal_name, born_on AS born_on FROM animals;'],
   'where-born-before': ["SELECT name, born_on FROM animals WHERE born_on <= DATE '2015-01-01';"],
@@ -350,6 +467,8 @@ test.each([
   ['in-cities', "SELECT * FROM members WHERE city IN ('大阪', '東京')", undefined],
   ['in-cities', "SELECT * FROM members WHERE city = '東京' OR city = '大阪'", 'IN'],
   ['in-cities', "SELECT * FROM members WHERE city NOT IN ('名古屋', '福岡', '札幌', '仙台', '横浜')", 'IN'],
+  ['not-in-departments', "SELECT * FROM employees WHERE department NOT IN ('営業', '総務')", undefined],
+  ['not-in-departments', "SELECT * FROM employees WHERE department <> '営業' AND department <> '総務'", 'NOT IN'],
   // The first step makes the query of `EXISTS`, which the next step puts into it.
   ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', undefined],
   // Oracle names the tables of a run in upper case, unlike the model answers.
