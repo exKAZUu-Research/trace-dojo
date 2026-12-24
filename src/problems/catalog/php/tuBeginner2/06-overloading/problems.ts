@@ -442,8 +442,8 @@ function act(Turtle $t, int ...$values): void
     generation: generation.modifiers,
     title: '組み込み関数で範囲に収める',
     program: `<?php
-$x = clamp(1, <2-5>, 5);
-$y = clamp(9, 1, <5-7>);
+$x = limitCount(1, <2-5>, 5);
+$y = limitCount(9, 1, <5-7>);
 $t = new Turtle($x, $y);
 for ($i = 0; $i < abs($x - $y); $i++) {
     $t->後に戻る();
@@ -451,7 +451,7 @@ for ($i = 0; $i < abs($x - $y); $i++) {
 $t->左を向く();
 $t->前に進む();
 
-function clamp(int $value, int $min, int $max): int
+function limitCount(int $value, int $min, int $max): int
 {
     $raised = max($value, $min);
     return min($raised, $max);
