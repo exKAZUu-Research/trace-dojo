@@ -8,6 +8,7 @@ export const languageNames = {
   typescript: 'TypeScript',
   kotlin: 'Kotlin',
   php: 'PHP',
+  haskell: 'Haskell',
   c: 'C',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
