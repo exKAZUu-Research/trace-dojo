@@ -167,19 +167,22 @@ function scriptCompletion(context: CompletionContext, script: ScriptLanguage): C
   }
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
-    const { bindings } = sourceNames(state, from);
-    const classes = script.completesProgramClassesAfterNew ? constructibleClasses(bindings) : [];
-    if (!bindings.has('Turtle')) classes.push({ label: 'Turtle', type: 'class', detail: '亀を作る' });
-    if (classes.length === 0) return null;
-    // Without a class name, the parser does not take the parentheses after it for an argument list.
-    const hasArguments =
-      script.completesProgramClassesAfterNew && /^[\p{ID_Continue}$]*\s*\(/u.test(state.sliceDoc(from));
-    return callOptions(classes, from, !hasArguments);
+    return classCompletion(state, from, script.completesProgramClassesAfterNew);
   }
   return {
     from,
     options: nameOptions(state, from, pos, script.keywords).map((option) => replaceIdentifier(option)),
   };
+}
+
+function classCompletion(state: EditorState, from: number, completesProgramClasses: boolean): CompletionResult | null {
+  const { bindings } = sourceNames(state, from);
+  const classes = completesProgramClasses ? constructibleClasses(bindings) : [];
+  if (!bindings.has('Turtle')) classes.push({ label: 'Turtle', type: 'class', detail: '亀を作る' });
+  if (classes.length === 0) return null;
+  // Without a class name, the parser does not take the parentheses after it for an argument list.
+  const hasArguments = completesProgramClasses && /^[\p{ID_Continue}$]*\s*\(/u.test(state.sliceDoc(from));
+  return callOptions(classes, from, !hasArguments);
 }
 
 function constructibleClasses(bindings: SourceNames['bindings']): Completion[] {
