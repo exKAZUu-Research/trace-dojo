@@ -204,7 +204,7 @@ t.前に進む()`,
     generation: generation.jumps,
   },
   pythonChallengeI6TurnAtWall: {
-    title: '壁の手前で抜けるループ',
+    title: '移動の可否と break',
     program: `t = Turtle(<2-6>, 2)
 t.右を向く()
 for i in range(5):

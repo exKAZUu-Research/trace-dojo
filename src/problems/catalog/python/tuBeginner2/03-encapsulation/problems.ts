@@ -418,7 +418,7 @@ c.request()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3LowestLevel: {
-    title: '一番下の目盛りで曲がる',
+    title: '下限と上限のある目盛り',
     program: `class Dial:
     def __init__(self):
         self._t = Turtle(<3-6>, <1-3>)
