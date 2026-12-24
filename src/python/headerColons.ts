@@ -94,6 +94,12 @@ function headerWithoutColon(source: string, line: LogicalLine, next: LogicalLine
   return { end: line.end, row: line.endRow, message: `「${keyword}」で始まる行の終わりに「:」が足りません。` };
 }
 
+/** The source up to an index in a line, completed so that only an error it already had remains. */
+export function codeThrough(source: string, lines: LogicalLine[], line: LogicalLine, end: number): string {
+  const before = lines.slice(0, lines.indexOf(line) + 1);
+  return `${source.slice(0, end)}\n${completion(source, line)}${closeTryStatements(source, before)}`;
+}
+
 /** The source before the lines after `before`, completed so that only an error it already had remains. */
 function codeBefore(source: string, lines: LogicalLine[], before: LogicalLine[]): string {
   const last = before.at(-1);

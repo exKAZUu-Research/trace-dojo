@@ -5,12 +5,11 @@ import { numberSyntaxError } from './numberLiterals';
 /** A construct of Python 2, or a keyword used as a name, which may be the cause of a syntax error. */
 export interface Python2Candidate {
   token: Node;
-  next: Node | undefined;
   /** Where the next `;` is. */
   separatorIndex: number | undefined;
   message: string;
-  /** The syntax node that must hold the repaired construct directly, when a repair elsewhere would mean another error. */
-  parent?: RegExp;
+  /** Whether the node that a repair makes of the construct is where the construct can be. */
+  isInPlace?: (repaired: Node) => boolean;
   /** What makes this construct valid code of the same length. */
   replacements: Replacement[];
 }
@@ -36,7 +35,6 @@ export function python2Candidates(root: Node, start: number, end: number): Pytho
     return [
       {
         token,
-        next: tokens.at(index + 1),
         separatorIndex: separators.find((separator) => separator > token.startIndex),
         ...candidate,
       },
@@ -67,7 +65,7 @@ function candidateAt(
   tokens: readonly Node[],
   index: number,
   closingQuotes: ReadonlyMap<Node, Node | undefined>
-): Pick<Python2Candidate, 'message' | 'parent' | 'replacements'> | undefined {
+): Pick<Python2Candidate, 'message' | 'isInPlace' | 'replacements'> | undefined {
   const token = tokens[index];
   const next = tokens.at(index + 1);
   const { text } = token;
@@ -76,7 +74,8 @@ function candidateAt(
     case 'exec': {
       return {
         message: `${text} は関数なので、${text}(...) のように ( ) を付けて呼び出してください。`,
-        parent: /^expression_statement$/,
+        isInPlace: ({ parent, startIndex }) =>
+          parent?.type === 'expression_statement' && parent.startIndex === startIndex,
         replacements: [{ token, text: `${text.slice(0, -1)},` }],
       };
     }
@@ -104,7 +103,7 @@ function candidateAt(
       if (!(token.parent?.parent ?? token.parent)?.hasError) return undefined;
       return {
         message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
-        parent: /parameters$/,
+        isInPlace: ({ parent }) => parent?.type.endsWith('parameters') ?? false,
         replacements: groupParentheses(tokens, index).map((parenthesis) => ({ token: parenthesis, text: ' ' })),
       };
     }
