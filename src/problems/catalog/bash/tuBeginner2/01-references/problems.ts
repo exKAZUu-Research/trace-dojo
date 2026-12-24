@@ -168,16 +168,17 @@ active=$second
   },
   bashChallengeII1BlockedLane: {
     title: '他の亀がいるマス',
-    program: `turtle_new walker 2 <0-4>
-turtle_new blocker <3-5> 5
-左を向く "$blocker"
-while 前に進めるか "$blocker"; do
-  前に進む "$blocker"
-done
+    program: `turtle_new walker 2 <0-2>
+turtle_new blocker 2 <3-5>
 while 前に進めるか "$walker"; do
   前に進む "$walker"
 done
-右を向く "$walker"
+右を向く "$blocker"
+前に進む "$blocker"
+if 前に進めるか "$walker"; then
+  前に進む "$walker"
+fi
+左を向く "$walker"
 前に進む "$walker"`,
     generation: generation.arrays,
   },
