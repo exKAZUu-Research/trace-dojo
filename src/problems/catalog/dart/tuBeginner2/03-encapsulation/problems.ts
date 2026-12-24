@@ -43,7 +43,7 @@ class StairTurtle {
     }
   }
 
-  // _step は、このクラスの中だけで使う。
+  // _step は、climb から呼び出すための補助のメソッド。
   void _step() {
     _t.forward();
     _t.turnRight();
