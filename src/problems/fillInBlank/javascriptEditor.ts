@@ -170,7 +170,11 @@ function scriptCompletion(context: CompletionContext, script: ScriptLanguage): C
     const { bindings } = sourceNames(state, from);
     const classes = script.completesProgramClassesAfterNew ? constructibleClasses(bindings) : [];
     if (!bindings.has('Turtle')) classes.push({ label: 'Turtle', type: 'class', detail: '亀を作る' });
-    return classes.length > 0 ? callOptions(classes, from) : null;
+    if (classes.length === 0) return null;
+    // Without a class name, the parser does not take the parentheses after it for an argument list.
+    const hasArguments =
+      script.completesProgramClassesAfterNew && /^[\p{ID_Continue}$]*\s*\(/u.test(state.sliceDoc(from));
+    return callOptions(classes, from, !hasArguments);
   }
   return {
     from,
@@ -212,11 +216,11 @@ function nameOptions(
   return options;
 }
 
-function callOptions(options: Completion[], from: number): CompletionResult {
+function callOptions(options: Completion[], from: number, call = true): CompletionResult {
   return {
     from,
     validFor: /^[\p{ID_Continue}$]*$/u,
-    options: options.map((option) => replaceIdentifier(option, true)),
+    options: options.map((option) => replaceIdentifier(option, call)),
   };
 }
 
