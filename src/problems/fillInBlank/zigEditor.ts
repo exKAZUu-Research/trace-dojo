@@ -71,10 +71,12 @@ function complete(context: CompletionContext): CompletionResult | null {
   const typed = context.matchBefore(/(?:@"?)?[\p{L}\d_]*/u);
   if (!typed || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   const { from, text } = typed;
+  const after = state.sliceDoc(pos, state.doc.lineAt(pos).to);
+  const isQuoted = text.startsWith('@"');
   // The editor closes a quote as soon as the learner opens it.
-  const to = text.startsWith('@"') && state.sliceDoc(pos, pos + 1) === '"' ? pos + 1 : pos;
-  // Where a name follows, completing would have to guess how much of it to replace, as its quote may be missing.
-  if (/^[\p{L}_\d@"]/u.test(state.sliceDoc(to))) return null;
+  const to = isQuoted && after.startsWith('"') ? pos + 1 : pos;
+  // Where a name goes on, completing would have to guess how much of it to replace, as its quote may be missing.
+  if (isQuoted ? to === pos && after.trim() : /^[\p{L}_\d@"]/u.test(after)) return null;
   const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   const code = codeOf(state);
   const before = code.slice(0, from);

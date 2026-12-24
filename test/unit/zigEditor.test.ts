@@ -77,6 +77,7 @@ test.each([
   ['a quote that the editor has closed', 't.@"左', '"', 't.@"左を向く"()'],
   ['a name that is there already', 't.', '@"右を向く"();', undefined],
   ['a name whose quote is missing', 't.@"右', 'を向く();', undefined],
+  ['the rest of a name after a space', 't.@"左を', ' 向く"();', undefined],
 ])('completes a turtle method before %s', async (_, typed, rest, expected) => {
   const head = 'fn turn(t: Turtle) void {\n    ';
   const doc = head + typed + rest;
