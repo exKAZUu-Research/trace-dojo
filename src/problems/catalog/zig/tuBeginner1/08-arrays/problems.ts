@@ -154,7 +154,7 @@ fn walk(t: Turtle, n: i32) void {
   zigChallengeI8ReverseArray: {
     title: '後ろから読む配列',
     program: `pub fn main() void {
-    const values = [_]i32{ 1, <2-4>, <1-3> };
+    const values = [_]i32{ 1, <3-5>, <1-3> };
     var x: i32 = 0;
     var i: usize = values.len - 1;
     while (i >= 1) : (i -= 1) {
@@ -170,7 +170,7 @@ fn walk(t: Turtle, n: i32) void {
   zigChallengeI8MutateBeforeRead: {
     title: '書き換えてから読む',
     program: `pub fn main() void {
-    var values = [_]i32{ <1-3>, <1-3> };
+    var values = [_]i32{ <4-6>, <1-3> };
     values[0] = values[1] + 1;
     var total: i32 = 0;
     for (values) |v| {

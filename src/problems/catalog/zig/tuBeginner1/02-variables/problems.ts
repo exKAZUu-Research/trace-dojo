@@ -126,7 +126,7 @@ export const problems = {
     title: '座標を入れ替える',
     program: `pub fn main() void {
     var x: i32 = <1-4>;
-    var y: i32 = <2-7>;
+    var y: i32 = <4-7>;
     const saved: i32 = x;
     x = y;
     y = saved;
@@ -188,10 +188,10 @@ export const problems = {
   zigChallengeI2SequentialAssignment: {
     title: '順に代入する座標',
     program: `pub fn main() void {
-    var x: i32 = 1;
+    var x: i32 = 0;
     var y: i32 = <2-6>;
     x = y - 1;
-    y = x + 1;
+    y = x + 2;
     const t = Turtle.init(x, y);
     t.@"右を向く"();
     t.@"前に進む"();
