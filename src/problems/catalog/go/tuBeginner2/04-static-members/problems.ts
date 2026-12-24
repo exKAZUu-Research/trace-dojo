@@ -61,7 +61,7 @@ func moveTwoSteps(t *Turtle) {
 func main() {
 	t1 := NewTurtle(<0-3>, <0-5>)
 	moveTwoSteps(t1)
-	t2 := NewTurtle(<3-7>, <0-5>)
+	t2 := NewTurtle(<3-7>, stepCount)
 	moveTwoSteps(t2)
 }`,
   },
