@@ -116,7 +116,7 @@ export const problems = {
     title: '外側から始まる番号',
     program: `fn main() {
     let mut t = Turtle::new(<0-5>, <0-3>);
-    for i in 0..2 {
+    for i in 0..=1 {
         for _ in i..<2-4> {
             t.前に進む();
         }
@@ -196,7 +196,7 @@ export const problems = {
     title: '分岐で変わる値',
     program: `fn main() {
     let mut x = <1-5>;
-    for i in 0..2 {
+    for i in 0..=1 {
         if i == 0 {
             x += 2;
         } else {

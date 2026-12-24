@@ -116,6 +116,8 @@ export function isInLoop(node: Node): boolean {
 export function resultExpression(functionItem: Node): Node | undefined {
   if (!functionItem.childForFieldName('return_type')) return;
   const last = meaningfulChildren(functionItem.childForFieldName('body') ?? functionItem).at(-1);
-  if (!last || last.type === 'expression_statement' || /_(?:declaration|item)$/.test(last.type)) return;
-  return last;
+  if (!last || /_(?:declaration|item)$/.test(last.type)) return;
+  if (last.type !== 'expression_statement') return last;
+  // The parser also wraps a final `if` or `match` in a statement, which gives its value unless a semicolon ends it.
+  return last.text.endsWith(';') ? undefined : meaningfulChildren(last)[0];
 }

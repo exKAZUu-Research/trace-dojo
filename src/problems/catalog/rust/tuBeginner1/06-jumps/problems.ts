@@ -212,7 +212,7 @@ export const problems = {
     let mut remaining = <3-5>;
     while remaining > 0 {
         remaining -= 1;
-        if remaining == 1 {
+        if remaining == 2 {
             continue;
         }
         t.前に進む();
@@ -261,7 +261,7 @@ export const problems = {
     title: '外側の次の回へ',
     program: `fn main() {
     let mut t = Turtle::new(<0-5>, <2-6>);
-    'outer: for i in 1..4 {
+    'outer: for i in 1..=3 {
         for j in 0..3 {
             if j == i {
                 t.右を向く();

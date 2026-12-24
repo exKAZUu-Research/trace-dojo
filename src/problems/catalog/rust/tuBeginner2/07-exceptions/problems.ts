@@ -389,7 +389,7 @@ fn find(values: &[i32], target: i32) -> Option<usize> {
     program: `fn main() {
     let mut t = Turtle::new(<0-5>, <4-6>);
     let mut failures = 0;
-    for _ in 0..4 {
+    for _ in 1..=4 {
         if step(&mut t).is_err() {
             failures += 1;
         }

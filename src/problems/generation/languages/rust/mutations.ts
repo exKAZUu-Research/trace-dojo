@@ -1,6 +1,5 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { argumentListChanges } from '../../argumentListChanges';
 import type { Selector } from '../../types';
 import {
   constructibleTypes,
@@ -157,11 +156,19 @@ function invocationChanges(node: Node): string[] {
   );
 }
 
+/**
+ * Two arguments in the wrong order. A missing argument never compiles in Rust, although the interpreter accepts
+ * `Turtle::new()`.
+ */
 function argumentChanges(args: Node, text: string): string[] {
-  return argumentListChanges(
-    meaningfulChildren(args).map((child) => child.text),
-    text
-  );
+  const values = meaningfulChildren(args).map((child) => child.text);
+  return values
+    .flatMap((_, i) => values.slice(i + 1).map((_, offset) => swapped(values, i, i + 1 + offset).join(', ')))
+    .filter((value) => value !== text);
+}
+
+function swapped(values: readonly string[], i: number, j: number): string[] {
+  return values.with(i, values[j]).with(j, values[i]);
 }
 
 /** Parent-range edits cannot bypass operator permissions by removing or rewriting an unlearned child. */

@@ -167,7 +167,7 @@ export const problems = {
     program: `fn main() {
     let mut t = Turtle::new(<1-5>, <1-6>);
     let mut total = 0;
-    for i in 1..<4-7> {
+    for i in 1..=<3-6> {
         total += i;
         match total % 3 {
             0 => t.前に進む(),
@@ -202,7 +202,7 @@ export const problems = {
     program: `fn main() {
     let mut t = Turtle::new(<1-5>, <1-5>);
     let mut state = 0;
-    for _ in 0..<3-6> {
+    for _ in 1..=<3-6> {
         match state {
             0 => {
                 t.前に進む();

@@ -379,6 +379,7 @@ impl Ticket {
     program: `fn main() {
     let mut a = Runner::at_column(<0-6>);
     a.run();
+    // 上書きすると、元の値が持っていた亀は消える。
     a = Runner::at_row(<0-4>);
     a.run();
     a.t.右を向く();

@@ -141,6 +141,7 @@ fn 借りて進める(t: &mut Turtle) {
 fn もらって進める(mut t: Turtle) {
     t.前に進む();
     t.左を向く();
+    // 関数が終わると、引数tが所有していた亀も消える。
 }`,
   },
   rustGarbageCollection4: {
@@ -283,6 +284,7 @@ fn draw(mut t: Turtle) -> Turtle {
         outer.前に進む();
         inner.左を向く();
         inner.前に進む();
+        // ブロックが終わると、変数innerが所有していた亀は消える。
     }
     outer.右を向く();
     outer.前に進む();
@@ -300,6 +302,7 @@ fn draw(mut t: Turtle) -> Turtle {
             walker.前に進む();
         }
     }
+    // dropに渡した亀は、その場で消える。
     drop(blocker);
     walker.前に進む();
     walker.右を向く();

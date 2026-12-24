@@ -291,7 +291,11 @@ fn local_walk(t: &mut Turtle) {
 }
 
 fn larger(a: i32, b: i32) -> i32 {
-    if a > b { a } else { b }
+    if a > b {
+        a
+    } else {
+        b
+    }
 }`,
     generation: generation.methods,
   },

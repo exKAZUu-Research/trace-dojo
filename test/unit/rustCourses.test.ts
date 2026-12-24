@@ -13,10 +13,11 @@ const rustCourses = [
   { courseId: 'rustTuBeginner2', javaCourseId: 'tuBeginner2' },
 ];
 const lectures = rustCourses.flatMap(({ courseId, javaCourseId }) =>
-  (lecturesByCourse.get(courseId) ?? []).map((lecture, index) => ({
+  lecturesByCourse.get(javaCourseId)!.map((java, index) => ({
     courseId,
-    lecture,
-    java: lecturesByCourse.get(javaCourseId)![index],
+    // A missing lecture fails here rather than leaving its checks out.
+    lecture: lecturesByCourse.get(courseId)![index]!,
+    java,
     // The movement lecture and the ownership- and struct-centred second course have fewer values to vary than the rest.
     limit: courseId === 'rustTuBeginner1' && index > 0 ? 1 / 3 : 1 / 2,
   }))
