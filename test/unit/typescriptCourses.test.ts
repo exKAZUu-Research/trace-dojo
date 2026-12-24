@@ -33,7 +33,6 @@ const lectures = typescriptCourses.flatMap(({ courseId, javaCourseId }) => {
     limit: courseId === 'typescriptTuBeginner1' && index > 0 ? 1 / 3 : 1 / 2,
   }));
 });
-const typescriptSources = [...sourcesById.values()].filter(({ courseId }) => courseId.startsWith('typescript'));
 const randomNumber = /<(\d+)-(\d+)>/;
 /** Each seed also draws a source's random numbers, so several seeds cover several of its programs. */
 const challengeSeeds = ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3'];
@@ -101,38 +100,29 @@ test.each(lectures)('$name has no two problems that differ only in numbers, orde
   }
 });
 
-test.each(typescriptSources.map(({ sourceId, program }) => ({ sourceId, program })))(
-  '$sourceId runs to its end and leaves turtles that learners can place',
-  async ({ sourceId, program }) => {
-    const executedLines = new Set<string>();
-    for (const choice of programChoices(program)) {
-      const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'typescript');
-      executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
-      expect(uncaughtException !== undefined, uncaughtException).toBe(problemsEndingWithException.has(sourceId));
-      expect(traceItems.at(-1)?.turtles).not.toEqual([]);
-      for (const { turtles } of traceItems) {
-        // The board editor puts only black turtles, one on each cell.
-        expect(turtles.every(({ color }) => color === '#')).toBe(true);
-        expect(new Set(turtles.map(({ x, y }) => `${x},${y}`)).size).toBe(turtles.length);
-      }
-    }
-    // A random number must not skip the construct the problem teaches, such as an else branch.
-    expect(executedLines.size).toBe(1);
-  }
-);
-
 test.each(
   lectures.flatMap(({ lecture, limit }) => [...lecture.main, ...lecture.challenge.regular].map((id) => ({ id, limit })))
-)('$id gives one final board to at most $limit of its random choices', async ({ id, limit }) => {
+)('$id runs to its end, leaves turtles that learners can place, and varies its final board', async ({ id, limit }) => {
   const choices = programChoices(sourcesById.get(id)!.program);
-  const counts = new Map<string, number>();
+  const executedLines = new Set<string>();
+  const boardCounts = new Map<string, number>();
   for (const choice of choices) {
-    const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'typescript');
+    const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'typescript');
+    executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
+    expect(uncaughtException !== undefined, uncaughtException).toBe(problemsEndingWithException.has(id));
+    expect(traceItems.at(-1)?.turtles).not.toEqual([]);
+    for (const { turtles } of traceItems) {
+      // The board editor puts only black turtles, one on each cell.
+      expect(turtles.every(({ color }) => color === '#')).toBe(true);
+      expect(new Set(turtles.map(({ x, y }) => `${x},${y}`)).size).toBe(turtles.length);
+    }
     const { board, turtles } = traceItems.at(-1)!;
     const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
-    counts.set(answer, (counts.get(answer) ?? 0) + 1);
+    boardCounts.set(answer, (boardCounts.get(answer) ?? 0) + 1);
   }
-  expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
+  // A random number must not skip the construct the problem teaches, such as an else branch.
+  expect(executedLines.size).toBe(1);
+  expect(Math.max(...boardCounts.values()) / choices.length).toBeLessThanOrEqual(limit);
 });
 
 /** Every program a template can become, one for each choice of its random numbers. */
