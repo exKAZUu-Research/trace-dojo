@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { Program } from './ast';
 import { INVALID_TARGET_ERROR } from './expressionConverter';
 import { ProgramConverter } from './programConverter';
@@ -39,8 +39,26 @@ function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   if (node && (keyword === 'import' || keyword === 'export') && isStatementPosition(node)) {
     return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];
   }
-  const target = node && assignedCall(node);
+  const target = assignedCallAtFault(root);
   return target ? [{ row: target.startPosition.row, message: INVALID_TARGET_ERROR }] : errors;
+}
+
+/** The first call that is assigned to, if the script would parse with names in place of such calls. */
+function assignedCallAtFault(root: Node): Node | undefined {
+  const calls = root.descendantsOfType('ERROR').flatMap((error) => assignedCall(error) ?? []);
+  if (calls.length === 0) return undefined;
+  let repaired = '';
+  let copied = 0;
+  for (const call of calls) {
+    repaired += `${root.text.slice(copied, call.startIndex)}_`;
+    copied = call.endIndex;
+  }
+  const tree = parseTree(parser, repaired + root.text.slice(copied));
+  try {
+    return tree.rootNode.hasError ? undefined : calls[0];
+  } finally {
+    tree.delete();
+  }
 }
 
 /** The call that an assignment operator in an error node would assign to. */
