@@ -120,6 +120,16 @@ test.each([
   { id: 'pythonChallengeI3EmptyRange', seed: 'q5', answer: 'unknown' },
   { id: 'pythonChallengeI3OddCounter', seed: 'q7', answer: 'unknown' },
   { id: 'pythonChallengeI5SkippedElif', seed: 'q83', answer: '!=' },
+  {
+    id: 'pythonChallengeI5SkippedElif',
+    seed: '23500000-9876-4edc-abcd-000000000025',
+    answer: 'elif unknown_name',
+  },
+  {
+    id: 'pythonChallengeI5SkippedElif',
+    seed: '23500000-9876-4edc-abcd-000000000027',
+    answer: 'elif unknown_name and',
+  },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
