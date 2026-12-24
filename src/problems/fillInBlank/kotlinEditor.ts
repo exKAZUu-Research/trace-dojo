@@ -71,5 +71,6 @@ export const kotlinEditor = turtleEditor({
   methods,
   declaration: (construction) => `val \${亀} = ${construction}`,
   isTurtle: isKotlinTurtle,
-  isProgramName: (nodeName) => nodeName.startsWith('variableName'),
+  // The mode marks a soft keyword such as `inner` as a keyword even where it names a function.
+  isProgramName: (nodeName) => /^(?:variableName|keyword)/.test(nodeName),
 });
