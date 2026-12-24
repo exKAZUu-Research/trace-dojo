@@ -72,8 +72,9 @@ SELECT * FROM light_dishes;`,
       ...ANIMALS,
       answer: `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL;
 SELECT * FROM unsponsored WHERE weight < 50;`,
-      // A table made from the same SELECT keeps the old rows, where a view shows the new ones.
-      checks: ['UPDATE animals SET sponsor = NULL;\nSELECT * FROM unsponsored;'],
+      // A table made from the same SELECT keeps the old rows, where a view shows the new ones. Some animals keep their
+      // sponsors, so that a view of all animals differs too.
+      checks: ['UPDATE animals SET sponsor = NULL WHERE weight >= 1000;\nSELECT * FROM unsponsored;'],
       requiredSyntax: [{ pattern: String.raw`\bFROM\s+UNSPONSORED\b`, label: 'FROM unsponsored' }],
     },
     {

@@ -217,6 +217,12 @@ UPDATE lines SET station_count = CASE WHEN id = 1 THEN 12 ELSE 0 END;`,
   'view-unsponsored': [
     `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL;
 SELECT name, species, weight FROM animals WHERE sponsor IS NULL AND weight < 50;`,
+    `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals;
+SELECT * FROM unsponsored WHERE weight < 50 AND name IN (SELECT name FROM animals WHERE sponsor IS NULL);`,
+    `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL AND weight < 50;
+SELECT * FROM unsponsored;`,
+    `CREATE TABLE unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL;
+SELECT * FROM unsponsored WHERE weight < 50;`,
   ],
   'view-rental-charges': [
     `SELECT t.id, b.name, b.fee * t.hours AS charge
