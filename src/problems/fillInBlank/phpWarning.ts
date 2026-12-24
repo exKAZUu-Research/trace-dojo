@@ -4,5 +4,5 @@
  * location that PHP adds to its own messages tells them from a line the program prints itself.
  */
 export function findPhpWarning(stdout: string): string | undefined {
-  return /^(?:Warning|Deprecated): .+ in \S+ on line \d+$/m.exec(stdout)?.[0];
+  return /^(?:Warning|Deprecated): .+? in \S+ on line \d+$/ms.exec(stdout)?.[0];
 }
