@@ -4,11 +4,13 @@ import { SqlTable } from '@/components/molecules/SqlTable';
 import { Alert, AlertIcon, Button, Heading, HStack, Icon, Text, VStack } from '@/infrastructures/useClient/chakra';
 import type { StepTable } from '@/problems/sql/steps/columns';
 import type { SqlStepPlan } from '@/problems/sql/steps/plan';
+import type { SqlDialectName } from '@/sql/dialects';
 
 import { clauseTextsOf } from './clauseTexts';
 import type { StepProgress } from './useStepProgress';
 
 interface Props {
+  dialect: SqlDialectName;
   plan: SqlStepPlan;
   progress: StepProgress;
   instruction: 'choosing' | 'writing';
@@ -21,14 +23,14 @@ interface Props {
 }
 
 /** The steps of a problem, the SQL, and the viewed step: the work of the current one, or the table of a finished one. */
-export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solvedMessage, sql, children }) => {
+export const StepFrame: React.FC<Props> = ({ dialect, plan, progress, instruction, solvedMessage, sql, children }) => {
   const { current, currentIndex, viewedIndex, mistake, view } = progress;
   const viewed = plan.steps[viewedIndex];
-  const texts = clauseTextsOf(viewed);
+  const texts = clauseTextsOf(viewed, dialect);
   const isWorking = viewedIndex === currentIndex;
   return (
     <VStack align="stretch" spacing={5}>
-      <StepNavigation plan={plan} progress={progress} />
+      <StepNavigation dialect={dialect} plan={plan} progress={progress} />
       {sql}
       {currentIndex > 0 && isWorking && !mistake && (
         <Alert status="success">
@@ -75,7 +77,7 @@ export const StepFrame: React.FC<Props> = ({ plan, progress, instruction, solved
   );
 };
 
-const StepNavigation: React.FC<Pick<Props, 'plan' | 'progress'>> = ({ plan, progress }) => (
+const StepNavigation: React.FC<Pick<Props, 'dialect' | 'plan' | 'progress'>> = ({ dialect, plan, progress }) => (
   <HStack as="nav" aria-label="ステップ" flexWrap="wrap" spacing={2}>
     {plan.steps.map((step, index) => (
       <HStack key={index} spacing={2}>
@@ -92,7 +94,7 @@ const StepNavigation: React.FC<Pick<Props, 'plan' | 'progress'>> = ({ plan, prog
           variant="outline"
           onClick={() => progress.view(index)}
         >
-          {index + 1}. {clauseTextsOf(step).label}
+          {index + 1}. {clauseTextsOf(step, dialect).label}
         </Button>
       </HStack>
     ))}
