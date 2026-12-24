@@ -109,50 +109,51 @@ const buildDisplayRows = (
 ): DisplayRow[] => {
   const references = Object.entries(referenceVars);
   const referencePaths = new Set(references.flatMap(([name, node]) => collectPaths(name, node, programmingLanguageId)));
-  const rows: DisplayRow[] = Object.entries(traceItemVars)
+  const scalarRows = Object.entries(traceItemVars)
     .filter(([name]) => !referencePaths.has(name))
-    .map(([label, value]) => ({
+    .map(([label, value]): DisplayRow => ({
       kind: 'scalar',
       id: JSON.stringify(label),
       label,
       text: Array.isArray(value) ? value.join(', ') : formatTraceValue(value, programmingLanguageId),
       depth: 0,
     }));
-
-  for (const [label, node] of references) {
-    appendReferenceRows(rows, JSON.stringify(label), label, node, 0, expandedPaths, programmingLanguageId);
-  }
-  return rows;
+  return [
+    ...scalarRows,
+    ...references.flatMap(([label, node]) =>
+      buildReferenceRows(JSON.stringify(label), label, node, 0, expandedPaths, programmingLanguageId)
+    ),
+  ];
 };
 
-const appendReferenceRows = (
-  rows: DisplayRow[],
+const buildReferenceRows = (
   id: string,
   label: string,
   node: DisplayNode,
   depth: number,
   expandedPaths: Record<string, boolean>,
   programmingLanguageId: BrowserReadyLanguage
-): void => {
+): DisplayRow[] => {
   if (node.kind === 'value') {
-    rows.push({ kind: 'scalar', id, label, text: formatScalar(node, programmingLanguageId), depth });
-    return;
+    return [{ kind: 'scalar', id, label, text: formatScalar(node, programmingLanguageId), depth }];
   }
 
   const expanded = expandedPaths[id] ?? label === (['python', 'c'].includes(programmingLanguageId) ? 'self' : 'this');
-  rows.push({ kind: 'reference', id, label, node, depth, expanded });
-  if (!expanded) return;
-  for (const [key, child] of node.entries) {
-    appendReferenceRows(
-      rows,
-      `${id},${JSON.stringify(key)}`,
-      childLabel(label, node.kind, key, programmingLanguageId),
-      child,
-      depth + 1,
-      expandedPaths,
-      programmingLanguageId
-    );
-  }
+  const row: DisplayRow = { kind: 'reference', id, label, node, depth, expanded };
+  if (!expanded) return [row];
+  return [
+    row,
+    ...node.entries.flatMap(([key, child]) =>
+      buildReferenceRows(
+        `${id},${JSON.stringify(key)}`,
+        childLabel(label, node.kind, key, programmingLanguageId),
+        child,
+        depth + 1,
+        expandedPaths,
+        programmingLanguageId
+      )
+    ),
+  ];
 };
 
 const collectPaths = (path: string, node: DisplayNode, programmingLanguageId: BrowserReadyLanguage): string[] => {

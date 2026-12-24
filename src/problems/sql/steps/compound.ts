@@ -1,3 +1,4 @@
+import type { SqlDialectName } from '../../../sql/dialects';
 import type { SqlExecution } from '../../../sql/execute';
 import type { StepTable } from './columns';
 import type { SqlStep } from './plan';
@@ -13,13 +14,18 @@ interface Span {
   end: number;
 }
 
-export const SET_OPERATORS = ['UNION', 'UNION ALL', 'INTERSECT', 'EXCEPT'] as const;
-export type SetOperator = (typeof SET_OPERATORS)[number];
+const SET_OPERATORS = ['UNION', 'UNION ALL', 'INTERSECT', 'EXCEPT'] as const;
+const ORACLE_SET_OPERATORS = ['UNION', 'UNION ALL', 'INTERSECT', 'MINUS'] as const;
+export type SetOperator = (typeof SET_OPERATORS | typeof ORACLE_SET_OPERATORS)[number];
 
-const SET_OPERATION = /\b(?:UNION|INTERSECT|EXCEPT)\b/i;
-const COMPOUND = /^\s*(SELECT\b[^;]*?)\s+(UNION\s+ALL|UNION|INTERSECT|EXCEPT)\s+(SELECT\b[^;]*?)\s*;?\s*$/di;
+const SET_OPERATION = /\b(?:UNION|INTERSECT|EXCEPT|MINUS)\b/i;
+const COMPOUND = /^\s*(SELECT\b[^;]*?)\s+(UNION\s+ALL|UNION|INTERSECT|EXCEPT|MINUS)\s+(SELECT\b[^;]*?)\s*;?\s*$/di;
 /** Parts that apply to the combined result, or a third SELECT, which the steps do not show. */
-const UNSHOWN = /\b(?:UNION|INTERSECT|EXCEPT|ORDER\s+BY|LIMIT|OFFSET)\b/i;
+const UNSHOWN = /\b(?:UNION|INTERSECT|EXCEPT|MINUS|ORDER\s+BY|LIMIT|OFFSET|FETCH)\b/i;
+
+export function setOperatorsOf(dialect: SqlDialectName): readonly SetOperator[] {
+  return dialect === 'oracle' ? ORACLE_SET_OPERATORS : SET_OPERATORS;
+}
 
 export function isCompound(answer: string): boolean {
   return /^\s*SELECT\b/i.test(answer) && SET_OPERATION.test(answer);

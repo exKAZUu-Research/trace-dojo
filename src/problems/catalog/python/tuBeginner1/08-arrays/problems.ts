@@ -147,7 +147,7 @@ for command in commands:
         x += 1`,
   },
   pythonChallengeI8BackwardIndex: {
-    title: '後ろの要素から引く',
+    title: '後ろから順に使う要素',
     program: `values = [1, 6, 4]
 x = 0
 for i in range(len(values) - 1, 0, -1):
@@ -174,7 +174,7 @@ t.前に進む()`,
     generation: generation.arrays,
   },
   pythonChallengeI8CompareNext: {
-    title: '次の値より大きいとき',
+    title: '隣り合う要素の比較',
     program: `t = Turtle(<2-6>, 3)
 values = [5, 2, 4]
 for i in range(len(values) - 1):
@@ -240,7 +240,7 @@ t.前に進む()`,
     generation: generation.arrays,
   },
   pythonChallengeI8DifferentLabel: {
-    title: '違う名前なら次の要素',
+    title: '名前で決まる要素番号',
     program: `label = "west"
 positions = [5, 2]
 index = 0

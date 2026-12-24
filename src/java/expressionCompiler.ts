@@ -698,27 +698,28 @@ export abstract class ExpressionCompiler extends ReferenceCompiler {
     const lengths = expression.dimensionLengths.map(
       (length) => this.convert(this.compileValue(context, length), INT, 'invocation', length).run
     );
-    const create = (frame: Frame, arrayType: JavaType, sizes: number[]): JavaArray => {
-      const elementType = (arrayType as Extract<JavaType, { kind: 'array' }>).element;
-      const [size, ...rest] = sizes;
-      frame.runtime.allocateArray(frame, size);
-      const values: Value[] =
-        rest.length > 0
-          ? Array.from({ length: size }, () => create(frame, elementType, rest))
-          : Array.from({ length: size }, () => defaultValue(elementType));
-      return new JavaArray(elementType, values);
-    };
     return {
       kind: 'value',
       type,
       run: (frame) =>
-        create(
+        createArray(
           frame,
           type,
           lengths.map((length) => length(frame) as number)
         ),
     };
   }
+}
+
+function createArray(frame: Frame, arrayType: JavaType, sizes: number[]): JavaArray {
+  const elementType = (arrayType as Extract<JavaType, { kind: 'array' }>).element;
+  const [size, ...rest] = sizes;
+  frame.runtime.allocateArray(frame, size);
+  const values: Value[] =
+    rest.length > 0
+      ? Array.from({ length: size }, () => createArray(frame, elementType, rest))
+      : Array.from({ length: size }, () => defaultValue(elementType));
+  return new JavaArray(elementType, values);
 }
 
 /** The value a reference reads, or the class a name turned out to name. */

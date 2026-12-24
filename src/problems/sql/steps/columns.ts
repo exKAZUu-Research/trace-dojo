@@ -12,8 +12,9 @@ export type ColumnId = `${string}.${string}`;
 
 /**
  * What a step makes: a clause of a SELECT; a part of an UPDATE or a DELETE, whose `WHERE` picks the rows (`targets`)
- * that `SET` changes or `DELETE` removes; a part of two SELECTs that `UNION`, `INTERSECT` or `EXCEPT` combines; or a
- * part of the `OVER` of a window function, which splits the rows (`partitionBy`) or orders them (`windowOrder`).
+ * that `SET` changes or `DELETE` removes; a part of two SELECTs that `UNION`, `INTERSECT`, `EXCEPT` or `MINUS`
+ * combines; or a part of the `OVER` of a window function, which splits the rows (`partitionBy`) or orders them
+ * (`windowOrder`).
  */
 export type SqlStepClause =
   | SqlClause

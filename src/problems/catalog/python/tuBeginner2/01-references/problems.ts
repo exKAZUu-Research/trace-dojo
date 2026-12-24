@@ -294,7 +294,7 @@ walker.右を向く()`,
     generation: generation.arrays,
   },
   pythonChallengeII1SameTurtleTwice: {
-    title: '最初と最後が同じ亀',
+    title: 'リストに二度入る亀',
     program: `shared = Turtle(<4-6>, 3)
 separate = Turtle(1, <1-3>)
 turns = [shared, separate, shared]

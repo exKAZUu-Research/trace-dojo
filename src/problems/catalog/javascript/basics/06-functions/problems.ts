@@ -1,8 +1,9 @@
 const calls = [{ selector: 'call' }] as const;
+const argumentPairs = [{ selector: 'call', context: 'argumentList' }] as const;
 const returns = [{ selector: 'return' }] as const;
 const arithmetic = [{ selector: 'arithmeticOperator' }] as const;
 const logical = [{ selector: 'logicalOperator' }] as const;
-const comparisons = [{ selector: 'comparisonOperator' }] as const;
+const branchComparisons = [{ selector: 'comparisonOperator', context: 'branchCondition' }] as const;
 const assignments = [{ selector: 'assignmentOperator' }] as const;
 
 const callChallenge = { fillInBlank: calls, bugFix: calls };
@@ -102,7 +103,7 @@ drawCorner();
 drawCorner();`,
   },
   passLengths: {
-    generation: { fillInBlank: calls },
+    generation: { fillInBlank: argumentPairs },
     title: '引数と動きを追おう',
     program: `const 亀 = new Turtle(3, 1);
 function moveAndTurn(steps, turnAt) {
@@ -266,7 +267,7 @@ for (let i = 0; i < steps; i++) {
 }`,
   },
   drawSides: {
-    generation: callChallenge,
+    generation: { fillInBlank: argumentPairs, bugFix: argumentPairs },
     title: '引数と繰り返しを追おう',
     program: `const 亀 = new Turtle();
 function drawSides(height, width) {
@@ -281,7 +282,7 @@ function drawSides(height, width) {
 drawSides(1, 2);`,
   },
   chooseAmount: {
-    generation: { fillInBlank: comparisons, bugFix: comparisons },
+    generation: { fillInBlank: branchComparisons, bugFix: branchComparisons },
     title: '関数内の条件を追おう',
     program: `function bonus(value) {
   let result = value;
