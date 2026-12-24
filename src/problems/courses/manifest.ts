@@ -10,6 +10,7 @@ export const languageNames = {
   kotlin: 'Kotlin',
   php: 'PHP',
   haskell: 'Haskell',
+  bash: 'Bash',
   ruby: 'Ruby',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
