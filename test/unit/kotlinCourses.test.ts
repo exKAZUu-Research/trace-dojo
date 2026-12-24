@@ -88,6 +88,8 @@ test.each(lectures)('$name has no two programs that differ only in their numbers
       .get(id)!
       .program.replaceAll(/<\d+-\d+>|\d+/g, 'N')
       .replaceAll(/\s+/g, ' ')
+      // `Turtle()` starts at (0, 0), so it differs from `Turtle(N, N)` only in numbers.
+      .replaceAll('Turtle()', 'Turtle(N, N)')
   );
   const duplicates = ids.filter((_, index) => shapes.indexOf(shapes[index]) !== index);
   expect(duplicates).toEqual([]);

@@ -22,12 +22,10 @@ export const loops = defineLecture({
   problems,
   main: [
     publishedRegular('kotlinWhile1'),
-    publishedRegular('kotlinWhile2'),
     publishedRegular('kotlinWhile3'),
     publishedRegular('kotlinWhile4'),
     publishedRegular('kotlinWhile5'),
     publishedRegular('kotlinFor1'),
-    publishedRegular('kotlinFor2'),
     publishedRegular('kotlinFor4'),
     publishedRegular('kotlinFor5'),
     publishedRegular('kotlinFor6'),
