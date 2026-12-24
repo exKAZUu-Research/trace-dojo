@@ -65,6 +65,11 @@ describe.each(browserEngines)('%s', (engine) => {
     },
     { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
     {
+      name: 'Kotlin',
+      language: 'kotlin',
+      programTemplate: 'fun main() {\n    val t = Turtle(<1-3>, 2)\n    t.前に進む()\n    t.右を向く()\n}',
+    },
+    {
       name: 'Haskell',
       language: 'haskell',
       programTemplate: 'main :: IO ()\nmain = do\n  t <- newTurtleAt <1-3> 2\n  前に進む t\n  右を向く t',

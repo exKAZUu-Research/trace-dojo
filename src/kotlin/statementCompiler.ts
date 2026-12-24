@@ -903,6 +903,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       this.checkInlineVisibility(scope.context, symbol, row, symbol.setterVisibility);
     const receiverEval: Eval = receiver ? this.memberReceiverEval(receiver, symbol) : () => NULL;
     const repr = this.propertyReprOf(symbol);
+    const callRow = this.callRowAt(row);
     return {
       type,
       repr,
@@ -916,8 +917,8 @@ export abstract class StatementCompiler extends OperatorCompiler {
         const target = receiverEval(frame);
         return frame.runtime.withNativeRoots([target], () =>
           use({
-            get: () => getPropertyValue(symbol, frame, target, !member.isSuper),
-            set: (value) => setPropertyValue(symbol, frame, target, value, !member.isSuper),
+            get: () => getPropertyValue(symbol, frame, target, !member.isSuper, callRow),
+            set: (value) => setPropertyValue(symbol, frame, target, value, !member.isSuper, callRow),
           })
         );
       },

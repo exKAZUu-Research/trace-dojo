@@ -3,9 +3,10 @@ import { assert, expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
-import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
+import { programChoices } from '../helpers/programChoices';
 
 const pythonCourses = [
   { courseId: 'pythonTuBeginner1', javaCourseId: 'tuBeginner1' },
@@ -73,16 +74,6 @@ test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))
     expect(Math.max(...finalBoards.values()) / choices.length).toBeLessThanOrEqual(limit);
   }
 );
-
-/** Every program a template can become, one for each choice of its random numbers. */
-function programChoices(template: string): string[] {
-  const programs: string[] = [];
-  for (let draw = 0; ; draw++) {
-    const program = instantiateNumbers(template, '', draw);
-    if (program === undefined) return programs;
-    programs.push(program);
-  }
-}
 
 test.each(['fillInBlank', 'bugFix'] as const)(
   'every Python challenge problem generates playable %s exercises',

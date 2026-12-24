@@ -476,6 +476,36 @@ fun move(t: Turtle) {
   expect(kotlinTrace.finalBoard).toBe(javaTrace.finalBoard);
 });
 
+test("shows the access that runs a custom property accessor as the caller of the accessor's steps", () => {
+  const source = `fun main() {
+    val c = Counter()
+    c.limit = 9
+    c.reset()
+    val n = c.limit
+}
+class Counter {
+    var limit = 3
+        set(value) {
+            field = value
+        }
+        get() {
+            val doubled = field * 2
+            return doubled
+        }
+    fun reset() {
+        limit = 0
+    }
+}`;
+  const trace = traceProgram('kotlin', source, source);
+  expect(
+    trace.traceItems.filter(({ line }) => [10, 13].includes(line)).map(({ line, callLines }) => ({ line, callLines }))
+  ).toEqual([
+    { line: 10, callLines: [3] },
+    { line: 10, callLines: [4, 17] },
+    { line: 13, callLines: [5] },
+  ]);
+});
+
 test("records the step of a top-level property's initializer, as Java records a static field's", () => {
   const source = 'fun g() = 3\nval top = g()\nfun main() {\n    println(top)\n}';
   const trace = traceProgram('kotlin', source, source);
