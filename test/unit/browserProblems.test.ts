@@ -107,6 +107,11 @@ describe.each(browserEngines)('%s', (engine) => {
       programTemplate:
         'pub fn main() void {\n    const t = Turtle.init(<1-3>, 2);\n    t.@"前に進む"();\n    t.@"右を向く"();\n}',
     },
+    {
+      name: 'Go',
+      language: 'go',
+      programTemplate: 'package main\n\nfunc main() {\n\tt := NewTurtle(<1-3>, 2)\n\tt.前に進む()\n\tt.右を向く()\n}',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {
