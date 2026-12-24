@@ -60,6 +60,11 @@ const javaEditor: EditorSupport = {
 export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
   if (props.language === 'python') return <PythonEditor {...props} />;
+  if (props.language === 'rust') return <RustEditor {...props} />;
+  if (props.language === 'typescript') return <TypeScriptEditor {...props} />;
+  if (props.language === 'kotlin') return <KotlinEditor {...props} />;
+  if (props.language === 'php') return <PhpEditor {...props} />;
+  if (props.language === 'haskell') return <HaskellEditor {...props} />;
   if (props.language === 'ruby') return <RubyEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
@@ -67,6 +72,26 @@ export const CodeEditor: React.FC<Props> = (props) => {
 const PythonEditor = lazy(async () => {
   const { pythonEditor } = await import('@/problems/fillInBlank/pythonEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={pythonEditor} /> };
+});
+
+const RustEditor = lazy(async () => {
+  const { rustEditor } = await import('@/problems/fillInBlank/rustEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={rustEditor} /> };
+});
+
+const KotlinEditor = lazy(async () => {
+  const { kotlinEditor } = await import('@/problems/fillInBlank/kotlinEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={kotlinEditor} /> };
+});
+
+const PhpEditor = lazy(async () => {
+  const { phpEditor } = await import('@/problems/fillInBlank/phpEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={phpEditor} /> };
+});
+
+const HaskellEditor = lazy(async () => {
+  const { haskellEditor } = await import('@/problems/fillInBlank/haskellEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={haskellEditor} /> };
 });
 
 const RubyEditor = lazy(async () => {
@@ -77,6 +102,11 @@ const RubyEditor = lazy(async () => {
 const JavaScriptEditor = lazy(async () => {
   const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={javascriptEditor} /> };
+});
+
+const TypeScriptEditor = lazy(async () => {
+  const { typescriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={typescriptEditor} /> };
 });
 
 // code-gauge-allow functionCognitiveComplexity -- The mounted view shares its refs across the composition, history, and diagnostics handlers.

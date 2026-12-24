@@ -17,8 +17,8 @@ export const bindRubyTuBeginner2 = (): CourseManifest<'rubyTuBeginner2'> =>
     problemIdPrefix: '',
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [
       references,
       classes,

@@ -198,13 +198,15 @@ function scalarOf(value: Value, seen: Set<JsArray>): Scalar | typeof NOT_SCALAR 
   );
 }
 
-// oxlint-disable-next-line unicorn/no-null -- The trace format shows null and undefined as null.
+// oxlint-disable-next-line unicorn/no-null -- The trace format represents JavaScript's null with null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
+const UNDEFINED_NODE: DisplayNode = { kind: 'value', value: 'undefined', verbatim: true };
 
 const BUILTIN_VALUE_LABEL = '[[PrimitiveValue]]';
 
 function displayNodeOf(value: Value, seen: Set<JsObject>, runtime: Runtime): DisplayNode | undefined {
-  if (value === undefined || value === null) return NULL_NODE;
+  if (value === undefined) return UNDEFINED_NODE;
+  if (value === null) return NULL_NODE;
   if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean')
     return { kind: 'value', value };
   if (typeof value === 'bigint' || typeof value === 'symbol') return primitiveNode(value);
@@ -253,7 +255,7 @@ function displayFieldsOf(value: JsObject, seen: Set<JsObject>, runtime: Runtime)
 }
 
 function accessorNode(property: AccessorProperty): DisplayNode {
-  if (!property.get && !property.set) return NULL_NODE;
+  if (!property.get && !property.set) return UNDEFINED_NODE;
   const label = property.get ? (property.set ? 'Getter/Setter' : 'Getter') : 'Setter';
   return { kind: 'value', value: `[${label}]`, verbatim: true };
 }

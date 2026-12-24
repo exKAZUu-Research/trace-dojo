@@ -382,8 +382,7 @@ console.log(reads);`;
       ['value', { kind: 'value', value: '[Getter/Setter]', verbatim: true }],
       ['original', { kind: 'value', value: '[Getter]', verbatim: true }],
       ['input', { kind: 'value', value: '[Setter]', verbatim: true }],
-      // oxlint-disable-next-line unicorn/no-null -- An accessor with no getter reads as undefined.
-      ['empty', { kind: 'value', value: null }],
+      ['empty', { kind: 'value', value: 'undefined', verbatim: true }],
     ],
   });
 });
@@ -559,4 +558,21 @@ class C {
 new C();`;
   const recording = traceProgram('typescript', source, source);
   expect(recording.finalTurtles).toMatchObject([{ x: 0, y: 1, color: '#', dir: 'N' }]);
+});
+
+test('a variable table tells undefined apart from null, as Node.js does', () => {
+  const source = `function pick(n?: number): void {
+  const missing = n;
+}
+pick();
+const empty: Turtle | null = null;`;
+  const steps = traceProgram('typescript', source, source).traceItems;
+  expect(steps.find(({ line }) => line === 2)?.referenceVars).toMatchObject({
+    n: { kind: 'value', value: 'undefined', verbatim: true },
+    missing: { kind: 'value', value: 'undefined', verbatim: true },
+  });
+  expect(steps.at(-1)?.referenceVars).toEqual({
+    // oxlint-disable-next-line unicorn/no-null -- The trace keeps the source language null.
+    empty: { kind: 'value', value: null },
+  });
 });

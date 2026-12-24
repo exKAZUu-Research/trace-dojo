@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each grammar names its class definitions and child nodes in its own way, so each language reads them itself.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 const BUILTIN_CLASSES = ['Turtle'];

@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each course manifest names its own course and lectures in teaching order.
 import { type CourseManifest, defineCourse } from '../../../courses/manifest';
 import { references } from './01-references/manifest';
 import { classes } from './02-classes/manifest';

@@ -161,6 +161,11 @@ export abstract class CompilerCore {
   protected get recordsSteps(): boolean {
     return this.recordsProgramSteps && this.file.isPrimarySource;
   }
+
+  /** The row that the steps of a call or a property accessor made at `row` show as their caller. */
+  protected callRowAt(row: number): number | undefined {
+    return this.recordsSteps && !this.file.isLibrary ? row : undefined;
+  }
   private pendingTypeBounds: (() => void)[] | undefined;
   private aliasParameters: ReadonlySet<TypeParameterSymbol> = new Set();
   private readonly aliasImportTargets = new WeakMap<TypeAliasSymbol, { file: FileContext; path: string[] }>();

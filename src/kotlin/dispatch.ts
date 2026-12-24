@@ -340,13 +340,19 @@ function evaluateDefault(symbol: FunctionSymbol, frame: Frame, receiver: Value, 
   return convertValue(frame, resolved, to[index], from[index]);
 }
 
-export function getPropertyValue(symbol: PropertySymbol, frame: Frame, receiver: Value, virtual = true): Value {
+export function getPropertyValue(
+  symbol: PropertySymbol,
+  frame: Frame,
+  receiver: Value,
+  virtual = true,
+  callRow?: number
+): Value {
   if (!symbol.extensionReceiver) requireMemberReceiver(symbol, frame, receiver);
   const target = virtual && isVirtual(symbol) ? runtimeClassOf(receiver).dispatch(symbol) : symbol;
   const { get } = target;
   if (!get && !virtual) return frame.runtime.throwError(frame, 'java.lang.AbstractMethodError', symbol.name);
   if (!get) throw new Error(`The property ${symbol.name} has no getter`);
-  const value = get(frame, receiver);
+  const value = get(frame, receiver, callRow);
   if (target === symbol) return value;
   return convertRepr(() => value, propertyRepr(target), propertyRepr(symbol))(frame);
 }
@@ -356,7 +362,8 @@ export function setPropertyValue(
   frame: Frame,
   receiver: Value,
   value: Value,
-  virtual = true
+  virtual = true,
+  callRow?: number
 ): void {
   if (!symbol.extensionReceiver) requireMemberReceiver(symbol, frame, receiver);
   const target = virtual && isVirtual(symbol) ? runtimeClassOf(receiver).dispatch(symbol) : symbol;
@@ -365,7 +372,8 @@ export function setPropertyValue(
   set(
     frame,
     receiver,
-    target === symbol ? value : convertRepr(() => value, propertyRepr(symbol), propertyRepr(target))(frame)
+    target === symbol ? value : convertRepr(() => value, propertyRepr(symbol), propertyRepr(target))(frame),
+    callRow
   );
 }
 

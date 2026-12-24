@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { bootstrap } from './bootstrap';
@@ -26,10 +27,10 @@ import { isA } from './values';
 
 import './library';
 
-export function executeRubyProgram(source: string, input?: ProgramInput): ProgramExecution {
+export function executeRubyProgram(source: string, input?: ProgramInput, budget?: ExecutionBudget): ProgramExecution {
   return executeCompiled(
     () => parseRuby(source),
-    (program) => runProgram(new Runtime(input), program)
+    (program) => runProgram(new Runtime(input, budget), program)
   );
 }
 
