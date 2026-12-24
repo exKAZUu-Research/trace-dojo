@@ -1,0 +1,275 @@
+{
+  "case": "dialect/mysql/upsert.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE stock (item VARCHAR(10) PRIMARY KEY, qty INTEGER, note VARCHAR(10) DEFAULT 'none');\nINSERT INTO stock VALUES ('pen', 10, 'old');\n",
+  "queries": [
+    {
+      "name": "ON DUPLICATE KEY UPDATE",
+      "sql": "INSERT INTO stock (item, qty) VALUES ('pen', 5) ON DUPLICATE KEY UPDATE qty = qty + VALUES(qty);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "qty",
+              "type": "LONG"
+            },
+            {
+              "name": "note",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "15"
+              },
+              {
+                "type": "text",
+                "value": "old"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "重複がない ON DUPLICATE KEY UPDATE",
+      "sql": "INSERT INTO stock (item, qty) VALUES ('cup', 5) ON DUPLICATE KEY UPDATE qty = qty + 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "qty",
+              "type": "LONG"
+            },
+            {
+              "name": "note",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              },
+              {
+                "type": "text",
+                "value": "none"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "old"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "新しい行の別名で ON DUPLICATE KEY UPDATE",
+      "sql": "INSERT INTO stock (item, qty) VALUES ('pen', 5) AS n ON DUPLICATE KEY UPDATE qty = stock.qty + n.qty;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "qty",
+              "type": "LONG"
+            },
+            {
+              "name": "note",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "15"
+              },
+              {
+                "type": "text",
+                "value": "old"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "REPLACE INTO",
+      "sql": "REPLACE INTO stock (item, qty) VALUES ('pen', 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "qty",
+              "type": "LONG"
+            },
+            {
+              "name": "note",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "none"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INSERT IGNORE（重複）",
+      "sql": "INSERT IGNORE INTO stock (item, qty) VALUES ('pen', 99);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "qty",
+              "type": "LONG"
+            },
+            {
+              "name": "note",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "old"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "INSERT IGNORE（長すぎる文字列）",
+      "sql": "INSERT IGNORE INTO stock (item, qty) VALUES ('a very long name', 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "stock",
+          "columns": [
+            {
+              "name": "item",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "qty",
+              "type": "LONG"
+            },
+            {
+              "name": "note",
+              "type": "VAR_STRING"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "text",
+                "value": "a very lon"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "none"
+              }
+            ],
+            [
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "old"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

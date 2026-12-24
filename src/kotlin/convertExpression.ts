@@ -69,26 +69,12 @@ export abstract class ExpressionConverter {
 
   /** Converts a control structure's body, which is a block or a single statement. */
   convertBody(node: Node | null | undefined, ownerNode: Node): Block {
-    if (!node) {
-      const row = ownerNode.endPosition.row;
-      return { row, endRow: row, statements: [], isBraced: false };
-    }
-    if (node.type === 'block') {
-      return {
-        row: rowOf(node),
-        endRow: node.endPosition.row,
-        statements: this.convertStatements(named(node)),
-        isBraced: true,
-      };
-    }
-    return {
-      row: rowOf(node),
-      endRow: node.endPosition.row,
-      statements: [this.convertStatement(node)],
-      isBraced: false,
-    };
+    if (!node) return { endRow: ownerNode.endPosition.row, statements: [] };
+    if (node.type === 'block') return { endRow: node.endPosition.row, statements: this.convertStatements(named(node)) };
+    return { endRow: node.endPosition.row, statements: [this.convertStatement(node)] };
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- one case per kind of tree-sitter's expression nodes.
   // code-gauge-allow functionNcss -- one case per kind of tree-sitter's expression nodes.
   convertExpression(node: Node): Expression {
     const row = rowOf(node);
@@ -149,7 +135,6 @@ export abstract class ExpressionConverter {
         return {
           kind: 'anonymousFunction',
           row,
-          endRow: node.endPosition.row,
           decl: this.convertAnonymousFunction(node),
         };
       }
@@ -619,7 +604,6 @@ export abstract class ExpressionConverter {
     return {
       kind: 'lambda',
       row: rowOf(node),
-      endRow: node.endPosition.row,
       label: undefined,
       params,
       statements: [

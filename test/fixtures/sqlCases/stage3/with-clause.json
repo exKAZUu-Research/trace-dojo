@@ -1,0 +1,657 @@
+{
+  "setup": "CREATE TABLE sales (id INTEGER PRIMARY KEY, shop VARCHAR(10), amount INTEGER);\nINSERT INTO sales VALUES (1, 'A', 100);\nINSERT INTO sales VALUES (2, 'A', 300);\nINSERT INTO sales VALUES (3, 'B', 200);\nINSERT INTO sales VALUES (4, 'C', 50);\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(10), boss_id INTEGER);\nINSERT INTO staff VALUES (1, 'Aoki', NULL);\nINSERT INTO staff VALUES (2, 'Baba', 1);\nINSERT INTO staff VALUES (3, 'Chiba', 2);\nINSERT INTO staff VALUES (4, 'Doi', 1);",
+  "queries": [
+    {
+      "name": "WITH で名前を付ける",
+      "dialects": {
+        "sqlite": {
+          "name": "WITH で名前を付ける",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) SELECT shop, total FROM totals WHERE total >= 200 ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VARCHAR(10)"
+              },
+              {
+                "name": "total",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "integer",
+                  "value": "400"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "integer",
+                  "value": "200"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "WITH で名前を付ける",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) SELECT shop, total FROM totals WHERE total >= 200 ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "varchar"
+              },
+              {
+                "name": "total",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "integer",
+                  "value": "400"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "integer",
+                  "value": "200"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "WITH で名前を付ける",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) SELECT shop, total FROM totals WHERE total >= 200 ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "total",
+                "type": "NEWDECIMAL"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "decimal",
+                  "value": "400"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "decimal",
+                  "value": "200"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "WITH で名前を付ける",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop) SELECT shop, total FROM totals WHERE total >= 200 ORDER BY shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "SHOP",
+                "type": "VARCHAR2(10)"
+              },
+              {
+                "name": "TOTAL",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "decimal",
+                  "value": "400"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "decimal",
+                  "value": "200"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "2つの WITH",
+      "dialects": {
+        "sqlite": {
+          "name": "2つの WITH",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop), best AS (SELECT MAX(total) AS m FROM totals) SELECT shop FROM totals, best WHERE total = m;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VARCHAR(10)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "2つの WITH",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop), best AS (SELECT MAX(total) AS m FROM totals) SELECT shop FROM totals, best WHERE total = m;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "2つの WITH",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop), best AS (SELECT MAX(total) AS m FROM totals) SELECT shop FROM totals, best WHERE total = m;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "2つの WITH",
+          "sql": "WITH totals AS (SELECT shop, SUM(amount) AS total FROM sales GROUP BY shop), best AS (SELECT MAX(total) AS m FROM totals) SELECT shop FROM totals, best WHERE total = m;",
+          "ordered": false,
+          "result": {
+            "columns": [
+              {
+                "name": "SHOP",
+                "type": "VARCHAR2(10)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "WITH の列名を指定",
+      "dialects": {
+        "sqlite": {
+          "name": "WITH の列名を指定",
+          "sql": "WITH t (s, n) AS (SELECT shop, COUNT(*) FROM sales GROUP BY shop) SELECT s, n FROM t ORDER BY s;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "s",
+                "type": "VARCHAR(10)"
+              },
+              {
+                "name": "n",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "WITH の列名を指定",
+          "sql": "WITH t (s, n) AS (SELECT shop, COUNT(*) FROM sales GROUP BY shop) SELECT s, n FROM t ORDER BY s;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "s",
+                "type": "varchar"
+              },
+              {
+                "name": "n",
+                "type": "int8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "WITH の列名を指定",
+          "sql": "WITH t (s, n) AS (SELECT shop, COUNT(*) FROM sales GROUP BY shop) SELECT s, n FROM t ORDER BY s;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "s",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "n",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "WITH の列名を指定",
+          "sql": "WITH t (s, n) AS (SELECT shop, COUNT(*) FROM sales GROUP BY shop) SELECT s, n FROM t ORDER BY s;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "S",
+                "type": "VARCHAR2(10)"
+              },
+              {
+                "name": "N",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "C"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "WITH を2回使う",
+      "dialects": {
+        "sqlite": {
+          "name": "WITH を2回使う",
+          "sql": "WITH a AS (SELECT shop, amount FROM sales WHERE amount >= 100) SELECT x.shop, y.shop AS shop2 FROM a x JOIN a y ON x.amount < y.amount ORDER BY x.shop, y.shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VARCHAR(10)"
+              },
+              {
+                "name": "shop2",
+                "type": "VARCHAR(10)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "WITH を2回使う",
+          "sql": "WITH a AS (SELECT shop, amount FROM sales WHERE amount >= 100) SELECT x.shop, y.shop AS shop2 FROM a x JOIN a y ON x.amount < y.amount ORDER BY x.shop, y.shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "varchar"
+              },
+              {
+                "name": "shop2",
+                "type": "varchar"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "WITH を2回使う",
+          "sql": "WITH a AS (SELECT shop, amount FROM sales WHERE amount >= 100) SELECT x.shop, y.shop AS shop2 FROM a x JOIN a y ON x.amount < y.amount ORDER BY x.shop, y.shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "shop",
+                "type": "VAR_STRING"
+              },
+              {
+                "name": "shop2",
+                "type": "VAR_STRING"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "WITH を2回使う",
+          "sql": "WITH a AS (SELECT shop, amount FROM sales WHERE amount >= 100) SELECT x.shop, y.shop AS shop2 FROM a x JOIN a y ON x.amount < y.amount ORDER BY x.shop, y.shop;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "SHOP",
+                "type": "VARCHAR2(10)"
+              },
+              {
+                "name": "SHOP2",
+                "type": "VARCHAR2(10)"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "A"
+                },
+                {
+                  "type": "text",
+                  "value": "B"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "value": "B"
+                },
+                {
+                  "type": "text",
+                  "value": "A"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

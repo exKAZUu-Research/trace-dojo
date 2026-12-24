@@ -459,7 +459,7 @@ export abstract class CallCompiler extends ReflectionCompiler {
     ref: FnRef,
     receiver: TExpr | undefined,
     expression: Invocation,
-    resultType: Type | undefined,
+    _resultType: Type | undefined,
     signature?: FnType
   ): TExpr {
     const syntax = ref.decl.syntax;
@@ -524,7 +524,6 @@ export abstract class CallCompiler extends ReflectionCompiler {
       }
     }
     const argTypes = args.map((arg) => arg.type);
-    void resultType;
     for (const [index, arg] of args.entries()) {
       if (declaredTypes[index] === undefined && this.requiresComptime(arg.type, arg.span) && !staticResultOf(arg)) {
         this.error(

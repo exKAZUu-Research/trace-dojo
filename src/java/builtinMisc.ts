@@ -52,6 +52,8 @@ export function defineSerializable(registry: Registry, collections: Collections)
     collections.immutableMap,
     collections.emptyMap,
     collections.singletonMap,
+    collections.ascendingSubMap,
+    collections.descendingSubMap,
     collections.unmodifiableViewSet,
   ];
   for (const implementation of [

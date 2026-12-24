@@ -1,0 +1,128 @@
+{
+  "case": "dialect/oracle/string-functions.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'banana split');\n",
+  "queries": [
+    {
+      "name": "INITCAP",
+      "sql": "SELECT INITCAP(s) AS s FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "s",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Banana Split"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TRANSLATE",
+      "sql": "SELECT TRANSLATE(s, 'abn', 'ABN') AS t FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "t",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "BANANA split"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "CONCAT は2つの引数",
+      "sql": "SELECT CONCAT(s, '!') AS c FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "c",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "banana split!"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LPAD で切り詰め",
+      "sql": "SELECT LPAD(s, 6) AS l, RPAD('x', 3, '-') AS r FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "l",
+            "type": "text"
+          },
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "banana"
+            },
+            {
+              "type": "text",
+              "value": "x--"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REGEXP_SUBSTR と REGEXP_REPLACE",
+      "sql": "SELECT REGEXP_SUBSTR(s, '[a-z]+', 1, 2) AS w, REGEXP_REPLACE(s, 'a', '*') AS r FROM texts;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "w",
+            "type": "text"
+          },
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "split"
+            },
+            {
+              "type": "text",
+              "value": "b*nana split"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

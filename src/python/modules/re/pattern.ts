@@ -178,7 +178,7 @@ function printDebug(parsed: SubPattern, flags: number): void {
 /** Raises the TypeError of `flags & VERBOSE` in `re._parser.parse` for flags that are not integers. */
 export function checkFlagsOperand(source: string, flags: PyValue, isText = true): void {
   if (typeof flags === 'bigint' || typeof flags === 'boolean') return;
-  // CPython tokenizes the pattern first, so a trailing backslash reports its bad escape instead.
+  // oxlint-disable-next-line typescript/no-meaningless-void-operator -- CPython tokenizes the pattern first, so a trailing backslash reports its bad escape instead.
   void new Tokenizer(source, isText);
   throw typeError(`unsupported operand type(s) for &: '${typeName(flags)}' and 'int'`);
 }

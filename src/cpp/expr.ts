@@ -44,6 +44,12 @@ export function initializerWithConstancy(run: Initializer, isConstant: boolean, 
  */
 export interface Expr extends ConstantValue {
   isAssignmentList?: boolean;
+  /** The type a bit-field's value promotes to when int (or unsigned int) holds every value its width allows. */
+  bitFieldPromotion?: Extract<Type, { kind: 'int' }>;
+  /** The object and the pointer to a member function of `(object.*member)`, which only a call may use. */
+  boundMember?: { object: Expr; member: Expr };
+  /** Whether the lvalue designates a bit-field, which has no address and no non-const reference binds to. */
+  isBitField?: boolean;
   type: Type;
   isLvalue: boolean;
   isXvalue?: boolean;
@@ -82,6 +88,8 @@ export interface Expr extends ConstantValue {
   braced?: Syntax;
   /** The member an expression names, for messages such as "assigning to a const member". */
   description?: string;
+  /** The type a data member that a member access names was declared with, which `decltype` gives (C++20 [dcl.type.decltype]). */
+  memberType?: Type;
   /**
    * Locates a temporary or its subobject and optionally retains its owner for a reference's lifetime.
    */
@@ -98,12 +106,16 @@ export interface FunctionCandidates {
   namingClass?: ClassInfo;
   /** Whether the call must not dispatch virtually, as a qualified call does. */
   isQualified?: boolean;
-  /** Explicit template arguments, such as `std::max<int>`. */
   templateArgs?: Type[];
+  isMemberAddress?: boolean;
 }
 
 export function constantExpr(type: Type, value: number | bigint, row: number): Expr {
   return { type, isLvalue: false, run: () => value, row, constant: value };
+}
+
+export function zeroLiteral(row: number): Expr {
+  return { ...constantExpr({ kind: 'int', name: 'int' }, 0, row), isNullConstant: true };
 }
 
 export function memberConstantOf(expr: Expr): MemberConstant | undefined {

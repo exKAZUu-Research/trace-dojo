@@ -1,6 +1,6 @@
 import { Random } from '../../app/utils/random';
 import { uniqueCandidates } from './candidates';
-import { GenerationLimitError, MAX_REPLACEMENTS } from './limits';
+import { GenerationLimitError, GenerationTimeoutError, MAX_REPLACEMENTS } from './limits';
 import type { Candidate, Evaluation, GeneratedExercise, GenerationAdapter, GenerationInput } from './types';
 
 const MAX_SOURCE_LENGTH = 20_000;
@@ -10,13 +10,13 @@ const MAX_GENERATION_MILLISECONDS = 3000;
 
 /**
  * Sample distinct source ranges uniformly, then sample valid replacements within the selected range.
- * A blank range is viable unless deleting its text already reaches the target; a bug range needs a valid replacement.
+ * A blank range is viable unless deleting its text reaches the target, or the adapter's `requiresEffectiveBlank` finds
+ * no replacement that matters inside it; a bug range needs a valid replacement.
  * A source whose final state no edit could change yields nothing, since grading against it would accept any answer.
  * A random permutation followed by the first viable range is uniform over viable ranges: mutation count never weights a range.
  * Eligibility is exhaustive and seed-independent. Resource caps reject the whole input, never a prefix of its ranges.
  * Wall-clock timeouts abort generation rather than making machine load decide which range is eligible.
  */
-// code-gauge-allow functionCognitiveComplexity -- Each early return rejects an input that no range of it can serve, and splitting them would scatter the eligibility contract above.
 export function generateExercise<T>(
   input: GenerationInput,
   adapter: GenerationAdapter<T>
@@ -24,7 +24,7 @@ export function generateExercise<T>(
   if (input.source.length > MAX_SOURCE_LENGTH || input.selectors.length === 0) return;
   const deadline = performance.now() + MAX_GENERATION_MILLISECONDS;
   const source = adapter.canonicalize(input.source);
-  const baseline = adapter.evaluate(source);
+  const baseline = evaluateWithin({ adapter, deadline }, source);
   if (baseline.kind !== 'success' || !adapter.isJudgeable(baseline.target)) return;
   let candidates: Candidate[];
   try {
@@ -33,13 +33,12 @@ export function generateExercise<T>(
     if (error instanceof GenerationLimitError) return;
     throw error;
   }
-  if (candidates.length === 0 || exceedsLimits(candidates) || performance.now() > deadline) return;
+  if (candidates.length === 0 || exceedsLimits(candidates)) return;
   const random = new Random(input.seed);
-  const generation = { adapter, source, target: baseline.target, deadline };
+  const generation = { adapter, source, target: baseline.target, deadline, candidates };
   for (const candidate of random.shuffle(candidates)) {
     const edit =
       input.format === 'fillInBlank' ? blankEdit(generation, candidate) : bugEdit(generation, candidate, random);
-    if (edit === 'timeout') return;
     if (edit)
       return {
         correctProgram: source,
@@ -65,26 +64,39 @@ interface Generation<T> {
   source: string;
   target: T;
   deadline: number;
+  candidates: Candidate[];
 }
 type Edit = Pick<GeneratedExercise<unknown>, 'displayProgram' | 'answer'>;
 
-/** The blank of `candidate`, or undefined when deleting its text already reaches the target, so any answer would pass. */
-function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | 'timeout' | undefined {
-  const { adapter, source, target } = generation;
-  const deleted = evaluateWithin(generation, replace(source, candidate, ''));
-  if (!deleted) return 'timeout';
-  if (deleted.kind === 'success' && adapter.equals(target, deleted.target)) return;
+function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | undefined {
+  const { adapter, source, target, candidates } = generation;
+  if (
+    adapter.requiresEffectiveBlank &&
+    !candidates.some(
+      (inner) => candidate.start <= inner.start && inner.end <= candidate.end && hasEffectiveEdit(generation, inner)
+    )
+  )
+    return;
+  const result = evaluateWithin(generation, replace(source, candidate, ''));
+  if (result.kind === 'success' && adapter.equals(target, result.target)) return;
   return { displayProgram: replace(source, candidate, '【1】'), answer: source.slice(candidate.start, candidate.end) };
 }
 
-function bugEdit<T>(generation: Generation<T>, candidate: Candidate, random: Random): Edit | 'timeout' | undefined {
+function hasEffectiveEdit<T>(generation: Generation<T>, candidate: Candidate): boolean {
+  const { adapter, source, target } = generation;
+  return candidate.replacements.some((replacement) => {
+    const result = evaluateWithin(generation, replace(source, candidate, replacement));
+    return result.kind === 'success' && !adapter.equals(target, result.target);
+  });
+}
+
+function bugEdit<T>(generation: Generation<T>, candidate: Candidate, random: Random): Edit | undefined {
   const { adapter, source, target } = generation;
   const choices: string[] = [];
   for (const replacement of candidate.replacements) {
     const mutated = replace(source, candidate, replacement);
     if (mutated === source || mutated.length > MAX_SOURCE_LENGTH) continue;
     const result = evaluateWithin(generation, mutated);
-    if (!result) return 'timeout';
     const accepted =
       result.kind === 'success'
         ? !adapter.equals(target, result.target)
@@ -94,11 +106,13 @@ function bugEdit<T>(generation: Generation<T>, candidate: Candidate, random: Ran
   if (choices.length > 0) return { displayProgram: random.pick(choices) };
 }
 
-/** Evaluates `source`, or returns undefined when generation ran out of time so that no range is judged by machine load. */
-function evaluateWithin<T>({ adapter, deadline }: Generation<T>, source: string): Evaluation<T> | undefined {
-  if (performance.now() > deadline) return;
+function evaluateWithin<T>(
+  { adapter, deadline }: Pick<Generation<T>, 'adapter' | 'deadline'>,
+  source: string
+): Evaluation<T> {
+  if (performance.now() > deadline) throw new GenerationTimeoutError();
   const result = adapter.evaluate(source);
-  if (performance.now() > deadline || result.kind === 'timeout') return;
+  if (performance.now() > deadline || result.kind === 'timeout') throw new GenerationTimeoutError();
   return result;
 }
 

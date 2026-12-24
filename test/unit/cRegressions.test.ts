@@ -468,8 +468,11 @@ int main(void){
   const result = traceProgram('c', program, program);
   expect(result.traceItems.find((item) => item.line === 4)?.referenceVars.s).toEqual({
     kind: 'object',
-    // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents uninitialized fields as null.
-    entries: { x: { kind: 'value', value: 1 }, y: { kind: 'value', value: null } },
+    entries: [
+      ['x', { kind: 'value', value: 1 }],
+      // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents uninitialized fields as null.
+      ['y', { kind: 'value', value: null }],
+    ],
   });
 });
 
@@ -514,7 +517,7 @@ int main(void){
   const step = trace.traceItems.find((item) => item.line === 6);
   expect(step?.referenceVars.op).toEqual({ kind: 'value', value: 'dbl' });
   expect(step?.vars.p).toEqual(expect.stringMatching(/^0x[\da-f]+$/));
-  expect(step?.referenceVars.ops).toEqual({ kind: 'array', entries: { 0: { kind: 'value', value: 'dbl' } } });
+  expect(step?.referenceVars.ops).toEqual({ kind: 'array', entries: [['0', { kind: 'value', value: 'dbl' }]] });
 });
 
 test('math decomposition preserves exponents, exact remainders, NaN and signed zero', () => {
@@ -1501,6 +1504,41 @@ test('a tag definition can typedef its own type without a second base type', () 
   });
 });
 
+test('a typedef preserves array declarators and respects local name shadowing', () => {
+  const source = `#include <stdio.h>
+typedef int A;
+typedef A B[2];
+int main(void) {
+  typedef const B Pair;
+  Pair p = {7, 8};
+  printf("%d", p[1]);
+}`;
+  expect(executeProgram('c', source)).toMatchObject({ kind: 'executed', stdout: '8' });
+  expect(executeProgram('c', source.replace('typedef const B', 'int B = 0; typedef const B')).kind).toBe(
+    'compileError'
+  );
+});
+
+test('a nullability qualifier on a scalar alias cannot silently enable execution', () => {
+  expect(executeProgram('c', 'typedef int A;\nA _Nonnull typedef B;\nint main(void){B value=7;}')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1 })],
+  });
+});
+
+test('pointer nullability follows the resolved typedef through aliases', () => {
+  const source = 'typedef int *A;\ntypedef A _Nullable B;\ntypedef B C;\nint main(void){C p=0;}';
+  expect(executeProgram('c', source).kind).toBe('executed');
+  expect(executeProgram('c', source.replace('*A', 'A'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 1 })],
+  });
+  expect(executeProgram('c', source.replace('B C', 'B _Nonnull C'))).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [expect.objectContaining({ row: 2 })],
+  });
+});
+
 test('typedef specifiers retain every type word across storage-class specifiers', () => {
   expect(
     executeProgram(
@@ -1512,6 +1550,12 @@ test('typedef specifiers retain every type word across storage-class specifiers'
     stdout: '8 4294967296',
     uncaughtException: undefined,
   });
+  expect(
+    executeProgram(
+      'c',
+      '#include <stdio.h>\nint typedef unsigned long U;int main(void){typedef const U T;T x=0;printf("%zu %d",sizeof(T),x-1>x);}'
+    )
+  ).toMatchObject({ kind: 'executed', stdout: '8 1' });
   expect(executeProgram('c', 'int typedef\nfloat T;int main(void){return 0;}')).toMatchObject({
     kind: 'compileError',
     diagnostics: [expect.objectContaining({ row: 1 })],

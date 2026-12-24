@@ -1,49 +1,18 @@
-import type { DisplayNode } from '../../problems/trace';
+// code-gauge-allow-file fileNcss -- Sequence, deque, and associative container stores share internal iterator and node-position helpers.
+import type { DisplayEntry, DisplayNode } from '../../problems/trace';
 import { CppRuntimeError } from '../errors';
 import type { Frame } from '../runtime';
 import { isArithmetic, sizeOf, type Type } from '../types';
 import { type ArrayStore, Box, CObject, holdValues, Ptr, Store, UNINIT, type Value } from '../values';
+import { ListStorage } from './listStorage';
+import { type IndexedValue, NodePosition, NodePositions } from './nodePositions';
 
-interface IndexedValue {
-  index: number;
-  value: Value;
-}
+export { NodePositions };
 
 export function sequenceAddress(pointer: Ptr): { store: SequenceValue; index: number } | undefined {
   const { store, index } = pointer.storageAddress;
   const address = store instanceof NodeCell ? store.sequenceAddress(index) : { store, index };
   if (address.store instanceof SequenceValue) return { store: address.store, index: address.index };
-}
-
-class NodePosition extends Ptr {
-  private cell?: Ptr;
-  private dequeCell?: Ptr;
-
-  constructor(
-    public owner: Store,
-    public position: number | undefined
-  ) {
-    super(undefined, 0);
-  }
-
-  override get store(): Store {
-    return this.owner;
-  }
-
-  override get index(): number {
-    if (this.position === -1) throw new CppRuntimeError('invalidIterator');
-    return this.position ?? this.owner.length;
-  }
-
-  cellLocation(type: Type): Ptr {
-    this.cell ??= new NodeCell(this, type).location(0);
-    return this.cell;
-  }
-
-  dequeLocation(storage: DequeStorage): Ptr {
-    this.dequeCell ??= new DequeElementPointer(storage, this);
-    return this.dequeCell;
-  }
 }
 
 export class NodeCell extends Store {
@@ -235,14 +204,17 @@ class DequeStorage {
       this.start -= count;
     }
     if (this.firstBlock !== undefined && this.lastBlock !== undefined) {
+      let trimmed = 0;
       if (front) {
         const needed = Math.max(0, this.firstBlock - Math.floor(this.start / this.width));
-        this.lastBlock -= Math.min(needed, this.lastBlock - occupiedLast);
+        trimmed = Math.min(needed, this.lastBlock - occupiedLast);
+        this.lastBlock -= trimmed;
       } else {
         const needed = Math.max(0, Math.floor((this.start + length) / this.width) - this.lastBlock);
-        this.firstBlock += Math.min(needed, occupiedFirst - this.firstBlock);
+        trimmed = Math.min(needed, occupiedFirst - this.firstBlock);
+        this.firstBlock += trimmed;
       }
-      this.trimAddresses(this.firstBlock, this.lastBlock);
+      if (trimmed > 0) this.trimAddresses(this.firstBlock, this.lastBlock);
     }
     this.extend(length);
   }
@@ -271,132 +243,6 @@ function dequeBlockElements(elementSize: number): number {
   return elementSize < 256 ? Math.floor(4096 / elementSize) : 16;
 }
 
-/** Associates a node's address with its current position in a container's traversal order. */
-export class NodePositions {
-  private positions = new Map<number, NodePosition>();
-  private end: NodePosition;
-
-  constructor(private readonly owner: Store) {
-    this.end = new NodePosition(owner, undefined);
-  }
-
-  at(index: number): NodePosition {
-    if (index === this.owner.length) return this.end;
-    if (index < 0 || index > this.owner.length) throw new CppRuntimeError('invalidIterator');
-    let node = this.positions.get(index);
-    if (!node) {
-      node = new NodePosition(this.owner, index);
-      this.positions.set(index, node);
-    }
-    return node;
-  }
-
-  invalidateEnd(): void {
-    this.end.position = -1;
-    this.end = new NodePosition(this.owner, undefined);
-  }
-
-  invalidate(index: number): void {
-    const node = this.positions.get(index);
-    if (node) node.position = -1;
-    this.positions.delete(index);
-  }
-
-  install(node: NodePosition): void {
-    this.positions.set(node.index, node);
-  }
-
-  detach(index: number, value: Value): NodePosition | undefined {
-    const node = this.positions.get(index);
-    if (!node) return;
-    this.positions.delete(index);
-    node.owner = new Box(value, false);
-    node.position = 0;
-    return node;
-  }
-
-  transferTo(destination: NodePositions, from: number, count: number): void {
-    const start = destination.owner.length;
-    for (let offset = 0; offset < count; offset++) {
-      const index = from + offset;
-      const node = this.positions.get(index);
-      if (!node) continue;
-      this.positions.delete(index);
-      node.owner = destination.owner;
-      node.position = start + offset;
-      destination.install(node);
-    }
-  }
-
-  moveBefore(first: number, last: number, destination: number): void {
-    const moved: NodePosition[] = [];
-    const count = last - first;
-    for (let index = destination; index < last; index++) {
-      const node = this.positions.get(index);
-      if (!node) continue;
-      this.positions.delete(index);
-      node.position = index < first ? index + count : destination + index - first;
-      moved.push(node);
-    }
-    for (const node of moved) this.install(node);
-  }
-
-  invalidateFrom(index: number, until = Infinity): void {
-    // No position lies past the owner's length while its suffix is invalidated, so a short range is visited directly.
-    const last = Math.min(until, this.owner.length + 1);
-    if (last - index < this.positions.size) {
-      for (let position = Math.max(index, 0); position < last; position++) this.invalidate(position);
-      return;
-    }
-    for (const [position, node] of this.positions) {
-      if (position < index || position >= until) continue;
-      node.position = -1;
-      this.positions.delete(position);
-    }
-  }
-
-  splice(from: number, remove: number, insert: number): void {
-    if (this.positions.size === 0 || (remove === 0 && from === this.owner.length)) return;
-    const next = new Map<number, NodePosition>();
-    for (const [index, node] of this.positions) {
-      if (index < from) next.set(index, node);
-      else if (index < from + remove) node.position = -1;
-      else {
-        node.position = index - remove + insert;
-        next.set(node.position, node);
-      }
-    }
-    this.positions = next;
-  }
-
-  reorder(order: IndexedValue[]): void {
-    const previous = this.positions;
-    this.positions = new Map();
-    for (const [index, entry] of order.entries()) {
-      const node = previous.get(entry.index);
-      if (!node) continue;
-      node.position = index;
-      this.positions.set(index, node);
-      previous.delete(entry.index);
-    }
-    for (const discarded of previous.values()) discarded.position = -1;
-  }
-
-  take(other: NodePositions): void {
-    for (const node of this.positions.values()) node.position = -1;
-    this.positions = other.positions;
-    other.positions = new Map();
-    for (const node of this.positions.values()) node.owner = this.owner;
-  }
-
-  swap(other: NodePositions): void {
-    if (this === other) return;
-    [this.positions, other.positions] = [other.positions, this.positions];
-    for (const node of this.positions.values()) node.owner = this.owner;
-    for (const node of other.positions.values()) node.owner = other.owner;
-  }
-}
-
 /** The elements of a sequence container: `std::vector`, `std::deque`, `std::array`, or `std::list`. */
 export class SequenceValue extends Store {
   constructor(
@@ -409,16 +255,23 @@ export class SequenceValue extends Store {
   ) {
     super();
     this.nodes = storageKind ? new NodePositions(this) : undefined;
-    if (storageKind === 'deque') this.deque = new DequeStorage(this, sizeOf(elementType), cells.length);
+    if (storageKind === 'list') {
+      this.list = new ListStorage(cells);
+      this.cells = [];
+    } else if (storageKind === 'deque') {
+      this.deque = new DequeStorage(this, sizeOf(elementType), cells.length);
+    }
   }
 
   private readonly nodes?: NodePositions;
+  private list?: ListStorage;
   private deque?: DequeStorage;
   private head = 0;
   private constructingEnd?: { location: NodePosition; value: Value };
   private pendingListDestructions = 0;
 
   get items(): Value[] {
+    if (this.list) return this.list.toArray();
     if (this.head) {
       this.cells = this.cells.slice(this.head);
       this.head = 0;
@@ -427,13 +280,18 @@ export class SequenceValue extends Store {
   }
 
   set items(values: Value[]) {
-    this.cells = values;
-    this.head = 0;
-    this.deque?.extend(values.length);
+    if (this.list) {
+      this.list.replaceWith(values);
+    } else {
+      this.cells = values;
+      this.head = 0;
+      this.deque?.extend(values.length);
+    }
     this.bindElements(0, values.length);
   }
 
   sliceItems(from: number, to: number): Value[] {
+    if (this.list) return this.list.slice(from, to);
     return this.cells.slice(this.head + from, this.head + to);
   }
 
@@ -442,8 +300,10 @@ export class SequenceValue extends Store {
     if (this.fixedStorage) return this.fixedStorage.location(index);
     const node = this.nodes?.at(index);
     if (!node) return super.location(index);
-    if (this.storageKind === 'list' && index !== this.length) return node.cellLocation(this.elementType);
-    return this.deque ? node.dequeLocation(this.deque) : node;
+    if (this.storageKind === 'list' && index !== this.length)
+      return node.cellLocation(() => new NodeCell(node, this.elementType).location(0));
+    const { deque } = this;
+    return deque ? node.dequeLocation(() => new DequeElementPointer(deque, node)) : node;
   }
 
   override iteratorLocation(index: number): Ptr {
@@ -467,26 +327,29 @@ export class SequenceValue extends Store {
   append(value: Value): void {
     if (this.deque) this.deque.all++;
     if (this.storageKind === 'vector') this.nodes?.invalidateEnd();
-    this.cells.push(value);
+    if (this.list) this.list.push(value);
+    else this.cells.push(value);
     const index = this.length - 1;
     this.deque?.insert(this.length, 1, false);
     this.bindElements(index, index + 1);
   }
 
   appendInPlace(initialize: (location: Ptr) => Value): void {
-    const location = new NodePosition(this, this.length);
+    const location =
+      this.nodes?.createStandalone(this.length) ?? new NodePosition({ owner: this, alive: true }, this.length);
     this.constructingEnd = { location, value: UNINIT };
     try {
-      const receiver = this.deque
-        ? location.dequeLocation(this.deque)
+      const { deque } = this;
+      const receiver = deque
+        ? location.dequeLocation(() => new DequeElementPointer(deque, location))
         : this.storageKind === 'list'
-          ? location.cellLocation(this.elementType)
+          ? location.cellLocation(() => new NodeCell(location, this.elementType).location(0))
           : location;
       const value = initialize(receiver);
       this.nodes?.install(location);
       this.append(value);
     } catch (error) {
-      location.position = -1;
+      location.invalidate();
       throw error;
     } finally {
       this.constructingEnd = undefined;
@@ -501,7 +364,7 @@ export class SequenceValue extends Store {
       return [];
     }
     this.editPositions(start, remove, items.length);
-    const removed = this.items.splice(start, remove, ...items);
+    const removed = this.list ? this.list.splice(start, remove, items) : this.items.splice(start, remove, ...items);
     if (dequeMiddle) this.bindElements(0, this.length);
     else this.bindElements(start, this.storageKind === 'vector' ? this.length : start + items.length);
     return removed;
@@ -510,6 +373,11 @@ export class SequenceValue extends Store {
   insertValues(at: number, values: Value[]): void {
     if (values.length === 0) return;
     this.editPositions(at, 0, values.length);
+    if (this.list) {
+      this.list.splice(at, 0, values);
+      this.bindElements(at, at + values.length);
+      return;
+    }
     // oxlint-disable-next-line unicorn/prefer-spread -- Bulk insertion concatenates whole arrays directly.
     this.items = this.items.slice(0, at).concat(values, this.items.slice(at));
   }
@@ -571,6 +439,13 @@ export class SequenceValue extends Store {
 
   bindElements(from: number, to: number): void {
     if (this.elementType.kind !== 'class' || this.fixedStorage) return;
+    if (this.list) {
+      this.list.forEachInRange(from, to, (item, index) => {
+        if (item instanceof CObject) item.bindContainerCell(this.location(index));
+        else if (item instanceof SequenceValue && item.inlineArray) item.bindInlineStorage(this.location(index));
+      });
+      return;
+    }
     for (let index = from; index < to; index++) {
       const item = this.cells[this.head + index];
       if (item instanceof CObject) item.bindContainerCell(this.location(index));
@@ -631,15 +506,15 @@ export class SequenceValue extends Store {
   }
 
   transferNodesTo(destination: SequenceValue, from: number, count: number): void {
-    if (!this.nodes || !destination.nodes) throw new Error('Node transfer requires two node stores');
+    if (!this.nodes || !destination.nodes || !this.list || !destination.list)
+      throw new Error('Node transfer requires two list stores');
     this.nodes.transferTo(destination.nodes, from, count);
-    for (const value of this.splice(from, count)) destination.items.push(value);
+    this.list.transferTo(destination.list, from, count);
   }
 
   moveNodesBefore(first: number, last: number, destination: number): void {
-    const moved = this.cells.slice(first, last);
-    this.cells.copyWithin(destination + moved.length, destination, first);
-    for (const [offset, value] of moved.entries()) this.cells[destination + offset] = value;
+    if (!this.list) throw new Error('Node move requires a list store');
+    this.list.moveBefore(first, last, destination);
     this.nodes?.moveBefore(first, last, destination);
   }
 
@@ -650,7 +525,7 @@ export class SequenceValue extends Store {
     publishSize: 'per-element' | 'all',
     destroy: ((frame: Frame, value: Value) => void) | undefined
   ): void {
-    const removed = this.items.slice(from, from + count);
+    const removed = this.sliceItems(from, from + count);
     const nodes = removed.map((value, offset) => this.nodes?.detach(from + offset, value));
     const pending = this.pendingListDestructions;
     this.splice(from, count);
@@ -662,13 +537,13 @@ export class SequenceValue extends Store {
           if (publishSize === 'per-element') this.pendingListDestructions--;
           destroy?.(frame, value);
           const node = nodes[index];
-          if (node) node.position = -1;
+          if (node) node.invalidate();
         }
       });
     } finally {
       this.pendingListDestructions = pending;
       for (const node of nodes) {
-        if (node) node.position = -1;
+        if (node) node.invalidate();
       }
     }
   }
@@ -681,9 +556,13 @@ export class SequenceValue extends Store {
       other.deque = new DequeStorage(other, sizeOf(other.elementType), 0);
     }
     if (this.nodes && other.nodes) this.nodes.take(other.nodes);
-    this.items = other.items;
+    if (this.list && other.list) {
+      this.list.take(other.list);
+    } else {
+      this.items = other.items;
+      other.items = [];
+    }
     this.capacity = other.capacity;
-    other.items = [];
     other.capacity = 0;
   }
 
@@ -697,14 +576,26 @@ export class SequenceValue extends Store {
     if (this.deque && other.deque) {
       this.deque.end++;
       other.deque.end++;
-      [this.deque, other.deque] = [other.deque, this.deque];
+      const deque = this.deque;
+      this.deque = other.deque;
+      other.deque = deque;
       this.deque.owner = this;
       other.deque.owner = other;
     }
     if (this.nodes && other.nodes) this.nodes.swap(other.nodes);
-    [this.cells, other.cells] = [other.cells, this.cells];
-    [this.head, other.head] = [other.head, this.head];
-    [this.capacity, other.capacity] = [other.capacity, this.capacity];
+    if (this.list && other.list) {
+      this.list.swap(other.list);
+    } else {
+      const cells = this.cells;
+      this.cells = other.cells;
+      other.cells = cells;
+      const head = this.head;
+      this.head = other.head;
+      other.head = head;
+    }
+    const capacity = this.capacity;
+    this.capacity = other.capacity;
+    other.capacity = capacity;
   }
 
   /** The capacity a `std::vector` has, which libc++ grows by doubling. */
@@ -722,7 +613,7 @@ export class SequenceValue extends Store {
   }
 
   get length(): number {
-    return this.cells.length - this.head;
+    return this.list ? this.list.length : this.cells.length - this.head;
   }
 
   get size(): number {
@@ -736,7 +627,12 @@ export class SequenceValue extends Store {
   get(index: number): Value {
     this.checkAlive();
     if (index < 0 || index >= this.pointerLength) throw new CppRuntimeError('outOfBounds');
-    const value = index === this.length ? this.constructingEnd?.value : this.cells[this.head + index];
+    const value =
+      index === this.length
+        ? this.constructingEnd?.value
+        : this.list
+          ? this.list.get(index)
+          : this.cells[this.head + index];
     if (value === UNINIT) throw new CppRuntimeError('uninitialized');
     return value;
   }
@@ -745,6 +641,7 @@ export class SequenceValue extends Store {
     this.checkAlive();
     if (index < 0 || index >= this.pointerLength) throw new CppRuntimeError('outOfBounds');
     if (index === this.length && this.constructingEnd) this.constructingEnd.value = value;
+    else if (this.list) this.list.set(index, value);
     else this.cells[this.head + index] = value;
   }
 
@@ -763,9 +660,9 @@ export abstract class MapValue extends Store {
   abstract children(): Iterable<Value>;
 
   displayNode(nodeOf: (value: Value, type: Type) => DisplayNode): DisplayNode {
-    const entries: Record<string, DisplayNode> = {};
+    const entries: DisplayEntry[] = [];
     let index = 0;
-    for (const entry of this.children()) entries[index++] = nodeOf(entry, this.entryType);
+    for (const entry of this.children()) entries.push([String(index++), nodeOf(entry, this.entryType)]);
     return { kind: 'array', entries };
   }
 }

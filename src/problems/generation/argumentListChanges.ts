@@ -10,7 +10,8 @@ export function argumentListChanges(values: readonly string[], text: string, sep
     results.push(values.filter((_, index) => index !== i).join(separator));
     for (let j = i + 1; j < count; j++) {
       const swapped = [...values];
-      [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
+      swapped[i] = values[j];
+      swapped[j] = values[i];
       results.push(swapped.join(separator));
     }
   }
