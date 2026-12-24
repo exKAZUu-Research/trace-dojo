@@ -1,4 +1,4 @@
-import type { ProgramExecution } from '../../interpreter/interpreter';
+import type { ProgramExecution, ProgramRun } from '../../interpreter/interpreter';
 import type { ExecutionLimitError } from '../../interpreter/limits';
 import { InterpreterStoppedError } from '../../interpreter/worker/interpreterRunner';
 import type { CourseLanguage } from '../courses/manifest';
@@ -7,6 +7,7 @@ import type { ProblemRunner } from '../problemRunner';
 import type { JavaDiagnostic } from './javaDiagnostics';
 import { isSameTurtleState } from './javaProgram';
 import { findPhpWarning } from './phpWarning';
+import { strictBash } from './strictBash';
 
 export type FillInBlankVerdict =
   | { status: 'correct' }
@@ -35,7 +36,7 @@ export async function gradeFillInBlankCode(
 ): Promise<FillInBlankVerdict> {
   let execution: ProgramExecution;
   try {
-    execution = await runner.executeProgram(language, userProgram);
+    execution = await runner.executeProgram(language, language === 'bash' ? strictBash(userProgram) : userProgram);
   } catch (error) {
     // The runner stops a program that the interpreter's own limits fail to stop, which is as endless to learners.
     if (error instanceof InterpreterStoppedError && error.reason === 'timeout')
@@ -62,8 +63,8 @@ export async function gradeFillInBlankCode(
     }
     case 'executed': {
       if (execution.uncaughtException) return { status: 'incorrect', detail: 'The program threw an exception.' };
-      if (language === 'php' && findPhpWarning(execution.stdout))
-        return { status: 'incorrect', detail: 'PHP printed a warning.' };
+      const reportedError = findReportedError(language, execution);
+      if (reportedError) return { status: 'incorrect', detail: reportedError };
       const expected = { board: problem.finalBoard, turtles: problem.finalTurtles };
       const actual = { board: execution.finalBoard, turtles: execution.finalTurtles };
       return isSameTurtleState(expected, actual)
@@ -71,4 +72,11 @@ export async function gradeFillInBlankCode(
         : { status: 'incorrect', detail: 'The final state differs from the expected one.' };
     }
   }
+}
+
+/** An error that PHP or Bash reports and runs on after, though it would stop a program in the other languages. */
+function findReportedError(language: CourseLanguage, { stdout, stderr }: ProgramRun): string | undefined {
+  if (language === 'php' && findPhpWarning(stdout)) return 'PHP printed a warning.';
+  if (language === 'bash' && stderr) return 'Bash reported an error.';
+  return undefined;
 }

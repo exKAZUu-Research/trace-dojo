@@ -1,5 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { ExecutionLimitError, isHostStackOverflow } from '../interpreter/limits';
+import { type ExecutionBudget, ExecutionLimitError, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Program } from './ast';
 import { parseBash } from './parse';
@@ -8,10 +8,10 @@ import { Shell } from './shell';
 import { TurtleError } from './turtle';
 import { UnsupportedFeatureError } from './unsupported';
 
-export function executeBashProgram(source: string, input?: ProgramInput): ProgramExecution {
+export function executeBashProgram(source: string, input?: ProgramInput, budget?: ExecutionBudget): ProgramExecution {
   return executeCompiled(
     () => parseBash(source),
-    (program) => runProgram(new Shell(new Runtime(input)), program)
+    (program) => runProgram(new Shell(new Runtime(input, budget)), program)
   );
 }
 
