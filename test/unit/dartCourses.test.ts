@@ -27,6 +27,10 @@ const lectures = dartCourses.flatMap(({ courseId, javaCourseId }) => {
 /** Problems that show how an uncaught exception stops a program. */
 const problemsEndingWithException = new Set<string>(['dartException2']);
 
+test.each(dartCourses)('$courseId has a counterpart of each lecture of $javaCourseId', ({ courseId, javaCourseId }) => {
+  expect(lecturesByCourse.get(courseId)).toHaveLength(lecturesByCourse.get(javaCourseId)!.length);
+});
+
 test.each(lectures)('$lecture keeps its problem counts within those the requirements allow', ({ dart, java }) => {
   expect(dart.main.length).toBeLessThanOrEqual(java.main.length);
   expect(dart.challenge.regular.length).toBeLessThanOrEqual(java.challenge.regular.length);
