@@ -7,7 +7,7 @@ const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm
 /** Stands for the word that the learner is typing, so that the text around it parses. */
 const WORD = '入力中';
 
-const VALUE_PARENTS = new Set(['argument_list', 'expression_list', 'literal_element', 'parenthesized_expression']);
+const VALUE_PARENTS = new Set(['argument_list', 'expression_list', 'literal_element']);
 
 /** What a program that may still have syntax errors offers at a word. */
 export interface GoCompletionSite {
@@ -35,7 +35,7 @@ export function goCompletionSite(source: string, from: number, to: number): GoCo
       const type = typeOf(operand);
       return {
         receiver: { type, text: operand.text },
-        isValue: VALUE_PARENTS.has(word?.parent?.parent?.type ?? ''),
+        isValue: VALUE_PARENTS.has(parentOutsideParentheses(word?.parent)?.type ?? ''),
         members: [...membersOf(type, root).keys()],
         names: [],
       };
@@ -51,6 +51,11 @@ export function goCompletionSite(source: string, from: number, to: number): GoCo
   } finally {
     tree.delete();
   }
+}
+
+function parentOutsideParentheses(expression: Node | null | undefined): Node | null | undefined {
+  const parent = expression?.parent;
+  return parent?.type === 'parenthesized_expression' ? parentOutsideParentheses(parent) : parent;
 }
 
 /** The fields that a key of the struct literal around the word can name. */

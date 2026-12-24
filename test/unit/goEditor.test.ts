@@ -72,6 +72,7 @@ test('completes keywords, the names of the program and the fields of a literal',
 
 test.each([
   ['a statement', 't.|', '前に進む', '前に進む()'],
+  ['a statement in parentheses', '(t.|)', '前に進む', '前に進む()'],
   ['a deferred call', 'defer t.|', '前に進む', '前に進む()'],
   ['an argument', 'act(1, t.|)', '前に進む', '前に進む'],
   ['an argument in parentheses', 'act(1, (t.|))', '前に進む', '前に進む'],
