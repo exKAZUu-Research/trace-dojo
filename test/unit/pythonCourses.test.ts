@@ -20,12 +20,13 @@ const randomNumber = /<(\d+)-(\d+)>/;
  * The share of random choices that the most common final board may take, which is the chance that a copied answer
  * fits. The movement lecture and the class-centred second course have fewer values to vary than the rest.
  */
-const answeredProblems = pythonCourses.flatMap(({ courseId }) =>
-  (lecturesByCourse.get(courseId) ?? []).flatMap(({ main, challenge }, lectureIndex) =>
-    [...main, ...challenge.regular].map((id) => ({
-      id,
-      limit: courseId === 'pythonTuBeginner1' && lectureIndex > 0 ? 1 / 3 : 1 / 2,
-    }))
+const boardShareLimits = new Map(
+  pythonCourses.flatMap(({ courseId }) =>
+    (lecturesByCourse.get(courseId) ?? []).flatMap(({ main, challenge }, lectureIndex) =>
+      [...main, ...challenge.regular].map(
+        (id) => [id, courseId === 'pythonTuBeginner1' && lectureIndex > 0 ? 1 / 3 : 1 / 2] as const
+      )
+    )
   )
 );
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
@@ -47,14 +48,19 @@ function problemCounts(courseId: string): { main: number; challenge: number }[] 
 }
 
 test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))(
-  '$sourceId runs to its end and leaves turtles that learners can place',
+  '$sourceId runs to its end, leaves turtles that learners can place and rarely repeats a final board',
   async ({ sourceId, program }) => {
+    const choices = programChoices(program);
     const executedLines = new Set<string>();
-    for (const choice of programChoices(program)) {
+    const finalBoards = new Map<string, number>();
+    for (const choice of choices) {
       const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'python');
       executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
       expect(uncaughtException !== undefined).toBe(problemsEndingWithException.has(sourceId));
-      expect(traceItems.at(-1)?.turtles).not.toEqual([]);
+      const { board, turtles: finalTurtles } = traceItems.at(-1)!;
+      expect(finalTurtles).not.toEqual([]);
+      const answer = JSON.stringify([board, finalTurtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
+      finalBoards.set(answer, (finalBoards.get(answer) ?? 0) + 1);
       for (const { turtles } of traceItems) {
         // The board editor puts only black turtles, one on each cell.
         expect(turtles.every(({ color }) => color === '#')).toBe(true);
@@ -63,21 +69,9 @@ test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))
     }
     // A random number must not skip the construct the problem teaches, such as an else branch.
     expect(executedLines.size).toBe(1);
-  }
-);
-
-test.each(answeredProblems)(
-  '$id gives one final board to at most $limit of its random choices',
-  async ({ id, limit }) => {
-    const choices = programChoices(sourcesById.get(id)!.program);
-    const counts = new Map<string, number>();
-    for (const choice of choices) {
-      const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'python');
-      const { board, turtles } = traceItems.at(-1)!;
-      const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
-      counts.set(answer, (counts.get(answer) ?? 0) + 1);
-    }
-    expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
+    const limit = boardShareLimits.get(sourceId);
+    assert.isDefined(limit, 'every source is published');
+    expect(Math.max(...finalBoards.values()) / choices.length).toBeLessThanOrEqual(limit);
   }
 );
 
