@@ -5,6 +5,10 @@ import { supportsRule } from '../../rules';
 import type { GenerationInput } from '../../types';
 import { collectKotlinCandidates, neutralizedPrograms } from './collectCandidates';
 
+// The first run loads Kotlin's standard library, which takes a large part of the time limit that generation starts to
+// count later. Every generation in a browser is a first run, since it has a worker of its own.
+interpreter.execute('fun main() {}');
+
 export function generateKotlinExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('kotlin', rule))) return;
   return generateTurtleExercise(input, interpreter, {
