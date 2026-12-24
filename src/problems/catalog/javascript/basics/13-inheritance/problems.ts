@@ -102,7 +102,7 @@ const flag = new Flag();
 const 亀 = new Turtle(flag.x, flag.y);`,
   },
   inheritParent: {
-    generation: { fillInBlank: members },
+    generation: { fillInBlank: [{ selector: 'member', context: 'super' }] },
     title: '往復の歩数を求めよう',
     program: `class Trip {
   constructor(steps) {
