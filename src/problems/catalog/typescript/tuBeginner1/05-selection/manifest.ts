@@ -26,7 +26,6 @@ export const selection = defineLecture({
     publishedRegular('typescriptElseIf2'),
     publishedRegular('typescriptElseIf3'),
     publishedRegular('typescriptElseIf4'),
-    publishedRegular('typescriptElseIf5'),
     publishedRegular('typescriptSwitch1'),
     publishedRegular('typescriptSwitch2'),
     publishedRegular('typescriptSwitch3'),

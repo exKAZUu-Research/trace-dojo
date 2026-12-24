@@ -47,21 +47,6 @@ for (let i = 0; i < 7; i++) {
   },
   typescriptElseIf4: {
     title: 'else if文を使おう(4)',
-    program: `const 亀 = new Turtle(<1-4>, 4);
-for (let i = 0; i < <6-8>; i++) {
-  if (i % 5 === 0) {
-    亀.後に戻る();
-  } else if (i % 5 === 1) {
-    亀.右を向く();
-  } else if (i % 5 === 2) {
-    亀.前に進む();
-  } else {
-    亀.左を向く();
-  }
-}`,
-  },
-  typescriptElseIf5: {
-    title: 'else if文を使おう(5)',
     program: `const 亀 = new Turtle(<4-7>, 0);
 for (let i = 0; i < <7-9>; i++) {
   if (i % 5 === 2) {
