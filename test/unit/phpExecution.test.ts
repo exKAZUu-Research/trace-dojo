@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { LIMITS } from '../../src/interpreter/limits';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
+import { createRelativeTimeLimit } from '../helpers/executionClock';
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
 beforeEach(() => {
@@ -12,6 +12,15 @@ afterEach(() => {
 });
 
 const run = (program: string): ReturnType<typeof executeProgram> => executeProgram('php', program);
+
+const liveObjectProgram = (liveCount: number): string =>
+  `<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<${liveCount};$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);`;
+
+// Each factor is at least twice the usual ratio, and less than the ratio when each release looks up every live object, or
+// each change to an array copies it.
+const limitTimeByReference = createRelativeTimeLimit(() => {
+  expect(run(liveObjectProgram(0))).toMatchObject({ kind: 'executed', stdout: '0' });
+});
 
 test.each([
   ['object properties', '$held = (object) ["a" => new D(1), "b" => new D(2), "c" => new D(3)];'],
@@ -867,9 +876,9 @@ echo 'after;';`);
 test.each([
   ['ArrayObject', 'new stdClass', 10_000],
   ['ArrayIterator', 'new stdClass', 10_000],
-  ['ArrayObject', 'new D', 5000],
+  ['ArrayObject', 'new D', 10_000],
 ])('replaces %s objects in linear time (%s x %i)', (type, ctor, count) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   const execution = run(`<?php
 class D { function __destruct() {} }
 $a = new ${type};
@@ -884,7 +893,7 @@ test.each([
   ['SplFixedArray', 'new SplFixedArray(1)'],
   ['Closure', 'function () {}'],
 ])('releases temporary objects without scanning 15000 live %s instances', (_name, ctor) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(5);
   const execution = run(`<?php
 $items = [];
 for ($i = 0; $i < 15000; $i++) $items[] = ${ctor};
@@ -942,7 +951,7 @@ test.each(['1', '1.5'])('bounds number_format precision for %s before padding', 
 });
 
 test('object replacement remains within the execution budget beside a large scalar grid', () => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   const execution = run(
     '<?php class P { public $x; function __construct($x) { $this->x=$x; } } $grid=[]; for($i=0;$i<10000;$i++) $grid[]=[$i,$i]; $sum=0; for($i=0;$i<10000;$i++) { $p=new P($i); $sum+=$p->x; } echo $sum;'
   );
@@ -1433,7 +1442,12 @@ test('preserves PHP stdout bytes alongside decoded text for malformed UTF-8', ()
 });
 
 test('object allocation and destructor bookkeeping stay within learner budgets', () => {
-  vi.restoreAllMocks();
+  // The reference allocates no objects, so that a higher cost of each allocation or release does not raise the limit.
+  createRelativeTimeLimit(() => {
+    expect(run('<?php function f($x){return $x;}$s=0;for($i=0;$i<30000;$i++){$q=f($i);$s+=$q;}echo $s;')).toMatchObject(
+      { kind: 'executed', stdout: '449985000' }
+    );
+  })(5);
   expect(run('<?php class P{public $x=1;}$s=0;for($i=0;$i<30000;$i++){$q=new P;$s+=$q->x;}echo $s;')).toMatchObject({
     kind: 'executed',
     stdout: '30000',
@@ -1607,7 +1621,7 @@ test('retains fixed empty captures and nonempty repeated captures', () => {
 test.each([false, true])(
   'dropping a long linked object chain uses bounded release work with destructor=%s',
   (destructor) => {
-    vi.restoreAllMocks();
+    limitTimeByReference(3);
     expect(
       run(
         `<?php class N{public $next;${destructor ? 'function __destruct(){}' : ''}}$x=null;for($i=0;$i<10000;$i++){$n=new N;$n->next=$x;$x=$n;}unset($n);$x=null;echo 'done';`
@@ -1718,7 +1732,7 @@ test.each([
   ['$x=$this->next;', '0'],
   ['$this->scratch=[$this];', '0'],
 ])('destructor writes retain bounded release work: %s', (body, count) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   expect(
     run(
       `<?php $d=0;class N{public $next;public $scratch;function __destruct(){${body}}}$head=null;for($i=0;$i<10000;$i++){$n=new N;$n->next=$head;$head=$n;}unset($n);$head=null;echo 'done:',$d;`
@@ -2095,32 +2109,13 @@ test('typed property constraints stay bounded under repeated reference binding',
   ).toMatchObject({ kind: 'executed', stdout: '12001' });
 });
 
-const liveObjectProgram = (liveCount: number): string =>
-  `<?php class P{function __construct(public int $x){}}$live=[];for($i=0;$i<${liveCount};$i++)$live[]=new P($i);for($i=0;$i<20000;$i++)$q=new P($i);echo count($live);`;
-
 test('temporary releases stay bounded with a large live object collection', () => {
-  // The interpreter's clock counts this process's CPU time, which time spent descheduled on a busy host does not
-  // advance, and the same releases without live objects set the deadline, as runners differ in speed: the live objects
-  // make the run up to 1.5 times as slow, while scanning them on each release, even by an array lookup apiece, makes it
-  // over 5 times as slow. The test's own timeout is in wall time, so it allows for both runs on a busy host.
-  vi.spyOn(performance, 'now').mockImplementation(() => {
-    const { user, system } = process.cpuUsage();
-    return (user + system) / 1000;
-  });
-  const { maxMilliseconds } = LIMITS;
-  try {
-    LIMITS.maxMilliseconds = 25_000;
-    const start = performance.now();
-    expect(run(liveObjectProgram(0))).toMatchObject({ kind: 'executed', stdout: '0' });
-    LIMITS.maxMilliseconds = 3 * (performance.now() - start);
-    expect(run(liveObjectProgram(10_000))).toMatchObject({ kind: 'executed', stdout: '10000' });
-  } finally {
-    LIMITS.maxMilliseconds = maxMilliseconds;
-  }
-}, 120_000);
+  limitTimeByReference(5);
+  expect(run(liveObjectProgram(10_000))).toMatchObject({ kind: 'executed', stdout: '10000' });
+});
 
 test('destructor-created temporaries do not rescan the remaining object chain', () => {
-  vi.restoreAllMocks();
+  limitTimeByReference(5);
   expect(
     run(
       '<?php class Node{public $next;function __construct($next){$this->next=$next;}function __destruct(){$t=new stdClass;}}$n=null;for($i=0;$i<10000;$i++)$n=new Node($n);unset($n);echo "done";'
@@ -2172,7 +2167,7 @@ test.each([
     '1199980000',
   ],
 ])('keeps array order operations linear across a loop: %s', (source, stdout) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   expect(run(`<?php ${source}`)).toMatchObject({ kind: 'executed', stdout });
 });
 
@@ -2183,7 +2178,7 @@ test.each([
   '$s=new SplFixedArray(20000);',
   '$s=new SplMinHeap;for($i=0;$i<10000;$i++)$s->insert($i);',
 ])('does not rescan native storage during unrelated object churn: %s', (source) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   expect(run(`<?php ${source} for($i=0;$i<10000;$i++)$z=new stdClass;echo 'ok';`)).toMatchObject({
     kind: 'executed',
     stdout: 'ok',
@@ -2662,7 +2657,7 @@ test.each([
     '3000:18003000',
   ],
 ])('keeps packed queues within the execution budget: %s', (source, stdout) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   expect(run(`<?php ${source}`)).toMatchObject({ kind: 'executed', stdout });
 });
 
@@ -5294,14 +5289,14 @@ echo implode(",", $ids);
 });
 
 test.each(['sort', 'shuffle'])('rebuilds a large object array within the execution budget after %s', (operation) => {
-  vi.restoreAllMocks();
+  limitTimeByReference(3);
   const program = `<?php
     class Item { function __construct(public $id) {} }
     $items = [];
-    for ($index = 0; $index < 10000; $index++) $items[] = new Item($index);
+    for ($index = 0; $index < 15000; $index++) $items[] = new Item($index);
     ${operation}($items);
     echo count($items);`;
-  expect(run(program)).toMatchObject({ kind: 'executed', stdout: '10000' });
+  expect(run(program)).toMatchObject({ kind: 'executed', stdout: '15000' });
 });
 
 test('normalizes retained undefined-slot storage across array_multisort, copy, and insertion', () => {

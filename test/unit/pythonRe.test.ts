@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+import { createRelativeTimeLimit } from '../helpers/executionClock';
 
 // CPython 3.14.10 gives these values for the same expressions.
 test('re matches, groups, substitutes, and splits as CPython does', () => {
@@ -47,13 +48,14 @@ test.each([
 });
 
 test('catastrophic backtracking ends with the operations limit', () => {
-  const startedAt = performance.now();
-  expect(executeProgram('python', "import re\nre.match(r'(a+)+b', 'a' * 40)")).toMatchObject({
-    kind: 'limitExceeded',
-    limit: 'operations',
-  });
-  expect(performance.now() - startedAt).toBeLessThan(5000);
+  // Backtracking takes about 7 times as long as a loop that spends as many operations.
+  createRelativeTimeLimit(() => runToLimit('while True: pass'))(20);
+  runToLimit("import re\nre.match(r'(a+)+b', 'a' * 40)");
 });
+
+function runToLimit(program: string): void {
+  expect(executeProgram('python', program)).toMatchObject({ kind: 'limitExceeded', limit: 'operations' });
+}
 
 // CPython 3.14.10 gives these values for the same expressions.
 test('RegexFlag is an IntFlag, and re.DEBUG prints the parsed pattern and its code as CPython does', () => {

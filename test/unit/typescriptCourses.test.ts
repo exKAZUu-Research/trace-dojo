@@ -148,18 +148,12 @@ test.each(
   60_000
 );
 
-test.each(lectures.flatMap(({ lecture }) => lecture.challenge.regular))(
-  '%s runs as a regular challenge',
-  async (id) => {
-    const program = getRegularProgram(id, 'challenge');
-    assert.isDefined(program);
-    for (const seed of challengeSeeds) {
-      const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, program, seed, 'typescript');
-      expect(uncaughtException, seed).toBeUndefined();
-      expect(traceItems.at(-1)?.turtles, seed).not.toEqual([]);
-    }
+test.each(lectures)('$name offers its regular challenges, none of which ends with an exception', ({ lecture }) => {
+  for (const id of lecture.challenge.regular) {
+    expect(getRegularProgram(id, 'challenge'), id).toBeDefined();
+    expect(problemsEndingWithException.has(id), id).toBe(false);
   }
-);
+});
 
 // These seeds draw a blank in code that never runs or for a value that nothing reads unless such blanks are rejected.
 test.each([

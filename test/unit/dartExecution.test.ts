@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 // Dart SDK 3.13.7 (`dart run`) prints the expected output: the VM's hash codes and the bucket order of HashMap and
 // HashSet, the default map's insertion order, Random's sequence for a seed, shuffle, and the order sort leaves equal
@@ -11105,6 +11106,7 @@ Future<void> main() async {
 });
 
 test('a file sink writes an open file through its channel, flushed per line within the limits, and fails as the SDK does', () => {
+  stopExecutionClock();
   // Expected output from Dart SDK 3.13.7.
   const perLine = `import 'dart:io';
 Future<void> main() async {
@@ -11354,6 +11356,7 @@ void main() async {
 });
 
 test('Dart DateTime computes and prints dates as the SDK does', () => {
+  stopExecutionClock();
   const program = `void main() {
   final date = DateTime.utc(2024, 2, 29, 13, 5, 9, 7, 3);
   print([date, date.weekday, date.toIso8601String(), date.add(const Duration(days: 1, hours: 12))]);

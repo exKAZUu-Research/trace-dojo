@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 /** Runs a program that raises when a value it computes differs from what CPython 3.14.10 computes for it. */
 function expectSameAsCPython(program: string): void {
@@ -133,6 +134,7 @@ assert e.name == 7
 });
 
 test("help() on a builtin type lists CPython's methods and builtin subclasses", () => {
+  stopExecutionClock();
   expectSameAsCPython(String.raw`import io, contextlib
 def text(value):
     out = io.StringIO()
