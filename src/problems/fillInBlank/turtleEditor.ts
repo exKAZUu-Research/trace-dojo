@@ -14,6 +14,8 @@ interface TurtleEditorOptions {
   methods: readonly Completion[];
   /** The statement that declares a turtle, with `${亀}` for the name the learner types. */
   declaration: (construction: string) => string;
+  /** Whether the expression that ends `before`, whose dot the learner has just typed, is a turtle. */
+  isTurtle: (before: string, source: string) => boolean;
   /** Whether a node of the language's syntax tree names a variable, function or class of the program. */
   isProgramName: (nodeName: string) => boolean;
 }
@@ -62,8 +64,7 @@ function completeTurtleProgram(context: CompletionContext, options: CompletionOp
       : { ...turtle, apply: `Turtle${call}` };
     return { from, to, options: [...options.keywords, construction, ...programNames(state, from, to, options)] };
   }
-  const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];
-  if (!receiver || !new RegExp(`(?<![\\p{L}_\\d])${receiver}\\s*=\\s*Turtle\\s*\\(`, 'u').test(before)) return null;
+  if (!options.isTurtle(before.slice(0, -1), state.sliceDoc())) return null;
   return { from, to, options: options.methods.map((method) => ({ ...method, apply: method.label + call })) };
 }
 

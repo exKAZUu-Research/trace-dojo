@@ -1,6 +1,7 @@
 import { StreamLanguage } from '@codemirror/language';
 import { kotlin } from '@codemirror/legacy-modes/mode/clike';
 
+import { isKotlinTurtle } from './kotlinTurtleReceiver';
 import { turtleEditor } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
@@ -58,5 +59,6 @@ export const kotlinEditor = turtleEditor({
   ],
   methods,
   declaration: (construction) => `val \${亀} = ${construction}`,
+  isTurtle: isKotlinTurtle,
   isProgramName: (nodeName) => nodeName.startsWith('variableName'),
 });

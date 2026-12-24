@@ -40,5 +40,9 @@ export const pythonEditor = turtleEditor({
   ],
   methods,
   declaration: (construction) => `\${亀} = ${construction}`,
+  isTurtle: (before) => {
+    const name = /[\p{L}_][\p{L}_\d]*$/u.exec(before)?.[0];
+    return !!name && new RegExp(`(?<![\\p{L}_\\d])${name}\\s*=\\s*Turtle\\s*\\(`, 'u').test(before);
+  },
   isProgramName: (nodeName) => nodeName === 'VariableName',
 });
