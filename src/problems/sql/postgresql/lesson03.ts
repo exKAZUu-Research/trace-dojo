@@ -54,7 +54,7 @@ export const lesson03: SqlLesson = {
         "会員の表 members から、住んでいる市 city が '東京' か '大阪' の会員の名前 name と市 city を、IN を使って取り出してください。",
       ...MEMBERS,
       answer: "SELECT name, city FROM members WHERE city IN ('東京', '大阪');",
-      requiredSyntax: [{ pattern: String.raw`\bIN\s*\(`, label: 'IN' }],
+      requiredSyntax: [{ pattern: String.raw`(?<!\bNOT\s+)\bIN\s*\(`, label: 'IN' }],
     },
     {
       id: 'like-name-ends',

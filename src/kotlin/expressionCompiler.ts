@@ -1201,7 +1201,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected withSafeReceiver(
     receiver: Compiled,
     isSafe: boolean,
-    row: number,
+    _row: number,
     build: (target: Compiled) => Compiled
   ): Compiled {
     // Members of `Any?`, such as `toString()`, and extensions of nullable types accept a nullable receiver; `build` checks them.
@@ -1223,7 +1223,6 @@ export abstract class ExpressionCompiler extends CallCompiler {
     } finally {
       this.flow = Flow.merge([skipped, this.flow]);
     }
-    void row;
     const resultEval = convertRepr(result.eval, result.repr, 'ref');
     const receiverEval = this.checkedArrayReceiver(receiver, nullable(receiver.type));
     const whenNonNull = nonNullFacts(receiver);

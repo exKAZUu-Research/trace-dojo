@@ -82,7 +82,9 @@ function bugEdit<T>(generation: Generation<T>, candidate: Candidate, random: Ran
     if (mutated === source || mutated.length > MAX_SOURCE_LENGTH) continue;
     const result = evaluateWithin(generation, mutated);
     const accepted =
-      result.kind === 'success' ? !adapter.equals(target, result.target) : adapter.acceptsRepairFailure(result);
+      result.kind === 'success'
+        ? !adapter.equals(target, result.target)
+        : adapter.acceptsRepairFailure(result, source.slice(candidate.start, candidate.end), replacement);
     if (accepted) choices.push(mutated);
   }
   if (choices.length > 0) return { displayProgram: random.pick(choices) };

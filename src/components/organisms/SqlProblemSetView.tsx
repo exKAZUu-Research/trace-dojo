@@ -13,6 +13,13 @@ export const SqlProblemSetView: React.FC<{ problemSet: SqlProblemSet }> = ({ pro
         解いた問題は、アカウントごとに記録されます。
       </Text>
     </VStack>
-    <SqlLessonList problemSet={problemSet} />
+    <SqlLessonList
+      lessons={problemSet.lessons.map((lesson) => ({
+        ...lesson,
+        problems: lesson.problems.map(({ id, title, kind, dialect }) => ({ id, title, kind, dialect })),
+      }))}
+      path={problemSet.path}
+      problemSetId={problemSet.id}
+    />
   </VStack>
 );

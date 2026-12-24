@@ -282,7 +282,7 @@ test('confirmation checks the user again and Next checks whether the predecessor
   const offer = await caller.startExercise({ ...generating, ...input });
   if (!('status' in offer) || offer.status !== 'generate') throw new Error('Expected a new offer');
   const { generateConfirmation } = await import('../../src/problems/generation/confirm');
-  const confirmation = generateConfirmation(offer)!;
+  const confirmation = await generateConfirmation(offer);
   auth.userId = 'other';
   await expect(caller.startExercise({ ...generating, ...input, confirmation })).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -297,7 +297,7 @@ test('confirmation checks the user again and Next checks whether the predecessor
     throw new Error('Expected a successor offer');
   await caller.endExercise(previous);
   await expect(
-    caller.nextExercise({ ...generating, ...previous, confirmation: generateConfirmation(successorOffer) })
+    caller.nextExercise({ ...generating, ...previous, confirmation: await generateConfirmation(successorOffer) })
   ).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(db.$client.prepare('SELECT id FROM ExerciseSession').all()).toEqual([{ id: first.sessionId }]);
 });

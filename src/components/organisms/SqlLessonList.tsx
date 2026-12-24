@@ -15,13 +15,24 @@ import {
   Text,
   VStack,
 } from '@/infrastructures/useClient/chakra';
+import type { SqlLesson } from '@/problems/sql/lesson';
 import type { SqlProblemSet } from '@/problems/sql/problemSet';
+import type { SqlProblem } from '@/problems/sql/types';
 import { useSqlProblemRecord } from '@/problems/sql/useSqlProblemRecord';
 
 import { SqlProblemRecordLoadAlert } from './SqlProblemRecordLoadAlert';
 
-export const SqlLessonList: React.FC<{ problemSet: SqlProblemSet }> = ({ problemSet: { id, path, lessons } }) => {
-  const { solved, loadFailed } = useSqlProblemRecord(id);
+type ListedProblem = Pick<SqlProblem, 'id' | 'title' | 'kind' | 'dialect'>;
+
+interface Props {
+  problemSetId: SqlProblemSet['id'];
+  path: SqlProblemSet['path'];
+  /** Every page load carries these props, so the server passes only what the list shows of each problem. */
+  lessons: (Omit<SqlLesson, 'problems'> & { problems: ListedProblem[] })[];
+}
+
+export const SqlLessonList: React.FC<Props> = ({ problemSetId, path, lessons }) => {
+  const { solved, loadFailed } = useSqlProblemRecord(problemSetId);
   return (
     <VStack align="stretch" spacing={6}>
       {loadFailed && <SqlProblemRecordLoadAlert />}

@@ -97,7 +97,7 @@ function create(receiver: Value, comparator?: Value): undefined {
   queue.elements = [];
   queue.modCount = 0;
   if (comparator !== undefined) comparators.set(queue, comparator);
-  return undefined;
+  return;
 }
 
 function defineQueueOperations(cls: ClassInfo, element: JavaType, context: Context, collectionClass: ClassInfo): void {

@@ -78,7 +78,7 @@ export const RegularProblemPresentation: React.FC<Props> = ({
         <SyntaxHighlighter
           code={problem.displayProgram}
           enableSyntaxHints={enableSyntaxHints}
-          programmingLanguageId="java"
+          programmingLanguageId={problem.language}
           callerLines={
             view.problemType === 'step' ? problem.traceItems[view.currentTraceItemIndex].callLines : undefined
           }
@@ -103,6 +103,8 @@ export const RegularProblemPresentation: React.FC<Props> = ({
     )}
   </>
 );
+
+const commonAnswerTypes = ['number', 'bigint', 'string'];
 
 export const deriveRegularProblemView = (
   problem: InstantiatedProblem,
@@ -132,6 +134,7 @@ export const deriveRegularProblemView = (
     currentVariables,
     initialVariables: getInitialVariables(
       problemType,
+      problem.language === 'javascript' ? [...commonAnswerTypes, 'boolean'] : commonAnswerTypes,
       problem.traceItems,
       previousTraceItemIndex,
       currentTraceItemIndex,
@@ -142,6 +145,7 @@ export const deriveRegularProblemView = (
 
 const getInitialVariables = (
   problemType: ProblemType,
+  answerTypes: readonly string[],
   traceItems: InstantiatedProblem['traceItems'],
   previousIndex: number,
   currentIndex: number,
@@ -163,7 +167,7 @@ const getInitialVariables = (
   }
   return Object.fromEntries(
     Object.entries(current)
-      .filter(([, value]) => typeof value === 'number' || typeof value === 'bigint' || typeof value === 'string')
+      .filter(([, value]) => answerTypes.includes(typeof value))
       .map(([key]) => {
         const first = key.slice(0, 1);
         const isGlobal = first === first.toUpperCase() && first !== first.toLowerCase();

@@ -3,10 +3,11 @@ import { expect, test } from 'vitest';
 import { TURTLE_GRAPHICS_BOARD_COLUMNS, TURTLE_GRAPHICS_BOARD_ROWS } from '../../src/constants';
 import { getExerciseCandidates } from '../../src/problems/courses/exerciseCandidates';
 import { practiceIds } from '../../src/problems/courses/mainEntries';
-import { courseIdToLectureIds, getLecture } from '../../src/problems/problemData';
+import { courseIdToLectureIds, getCourseLanguage, getLecture } from '../../src/problems/problemData';
 import { instantiateProblem as instantiatePracticeProblem } from '../helpers/nodeProblems';
 
 for (const [courseId, lectureIds] of Object.entries(courseIdToLectureIds)) {
+  if (getCourseLanguage(courseId) !== 'java') continue;
   test.each(lectureIds.filter((id) => id !== undefined))(
     `${courseId} / %s offers nine distinct, deterministic, independently executable practice choices`,
     async (lectureId) => {

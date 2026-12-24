@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 
-import { getLearningPeriodFilter } from '@/learningPeriod';
+import { isInLearningPeriod } from '@/learningPeriod';
 import { generatedProblemSchema, type GeneratedProblemSnapshot } from '@/problems/generation/snapshot';
 import type { ChallengeFormat } from '@/problems/generation/types';
 import { getMainEntry } from '@/problems/problemData';
@@ -12,8 +12,8 @@ import type { db } from '../../database';
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export function ownedOrdinarySession(tx: Transaction, id: number, userId: string, at: Date): ProblemSession {
-  const session = tx.query.problemSessions.findFirst({ where: { id, ...getLearningPeriodFilter(at) } }).sync();
-  if (!session) throw new TRPCError({ code: 'NOT_FOUND' });
+  const session = tx.query.problemSessions.findFirst({ where: { id } }).sync();
+  if (!session || !isInLearningPeriod(session, at)) throw new TRPCError({ code: 'NOT_FOUND' });
   if (session.userId !== userId) throw new TRPCError({ code: 'UNAUTHORIZED' });
   return session;
 }

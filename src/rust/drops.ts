@@ -40,7 +40,7 @@ export class Dropper {
   private readonly dropFn: FnDef | undefined;
 
   constructor(
-    private readonly program: Program,
+    program: Program,
     private readonly call: Call,
     private readonly runtime: () => Runtime,
     /** The type an `impl Trait` stands for, which is what drops. */

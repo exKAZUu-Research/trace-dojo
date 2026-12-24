@@ -2626,7 +2626,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         'CS8346',
         `型 '${displayType(expression.spanElement ?? ERROR_TYPE)}' の stackalloc 式を型 '${displayType(target)}' に変換することはできません。`
       );
-    return undefined;
+    return;
   }
 
   /** `stackalloc T[n]` or `stackalloc[] { ... }`, as a pointer to a new buffer of its elements. */

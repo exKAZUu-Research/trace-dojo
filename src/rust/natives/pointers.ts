@@ -187,7 +187,9 @@ define({
   'Cell<_>::swap': ([self, other]) => {
     const a = cell(self);
     const b = cell(other);
-    [a.value, b.value] = [b.value, a.value];
+    const value = a.value;
+    a.value = b.value;
+    b.value = value;
     return UNIT_VALUE;
   },
   'Cell<_>::update': (args, ctx) => {
