@@ -240,6 +240,7 @@ export abstract class ConverterBase {
 
   /** Declares a name of a `var`, `let`, `const`, or `using` declaration. */
   protected declareVariable(node: Node, name: string, kind: DeclarationKind): void {
+    if (name === 'let' && kind !== 'var') fail(node, 'let は、let や const で宣言する変数の名前には使えません。');
     if (kind === 'var') {
       this.declareVar(node, name);
       return;

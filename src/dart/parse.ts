@@ -46,7 +46,12 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   // The grammar can read `f(x)` without its `;` as an object pattern, alone or assigned the next statement.
-  if (node.isError && node.lastChild?.startIndex === node.startIndex && isCallPattern(node.lastChild)) {
+  if (
+    node.isError &&
+    node.lastChild?.startIndex === node.startIndex &&
+    isStatementPosition(node) &&
+    isCallPattern(node.lastChild)
+  ) {
     return node.endPosition.row;
   }
   const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
@@ -65,6 +70,18 @@ function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   }
   // After a token that opens a statement body, the unread text is itself the statement lacking its `;`.
   return startsStatementBody(tokens, index) ? node.endPosition.row : previous.endPosition.row;
+}
+
+function isStatementPosition(error: Node): boolean {
+  const { parent } = error;
+  if (!parent) return false;
+  if (parent.type === 'block') return true;
+  if (parent.type.startsWith('switch_statement_')) {
+    return parent.children.some((child) => child.type === ':' && child.endIndex <= error.startIndex);
+  }
+  let previous = error.previousSibling;
+  while (previous?.type === 'comment') previous = previous.previousSibling;
+  return parent.type.endsWith('_statement') && EMBEDDED_STATEMENT_PREDECESSORS.has(previous?.type ?? '');
 }
 
 /** Whether recovery inserted an operator to read separate statements as one. */
@@ -129,6 +146,7 @@ function isRecoveredBodyLiteral(literal: Node | null): boolean {
 
 const CLOSERS: Record<string, string> = { '{': '}', '${': '}', '(': ')', '[': ']', '?[': ']' };
 const STATEMENT_ENDS = new Set([';', '{', '}']);
+const EMBEDDED_STATEMENT_PREDECESSORS = new Set([')', ':', 'else', 'do', 'parenthesized_expression']);
 const LOOP_OR_IF_KEYWORDS = new Set(['if', 'for', 'while']);
 const BLOCK_HEADER_KEYWORDS = new Set([...LOOP_OR_IF_KEYWORDS, 'switch', 'catch']);
 

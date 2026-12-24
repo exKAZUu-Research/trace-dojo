@@ -25,8 +25,6 @@ type ExpressionConverterFunction = (node: Node) => Expression;
 
 const assignableTypes = new Set(['identifier', 'member_expression', 'subscript_expression']);
 
-export const INVALID_TARGET_ERROR = 'この式には代入できません。';
-
 export abstract class ExpressionConverter extends ConverterBase {
   /** The `#name`s each enclosing class body declares, innermost last, which every `#name` use must find. */
   protected readonly privateNames: Set<string>[] = [];
@@ -173,6 +171,13 @@ export abstract class ExpressionConverter extends ConverterBase {
   }
 
   private template(node: Node): Expression {
+    for (const [index, child] of node.children.entries()) {
+      const next = node.children.at(index + 1);
+      const text = child.text + (next?.type === 'string_fragment' ? next.text : '');
+      if (child.type === 'escape_sequence' && hasInvalidEscape(text)) {
+        fail(child, 'エスケープシーケンスの書き方に誤りがあります。');
+      }
+    }
     const { raw, expressions } = this.templateParts(node);
     return {
       kind: 'template',
@@ -217,7 +222,8 @@ export abstract class ExpressionConverter extends ConverterBase {
 
   private assignment(node: Node, operator: string): Expression {
     const left = field(node, 'left');
-    if (operator !== '=' && !assignableTypes.has(unwrapParentheses(left).type)) fail(left, INVALID_TARGET_ERROR);
+    if (operator !== '=' && !assignableTypes.has(unwrapParentheses(left).type))
+      fail(left, 'この式には代入できません。');
     const target = this.assignmentTarget(left);
     const right = field(node, 'right');
     if (target.kind === 'objectPattern') nameDestructuring(target, { source: iterationSource(right) });
@@ -395,11 +401,7 @@ export abstract class ExpressionConverter extends ConverterBase {
   private argument(node: Node): Argument {
     if (node.type === 'spread_element') {
       const operand = namedChildren(node)[0];
-      return {
-        kind: 'spread',
-        argument: this.expression(operand),
-        source: iterationSource(operand),
-      };
+      return { kind: 'spread', argument: this.expression(operand), source: iterationSource(operand) };
     }
     return this.expression(node);
   }
@@ -451,7 +453,7 @@ export abstract class ExpressionConverter extends ConverterBase {
         return { kind: 'identifier', name: nameOf(unwrapped), row: rowOf(unwrapped) };
       }
       if (unwrapped.type !== 'member_expression' && unwrapped.type !== 'subscript_expression') {
-        return fail(target, INVALID_TARGET_ERROR);
+        return fail(target, 'この式には代入できません。');
       }
       const member = this.expression(unwrapped);
       if (member.kind !== 'member' || member.optional) fail(unwrapped, '?. を含む式には代入できません。');

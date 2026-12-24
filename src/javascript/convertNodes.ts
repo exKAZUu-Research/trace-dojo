@@ -20,7 +20,7 @@ export interface Node {
 }
 
 export function namedChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child) => child.type !== 'comment');
+  return node.namedChildren.filter((child) => child.type !== 'comment' && child.type !== 'html_comment');
 }
 
 /** Whether a function body or a program starts with a `"use strict"` directive. */
@@ -183,7 +183,9 @@ export function accessorOf(node: Node): 'getter' | 'setter' | undefined {
 const reservedBindingNames = new Set(['eval', 'arguments']);
 
 export function checkBindingName(node: Node): void {
-  if (reservedBindingNames.has(nameOf(node))) fail(node, `${node.text} は変数名に使えません。`);
+  const name = nameOf(node);
+  // The grammar accepts any word as a name in a pattern such as `{ if }`.
+  if (reservedBindingNames.has(name) || reservedWords.has(name)) fail(node, `${node.text} は変数名に使えません。`);
 }
 
 /** The words JavaScript reserves, which an identifier spelling one with an escape may not stand for. */
