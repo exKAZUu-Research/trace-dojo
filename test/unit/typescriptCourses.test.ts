@@ -6,6 +6,7 @@ import { instantiateGeneratedChallenge } from '../../src/problems/generation/ins
 import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
+import { programChoices } from '../helpers/programChoices';
 
 const typescriptCourses = [
   { courseId: 'typescriptTuBeginner1', javaCourseId: 'tuBeginner1' },
@@ -33,7 +34,6 @@ const lectures = typescriptCourses.flatMap(({ courseId, javaCourseId }) => {
     limit: courseId === 'typescriptTuBeginner1' && index > 0 ? 1 / 3 : 1 / 2,
   }));
 });
-const randomNumber = /<(\d+)-(\d+)>/;
 /** Each seed also draws a source's random numbers, so several seeds cover several of its programs. */
 const challengeSeeds = ['catalog-coverage', 'seed-1', 'seed-2', 'seed-3'];
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
@@ -124,19 +124,6 @@ test.each(
   expect(executedLines.size).toBe(1);
   expect(Math.max(...boardCounts.values()) / choices.length).toBeLessThanOrEqual(limit);
 });
-
-/** Every program a template can become, one for each choice of its random numbers. */
-function programChoices(template: string): string[] {
-  let programs = [template];
-  while (randomNumber.test(programs[0]))
-    programs = programs.flatMap((program) => {
-      const [marker, min, max] = randomNumber.exec(program)!;
-      return Array.from({ length: Number(max) - Number(min) }, (_, i) =>
-        program.replace(marker, String(Number(min) + i))
-      );
-    });
-  return programs;
-}
 
 test.each(
   (['fillInBlank', 'bugFix'] as const).flatMap((format) =>
