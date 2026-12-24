@@ -37,6 +37,17 @@ const boardShareLimits = new Map(
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
 const problemsEndingWithException = new Set(['phpException2']);
 
+/** The learning items that PHP teaches under another name, or with other constructs, in place of the Java one. */
+const phpItemsOf: Record<string, string[]> = {
+  'else if文を使おう': ['elseif文を使おう'],
+  switch文を使おう: ['switch文を使おう', 'match式を使おう'],
+  メソッドを使おう: ['関数を使おう'],
+  静的フィールド: ['静的プロパティ'],
+  パッケージ: ['名前空間'],
+  オーバーロード: ['デフォルト引数と名前付き引数', '可変長引数', '参照渡し'],
+  オーバーロードとオーバーライド: ['引数のあるメソッドのオーバーライド'],
+};
+
 test.each(phpLectures)(
   '$name covers every learning item of its Java lecture without outnumbering it',
   ({ courseId, lecture, javaLecture }) => {
@@ -46,7 +57,8 @@ test.each(phpLectures)(
     // The challenge mode draws from these at random, so too few would repeat the same problem.
     expect(lecture.challenge.regular.length).toBeGreaterThanOrEqual(5);
     const items = learningItems(lecture.main);
-    expect(items.size).toBeGreaterThanOrEqual(learningItems(javaLecture.main).size);
+    const javaItems = [...learningItems(javaLecture.main).keys()];
+    expect([...items.keys()]).toEqual(javaItems.flatMap((item) => phpItemsOf[item] ?? [item]));
     for (const [item, count] of items) expect(count, item).toBeGreaterThanOrEqual(2);
   }
 );
