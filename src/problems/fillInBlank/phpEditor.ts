@@ -100,9 +100,10 @@ function complete(context: CompletionContext): CompletionResult | null {
   const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
   const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   if (before.endsWith('->')) {
-    if (before.endsWith('$this->')) return { from, to, options: memberNames(state) };
-    if (!isTurtle(before, state.doc.toString())) return null;
-    return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
+    const options = isTurtle(before, state.doc.toString())
+      ? methods.map((method) => ({ ...method, apply: method.label + call }))
+      : memberNames(state, before.endsWith('$this->'));
+    return { from, to, options };
   }
   if (!prefix.text && !context.explicit) return null;
   const names = programNames(state, from, to);
@@ -153,16 +154,18 @@ function namesIn(program: string, pattern: RegExp): string[] {
   return [...program.matchAll(pattern)].map(({ groups }) => groups!.name);
 }
 
-function memberNames(state: EditorState): Completion[] {
+/** The members that the classes of the program declare, without those that only a class itself can use if `!inside`. */
+function memberNames(state: EditorState, inside: boolean): Completion[] {
   const declarations = state.doc
     .toString()
     .matchAll(
-      /(?:public|private|protected)\s+(?:readonly\s+)?[?\\\p{L}_\d]+\s+\$(?<property>[\p{L}_\d]+)|(?:public|private|protected)\s+function\s+(?<method>[\p{L}_\d]+)/gu
+      /(?<access>public|private|protected)\s+(?:(?:readonly\s+)?[?\\\p{L}_\d]+\s+\$(?<property>[\p{L}_\d]+)|function\s+(?<method>[\p{L}_\d]+))/gu
     );
   const names = new Map<string, Completion>();
   for (const { groups } of declarations) {
     const label = groups?.property ?? groups?.method;
-    if (label && label !== '__construct') names.set(label, { label, type: groups?.method ? 'method' : 'property' });
+    if (!label || label === '__construct' || (!inside && groups?.access !== 'public')) continue;
+    names.set(label, { label, type: groups?.method ? 'method' : 'property' });
   }
   return [...names.values()];
 }
