@@ -347,7 +347,7 @@ d.act();`,
     generation: generation.modifiers,
   },
   typescriptChallengeII6SkipWithUndefined: {
-    title: 'undefinedを渡して前の引数を省く',
+    title: '後の引数だけを決め直す',
     program: `class Dial {
   t: Turtle = new Turtle(<2-5>, 3);
   count: number = 1;
