@@ -29,6 +29,10 @@ const lectures = cCourses.flatMap(({ courseId, javaCourseId }) => {
 const boardShareLimits = new Map(lectures.flatMap(({ ids, limit }) => ids.map((id) => [id, limit] as const)));
 const cSources = [...sourcesById.values()].filter(({ courseId }) => courseId.startsWith('cTu'));
 
+test.each(cCourses)('$courseId has a counterpart of each lecture of $javaCourseId', ({ courseId, javaCourseId }) => {
+  expect(lecturesByCourse.get(courseId)).toHaveLength(lecturesByCourse.get(javaCourseId)!.length);
+});
+
 test.each(lectures)('$lecture keeps its problem counts within those the requirements allow', ({ c, java }) => {
   expect(c.main.length).toBeLessThanOrEqual(java.main.length);
   expect(c.challenge.regular.length).toBeLessThanOrEqual(java.challenge.regular.length);

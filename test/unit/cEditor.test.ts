@@ -19,7 +19,9 @@ struct Walker {
 
 test('completes the turtle functions, keywords and names of the program', async () => {
   const labels = labelsOf(await completionsAfter(`${walker}\nint main(void) {\n  int 歩数 = 0x1F;\n  a`));
-  expect(labels).toEqual(expect.arrayContaining([...turtleFunctions, 'new_turtle', 'while', 'Walker', '歩数']));
+  expect(labels).toEqual(
+    expect.arrayContaining([...turtleFunctions, 'new_turtle', 'strlen', 'while', 'Walker', '歩数'])
+  );
   expect(new Set(labels).size).toBe(labels.length);
   expect(labels).not.toContain('a');
   expect(labels).not.toContain('x1F');

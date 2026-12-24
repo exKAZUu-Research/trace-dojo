@@ -42,10 +42,15 @@ const keywords = [
   'false',
   'NULL',
 ].map((label) => ({ label, type: 'keyword' }));
+/** The library functions the courses use, which the blank may hide from the names of the program. */
+const libraryFunctions = ['abs', 'free', 'isdigit', 'malloc', 'strcat', 'strcmp', 'strlen'].map((label) => ({
+  label,
+  type: 'function',
+}));
 const turtle = { label: 'new_turtle', detail: '亀を作る', type: 'function' };
 const turtleType = { label: 'Turtle', type: 'type' };
 const fixedLabels = new Set([
-  ...[...keywords, turtle, turtleType].map(({ label }) => label),
+  ...[...keywords, ...libraryFunctions, turtle, turtleType].map(({ label }) => label),
   ...turtleMethodHints.map(([label]) => label),
 ]);
 
@@ -85,7 +90,7 @@ function complete(context: CompletionContext): CompletionResult | null {
     all.filter((name) => !fixedLabels.has(name)),
     'variable'
   );
-  return { from, to, options: [...keywords, construction, turtleType, ...functions, ...names] };
+  return { from, to, options: [...keywords, construction, turtleType, ...functions, ...libraryFunctions, ...names] };
 }
 
 function completionsOf(names: string[], type: string): Completion[] {
