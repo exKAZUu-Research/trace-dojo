@@ -15,6 +15,7 @@ import type { EditorState, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import { turtleMethodHints } from './turtleMethodHints';
+import type { isTurtleReceiver } from './typescriptReceiver';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
@@ -88,6 +89,8 @@ const declarations = [
     type: 'class',
   }),
 ];
+
+let checkerFilesDownloaded = false;
 
 export const javascriptEditor = scriptEditor({
   language: javascriptLanguage,
@@ -286,11 +289,30 @@ function isConstructedTurtle(context: CompletionContext, from: number): boolean 
 
 async function isTypedTurtle({ state, view }: CompletionContext, from: number): Promise<boolean> {
   if (!/\.\s*$/.test(state.sliceDoc(0, from))) return false;
-  // Only this editor needs the type checker, and the server, which renders the editor too, must not load it.
-  const { isTurtleReceiver } = await import('./typescriptReceiver');
+  const isTurtle = await loadReceiverCheck();
   // CodeMirror closes the list on blur, but not one that a slow load opens afterwards.
-  if (view && !view.hasFocus) return false;
-  return isTurtleReceiver(state.doc.toString(), from);
+  if (!isTurtle || (view && !view.hasFocus)) return false;
+  return isTurtle(state.doc.toString(), from);
+}
+
+/** Loads the type checker, which only the TypeScript editor needs and the server, which renders it too, must not load. */
+async function loadReceiverCheck(): Promise<typeof isTurtleReceiver | undefined> {
+  try {
+    if (!checkerFilesDownloaded) {
+      // The checker's modules download these files while they are evaluated, and a module that failed stays failed until
+      // the page reloads. Filling the HTTP cache first lets a later completion retry after a lost connection.
+      const { readWasm } = await import('#interpreterWasm');
+      await Promise.all([
+        readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm'),
+        readWasm('@willbooster/tree-sitter-typescript/tree-sitter-typescript.wasm'),
+      ]);
+      checkerFilesDownloaded = true;
+    }
+    const module = await import('./typescriptReceiver');
+    return module.isTurtleReceiver;
+  } catch {
+    return;
+  }
 }
 
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
