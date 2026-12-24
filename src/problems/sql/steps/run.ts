@@ -1,4 +1,5 @@
 import type { SqlClause, SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
+import { outcomeLike, outcomesMatch, targetOf } from '../outcome';
 import { executedOf, type ExecuteSql, setupsOf, type SqlDataset, type SqlGrade } from '../run';
 import { missingSyntax } from '../syntax';
 import type { SqlProblem, SqlWritingProblem } from '../types';
@@ -101,10 +102,38 @@ export async function gradeStep(
   });
   if (!passed[0]) return { verdict: 'incorrect' };
   if (!passed.every(Boolean)) return { verdict: 'incorrectOnHidden' };
+  if (step.clause === 'windowOrder' && !(await keepsWindowValues(execute, problem, query, step))) {
+    return { verdict: 'incorrectOnHidden' };
+  }
   // The steps of the query of `EXISTS` run SQL rewritten from the model answer, in which their offsets do not hold.
   const modelPart = step.part === 'exists' ? '' : problem.answer.slice(step.start, step.end);
   const missing = missingSyntax(problem, query, modelPart);
   return missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing };
+}
+
+/**
+ * Whether the window function gives the model answer's values in the order that `query` sorts rows by. A sort key too many
+ * can leave the rows in the same order and still split those that `SUM` adds together, which learners would notice only in
+ * the next step, where they can no longer change the order.
+ */
+async function keepsWindowValues(
+  execute: ExecuteSql,
+  problem: SqlWritingProblem,
+  query: string,
+  { start, end }: SqlStep
+): Promise<boolean> {
+  const { answer } = problem;
+  // The columns of the partitions that `windowStepQuery` puts first are equal within a partition, so they may stay.
+  const order = query.slice(query.lastIndexOf('ORDER BY')).replace(/;\s*$/, '');
+  const [models, learners] = await Promise.all(
+    [answer, `${answer.slice(0, start)}${order}${answer.slice(end)}`].map((sql) =>
+      execute(problem.dialect, setupsOf(problem), sql)
+    )
+  );
+  return models.every((model, index) => {
+    const target = targetOf(executedOf(problem, answer, model));
+    return outcomesMatch(target, outcomeLike(target, executedOf(problem, answer, learners[index])));
+  });
 }
 
 /**
