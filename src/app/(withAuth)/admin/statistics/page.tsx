@@ -70,6 +70,7 @@ const StatisticsPage: MyAuthorizedNextPageOrLayout = async () => {
   );
 };
 
+// code-gauge-allow functionCognitiveComplexity -- The nested loops follow the course, lecture and problem hierarchy.
 async function calculateStatistics(): Promise<ProblemStatistics[]> {
   const statistics: ProblemStatistics[] = [];
   for (const courseId of Object.keys(courseIdToLectureIndexToProblemIds) as CourseId[]) {
