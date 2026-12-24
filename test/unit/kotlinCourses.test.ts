@@ -3,7 +3,7 @@ import { assert, expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
-import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -45,7 +45,6 @@ const sources = lectures.flatMap(({ name, lecture, limit }) =>
 );
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
 const problemsEndingWithException = new Set(['kotlinException2', 'kotlinException5']);
-const randomNumber = /<(\d+)-(\d+)>/;
 
 test.each(kotlinCourses)(
   '$courseId has a counterpart of each lecture of $javaCourseId',
@@ -95,28 +94,37 @@ test.each(lectures)('$name has no two programs that differ only in their numbers
   expect(duplicates).toEqual([]);
 });
 
-test.each(sources)('$name: $id runs to its end and leaves turtles that learners can place', async ({ id, program }) => {
-  expect(program).toMatch(/^fun main\(\) \{$/m);
-  // Learners would have to enter a Double such as 2.0 as 2.
-  expect(program).not.toMatch(/\d\.\d/);
-  expect(warnedDeclarations(program)).toEqual([]);
-  const executedLines = new Set<string>();
-  for (const choice of programChoices(program)) {
-    const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'kotlin');
-    executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
-    expect(uncaughtException !== undefined, `${choice}\n${uncaughtException}`).toBe(
-      problemsEndingWithException.has(id)
-    );
-    expect(traceItems.at(-1)?.turtles).not.toEqual([]);
-    for (const { turtles } of traceItems) {
-      // The board editor puts only black turtles, one on each cell.
-      expect(turtles.every(({ color }) => color === '#')).toBe(true);
-      expect(new Set(turtles.map(({ x, y }) => `${x},${y}`)).size).toBe(turtles.length);
+test.each(sources)(
+  '$name: $id runs to its end, leaves turtles that learners can place and rarely repeats a final board',
+  async ({ id, program, limit }) => {
+    expect(program).toMatch(/^fun main\(\) \{$/m);
+    // Learners would have to enter a Double such as 2.0 as 2.
+    expect(program).not.toMatch(/\d\.\d/);
+    expect(warnedDeclarations(program)).toEqual([]);
+    const choices = programChoices(program);
+    const executedLines = new Set<string>();
+    const finalBoards = new Map<string, number>();
+    for (const choice of choices) {
+      const { traceItems, uncaughtException } = await instantiateTemplate(nodeRunner, choice, '', 'kotlin');
+      executedLines.add(JSON.stringify([...new Set(traceItems.map(({ line }) => line))].toSorted((a, b) => a - b)));
+      expect(uncaughtException !== undefined, `${choice}\n${uncaughtException}`).toBe(
+        problemsEndingWithException.has(id)
+      );
+      const { board, turtles: finalTurtles } = traceItems.at(-1)!;
+      expect(finalTurtles).not.toEqual([]);
+      const answer = JSON.stringify([board, finalTurtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
+      finalBoards.set(answer, (finalBoards.get(answer) ?? 0) + 1);
+      for (const { turtles } of traceItems) {
+        // The board editor puts only black turtles, one on each cell.
+        expect(turtles.every(({ color }) => color === '#')).toBe(true);
+        expect(new Set(turtles.map(({ x, y }) => `${x},${y}`)).size).toBe(turtles.length);
+      }
     }
+    // A random number must not skip the construct the problem teaches, such as an else branch.
+    expect(executedLines.size).toBe(1);
+    expect(Math.max(...finalBoards.values()) / choices.length).toBeLessThanOrEqual(limit);
   }
-  // A random number must not skip the construct the problem teaches, such as an else branch.
-  expect(executedLines.size).toBe(1);
-});
+);
 
 /**
  * The `val` and `var` declarations that the Kotlin compiler would warn about: a name never read again, or a `var`
@@ -137,32 +145,14 @@ function warnedDeclarations(program: string): string[] {
   });
 }
 
-test.each(sources)(
-  '$name: $id gives one final board to at most $limit of its random choices',
-  async ({ program, limit }) => {
-    const choices = programChoices(program);
-    const counts = new Map<string, number>();
-    for (const choice of choices) {
-      const { traceItems } = await instantiateTemplate(nodeRunner, choice, '', 'kotlin');
-      const { board, turtles } = traceItems.at(-1)!;
-      const answer = JSON.stringify([board, turtles.map(({ x, y, dir }) => `${x},${y},${dir}`).toSorted()]);
-      counts.set(answer, (counts.get(answer) ?? 0) + 1);
-    }
-    expect(Math.max(...counts.values()) / choices.length).toBeLessThanOrEqual(limit);
-  }
-);
-
 /** Every program a template can become, one for each choice of its random numbers. */
 function programChoices(template: string): string[] {
-  let programs = [template];
-  while (randomNumber.test(programs[0]))
-    programs = programs.flatMap((program) => {
-      const [marker, min, max] = randomNumber.exec(program)!;
-      return Array.from({ length: Number(max) - Number(min) }, (_, i) =>
-        program.replace(marker, String(Number(min) + i))
-      );
-    });
-  return programs;
+  const programs: string[] = [];
+  for (let draw = 0; ; draw++) {
+    const program = instantiateNumbers(template, '', draw);
+    if (program === undefined) return programs;
+    programs.push(program);
+  }
 }
 
 test.each(
@@ -183,18 +173,16 @@ test.each(
   }
 });
 
-// These seeds draw a blank in code that never runs or over a value that does not matter unless such blanks are rejected.
+// These seeds draw a blank in code that never runs or for a value that nothing uses unless such blanks are rejected.
 test.each([
-  { id: 'kotlinChallengeI5OverlappingRanges', seed: 'seed-3', answer: '右を向く' },
-  { id: 'kotlinChallengeI4UpdatedCondition', seed: 'seed-52', answer: 'unused' },
-  { id: 'kotlinChallengeI5StateCycle', seed: 'seed-30', answer: '==' },
-  { id: 'kotlinChallengeI5AssignmentPriority', seed: 'seed-22', answer: '; if (false)' },
-  { id: 'kotlinChallengeI5DefaultTransition', seed: 'seed-38', answer: '99' },
-  { id: 'kotlinChallengeI8ReverseArray', seed: 'seed-38', answer: '99' },
-  { id: 'kotlinChallengeII2DelayedRequest', seed: 'seed-1', answer: '99' },
+  { id: 'kotlinChallengeI5OverlappingRanges', seed: 'seed-68', answer: '右を向く' },
+  { id: 'kotlinChallengeI8ReverseArray', seed: 'seed-62', answer: '99' },
+  { id: 'kotlinChallengeII2PairedFields', seed: 'seed-2', answer: '99' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
   const program = exercise.displayProgram.replace('【1】', answer);
-  expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'kotlin')).toMatchObject({ status: 'incorrect' });
+  expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'kotlin')).toMatchObject({
+    status: 'incorrect',
+  });
 });

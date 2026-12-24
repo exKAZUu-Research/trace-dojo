@@ -7,7 +7,7 @@ import { operatorFamilies, operatorFamily, type OperatorSelector } from '../java
 import { argumentsOf, isArrayFactory, replacementsFor, type Role } from './mutations';
 import { calleeOf, isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
 
-export const kotlinParser = await loadParser('@willbooster/tree-sitter-kotlin/tree-sitter-kotlin.wasm');
+const parser = await loadParser('@willbooster/tree-sitter-kotlin/tree-sitter-kotlin.wasm');
 
 type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
@@ -15,7 +15,8 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The Kotlin counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
+ * The Kotlin counterpart of the Java rules: headers expose their parts but never their bodies, nor structural keywords
+ * such as `if`, which have no replacement, so `requiresEffectiveBlank` would never offer them;
  * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
  * The generator reads `switch` as `when`, and `array` as indexing and the calls that build arrays and lists.
  */
@@ -24,9 +25,7 @@ const rules: Rule[] = [
     selector: 'for',
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      const [variable, iterable] = meaningfulChildren(node);
-      emit(variable);
+      const iterable = meaningfulChildren(node)[1];
       emit(iterable);
       if (iterable) rangeOperators(iterable, emit);
     },
@@ -35,7 +34,6 @@ const rules: Rule[] = [
     selector: 'while',
     nodeTypes: ['while_statement', 'do_while_statement'],
     collect: (node, emit) => {
-      keywords(node, emit, ['while', 'do']);
       emit(node.childForFieldName('condition'));
     },
   },
@@ -43,7 +41,6 @@ const rules: Rule[] = [
     selector: 'if',
     nodeTypes: ['if_expression'],
     collect: (node, emit) => {
-      keywords(node, emit, ['if', 'else']);
       emit(node.childForFieldName('condition'));
     },
   },
@@ -51,7 +48,6 @@ const rules: Rule[] = [
     selector: 'switch',
     nodeTypes: ['when_expression'],
     collect: (node, emit) => {
-      keywords(node, emit, ['when']);
       const subject = meaningfulChildren(node).find((child) => child.type === 'when_subject');
       if (subject) emit(meaningfulChildren(subject)[0]);
     },
@@ -60,7 +56,6 @@ const rules: Rule[] = [
     selector: 'switch',
     nodeTypes: ['when_entry'],
     collect: (node, emit) => {
-      keywords(node, emit, ['else']);
       for (const condition of node.childrenForFieldName('condition')) emit(condition);
     },
   },
@@ -175,7 +170,11 @@ const rules: Rule[] = [
   },
   { selector: 'return', nodeTypes: ['return_expression'], collect: operandStatement },
   { selector: 'throw', nodeTypes: ['throw_expression'], collect: operandStatement },
-  { selector: 'break', nodeTypes: ['break_expression'], collect: (node, emit) => keywords(node, emit, ['break']) },
+  {
+    selector: 'break',
+    nodeTypes: ['break_expression'],
+    collect: (node, emit) => keywords(node, emit, ['break']),
+  },
   {
     selector: 'continue',
     nodeTypes: ['continue_expression'],
@@ -191,7 +190,7 @@ const rules: Rule[] = [
 /** Parser nodes never escape the lifetime of parseSource. */
 export function collectKotlinCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
-  return parseSource(kotlinParser, source, { identifier: '名前' }, (root) => {
+  return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) =>
       ['line_comment', 'block_comment', 'string_literal', 'character_literal'].includes(node.type)

@@ -17,6 +17,7 @@ export const bindKotlinTuBeginner2 = (): CourseManifest<'kotlinTuBeginner2'> =>
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [
       references,
       classes,
