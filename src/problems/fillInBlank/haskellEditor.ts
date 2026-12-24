@@ -9,6 +9,7 @@ import { type IndentContext, indentService, indentUnit, StreamLanguage, syntaxTr
 import { haskell } from '@codemirror/legacy-modes/mode/haskell';
 import type { EditorState } from '@codemirror/state';
 
+import { placeholderCheck } from './placeholders';
 import { turtleMethodHints } from './turtleMethodHints';
 
 const INDENT = '  ';
@@ -109,13 +110,7 @@ export const haskellEditor = {
     indentUnit.of(INDENT),
     indentService.of(indentAfter),
   ],
-  hasIncompletePlaceholders: (source: string): boolean => {
-    if (!source.includes('【')) return false;
-    const tree = language.parser.parse(source);
-    return [...source.matchAll(/【[1-9]\d*】/g)].some(
-      ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
-    );
-  },
+  hasIncompletePlaceholders: placeholderCheck(language),
 };
 
 /**
