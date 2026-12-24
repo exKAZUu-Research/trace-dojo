@@ -3,7 +3,7 @@ import { removeAnnotations } from '../../../../interpreter/traceAnnotations';
 import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtleExercise';
 import { supportsRule } from '../../rules';
 import type { GenerationInput } from '../../types';
-import { collectPythonCandidates } from './collectCandidates';
+import { collectPythonCandidates, neutralizedPrograms } from './collectCandidates';
 
 export function generatePythonExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('python', rule))) return;
@@ -15,6 +15,6 @@ export function generatePythonExercise(input: GenerationInput): TurtleExercise |
         rules.map((rule) => rule.selector)
       ),
     acceptsRepairFailure: (failure) => failure.kind === 'compileError',
-    emptyStatement: 'pass',
+    neutralize: neutralizedPrograms,
   });
 }

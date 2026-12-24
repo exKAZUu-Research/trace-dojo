@@ -114,13 +114,14 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   600_000
 );
 
-// These seeds draw the only statement of a block that never runs unless blanks that `pass` solves are rejected.
+// These seeds draw a blank in code that never runs or for an unused name unless such blanks are rejected.
 test.each([
-  { id: 'pythonChallengeI3EmptyRange', seed: '23500000-9876-4edc-abcd-000000000058' },
-  { id: 'pythonChallengeII8CornerCheck', seed: '23500000-9876-4edc-abcd-000000000145' },
-])('the blank of $id cannot be solved with a statement that does nothing', async ({ id, seed }) => {
+  { id: 'pythonChallengeII8CornerCheck', seed: '23500000-9876-4edc-abcd-000000000145', answer: 'pass' },
+  { id: 'pythonChallengeI3EmptyRange', seed: 'q5', answer: 'unknown' },
+  { id: 'pythonChallengeI3OddCounter', seed: 'q7', answer: 'unknown' },
+])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
-  const answer = exercise.displayProgram.replace('【1】', 'pass');
-  expect(await gradeFillInBlankCode(nodeRunner, exercise, answer, 'python')).toMatchObject({ status: 'incorrect' });
+  const program = exercise.displayProgram.replace('【1】', answer);
+  expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'python')).toMatchObject({ status: 'incorrect' });
 });
