@@ -3,8 +3,8 @@ import { type ColumnId, columnSql, sourceOf, type SqlSource, type SqlStepClause 
 import type { SetOperator } from './compound';
 import { type DeleteStatement, type SqlModification, targetsQuery } from './modification';
 import { namedQueryFrame } from './namedQuery';
-import type { SqlStep, SqlStepPlan } from './plan';
-import { itemSql, type SelectItem } from './selectItems';
+import type { ResultName, SqlStep, SqlStepPlan } from './plan';
+import { itemsEqual, itemSql, type SelectItem } from './selectItems';
 import type { TransactionEnd } from './transaction';
 import { windowLinesQuery } from './window';
 
@@ -58,6 +58,8 @@ export interface Assembly {
   groupBy: ColumnId[];
   having: Conditions;
   select: SelectItem[];
+  /** The names that the taken columns get, which learners do not choose. */
+  names?: readonly ResultName[];
   orderBy: SortKey[];
   /** The `PARTITION BY` and the `ORDER BY` of the `OVER` of a window function. */
   partitionBy: ColumnId[];
@@ -149,7 +151,7 @@ export function assembleSql(
     { clause: 'from', sql: fromSql(assembly, sources) },
   ];
   if (has('select')) {
-    const items = assembly.select.map((item) => itemSql(item, sources));
+    const items = assembly.select.map((item) => `${itemSql(item, sources)}${aliasSql(item, assembly)}`);
     lines[0].sql = items.length > 0 ? `SELECT ${items.join(', ')}` : undefined;
   }
   if (has('where'))
@@ -181,13 +183,14 @@ function windowLines(
   sources: readonly SqlSource[]
 ): SqlLine[] {
   const { select, partitionBy, windowOrder } = assembly;
-  const items = select.map((item) => itemSql(item, sources));
+  const itemsOf = (taken: readonly SelectItem[]): string[] =>
+    taken.map((item) => `${itemSql(item, sources)}${item.kind === 'window' ? '' : aliasSql(item, assembly)}`);
   const over = select.findIndex(({ kind }) => kind === 'window');
   const finished = has('select') && over !== -1 && select.filter(({ kind }) => kind === 'window').length === 1;
   const lines: SqlLine[] = [
     {
       clause: 'select',
-      sql: finished ? `SELECT ${items.slice(0, over + 1).join(', ')} OVER (` : undefined,
+      sql: finished ? `SELECT ${itemsOf(select.slice(0, over + 1)).join(', ')} OVER (` : undefined,
       placeholder: 'SELECT … OVER (',
     },
   ];
@@ -197,9 +200,16 @@ function windowLines(
     lines.push({ clause: 'partitionBy', sql });
   }
   if (has('windowOrder')) lines.push({ clause: 'windowOrder', sql: orderBySql(windowOrder, sources) });
-  const rest = finished ? items.slice(over + 1).map((item) => `, ${item}`) : [];
-  lines.push({ clause: 'select', sql: `)${rest.join('')}` });
+  const end = finished ? [`)${aliasSql(select[over], assembly)}`, ...itemsOf(select.slice(over + 1))] : [')'];
+  lines.push({ clause: 'select', sql: end.join(', ') });
   return lines;
+}
+
+/** The `AS` of a taken column, unless the column already has the name that the result needs, or needs none. */
+function aliasSql(item: SelectItem, { names }: Assembly): string {
+  const name = names?.find((named) => itemsEqual(named.item, item))?.name;
+  const isColumnName = item.kind === 'column' && item.column.split('.')[1] === name;
+  return name === undefined || isColumnName ? '' : ` AS ${name}`;
 }
 
 /** Writes an UPDATE or a DELETE of the table that learners start from. */

@@ -111,7 +111,13 @@ INSERT INTO scores (student_id) SELECT id FROM students;`,
         "UPDATE scores SET score = 'あ';",
       ],
       checks: ['UPDATE scores SET score = DEFAULT;\nSELECT * FROM scores;'],
-      requiredSyntax: [{ pattern: String.raw`\bINSERT\b(?![^;]*\b0\b)`, label: '点数の 0 を書かない INSERT' }],
+      requiredSyntax: [
+        {
+          // No INSERT may write a 0 as a value, while a 0 elsewhere, as in `WHERE id > 0`, is fine.
+          pattern: String.raw`^(?![\s\S]*\bINSERT\b[^;]*(?:[,(]|\bSELECT)\s*0\b)`,
+          label: '点数の 0 を書かない INSERT',
+        },
+      ],
     },
   ],
 };
