@@ -286,7 +286,7 @@ t.右を向く()`,
     generation: generation.methods,
   },
   pythonChallengeI7FarEnough: {
-    title: '超えたかどうかを返す',
+    title: '判定を返す関数',
     program: `def is_over(value, limit):
     return value > limit
 
