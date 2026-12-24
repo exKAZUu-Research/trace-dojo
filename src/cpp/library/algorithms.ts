@@ -1040,7 +1040,6 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
         if (x < 0n) x = -x;
         if (y < 0n) y = -y;
         if (x > limit || y > limit) return;
-        const gcd = (p: bigint, q: bigint): bigint => (q === 0n ? p : gcd(q, p % q));
         const result = name === 'gcd' ? gcd(x, y) : x === 0n || y === 0n ? 0n : (x / gcd(x, y)) * y;
         if (result > limit) return;
         return isWide(common) ? result : Number(result);
@@ -1211,6 +1210,10 @@ export function algorithmFunctions(library: Library): Map<string, FunctionInfo[]
     return native('back_inserter', [referenceTo(container.type)], classType(cls), ([location]) => location);
   });
   return functions;
+}
+
+function gcd(p: bigint, q: bigint): bigint {
+  return q === 0n ? p : gcd(q, p % q);
 }
 
 function advanceIterator(iterator: Ptr, info: IteratorInfo, steps: number): Ptr {
