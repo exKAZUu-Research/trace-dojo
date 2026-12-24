@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { ExecutionLimitError } from '../../src/interpreter/limits';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 const actions = [
   ['print', 'print(sum [1..100::Int])', '5050\n'],
@@ -30,6 +31,7 @@ main=do
 );
 
 test('bind continuations keep per-execution pure computations', () => {
+  stopExecutionClock();
   const source = `import Control.Monad
 main=do
  let action=do {_<-pure();print(sum [1..100::Int])}
@@ -59,6 +61,7 @@ main=do
 });
 
 test.each([false, true])('generic action shares its constructed prefix, forced=%s', (force) => {
+  stopExecutionClock();
   const source = `import Control.Monad
 act::Monad m=>m()
 act=do

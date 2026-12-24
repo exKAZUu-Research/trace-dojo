@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 // GHC 9.14.1 (runghc) prints the expected output: lazy lists, derived Show with negative fields and records, Map's key
 // order, Integer and Int arithmetic, GHC's float formatting, printf's padding, and a derived Read.
@@ -140,6 +141,7 @@ main = do
 });
 
 test('an endless loop stops at the operation limit', () => {
+  stopExecutionClock();
   expect(executeProgram('haskell', 'main = print (length [1 ..])')).toEqual({
     kind: 'limitExceeded',
     limit: 'operations',

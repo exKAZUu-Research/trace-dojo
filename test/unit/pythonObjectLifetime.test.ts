@@ -4,6 +4,7 @@ import { executeProgram } from '../../src/interpreter/program';
 import { parsePython } from '../../src/python/parse';
 import { runModule } from '../../src/python/run';
 import { Runtime } from '../../src/python/runtime';
+import { createRelativeTimeLimit } from '../helpers/executionClock';
 
 /** Runs a program that raises when a value it computes differs from what CPython 3.14.10 computes for it. */
 function expectSameAsCPython(program: string): void {
@@ -193,13 +194,12 @@ for i in range(1000):
   ).toContain('この採点環境では使えません');
 });
 
-test('freeing objects with __del__ costs what is dropped, not every object the program holds', () => {
-  expectSameAsCPython(`class R:
+const finalizeBeside = (objectCount: number): string => `class R:
     count = 0
     def __init__(self, n): self.n = n
     def __del__(self): R.count += 1
     def get(self): return self.n
-data = [[i] for i in range(100000)]
+data = [[i] for i in range(${objectCount})]
 for i in range(1000):
     r = R(i)
     r.get()
@@ -213,7 +213,12 @@ for k in list(d):
     del d[k]
 if R.count != 1899:
     raise AssertionError(R.count)
-`);
+`;
+
+test('freeing objects with __del__ costs what is dropped, not every object the program holds', () => {
+  // The other objects make the run up to 3 times as long, and over 70 times as long when each release walks them.
+  createRelativeTimeLimit(() => expectSameAsCPython(finalizeBeside(10)))(10);
+  expectSameAsCPython(finalizeBeside(100_000));
 });
 
 test('atexit and codec registrations and the globals of exec functions keep objects alive as CPython does', () => {

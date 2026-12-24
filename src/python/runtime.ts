@@ -88,7 +88,7 @@ const SAFE_INTEGER_BOUND = 1n << 53n;
 
 export class Runtime {
   readonly world = new TurtleWorld();
-  readonly budget = new ExecutionBudget();
+  readonly budget: ExecutionBudget;
   readonly steps = new StepTracker();
   readonly frames: Frame[] = [];
   readonly builtins: Map<string, PyValue>;
@@ -125,7 +125,8 @@ export class Runtime {
 
   readonly io: ProgramIO;
 
-  constructor(input?: ProgramInput) {
+  constructor(input?: ProgramInput, budget = new ExecutionBudget()) {
+    this.budget = budget;
     this.io = new ProgramIO(this.budget, input);
     this.builtins = createBuiltins();
     this.evaluator = new Evaluator(this);
