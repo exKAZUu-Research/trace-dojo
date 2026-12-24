@@ -646,7 +646,7 @@ export class Printer {
     value: bigint,
     signed: boolean,
     verb: string,
-    sharpUintptr: boolean,
+    _sharpUintptr: boolean,
     raw: Value,
     type: Type
   ): void {
@@ -698,7 +698,6 @@ export class Printer {
         return;
       }
     }
-    void sharpUintptr;
     const negative = signed && value < 0n;
     let magnitude = negative ? -value : value;
     let precision = 0;
@@ -881,8 +880,7 @@ export class Printer {
     this.pad(quote(truncated, '"', this.flags.plus));
   }
 
-  private fmtBytes(bytes: string, verb: string, typeName: string): void {
-    void typeName;
+  private fmtBytes(bytes: string, verb: string, _typeName: string): void {
     switch (verb) {
       case 's': {
         this.fmtS(bytes);

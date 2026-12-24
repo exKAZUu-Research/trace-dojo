@@ -7,6 +7,7 @@ export const languageNames = {
   python: 'Python',
   typescript: 'TypeScript',
 } as const;
+export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
 export type ExerciseMode = 'practice' | 'challenge';
 export type ConfiguredLectureIds = Record<string, readonly (string | undefined)[]>;
@@ -45,8 +46,8 @@ export interface CourseManifest<Id extends string = string> {
   problemIdPrefix: string;
   mainDefaults: { title: 'original' | 'withFormat'; seed: 'session' | 'exerciseId' };
   linkAvailability: 'always' | 'afterFirstVisit';
-  challengeAccess: 'savedProgramOrSnapshot' | 'currentList';
   regularChallengeResume: 'availableProgram' | 'currentList';
+  resetsEachTerm?: true;
   lectures: readonly LectureManifest[];
 }
 

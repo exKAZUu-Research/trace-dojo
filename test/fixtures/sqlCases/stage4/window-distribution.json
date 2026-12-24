@@ -1,0 +1,1129 @@
+{
+  "setup": "CREATE TABLE scores (id INTEGER PRIMARY KEY, score INTEGER);\nINSERT INTO scores VALUES (1, 50);\nINSERT INTO scores VALUES (2, 60);\nINSERT INTO scores VALUES (3, 60);\nINSERT INTO scores VALUES (4, 70);\nINSERT INTO scores VALUES (5, 90);",
+  "queries": [
+    {
+      "name": "NTILE（割り切れない）",
+      "dialects": {
+        "sqlite": {
+          "name": "NTILE（割り切れない）",
+          "sql": "SELECT id, NTILE(2) OVER (ORDER BY score, id) AS half FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "half",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NTILE（割り切れない）",
+          "sql": "SELECT id, NTILE(2) OVER (ORDER BY score, id) AS half FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "half",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NTILE（割り切れない）",
+          "sql": "SELECT id, NTILE(2) OVER (ORDER BY score, id) AS half FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "half",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NTILE（割り切れない）",
+          "sql": "SELECT id, NTILE(2) OVER (ORDER BY score, id) AS half FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "HALF",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "NTILE（行数より多い）",
+      "dialects": {
+        "sqlite": {
+          "name": "NTILE（行数より多い）",
+          "sql": "SELECT id, NTILE(10) OVER (ORDER BY id) AS t FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "t",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "NTILE（行数より多い）",
+          "sql": "SELECT id, NTILE(10) OVER (ORDER BY id) AS t FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "t",
+                "type": "int4"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "NTILE（行数より多い）",
+          "sql": "SELECT id, NTILE(10) OVER (ORDER BY id) AS t FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "t",
+                "type": "LONGLONG"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "integer",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "integer",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "integer",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "integer",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "integer",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "NTILE（行数より多い）",
+          "sql": "SELECT id, NTILE(10) OVER (ORDER BY id) AS t FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "T",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": "2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": "3"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": "4"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "5"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "PERCENT_RANK",
+      "dialects": {
+        "sqlite": {
+          "name": "PERCENT_RANK",
+          "sql": "SELECT id, PERCENT_RANK() OVER (ORDER BY score) AS pr FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "pr",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "0.25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "0.25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0.75"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "PERCENT_RANK",
+          "sql": "SELECT id, PERCENT_RANK() OVER (ORDER BY score) AS pr FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "pr",
+                "type": "float8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "0.25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "0.25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0.75"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "PERCENT_RANK",
+          "sql": "SELECT id, PERCENT_RANK() OVER (ORDER BY score) AS pr FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "pr",
+                "type": "DOUBLE"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "0.25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "0.25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0.75"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "PERCENT_RANK",
+          "sql": "SELECT id, PERCENT_RANK() OVER (ORDER BY score) AS pr FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "PR",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": "0"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".25"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".75"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "CUME_DIST",
+      "dialects": {
+        "sqlite": {
+          "name": "CUME_DIST",
+          "sql": "SELECT id, CUME_DIST() OVER (ORDER BY score) AS cd FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "INTEGER"
+              },
+              {
+                "name": "cd",
+                "type": ""
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "0.2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "0.6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "0.6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0.8"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "postgresql": {
+          "name": "CUME_DIST",
+          "sql": "SELECT id, CUME_DIST() OVER (ORDER BY score) AS cd FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "int4"
+              },
+              {
+                "name": "cd",
+                "type": "float8"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "0.2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "0.6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "0.6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0.8"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "mysql": {
+          "name": "CUME_DIST",
+          "sql": "SELECT id, CUME_DIST() OVER (ORDER BY score) AS cd FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "id",
+                "type": "LONG"
+              },
+              {
+                "name": "cd",
+                "type": "DOUBLE"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "float",
+                  "value": "0.2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "float",
+                  "value": "0.6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "float",
+                  "value": "0.6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "float",
+                  "value": "0.8"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "float",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        },
+        "oracle": {
+          "name": "CUME_DIST",
+          "sql": "SELECT id, CUME_DIST() OVER (ORDER BY score) AS cd FROM scores ORDER BY id;",
+          "ordered": true,
+          "result": {
+            "columns": [
+              {
+                "name": "ID",
+                "type": "NUMBER(38,0)"
+              },
+              {
+                "name": "CD",
+                "type": "NUMBER"
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "type": "integer",
+                  "value": "1"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".2"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "2"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "3"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".6"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "4"
+                },
+                {
+                  "type": "decimal",
+                  "value": ".8"
+                }
+              ],
+              [
+                {
+                  "type": "integer",
+                  "value": "5"
+                },
+                {
+                  "type": "decimal",
+                  "value": "1"
+                }
+              ]
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

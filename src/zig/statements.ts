@@ -216,7 +216,6 @@ interface LexicalDefer {
 
 export abstract class StatementCompiler extends CallCompiler {
   protected fn: FnContext | undefined;
-  private slotCounter = 0;
   private destructureResults = new Map<Expression, () => TExpr>();
   private destructurePayloads = new Map<Expression, (value: TExpr) => TExpr>();
   private readonly deferScopes = new WeakMap<Scope, LexicalDefer[]>();
@@ -280,9 +279,7 @@ export abstract class StatementCompiler extends CallCompiler {
   protected localSlot(): number {
     const fn = this.fn;
     if (!fn) return this.error({ row: 0, col: 0, endRow: 0 }, '関数の外では変数を宣言できません。');
-    const slot = fn.instance.slotCount++;
-    this.slotCounter++;
-    return slot;
+    return fn.instance.slotCount++;
   }
 
   // Functions -------------------------------------------------------------------------------------------------------
@@ -2751,9 +2748,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private withCapture<T>(capture: { binding: LocalBinding } | undefined, run: () => T): T {
     if (!capture) return run();
     const locals = new Map([[capture.binding.name, capture.binding]]);
-    const slot = capture.binding.slot;
     const result = this.withScope({ locals, parent: this.scope }, run);
-    void slot;
     return result;
   }
 

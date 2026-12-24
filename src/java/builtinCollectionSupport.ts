@@ -1,5 +1,6 @@
 // code-gauge-allow-file fileNcss -- The shared collection machinery (iterators, views, policies, lookups) the builtin collections use.
 import { classCastMessage } from './builtinClass';
+import { isSortedObject, navigableViews, orderedEntriesOf } from './builtinNavigable';
 import { stringify } from './builtins';
 import { addInterface, addMethod, addTypeParameters, newString, type Registry } from './builtinSupport';
 import { type BoxableKind, hashOf, type Wrappers } from './builtinWrappers';
@@ -41,7 +42,7 @@ export function defineIteratorClass(context: Context, iteratorClass: ClassInfo):
     const state = iteratorState(receiver);
     const items = state.items();
     // A TreeMap's iterators, its sets' and views' included, find the end before checking for a change.
-    const isSorted = (mapViewSources.get(state.source)?.map ?? state.source).store?.compare !== undefined;
+    const isSorted = isSortedObject(mapViewSources.get(state.source)?.map ?? state.source);
     if (isSorted && state.index >= items.length) throwBuiltin(frame, 'NoSuchElementException');
     if (state.source.modCount !== state.expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
     if (state.index >= items.length) throwBuiltin(frame, 'NoSuchElementException');
@@ -149,7 +150,7 @@ export function linkOverrides(cls: ClassInfo): void {
 export interface MapViewSource {
   map: JavaObject;
   store: () => HashStore;
-  entries: () => HashStore['entries'];
+  entries: (frame: Frame) => HashStore['entries'];
   elementOf: (entry: HashStore['entries'][number]) => Value;
   /** Whether the view is a key set, which a sorted map's is a `SortedSet` with the map's comparator. */
   isKeySet?: boolean;
@@ -171,17 +172,20 @@ export function forEachLiveEntry(
   frame: Frame,
   owner: JavaObject,
   store: () => HashStore,
-  visit: (entry: HashStore['entries'][number]) => void
+  visit: (entry: HashStore['entries'][number]) => void,
+  ordered: () => HashStore['entries'] = () => store().ordered()
 ): void {
   const expectedModCount = owner.modCount;
-  for (const entry of store().ordered()) {
+  // NavigableSubMap inherits Map.forEach and sorted map views inherit Iterable.forEach, checking only in next().
+  const isSortedView = store().order === 'sorted' && (navigableViews.has(owner) || mapViewSources.has(owner));
+  for (const entry of ordered()) {
     if (owner.modCount !== expectedModCount) {
       if (store().order === 'sorted') throwBuiltin(frame, 'ConcurrentModificationException');
       if (!store().entries.includes(entry)) continue;
     }
     visit(entry);
   }
-  if (owner.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
+  if (!isSortedView && owner.modCount !== expectedModCount) throwBuiltin(frame, 'ConcurrentModificationException');
 }
 
 /** The maps behind the views that `keySet`, `values`, and `entrySet` return. */
@@ -192,7 +196,7 @@ export const mapViewSources = new WeakMap<JavaObject, MapViewSource>();
  * an entry's current value, when `next` reaches it, as the JDK's do.
  */
 function mapViewIterator(frame: Frame, itrClass: ClassInfo, view: JavaObject, source: MapViewSource): JavaObject {
-  const entries = source.entries();
+  const entries = source.entries(frame);
   const elements = new Proxy(entries, {
     get: (target, property, receiver) =>
       typeof property === 'string' && /^\d+$/.test(property)
@@ -290,7 +294,7 @@ export function rejectEagerly(frame: Frame, collection: Value): void {
   // A view of an unmodifiable map wrapper is the JDK's UnmodifiableSet or UnmodifiableCollection of the map's view,
   // and the entry set of a one-entry Map.of is Set.of of its entry, which ImmutableCollections makes reject at once.
   const isImmutableEntrySet =
-    view?.containsEntry !== undefined && eagerlyRejectingClasses.has(view.map.cls) && view.entries().length === 1;
+    view?.containsEntry !== undefined && eagerlyRejectingClasses.has(view.map.cls) && view.entries(frame).length === 1;
   if (eagerlyRejectingClasses.has(object.cls) || (view && unmodifiableWrappers.has(view.map)) || isImmutableEntrySet) {
     throwBuiltin(frame, 'UnsupportedOperationException');
   }
@@ -462,8 +466,8 @@ export function defineReadMethods(
   itrClass: ClassInfo,
   remove: (frame: Frame, receiver: Value, index: number) => void
 ): void {
-  addMethod(cls, 'size', [], INT, false, (_, receiver) => elementsOf(receiver).length);
-  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (_, receiver) => elementsOf(receiver).length === 0);
+  addMethod(cls, 'size', [], INT, false, (frame, receiver) => readElementsOf(frame, receiver).length);
+  addMethod(cls, 'isEmpty', [], BOOLEAN, false, (frame, receiver) => readElementsOf(frame, receiver).length === 0);
   addMethod(
     cls,
     'contains',
@@ -480,7 +484,7 @@ export function defineReadMethods(
             mapViewSources.get(receiver as JavaObject)?.map,
             [value]
           )
-        : indexOf(frame, elementsOf(receiver), value) !== -1)
+        : indexOf(frame, readElementsOf(frame, receiver), value) !== -1)
   );
   addMethod(cls, 'iterator', [], { kind: 'class', cls: itrClass, args: [element] }, false, (frame, receiver) => {
     const view = mapViewSources.get(receiver as JavaObject);
@@ -497,11 +501,17 @@ export function defineReadMethods(
   addMethod(cls, 'toString', [], context.stringType, false, (frame, receiver) =>
     newString(
       frame,
-      `[${elementsOf(receiver)
+      `[${readElementsOf(frame, receiver)
         .map((item) => describe(frame, item, receiver))
         .join(', ')}]`
     )
   );
+}
+
+function readElementsOf(frame: Frame, receiver: Value): Value[] {
+  const view = mapViewSources.get(receiver as JavaObject);
+  if (view) return view.entries(frame).map(view.elementOf);
+  return elementsOf(receiver);
 }
 
 /**
@@ -546,7 +556,7 @@ function removeFromView(frame: Frame, receiver: JavaObject, value: Value): boole
       return true;
     }
   }
-  const index = indexOf(frame, elementsOf(receiver), value);
+  const index = indexOf(frame, readElementsOf(frame, receiver), value);
   if (index === -1) return false;
   // As AbstractCollection.remove does, it removes through the view's iterator.
   checkRemovable(frame, receiver);
@@ -562,7 +572,7 @@ function clearView(frame: Frame, receiver: JavaObject): void {
     throwBuiltin(frame, 'UnsupportedOperationException');
   }
   // Otherwise it clears through its iterator, as AbstractCollection.clear does, rejecting as the iterator does.
-  if (elementsOf(receiver).length > 0) checkRemovable(frame, receiver);
+  if (readElementsOf(frame, receiver).length > 0) checkRemovable(frame, receiver);
   removeElements(frame, receiver, () => true);
 }
 
@@ -575,19 +585,19 @@ export function removeElements(
   receiver: Value,
   removes: (item: Value, index: number) => boolean
 ): boolean {
-  const elements = elementsOf(receiver);
   // A view of a map removes the map's entries behind the elements, which it reads afresh from the map.
   const view = mapViewSources.get(receiver as JavaObject);
-  const entries = view?.entries();
+  const entries = view?.entries(frame);
+  const elements = view && entries ? entries.map(view.elementOf) : elementsOf(receiver);
   let removed = false;
   // From the end, so that removing an element keeps the indices of those before it.
   for (let index = elements.length - 1; index >= 0; index--) {
     if (!removes(elements[index], index)) continue;
     if (view && entries) view.remove(frame, entries[index] as HashStore['entries'][number]);
-    elements.splice(index, 1);
+    else elements.splice(index, 1);
     removed = true;
   }
-  if (removed) {
+  if (removed && !view) {
     // The removal counts even when the repair fails, as a comparator that throws while a heap is restored does.
     touch(receiver);
     for (let cls: ClassInfo | undefined = (receiver as JavaObject).cls; cls; cls = cls.superclass) {
@@ -601,7 +611,10 @@ export function removeElements(
 export function itemsOf(frame: Frame, source: Value): Value[] {
   if (!(source instanceof JavaObject)) return throwBuiltin(frame, 'NullPointerException');
   subListChecks.get(source)?.();
+  const view = mapViewSources.get(source);
+  if (view) return view.entries(frame).map(view.elementOf);
   if (source.elements) return source.elements;
+  if (navigableViews.has(source)) return orderedEntriesOf(frame, source).map((entry) => entry.key);
   if (source.store) return source.store.ordered().map((entry) => entry.key);
   return throwBuiltin(frame, 'UnsupportedOperationException');
 }
@@ -781,7 +794,7 @@ export function defineSetEquality(cls: ClassInfo, context: Context, setClass: Cl
   addMethod(cls, 'equals', [context.objectType], BOOLEAN, false, (frame, receiver, [other]) => {
     if (other === receiver) return true;
     if (!(other instanceof JavaObject) || !frame.runtime.isInstance(other, setClass)) return false;
-    if (!other.store && !other.elements) return false;
+    if (!other.store && !other.elements && !navigableViews.has(other) && !mapViewSources.has(other)) return false;
     return containsAllOf(frame, receiver, itemsOf(frame, other), itemsOf(frame, receiver).length);
   });
   addMethod(cls, 'hashCode', [], INT, false, (frame, receiver) => sumOfHashes(frame, itemsOf(frame, receiver)));

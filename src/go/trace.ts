@@ -2,7 +2,7 @@ import type { ProgramRecording } from '../interpreter/program';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import { recordTrace, type TraceVariables } from '../interpreter/traceRecorder';
-import type { DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
+import type { DisplayEntry, DisplayNode, TraceItemVariable, TraceScalar } from '../problems/trace';
 import { type CompiledProgram, compileProgram } from './compiler';
 import { runProgram } from './execute';
 import { formatFloat } from './floatFormat';
@@ -175,7 +175,7 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
     const builder = (value.native?.builder as string | undefined) ?? '';
     return { kind: 'value', value: utf8Decode(builder) };
   }
-  if (isOpaque(type)) return { kind: 'object', entries: {} };
+  if (isOpaque(type)) return { kind: 'object', entries: [] };
   if (seen.has(value)) return undefined;
   seen.add(value);
   try {
@@ -193,7 +193,10 @@ function pointerNodeOf(pointer: Pointer, element: Type, seen: Set<unknown>): Dis
     if (!turtle.isAlive) return undefined;
     return {
       kind: 'object',
-      entries: { x: { kind: 'value', value: turtle.x }, y: { kind: 'value', value: turtle.y } },
+      entries: [
+        ['x', { kind: 'value', value: turtle.x }],
+        ['y', { kind: 'value', value: turtle.y }],
+      ],
     };
   }
   if (seen.has(pointer.base)) return undefined;
@@ -207,37 +210,42 @@ function pointerNodeOf(pointer: Pointer, element: Type, seen: Set<unknown>): Dis
 
 /** Structs show as objects of their fields, arrays and slices as arrays, and maps as objects keyed by their keys. */
 function containerNodeOf(value: Value, under: Type, seen: Set<unknown>): DisplayNode | undefined {
-  if (value instanceof GoStruct && under.kind === 'struct') {
-    // A strings.Builder shows the text it holds, as Java shows a StringBuilder.
-    const builder = value.native?.builder;
-    if (typeof builder === 'string') return { kind: 'value', value: utf8Decode(builder) };
-    const entries: Record<string, DisplayNode> = {};
-    for (const [index, field] of under.fields.entries()) {
-      const node = displayNodeOf(value.fields[index], field.type, seen);
-      if (node) entries[field.name] = node;
-    }
-    return { kind: 'object', entries };
-  }
+  if (value instanceof GoStruct && under.kind === 'struct') return structNodeOf(value, under, seen);
   if ((value instanceof GoArray || value instanceof Slice) && (under.kind === 'array' || under.kind === 'slice')) {
     const items = value instanceof GoArray ? value.elements : value.values();
-    const entries: Record<string, DisplayNode> = {};
-    for (const [index, item] of items.entries()) entries[index] = displayNodeOf(item, under.element, seen) ?? NULL_NODE;
+    const entries: DisplayEntry[] = items.map((item, index) => [
+      String(index),
+      displayNodeOf(item, under.element, seen) ?? NULL_NODE,
+    ]);
     return { kind: 'array', entries };
   }
-  if (value instanceof GoMap && under.kind === 'map') {
-    // Keys such as `__proto__` must become entries, not reach Object.prototype's setter.
-    const entries = Object.create(null) as Record<string, DisplayNode>;
-    const sorted = [...value.entries.values()].toSorted((a, b) => compareMapKeys(a.key, b.key, under.key));
-    const labels = keyLabels(
-      sorted.map((entry) => entry.key),
-      under.key
-    );
-    for (const [index, entry] of sorted.entries()) {
-      entries[labels[index]] = displayNodeOf(entry.value, under.value, seen) ?? NULL_NODE;
-    }
-    return { kind: 'object', entries };
-  }
+  if (value instanceof GoMap && under.kind === 'map') return mapNodeOf(value, under, seen);
   return undefined;
+}
+
+function structNodeOf(value: GoStruct, under: Extract<Type, { kind: 'struct' }>, seen: Set<unknown>): DisplayNode {
+  // A strings.Builder shows the text it holds, as Java shows a StringBuilder.
+  const builder = value.native?.builder;
+  if (typeof builder === 'string') return { kind: 'value', value: utf8Decode(builder) };
+  const entries = new Map<string, DisplayNode>();
+  for (const [index, field] of under.fields.entries()) {
+    const node = displayNodeOf(value.fields[index], field.type, seen);
+    if (node) entries.set(field.name, node);
+  }
+  return { kind: 'object', entries: [...entries] };
+}
+
+function mapNodeOf(value: GoMap, under: Extract<Type, { kind: 'map' }>, seen: Set<unknown>): DisplayNode {
+  const sorted = [...value.entries.values()].toSorted((a, b) => compareMapKeys(a.key, b.key, under.key));
+  const labels = keyLabels(
+    sorted.map((entry) => entry.key),
+    under.key
+  );
+  const entries: DisplayEntry[] = sorted.map((entry, index) => [
+    labels[index],
+    displayNodeOf(entry.value, under.value, seen) ?? NULL_NODE,
+  ]);
+  return { kind: 'object', entries };
 }
 
 /**

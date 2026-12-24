@@ -21,7 +21,10 @@ const valueNode = (value: string | number): DisplayNode => ({ kind: 'value', val
 
 const labeledBuiltin = (value: DisplayNode): DisplayNode => ({
   kind: 'object',
-  entries: { '[[PrimitiveValue]]': value, label: valueNode('done') },
+  entries: [
+    ['[[PrimitiveValue]]', value],
+    ['label', valueNode('done')],
+  ],
 });
 
 test.each([
@@ -122,7 +125,7 @@ console.log(__proto__);`;
   expect(Object.entries(recording.finalVars)).toEqual([['__proto__', 5]]);
   expect(recording.traceItems.flatMap((step) => Object.entries(step.referenceVars))).toContainEqual([
     '__proto__',
-    { kind: 'object', entries: { value: { kind: 'value', value: 7 } } },
+    { kind: 'object', entries: [['value', { kind: 'value', value: 7 }]] },
   ]);
 });
 
@@ -150,29 +153,48 @@ console.log(reads);
   const snapshots = recording.traceItems.map((step) => step.referenceVars);
   expect(snapshots.map((step) => step.stack)).toContainEqual({
     kind: 'array',
-    entries: { 0: valueNode(1), 1: valueNode(2), label: valueNode('start'), '#count': valueNode(0) },
+    entries: [
+      ['0', valueNode(1)],
+      ['1', valueNode(2)],
+      ['label', valueNode('start')],
+      ['#count', valueNode(0)],
+    ],
   });
   expect(snapshots.at(-1)).toEqual({
     stack: {
       kind: 'array',
-      entries: { 0: valueNode(1), 1: valueNode(2), label: valueNode('done'), '#count': valueNode(1) },
+      entries: [
+        ['0', valueNode(1)],
+        ['1', valueNode(2)],
+        ['label', valueNode('done')],
+        ['#count', valueNode(1)],
+      ],
     },
     numbers: {
       kind: 'array',
-      entries: {
-        0: valueNode(3),
-        1: valueNode(4),
-        label: valueNode('done'),
-        '0 (2)': valueNode('field'),
-        computed: { kind: 'value', value: '[Getter]', verbatim: true },
-      },
+      entries: [
+        ['0', valueNode(3)],
+        ['1', valueNode(4)],
+        ['0 (2)', valueNode('field')],
+        ['label', valueNode('done')],
+        ['computed', { kind: 'value', value: '[Getter]', verbatim: true }],
+      ],
     },
     dictionary: {
       kind: 'array',
-      entries: {
-        0: { kind: 'array', entries: { 0: valueNode('label'), 1: valueNode(5) } },
-        label: valueNode('done'),
-      },
+      entries: [
+        [
+          '0',
+          {
+            kind: 'array',
+            entries: [
+              ['0', valueNode('label')],
+              ['1', valueNode(5)],
+            ],
+          },
+        ],
+        ['label', valueNode('done')],
+      ],
     },
   });
 });
@@ -213,13 +235,13 @@ console.log(reads);
     return error ? [error] : [];
   });
   expect(recording.stdout).toBe('0\n');
-  expect(snapshots).toContainEqual({ kind: 'object', entries: { message: valueNode('bad') } });
+  expect(snapshots).toContainEqual({ kind: 'object', entries: [['message', valueNode('bad')]] });
   expect(snapshots.at(-1)).toEqual({
     kind: 'object',
-    entries: { message: { kind: 'value', value: '[Getter]', verbatim: true } },
+    entries: [['message', { kind: 'value', value: '[Getter]', verbatim: true }]],
   });
   for (const snapshot of snapshots) {
-    expect(snapshot.kind === 'object' && Object.keys(snapshot.entries)).toEqual(['message']);
+    expect(snapshot.kind === 'object' && snapshot.entries.map(([key]) => key)).toEqual(['message']);
   }
 });
 
@@ -352,16 +374,16 @@ console.log(reads);`;
   const recording = traceProgram('typescript', source, source);
   expect(recording.stdout).toBe('0\n');
   expect(recording.traceItems.map((step) => step.referenceVars.item)).toContainEqual(
-    expect.objectContaining({ entries: expect.objectContaining({ value: { kind: 'value', value: 1 } }) })
+    expect.objectContaining({ entries: expect.arrayContaining([['value', { kind: 'value', value: 1 }]]) })
   );
   expect(recording.traceItems.at(-1)?.referenceVars.item).toEqual({
     kind: 'object',
-    entries: {
-      value: { kind: 'value', value: '[Getter/Setter]', verbatim: true },
-      original: { kind: 'value', value: '[Getter]', verbatim: true },
-      input: { kind: 'value', value: '[Setter]', verbatim: true },
-      empty: { kind: 'value', value: 'undefined', verbatim: true },
-    },
+    entries: [
+      ['value', { kind: 'value', value: '[Getter/Setter]', verbatim: true }],
+      ['original', { kind: 'value', value: '[Getter]', verbatim: true }],
+      ['input', { kind: 'value', value: '[Setter]', verbatim: true }],
+      ['empty', { kind: 'value', value: 'undefined', verbatim: true }],
+    ],
   });
 });
 
@@ -372,8 +394,10 @@ console.log(parsed["__proto__"], literal["__proto__"]);`;
   const result = traceProgram('typescript', source, source);
   expect(result.stdout).toBe('7 8\n');
   const entries = result.traceItems.at(-1)?.referenceVars;
-  expect(entries?.parsed).toMatchObject({ entries: { ['__proto__']: { kind: 'value', value: 7 } } });
-  expect(entries?.literal).toMatchObject({ entries: { ['__proto__']: { kind: 'value', value: 8 } } });
+  expect(entries?.parsed).toMatchObject({
+    entries: expect.arrayContaining([['__proto__', { kind: 'value', value: 7 }]]),
+  });
+  expect(entries?.literal).toMatchObject({ entries: [['__proto__', { kind: 'value', value: 8 }]] });
 });
 
 test('a private static field traces under its private name', () => {
@@ -483,10 +507,16 @@ test('static object and turtle array fields stay visible after a move', () => {
 }
 Shared.turtle.forward();`;
   const recording = traceProgram('typescript', source, source);
-  const turtle = { kind: 'object', entries: { x: { kind: 'value', value: 0 }, y: { kind: 'value', value: 1 } } };
+  const turtle = {
+    kind: 'object',
+    entries: [
+      ['x', { kind: 'value', value: 0 }],
+      ['y', { kind: 'value', value: 1 }],
+    ],
+  };
   expect(recording.traceItems.at(-1)?.referenceVars).toEqual({
     'Shared.turtle': turtle,
-    'Shared.turtles': { kind: 'array', entries: { 0: turtle } },
+    'Shared.turtles': { kind: 'array', entries: [['0', turtle]] },
   });
 });
 

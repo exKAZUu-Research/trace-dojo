@@ -35,11 +35,11 @@ console.log(reads, value);`;
   expect(recording.finalVars.array).toBeUndefined();
   expect(recording.traceItems.at(-1)?.referenceVars?.array).toMatchObject({
     kind: 'array',
-    entries: {
-      0: { kind: 'value', value: '[Getter]', verbatim: true },
-      1: { kind: 'value', value: '[Setter]', verbatim: true },
-      2: { kind: 'value', value: '[Getter/Setter]', verbatim: true },
-      3: { kind: 'value', value: 'undefined', verbatim: true },
-    },
+    entries: [
+      ['0', { kind: 'value', value: '[Getter]', verbatim: true }],
+      ['1', { kind: 'value', value: '[Setter]', verbatim: true }],
+      ['2', { kind: 'value', value: '[Getter/Setter]', verbatim: true }],
+      ['3', { kind: 'value', value: 'undefined', verbatim: true }],
+    ],
   });
 });
