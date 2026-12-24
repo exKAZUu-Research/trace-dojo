@@ -240,8 +240,13 @@ SELECT * FROM rental_charges;`,
   'window-top-two-of-kind': [
     `SELECT kind, name, price FROM dishes d
 WHERE (SELECT COUNT(*) FROM dishes o WHERE o.kind = d.kind AND o.price > d.price) < 2;`,
-    `WITH ranked AS (SELECT dishes.*, DENSE_RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS r FROM dishes)
-SELECT kind, name, price FROM ranked WHERE r <= 2;`,
+    `WITH ranked AS (
+  SELECT dishes.*,
+    RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS r,
+    DENSE_RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS d
+  FROM dishes
+)
+SELECT kind, name, price FROM ranked WHERE d <= 2;`,
   ],
 };
 

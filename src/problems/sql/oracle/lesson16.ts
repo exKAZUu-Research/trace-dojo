@@ -69,7 +69,16 @@ FROM rentals;`,
       dialect: 'oracle',
       statement:
         '食堂の料理の表 dishes から、同じ種類 kind の中で価格 price の高いほうから 2 つまでの料理の、種類 kind、名前 name、価格 price を、この順に取り出してください。種類の中での価格の順位を、ウィンドウ関数の ROW_NUMBER() か RANK() を使って付ける問い合わせを FROM の副問い合わせか WITH に書き、順位が 2 以下の行を選びます。',
-      ...DISHES,
+      schema: DISHES.schema,
+      datasets: [
+        ...DISHES.datasets,
+        // Two dishes share the highest price of 洋食, so that DENSE_RANK() also takes the third, unlike the other two.
+        `INSERT INTO dishes VALUES
+  (1, 'ハヤシライス', '洋食', 1200, 780),
+  (2, 'ビーフシチュー', '洋食', 1200, 690),
+  (3, 'グラタン', '洋食', 900, 640),
+  (4, 'おでん', '和食', 600, 410);`,
+      ],
       answer: `SELECT kind, name, price
 FROM (
   SELECT kind, name, price, ROW_NUMBER() OVER (PARTITION BY kind ORDER BY price DESC) AS price_rank
