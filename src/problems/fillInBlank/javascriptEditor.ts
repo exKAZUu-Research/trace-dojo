@@ -245,11 +245,18 @@ function hasArgumentList(node: SyntaxNode): boolean {
 
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
   const binding = sourceNames(state, pos).bindings.get(name)?.binding;
-  const assignment = nextCodeNode(binding);
-  if (assignment?.name !== 'Equals') return false;
-  const initializer = nextCodeNode(assignment);
+  let next = nextCodeNode(binding);
+  if (next?.name === 'TypeAnnotation') {
+    if (namesTurtle(state, next.getChild('TypeName'))) return true;
+    next = nextCodeNode(next);
+  }
+  if (next?.name !== 'Equals') return false;
+  const initializer = nextCodeNode(next);
   if (initializer?.name !== 'NewExpression' || initializer.to > pos) return false;
-  const type = initializer.getChild('VariableName');
+  return namesTurtle(state, initializer.getChild('VariableName'));
+}
+
+function namesTurtle(state: EditorState, type: SyntaxNode | null): boolean {
   return (
     !!type && state.sliceDoc(type.from, type.to) === 'Turtle' && !sourceNames(state, type.from).bindings.has('Turtle')
   );
@@ -257,8 +264,7 @@ function isTurtleBinding(state: EditorState, name: string, pos: number): boolean
 
 function nextCodeNode(node: SyntaxNode | undefined): SyntaxNode | undefined {
   let next = node?.nextSibling;
-  while (next?.name === 'BlockComment' || next?.name === 'LineComment' || next?.name === 'TypeAnnotation')
-    next = next.nextSibling;
+  while (next?.name === 'BlockComment' || next?.name === 'LineComment') next = next.nextSibling;
   return next ?? undefined;
 }
 
