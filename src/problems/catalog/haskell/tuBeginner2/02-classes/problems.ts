@@ -143,33 +143,39 @@ useOnce w = do
   },
   haskellChallengeII2OwnCounts: {
     title: 'それぞれが持つ回数',
-    program: `data Counter = Counter { turtle :: Turtle, moves :: Int }
+    program: `import Control.Monad
+
+data Counter = Counter { turtle :: Turtle, moves :: Int }
 
 main :: IO ()
 main = do
-  t1 <- newTurtleAt <0-3> <0-3>
+  t1 <- newTurtleAt <0-2> <0-3>
   t2 <- newTurtleAt <4-7> <0-3>
-  a <- step (Counter { turtle = t1, moves = 2 })
-  b <- step (Counter { turtle = t2, moves = 0 })
+  a <- step (Counter { turtle = t1, moves = 0 })
+  b <- step (Counter { turtle = t2, moves = <0-3> })
   a <- step a
   右を向く (turtle a)
-  前に進む (turtle a)
-  前に進む (turtle b)
+  walk a
+  walk b
 
 step :: Counter -> IO Counter
 step c = do
   前に進む (turtle c)
-  return (c { moves = moves c + 1 })`,
+  return (c { moves = moves c + 1 })
+
+walk :: Counter -> IO ()
+walk c = forM_ [1 .. moves c] $ \\i -> do
+  前に進む (turtle c)`,
     generation: generation.objects,
   },
   haskellChallengeII2StoredTurtle: {
     title: '渡された亀をフィールドに保存',
-    program: `data Walker = Walker { turtle :: Turtle, steps :: Int }
+    program: `data Walker = Walker { turtle :: Turtle }
 
 main :: IO ()
 main = do
   t <- newTurtleAt <0-5> <0-4>
-  let w = Walker { turtle = t, steps = 1 }
+  let w = Walker { turtle = t }
   前に進む (turtle w)
   右を向く t
   前に進む (turtle w)

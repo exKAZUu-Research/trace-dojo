@@ -97,7 +97,7 @@ main = do
     generation: generation.branches,
   },
   haskellChallengeI4EmptyInnerPass: {
-    title: '空の内側ループ',
+    title: '外側の番号で決まる内側の範囲',
     program: `import Control.Monad
 
 main :: IO ()

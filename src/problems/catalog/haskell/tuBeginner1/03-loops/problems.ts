@@ -159,7 +159,7 @@ approach t i limit = when (i < limit) $ do
     generation: generation.loops,
   },
   haskellChallengeI3ZeroPassSection: {
-    title: '空の範囲',
+    title: '範囲の始まりと終わり',
     program: `import Control.Monad
 
 main :: IO ()

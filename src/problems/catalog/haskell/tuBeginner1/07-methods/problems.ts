@@ -147,7 +147,7 @@ corner t = do
     generation: generation.methods,
   },
   haskellChallengeI7EarlyGuard: {
-    title: '何もせずに終わる呼び出し',
+    title: '引数で決まる止め方',
     program: `main :: IO ()
 main = do
   亀 <- newTurtleAt <3-6> <0-4>

@@ -26,6 +26,13 @@ const problems = lectures.flatMap(({ lecture, limit }) =>
 );
 const challengeIds = lectures.flatMap(({ lecture }) => lecture.challenge.regular);
 
+test.each(haskellCourses)(
+  '$courseId has a counterpart of each lecture of $javaCourseId',
+  ({ courseId, javaCourseId }) => {
+    expect(lecturesByCourse.get(courseId)).toHaveLength(lecturesByCourse.get(javaCourseId)!.length);
+  }
+);
+
 test.each(lectures.map(({ courseId, lecture, java }) => ({ courseId, id: lecture.id, lecture, java })))(
   '$courseId $id has as many topics as its Java lecture, each with two or more problems, without exceeding its problem counts',
   ({ courseId, lecture, java }) => {
@@ -122,7 +129,6 @@ test.each(
 
 // These seeds draw a blank in code that never runs or for a value that nothing uses unless such blanks are rejected.
 test.each([
-  { id: 'haskellChallengeII2OwnCounts', seed: 'seed-17', answer: '99' },
   { id: 'haskellChallengeII5PickedConstructor', seed: 'seed-27', answer: '99' },
   { id: 'haskellChallengeII6OptionalTurtle', seed: 'seed-24', answer: 'undefined' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {

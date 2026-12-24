@@ -63,11 +63,13 @@ walk t m = do
     前に進む t`,
   },
   haskellOverloadByType: {
-    title: '型クラスで同じ名前の関数(1)',
+    title: '同じ名前の関数とデフォルト実装(1)',
     program: `import Control.Monad
 
 class Command a where
   run :: Turtle -> a -> IO ()
+  finish :: Turtle -> a -> IO ()
+  finish t x = 前に進む t
 
 instance Command Int where
   run t n = forM_ [1 .. n] $ \\i -> do
@@ -75,17 +77,20 @@ instance Command Int where
 
 instance Command Bool where
   run t right = if right then 右を向く t else 左を向く t
+  finish t x = 後に戻る t
 
 main :: IO ()
 main = do
   t <- newTurtleAt <1-4> <0-3>
   run t (<1-4> :: Int)
+  finish t (0 :: Int)
   run t True
   run t (2 :: Int)
+  finish t True
   run t False`,
   },
   haskellOverloadAndOverride: {
-    title: '型クラスで同じ名前の関数(2)',
+    title: '同じ名前の関数とデフォルト実装(2)',
     program: `class Command a where
   run :: Turtle -> a -> IO ()
   runTwice :: Turtle -> a -> IO ()
