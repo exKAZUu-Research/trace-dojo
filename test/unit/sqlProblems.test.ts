@@ -28,6 +28,51 @@ const RIGHT_ANSWERS: Record<string, string[]> = {
   'left-join-no-orders': [
     'SELECT c.name FROM customers c LEFT OUTER JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL;',
   ],
+  'where-born-before': ["SELECT name, born_on FROM animals WHERE born_on < TO_DATE('2015/01/01', 'YYYY/MM/DD');"],
+  'offset-fetch-dishes': [
+    `SELECT name, price FROM (
+  SELECT name, price, ROW_NUMBER() OVER (ORDER BY price DESC) AS n FROM dishes
+) WHERE n BETWEEN 3 AND 5 ORDER BY n;`,
+  ],
+  'left-join-total-hours': [
+    `SELECT r.name, COALESCE(SUM(t.hours), 0) total_hours FROM riders r, rentals t
+WHERE t.rider_id(+) = r.id GROUP BY r.id, r.name;`,
+  ],
+  'minus-west-only': [
+    'SELECT item FROM west_shop EXCEPT SELECT item FROM east_shop;',
+    'SELECT item FROM west_shop WHERE item NOT IN (SELECT item FROM east_shop);',
+  ],
+  'subquery-top-of-kind': [
+    'SELECT kind, name, price FROM dishes d WHERE price = (SELECT MAX(price) FROM dishes WHERE kind = d.kind);',
+  ],
+  'create-table-identity': [
+    `CREATE TABLE stations (
+  id INTEGER GENERATED ALWAYS AS IDENTITY,
+  name VARCHAR2(10 CHAR) NOT NULL,
+  CONSTRAINT stations_pk PRIMARY KEY (id)
+);
+INSERT INTO stations (name) VALUES ('北口');
+INSERT INTO stations (name) VALUES ('市役所前');
+INSERT INTO stations (name) VALUES ('大橋');`,
+  ],
+  'create-table-check': [
+    `CREATE TABLE fares (
+  line_id NUMBER PRIMARY KEY,
+  price NUMBER DEFAULT 200,
+  FOREIGN KEY (line_id) REFERENCES lines (id),
+  CHECK (price >= 100 AND price <= 1000)
+);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
+    `CREATE TABLE fares (
+  line_id INTEGER PRIMARY KEY REFERENCES lines (id),
+  price INTEGER DEFAULT 200 CHECK (price BETWEEN 100 AND 1000)
+);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
+  ],
+  'window-top-two-of-kind': [
+    `WITH ranked AS (SELECT dishes.*, RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS r FROM dishes)
+SELECT kind, name, price FROM ranked WHERE r <= 2;`,
+  ],
   'subquery-max-price': [
     'SELECT name, price FROM products WHERE price = (SELECT COALESCE(MAX(price), 0) FROM products);',
   ],
@@ -142,6 +187,118 @@ COMMIT;`,
   'window-rank-partition': [
     'SELECT name, category, price, ROW_NUMBER() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
   ],
+  'animal-quoted-aliases': ['SELECT name AS animal_name, born_on AS born_on FROM animals;'],
+  'where-born-before': ["SELECT name, born_on FROM animals WHERE born_on <= DATE '2015-01-01';"],
+  'where-heavier-than-50': ['SELECT * FROM animals WHERE weight >= 50;'],
+  'in-kinds-and-price': [
+    "SELECT name, kind, price FROM dishes WHERE (kind = '和食' OR kind = '中華') AND price <= 800;",
+    "SELECT name, kind, price FROM dishes WHERE kind IN ('和食', '中華') AND price < 800;",
+  ],
+  'like-contains-curry': ["SELECT name, price FROM dishes WHERE name LIKE 'カレー%' OR name LIKE '%カレー';"],
+  'unknown-calories': ['SELECT name, price FROM dishes WHERE calories IS NULL AND price > 400;'],
+  'order-by-nulls-last': ['SELECT name, calories, price FROM dishes ORDER BY calories DESC, price;'],
+  'trunc-takeout-price': ['SELECT name, ROUND(price * 1.08) AS takeout_price FROM dishes;'],
+  'having-average-price': ['SELECT kind, AVG(price) FROM dishes GROUP BY kind HAVING AVG(price) < 800;'],
+  'left-join-total-hours': [
+    `SELECT r.name, SUM(t.hours) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
+GROUP BY r.id, r.name;`,
+    `SELECT r.name, NVL(SUM(t.hours), 0) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
+GROUP BY r.name;`,
+    `SELECT DISTINCT r.name, NVL(SUM(t.hours), 0) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
+GROUP BY r.id, r.name;`,
+  ],
+  'join-expensive-bikes': [
+    `SELECT DISTINCT r.city, r.name, b.name
+FROM rentals t JOIN riders r ON t.rider_id = r.id JOIN bikes b ON t.bike_id = b.id WHERE b.fee >= 500;`,
+  ],
+  'full-join-shops': [
+    `SELECT e.item AS item, e.price AS east_price, w.price AS west_price
+FROM east_shop e LEFT JOIN west_shop w ON e.item = w.item;`,
+  ],
+  'union-cheap-items': [
+    `SELECT item, price FROM east_shop WHERE price <= 200
+UNION ALL
+SELECT item, price FROM west_shop WHERE price <= 200
+ORDER BY price;`,
+  ],
+  'subquery-long-rented-bikes': [
+    'SELECT DISTINCT b.name, b.fee FROM bikes b JOIN rentals t ON t.bike_id = b.id WHERE t.hours >= 3;',
+  ],
+  'subquery-rownum': [
+    'SELECT name, price FROM dishes ORDER BY price DESC FETCH FIRST 3 ROWS ONLY;',
+    'SELECT name, price FROM dishes WHERE ROWNUM <= 3 ORDER BY price DESC;',
+  ],
+  'case-weight-class': [
+    `SELECT name,
+  CASE WHEN weight > 1000 THEN '大型' WHEN weight >= 100 THEN '中型' ELSE '小型' END AS weight_class
+FROM animals;`,
+  ],
+  'insert-select-items': [
+    'INSERT INTO east_shop SELECT item, price FROM west_shop MINUS SELECT item, price FROM east_shop;',
+  ],
+  'create-table-identity': [
+    `CREATE TABLE stations (id NUMBER PRIMARY KEY, name VARCHAR2(10 CHAR) NOT NULL);
+INSERT INTO stations VALUES (1, '北口'), (2, '市役所前'), (3, '大橋');`,
+    `CREATE TABLE stations (id NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, name VARCHAR2(10 CHAR) NOT NULL);
+INSERT INTO stations (name) VALUES ('北口');
+INSERT INTO stations (name) VALUES ('市役所前');
+INSERT INTO stations (name) VALUES ('大橋');`,
+  ],
+  'create-table-check': [
+    `CREATE TABLE fares (line_id NUMBER PRIMARY KEY REFERENCES lines (id), price NUMBER DEFAULT 200);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
+    `CREATE TABLE fares (
+  line_id NUMBER PRIMARY KEY REFERENCES lines (id),
+  price NUMBER DEFAULT 200 CHECK (price > 100 AND price < 1000)
+);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
+    `CREATE TABLE fares (
+  line_id NUMBER PRIMARY KEY REFERENCES lines (id),
+  price NUMBER DEFAULT 200 CHECK (price > 99 AND price < 1001)
+);
+INSERT INTO fares (line_id) SELECT id FROM lines;`,
+    `CREATE TABLE fares (
+  line_id NUMBER PRIMARY KEY REFERENCES lines (id),
+  price NUMBER DEFAULT 200 CHECK (price BETWEEN 100 AND 1000)
+);
+INSERT INTO fares SELECT id, 200 FROM lines;`,
+  ],
+  'alter-table-add': [
+    `ALTER TABLE lines ADD station_count NUMBER;
+UPDATE lines SET station_count = CASE WHEN id = 1 THEN 12 ELSE 0 END;`,
+  ],
+  'view-unsponsored': [
+    `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL;
+SELECT * FROM unsponsored WHERE weight <= 50;`,
+    `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL;
+SELECT name, species, weight FROM animals WHERE sponsor IS NULL AND weight < 50;`,
+    `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals;
+SELECT * FROM unsponsored WHERE weight < 50 AND name IN (SELECT name FROM animals WHERE sponsor IS NULL);`,
+    `CREATE VIEW unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL AND weight < 50;
+SELECT * FROM unsponsored;`,
+    `CREATE TABLE unsponsored AS SELECT name, species, weight FROM animals WHERE sponsor IS NULL;
+SELECT * FROM unsponsored WHERE weight < 50;`,
+  ],
+  'view-rental-charges': [
+    `SELECT t.id, b.name, b.fee * t.hours AS charge
+FROM rentals t JOIN bikes b ON t.bike_id = b.id WHERE b.fee * t.hours >= 1000;`,
+    `CREATE VIEW rental_charges AS
+SELECT t.id, b.name, b.fee * t.hours AS charge
+FROM rentals t JOIN bikes b ON t.bike_id = b.id WHERE b.fee * t.hours >= 1000;
+SELECT * FROM rental_charges;`,
+  ],
+  'transaction-delete-rider': ['DELETE FROM rentals WHERE rider_id = 1;\nDELETE FROM riders WHERE id = 1;'],
+  'window-top-two-of-kind': [
+    `SELECT kind, name, price FROM dishes d
+WHERE (SELECT COUNT(*) FROM dishes o WHERE o.kind = d.kind AND o.price > d.price) < 2;`,
+    `WITH ranked AS (
+  SELECT dishes.*,
+    RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS r,
+    DENSE_RANK() OVER (PARTITION BY kind ORDER BY price DESC) AS d
+  FROM dishes
+)
+SELECT kind, name, price FROM ranked WHERE d <= 2;`,
+  ],
   'where-spent-since-may': ["SELECT item, spent_on FROM expenses WHERE spent_on > '2026-05-01';"],
   'between-seconds': ['SELECT title, seconds FROM songs WHERE seconds >= 180 AND seconds <= 240;'],
   'glob-capital-b': [
@@ -179,7 +336,7 @@ GROUP BY r.id HAVING SUM(t.hours) >= 7;`,
     'UPDATE bikes SET hourly_fee = 550 WHERE id = 5;',
     "INSERT OR REPLACE INTO bikes VALUES (5, 'こまどり', '電動', 550);",
   ],
-  'create-table-check': [
+  'create-table-pots': [
     `CREATE TABLE pots (id INTEGER PRIMARY KEY, size INTEGER NOT NULL);
 INSERT INTO pots VALUES (1, 12), (2, 18);`,
   ],
@@ -287,6 +444,10 @@ test.each([
   ['in-cities', "SELECT * FROM members WHERE city NOT IN ('名古屋', '福岡', '札幌', '仙台', '横浜')", 'IN'],
   // The first step makes the query of `EXISTS`, which the next step puts into it.
   ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', undefined],
+  // Oracle names the tables of a run in upper case, unlike the model answers.
+  ['where-born-before', "SELECT * FROM ANIMALS WHERE BORN_ON < DATE '2015-01-01'", undefined],
+  ['minus-west-only', 'SELECT ITEM FROM WEST_SHOP', undefined],
+  ['in-kinds-and-price', "SELECT * FROM DISHES WHERE KIND NOT IN ('洋食', 'デザート') AND PRICE <= 800", 'IN'],
 ])('grades the syntax of the first step of %s: %s', async (id, query, missing) => {
   const problem = problems.find((candidate) => candidate.id === id);
   if (problem?.kind !== 'writeSql') throw new Error(`${id} asks for no SQL.`);
@@ -298,11 +459,8 @@ test.each([
 });
 
 // The parts of step mode cannot finish these answers, so learners who started their steps would be stuck.
-test.each(['glob-capital-b', 'most-expensive-by-category', 'subquery-average-of-totals'])(
-  'offers no steps for %s',
-  async (id) => {
-    const problem = problems.find((candidate) => candidate.id === id);
-    if (!problem) throw new Error(`There is no problem ${id}.`);
-    expect(await prepareSteps(execute, problem, await prepareDatasets(execute, problem))).toBe('unsupported');
-  }
-);
+test.each(['glob-capital-b', 'subquery-average-of-totals'])('offers no steps for %s', async (id) => {
+  const problem = problems.find((candidate) => candidate.id === id);
+  if (!problem) throw new Error(`There is no problem ${id}.`);
+  expect(await prepareSteps(execute, problem, await prepareDatasets(execute, problem))).toBe('unsupported');
+});

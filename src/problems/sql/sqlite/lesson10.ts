@@ -36,7 +36,7 @@ export const lesson10: SqlLesson = {
       ],
     },
     {
-      id: 'intersect-same-price',
+      id: 'intersect-both-menus',
       kind: 'writeSql',
       title: '昼も夜も同じ値段の料理',
       dialect: 'sqlite',

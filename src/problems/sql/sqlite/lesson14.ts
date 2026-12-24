@@ -60,7 +60,7 @@ SELECT plant_id, TYPEOF(height) FROM heights;`,
       ],
     },
     {
-      id: 'create-table-check',
+      id: 'create-table-pots',
       kind: 'writeSql',
       title: '鉢の大きさの表',
       dialect: 'sqlite',

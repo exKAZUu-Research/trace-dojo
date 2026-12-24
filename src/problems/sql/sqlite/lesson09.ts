@@ -22,7 +22,7 @@ export const lesson09: SqlLesson = {
       ],
     },
     {
-      id: 'join-riders-and-bikes',
+      id: 'join-rental-details',
       kind: 'chooseTable',
       title: '利用者・貸出・自転車をつなぐ',
       dialect: 'sqlite',
@@ -45,7 +45,7 @@ JOIN bikes b ON t.bike_id = b.id;`,
       ],
     },
     {
-      id: 'left-join-total-hours',
+      id: 'left-join-hours-by-rider',
       kind: 'writeSql',
       title: '利用者ごとの合計時間',
       dialect: 'sqlite',

@@ -8,7 +8,7 @@ export const lesson08: SqlLesson = {
   topics: 'INNER JOIN・ON・表の別名・つないだ表の並べ替えと集計',
   problems: [
     {
-      id: 'join-riders',
+      id: 'join-rentals-and-riders',
       kind: 'chooseTable',
       title: '貸出と利用者をつなぐ',
       dialect: 'sqlite',

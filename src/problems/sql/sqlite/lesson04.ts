@@ -6,7 +6,7 @@ export const lesson04: SqlLesson = {
   topics: 'ORDER BY・DESC・NULLS LAST・LIMIT・OFFSET・DISTINCT',
   problems: [
     {
-      id: 'order-by-nulls-last',
+      id: 'order-ratings-nulls-last',
       kind: 'chooseTable',
       title: 'NULL を最後に並べる',
       dialect: 'sqlite',
