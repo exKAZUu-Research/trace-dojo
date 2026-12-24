@@ -17,6 +17,7 @@ import {
   type Initializer,
   NO_QUALIFIERS,
   type Parameter,
+  type Qualifiers,
   type Specifiers,
   type Statement,
   type StaticAssert,
@@ -27,7 +28,7 @@ import {
 import { validateDeclarationChildren, validateDeclaratorChildren } from './declarationSyntax';
 import { checkAttributes } from './preprocessor';
 import { CSyntaxError } from './syntaxDiagnostics';
-import type { TypeScope } from './syntaxTokens';
+import { NULLABILITY_QUALIFIERS, RESTRICT_QUALIFIERS, type TypeScope } from './syntaxTokens';
 import { builtinType } from './types';
 import { unsupported } from './unsupported';
 import { declarationTypeNodes, validateNames, validateSyntax } from './validateSyntax';
@@ -351,8 +352,10 @@ export class Converter {
     for (const child of node.namedChildren) {
       if (child.type === 'storage_class_specifier') {
         const word = this.storageClass(child);
-        if (word === 'inline') isInline = true;
-        else if (word !== undefined) {
+        if (word === 'inline') {
+          if (node.type === 'parameter_declaration') throw new CSyntaxError(child, '引数に inline は指定できません。');
+          isInline = true;
+        } else {
           if (storage) {
             throw new CompileError([
               { row: child.startPosition.row, message: '記憶域の指定（static など）は1つだけ書けます。' },
@@ -361,10 +364,8 @@ export class Converter {
           storage = word;
         }
       } else if (child.type === 'type_qualifier') {
-        {
-          const requested = this.qualifier(child, qualifiers);
-          if (requested) alignas.push(requested);
-        }
+        const requested = this.qualifier(child, qualifiers);
+        if (requested) alignas.push(requested);
       } else if (child.type === 'attribute_specifier' || child.type === 'attribute_declaration') {
         this.attributes(child);
       }
@@ -396,11 +397,9 @@ export class Converter {
     return type;
   }
 
-  private storageClass(node: Node): StorageClass | 'inline' | undefined {
+  private storageClass(node: Node): StorageClass | 'inline' {
     const word = node.text;
     if (word === 'inline' || word === '__inline' || word === '__inline__') return 'inline';
-    // _Noreturn only lets the compiler assume that the function never returns.
-    if (word === '_Noreturn' || word === 'noreturn') return undefined;
     if (word === '_Thread_local' || word === 'thread_local' || word === '__thread') {
       unsupported(node.startPosition.row, '_Thread_local');
     }
@@ -409,42 +408,30 @@ export class Converter {
   }
 
   /** Records a type qualifier, returning the alignment of `_Alignas`, which is no qualifier in C but parses as one. */
-  private qualifier(
-    node: Node,
-    qualifiers: { isConst: boolean; isVolatile: boolean }
-  ): NonNullable<Specifiers['alignas']>[number] | undefined {
+  private qualifier(node: Node, qualifiers: Qualifiers): NonNullable<Specifiers['alignas']>[number] | undefined {
     this.checkUnsupported(node);
     const word = node.text;
     const row = node.startPosition.row;
     const alignas = namedChildren(node).find((child) => child.type === 'alignas_qualifier');
-    if (alignas) {
-      const operand = namedChildren(alignas).find((child) => child.type !== 'comment');
-      if (!operand) throw new CompileError([{ row, message: '_Alignas には、大きさか型を書いてください。' }]);
-      return operand.type === 'type_descriptor'
-        ? { typeName: this.typeName(operand), row }
-        : { expression: this.expression(operand), row };
-    }
+    if (alignas) return this.alignment(alignas, row);
     if (word === 'const') qualifiers.isConst = true;
     else if (word === 'volatile') qualifiers.isVolatile = true;
-    // restrict, _Noreturn, and the nullability qualifiers only promise things the compiler may use to optimize.
-    else if (
-      [
-        '_Noreturn',
-        'noreturn',
-        'restrict',
-        '__restrict',
-        '__restrict__',
-        '_Nonnull',
-        '_Nullable',
-        '_Null_unspecified',
-        // __extension__ before a declaration only silences clang's warnings about GNU extensions in it.
-        '__extension__',
-      ].includes(word)
-    )
-      return undefined;
-    else if (word === '_Atomic') unsupported(row, '_Atomic');
-    else unsupported(row, /^\w+/.exec(word)?.[0] ?? word);
+    else if (RESTRICT_QUALIFIERS.has(word)) qualifiers.restrictRow ??= row;
+    else if (NULLABILITY_QUALIFIERS.has(word)) (qualifiers.nullability ??= []).push({ word, row });
+    else if (word === '_Noreturn' || word === 'noreturn') {
+      const owner = node.parent?.type === 'sized_type_specifier' ? node.parent.parent : node.parent;
+      if (owner?.type !== 'declaration' && owner?.type !== 'function_definition')
+        throw new CSyntaxError(node, `${word} は関数にだけ指定できます。`);
+    } else if (word !== '__extension__') unsupported(row, /^\w+/.exec(word)?.[0] ?? word);
     return undefined;
+  }
+
+  private alignment(alignas: Node, row: number): NonNullable<Specifiers['alignas']>[number] {
+    const operand = namedChildren(alignas).find((child) => child.type !== 'comment');
+    if (!operand) throw new CompileError([{ row, message: '_Alignas には、大きさか型を書いてください。' }]);
+    return operand.type === 'type_descriptor'
+      ? { typeName: this.typeName(operand), row }
+      : { expression: this.expression(operand), row };
   }
 
   private attributes(node: Node): void {
@@ -497,6 +484,7 @@ export class Converter {
 
   private sizedTypeSpecifier(node: Node): TypeSpecifier {
     const row = node.startPosition.row;
+    if (node.childCount === 0) return { kind: 'builtin', words: [primitiveWord(node)], row };
     const words = node.children.filter((child): child is Node => !!child && !child.isNamed).map((child) => child.type);
     const inner = node.childForFieldName('type');
     if (inner) {

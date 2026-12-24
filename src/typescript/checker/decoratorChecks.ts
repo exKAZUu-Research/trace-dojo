@@ -88,13 +88,32 @@ const decoratedDeclarations = new Set(['class_declaration', 'class', 'abstract_c
  * rejects because standard decorators do not apply there.
  */
 export function checkDecoratorPlacements(c: Checker, root: TreeNode): void {
-  for (const decorator of root.descendantsOfType('decorator'))
-    if (decorator && !isDecoratable(decorator.parent)) c.error(decorator, 'デコレーターはここでは無効です。');
+  for (const decorator of root.descendantsOfType('decorator')) {
+    const member = decorator.parent;
+    if (isDecoratable(member)) continue;
+    const overload =
+      member?.type === 'method_signature' &&
+      member.parent?.type === 'class_body' &&
+      !hasToken(member, 'get') &&
+      !hasToken(member, 'set') &&
+      !isConstructorName(member.childForFieldName('name'));
+    c.error(
+      decorator,
+      overload
+        ? 'デコレーターが装飾できるのは、オーバーロードではなく、メソッドの実装のみです。'
+        : 'デコレーターはここでは無効です。'
+    );
+  }
 }
 
 function isDecoratable(node: TreeNode | null): boolean {
   if (!node) return false;
-  if (decoratedDeclarations.has(node.type)) return true;
+  if (node.type === 'export_statement')
+    return decoratedDeclarations.has(
+      (node.childForFieldName('declaration') ?? node.childForFieldName('value'))?.type ?? ''
+    );
+  if (decoratedDeclarations.has(node.type))
+    return node.parent?.type !== 'export_statement' || !node.parent.childForFieldName('decorator');
   return (
     node.parent?.type === 'class_body' &&
     memberKind(node) !== undefined &&
@@ -105,7 +124,8 @@ function isDecoratable(node: TreeNode | null): boolean {
 }
 
 function decoratorsOf(node: TreeNode): TreeNode[] {
-  return named(node).filter((child) => child.type === 'decorator');
+  const exported = node.parent?.type === 'export_statement' ? named(node.parent) : [];
+  return [...exported, ...named(node)].filter((child) => child.type === 'decorator');
 }
 
 function memberKind(member: TreeNode): DecoratedKind | undefined {

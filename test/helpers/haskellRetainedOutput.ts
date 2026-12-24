@@ -45,10 +45,10 @@ for (const item of recording.traceItems.slice(initial)) {
   if (name === 'records' || name === 'reverseOrder' || name === 'wideRecords' || name === 'snapshot')
     z.object({
       kind: z.literal('object'),
-      entries: z.object({
-        px: z.object({ kind: z.literal('value'), value: z.literal(1) }),
-        py: z.object({ kind: z.literal('value'), value: z.literal(2) }),
-      }),
+      entries: z.tuple([
+        z.tuple([z.literal('px'), z.object({ kind: z.literal('value'), value: z.literal(1) })]),
+        z.tuple([z.literal('py'), z.object({ kind: z.literal('value'), value: z.literal(2) })]),
+      ]),
     }).parse(item.referenceVars.cheap);
 }
 if (name === 'turtles' || name === 'wideRecords' || name === 'snapshot')

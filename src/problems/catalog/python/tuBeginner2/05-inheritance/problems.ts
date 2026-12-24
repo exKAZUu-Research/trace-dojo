@@ -333,7 +333,7 @@ a.t.前に進む()`,
     generation: generation.modifiers,
   },
   pythonChallengeII5DoubledMode: {
-    title: '二倍して渡し、一つ減らす',
+    title: '計算してから親に渡す値',
     program: `class Base:
     def __init__(self, value):
         self.t = Turtle(<3-6>, 2)
@@ -499,7 +499,7 @@ a.t.前に進む()`,
     generation: generation.modifiers,
   },
   pythonChallengeII5EvenUsesParent: {
-    title: '偶数回だけ親の動き',
+    title: '親の動きを使う回と使わない回',
     program: `class Base:
     def __init__(self):
         self.t = Turtle(<3-6>, 2)

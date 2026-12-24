@@ -13,6 +13,8 @@ import {
   type ResolvedCall,
 } from './callCompiler';
 import {
+  checkNotNull,
+  checkPlatformNotNull,
   coerce,
   type Compiled,
   convertRepr,
@@ -82,7 +84,9 @@ import {
   hasOpenVariables,
   isNonNullClass,
   isNullable,
+  isPlatform,
   type KType,
+  mayBeNull,
   nonNull,
   NOTHING,
   NULL_TYPE,
@@ -167,7 +171,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   abstract compileBlockValue(
     scope: Scope,
     context: FunctionContext,
-    block: Block,
+    block: Pick<Block, 'statements'>,
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled;
@@ -241,12 +245,13 @@ export abstract class ExpressionCompiler extends CallCompiler {
   /** Converts an expression's value to a type the checker accepted it for. */
   convertTo(compiled: Compiled, type: KType, _row: number): Eval {
     const target = resolved(type);
+    const targetRepr = reprOf(this.core, target);
     const literal = compiled.integerLiteral;
     if (literal && target.kind === 'class') {
       const kind = this.core.primitives.get(target.cls);
       if (kind && kind !== this.primitiveOf(compiled.type) && literalFits(literal, kind)) {
         const value = kind === 'Long' || kind === 'ULong' ? literal.value : Number(literal.value);
-        const constant = target.nullable ? box(kind, value) : value;
+        const constant = targetRepr === 'ref' ? box(kind, value) : value;
         // A block ending in the literal, as `{ println("side"); 5 }`, still runs its statements.
         const evaluate = compiled.eval;
         return (frame) => {
@@ -255,7 +260,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
         };
       }
     }
-    return this.checkedResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, reprOf(this.core, target));
+    const base = this.checkedResult(compiled, target) ?? convertRepr(compiled.eval, compiled.repr, targetRepr);
+    return checkPlatformNotNull(base, compiled.type, target, targetRepr);
   }
 
   private checkedResult(compiled: Compiled, target: KType): Eval | undefined {
@@ -1176,7 +1182,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       eval: () => held.get(),
     };
     const inner = place(holder);
-    const receiverEval = convertRepr(this.checkedArrayReceiver(receiver, receiver.type), receiver.repr, 'ref');
+    const receiverEval = convertRepr(
+      this.checkedArrayReceiver(receiver, nullable(receiver.type)),
+      receiver.repr,
+      'ref'
+    );
     return {
       ...inner,
       canSkip: true,
@@ -1191,7 +1201,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
   protected withSafeReceiver(
     receiver: Compiled,
     isSafe: boolean,
-    row: number,
+    _row: number,
     build: (target: Compiled) => Compiled
   ): Compiled {
     // Members of `Any?`, such as `toString()`, and extensions of nullable types accept a nullable receiver; `build` checks them.
@@ -1213,9 +1223,8 @@ export abstract class ExpressionCompiler extends CallCompiler {
     } finally {
       this.flow = Flow.merge([skipped, this.flow]);
     }
-    void row;
     const resultEval = convertRepr(result.eval, result.repr, 'ref');
-    const receiverEval = this.checkedArrayReceiver(receiver, receiver.type);
+    const receiverEval = this.checkedArrayReceiver(receiver, nullable(receiver.type));
     const whenNonNull = nonNullFacts(receiver);
     return {
       type: nullable(result.type),
@@ -1240,12 +1249,16 @@ export abstract class ExpressionCompiler extends CallCompiler {
   }
 
   protected memberReceiverEval(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
+    const requiresNonNull =
+      isPlatform(resolved(receiver.type)) &&
+      (!symbol.extensionReceiver || !mayBeNull(resolved(symbol.extensionReceiver)));
+    const source = requiresNonNull ? { ...receiver, eval: checkNotNull(receiver.eval) } : receiver;
     if (symbol.kind === 'property' || symbol.owner !== this.core.array) {
       const target = symbol.extensionReceiver ?? symbol.owner?.type;
-      const checked = target && this.checkedResult(receiver, target);
+      const checked = target && this.checkedResult(source, target);
       if (checked && target) return convertRepr(checked, reprOf(this.core, target), receiverRepr(symbol));
     }
-    return convertRepr(this.checkedMemberReceiver(receiver, symbol), receiver.repr, receiverRepr(symbol));
+    return convertRepr(this.checkedMemberReceiver(source, symbol), source.repr, receiverRepr(symbol));
   }
 
   protected checkedMemberReceiver(receiver: Compiled, symbol: FunctionSymbol | PropertySymbol): Eval {
@@ -2426,7 +2439,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       return convertRepr(converted, reprOf(this.core, paramType), 'ref');
     });
     const evals = receiverEval ? [receiverEval, ...argumentEvals] : argumentEvals;
-    const target = this.convertTo(functionValue, type, row);
+    const target = this.convertTo(functionValue, nonNull(type), row);
     const suspends = type.isSuspend === true || functionValue.suspending === true;
     const receiverArgumentType = !receiverEval && receiverSyntax !== 'invoke' ? receiverType : undefined;
     if (type.isSuspend) this.checkSuspendFunctionInvocation(context, row, receiver?.thisOf, receiverArgumentType);
@@ -2873,17 +2886,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
       returned: [],
       exits: [],
     };
-    const bodyBlock: Block = {
-      row: lambda.row,
-      endRow: lambda.endRow,
-      statements: lambda.statements,
-      isBraced: true,
-    };
     const body = this.literalForResult(
       this.compileBlockValue(
         lambdaScope,
         lambdaContext,
-        bodyBlock,
+        lambda,
         returnsUnit ? undefined : lambdaContext.lambdaResult.hint,
         (!isSynthetic && returnsUnit) || (acceptsInferredUnit(this.unitType, expectedReturn) ? 'inferUnit' : false)
       ),
@@ -2897,12 +2904,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       : returned.length === 0
         ? body.type
         : commonSupertype(this.joinedTypes([body, ...returned]));
-    const resultEval = returnsUnit
-      ? (frame: Frame): Value => {
-          body.eval(frame);
-          return UNIT;
-        }
-      : convertRepr(body.eval, body.repr, 'ref');
+    const resultEval = this.lambdaResultEval(body, expectedReturn, returnsUnit);
     const hasReceiver = receiverType !== undefined;
     const type: FunctionType = {
       kind: 'function',
@@ -2920,7 +2922,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
       paramReprs: variables.map((variable) => reprOf(this.core, variable.type)),
       nonNullParameters: [receiverType, ...variables.map((variable) => variable.type)]
         .filter((type) => type !== undefined)
-        .map((type) => !isNullable(resolved(type))),
+        .map((type) => !mayBeNull(resolved(type))),
       resultEval,
       functionClass: this.core.function,
     });
@@ -2931,6 +2933,19 @@ export abstract class ExpressionCompiler extends CallCompiler {
       calledFunction: isSynthetic ? body.calledFunction : undefined,
       referenceArguments: isSynthetic ? body.referenceArguments : undefined,
     };
+  }
+
+  private lambdaResultEval(body: Compiled, expectedReturn: KType | undefined, returnsUnit: boolean): Eval {
+    if (returnsUnit) {
+      return (frame: Frame): Value => {
+        body.eval(frame);
+        return UNIT;
+      };
+    }
+    const evaluated = convertRepr(body.eval, body.repr, 'ref');
+    return expectedReturn && !hasOpenVariables(expectedReturn)
+      ? checkPlatformNotNull(evaluated, body.type, expectedReturn, 'ref')
+      : evaluated;
   }
 
   /** The parameters of a lambda, declared or `it`, with the types that they declare or the expected type gives them. */

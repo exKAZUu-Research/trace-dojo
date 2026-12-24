@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import { isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import { type CompiledProgram, compileSource } from './compiler';
 import { ExitSignal, processInit } from './library/std';
@@ -78,7 +79,7 @@ function describeUncaught(error: unknown): string | undefined {
   if (error instanceof BranchQuotaExceeded || error instanceof CompileTimeCallDepthExceeded) return error.message;
   if (error instanceof OutOfMemory) return 'error: OutOfMemory';
   // Zig's guard page makes deep recursion crash, whose address differs on every run.
-  if (error instanceof StackOverflow || (error instanceof RangeError && /call stack/i.test(error.message))) {
+  if (error instanceof StackOverflow || isHostStackOverflow(error)) {
     return 'Segmentation fault';
   }
   throw error;

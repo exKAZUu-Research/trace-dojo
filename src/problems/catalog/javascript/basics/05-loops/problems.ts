@@ -1,4 +1,5 @@
 const comparisons = [{ selector: 'comparisonOperator' }] as const;
+const branchComparisons = [{ selector: 'comparisonOperator', context: 'branchCondition' }] as const;
 const bounds = [{ selector: 'literal' }] as const;
 const breaks = [{ selector: 'break' }] as const;
 const continues = [{ selector: 'continue' }] as const;
@@ -65,6 +66,7 @@ for (let i = 0; i < 2; i++) {
   for (let j = 0; j < 2; j++) {
     亀.前に進む();
   }
+  亀.右を向く();
 }`,
   },
   countDown: {
@@ -86,7 +88,7 @@ for (let i = 1; i <= 3; i++) {
 亀.前に進む();`,
   },
   turnAt: {
-    generation: { fillInBlank: comparisons },
+    generation: { fillInBlank: branchComparisons },
     title: '繰り返しの中で判断しよう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 1; i <= 3; i++) {
@@ -140,7 +142,7 @@ for (let i = 3; i >= 1; i--) {
 }`,
   },
   turnAfter: {
-    generation: { bugFix: comparisons },
+    generation: { bugFix: branchComparisons },
     title: '繰り返しの中で判断しよう',
     program: `const 亀 = new Turtle(2, 2);
 for (let i = 0; i < 3; i++) {
@@ -202,7 +204,7 @@ for (let i = 3; i > 1; i--) {
 }`,
   },
   turnOnEven: {
-    generation: { fillInBlank: [{ selector: 'arithmeticOperator' }], bugFix: comparisons },
+    generation: { fillInBlank: [{ selector: 'arithmeticOperator' }], bugFix: branchComparisons },
     title: '反復中の値を調べよう',
     program: `const 亀 = new Turtle(3, 3);
 for (let i = 1; i <= 4; i++) {

@@ -2,8 +2,14 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { Candidate, Selector } from '../../types';
 
-export function functionCandidates(root: Node, selectors: ReadonlySet<Selector>, blank: boolean): Candidate[] {
-  if (!selectors.has('return') && !selectors.has('call')) return [];
+export function functionCandidates(
+  root: Node,
+  selectors: ReadonlySet<Selector>,
+  blank: boolean,
+  argumentList: boolean
+): Candidate[] {
+  const includePairs = selectors.has('call') || argumentList;
+  if (!selectors.has('return') && !includePairs) return [];
   const candidates: Candidate[] = [];
   const pairs = new Set<string>();
   for (const fn of root.namedChildren) {
@@ -11,7 +17,7 @@ export function functionCandidates(root: Node, selectors: ReadonlySet<Selector>,
     const parameters = fn.childForFieldName('parameters')?.namedChildren ?? [];
     if (parameters.some((parameter) => parameter?.type !== 'identifier')) continue;
     const name = fn.childForFieldName('name');
-    if (name && parameters.length === 2) pairs.add(name.text);
+    if (includePairs && name && parameters.length === 2) pairs.add(name.text);
     const body = fn.childForFieldName('body');
     if (body && selectors.has('return'))
       candidates.push(
@@ -22,7 +28,7 @@ export function functionCandidates(root: Node, selectors: ReadonlySet<Selector>,
         )
       );
   }
-  if (selectors.has('call') && pairs.size > 0)
+  if (pairs.size > 0)
     candidates.push(...root.descendantsOfType('call_expression').flatMap((call) => argumentPair(call, pairs)));
   return candidates;
 }

@@ -717,6 +717,7 @@ export class Machine {
   }
 
   // code-gauge-allow functionCognitiveComplexity -- One branch dispatches each IO representation and its call scope.
+  // code-gauge-allow functionNcss -- One branch dispatches each IO representation and its call scope.
   private stepIO(state: RunState): void {
     const action = state.value as Value;
     if (action instanceof IOCall) {
@@ -751,7 +752,7 @@ export class Machine {
     } else if (action instanceof IODo) {
       runBlock(this, state, action);
     } else {
-      throw new Error(`Running a non-IO value: ${describeValue(action)}`);
+      throw new TypeError(`Running a non-IO value: ${describeValue(action)}`);
     }
   }
 

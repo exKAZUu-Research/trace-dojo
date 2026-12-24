@@ -1,0 +1,1400 @@
+{
+  "case": "stage1/insert.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(5) NOT NULL, price DECIMAL(5, 2), stock INTEGER DEFAULT 0);\nINSERT INTO items VALUES (1, 'pen', 1.20, 10);\n",
+  "queries": [
+    {
+      "name": "すべての列の値",
+      "sql": "INSERT INTO items VALUES (2, 'note', 2.50, 5);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "decimal",
+                "value": "2.50"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列を指定",
+      "sql": "INSERT INTO items (id, name) VALUES (2, 'note');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              null,
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列の順番を入れ替え",
+      "sql": "INSERT INTO items (name, price, id) VALUES ('cup', 3.00, 2);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "decimal",
+                "value": "3.00"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の行",
+      "sql": "INSERT INTO items VALUES (2, 'a', 1.00, 1), (3, 'b', 2.00, 2);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              },
+              {
+                "type": "decimal",
+                "value": "1.00"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "b"
+              },
+              {
+                "type": "decimal",
+                "value": "2.00"
+              },
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NULL を入れる",
+      "sql": "INSERT INTO items VALUES (2, 'x', NULL, NULL);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "x"
+              },
+              null,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DEFAULT を書く",
+      "sql": "INSERT INTO items (id, name, stock) VALUES (2, 'y', DEFAULT);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "y"
+              },
+              null,
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "主キーの重複",
+      "sql": "INSERT INTO items VALUES (1, 'dup', 1.00, 1);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_DUP_ENTRY",
+        "message": "Duplicate entry '1' for key 'items.PRIMARY'"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列に NULL",
+      "sql": "INSERT INTO items VALUES (2, NULL, 1.00, 1);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_BAD_NULL_ERROR",
+        "message": "Column 'name' cannot be null"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列を省く",
+      "sql": "INSERT INTO items (id, price) VALUES (2, 1.00);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_NO_DEFAULT_FOR_FIELD",
+        "message": "Field 'name' doesn't have a default value"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "長すぎる文字列",
+      "sql": "INSERT INTO items VALUES (2, 'eraser', 1.00, 1);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_DATA_TOO_LONG",
+        "message": "Data too long for column 'name' at row 1"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "小数の桁を超える",
+      "sql": "INSERT INTO items VALUES (2, 'cap', 1.005, 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "cap"
+              },
+              {
+                "type": "decimal",
+                "value": "1.01"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "小数の整数部が大きすぎる",
+      "sql": "INSERT INTO items VALUES (2, 'cap', 1234.5, 1);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_WARN_DATA_OUT_OF_RANGE",
+        "message": "Out of range value for column 'price' at row 1"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "整数の列に小数",
+      "sql": "INSERT INTO items VALUES (2, 'cap', 1.00, 2.5);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "cap"
+              },
+              {
+                "type": "decimal",
+                "value": "1.00"
+              },
+              {
+                "type": "integer",
+                "value": "3"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "整数の列に数の文字列",
+      "sql": "INSERT INTO items VALUES (2, 'cap', '3.25', '7');",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "cap"
+              },
+              {
+                "type": "decimal",
+                "value": "3.25"
+              },
+              {
+                "type": "integer",
+                "value": "7"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "整数の列に数でない文字列",
+      "sql": "INSERT INTO items VALUES (2, 'cap', 1.00, 'many');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_TRUNCATED_WRONG_VALUE_FOR_FIELD",
+        "message": "Incorrect integer value: 'many' for column 'stock' at row 1"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "整数の列に空文字",
+      "sql": "INSERT INTO items VALUES (2, 'cap', 1.00, '');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_TRUNCATED_WRONG_VALUE_FOR_FIELD",
+        "message": "Incorrect integer value: '' for column 'stock' at row 1"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "文字列の列に数",
+      "sql": "INSERT INTO items VALUES (2, 123, 1.00, 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "123"
+              },
+              {
+                "type": "decimal",
+                "value": "1.00"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "値の数が足りない",
+      "sql": "INSERT INTO items VALUES (2, 'cap');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_WRONG_VALUE_COUNT_ON_ROW",
+        "message": "Column count doesn't match value count at row 1"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の行の途中でエラー",
+      "sql": "INSERT INTO items VALUES (2, 'a', 1.00, 1), (1, 'b', 2.00, 2);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ER_DUP_ENTRY",
+        "message": "Duplicate entry '1' for key 'items.PRIMARY'"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "空文字を入れる",
+      "sql": "INSERT INTO items VALUES (2, '', 1.00, 1);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": ""
+              },
+              {
+                "type": "decimal",
+                "value": "1.00"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "続けて入れる",
+      "sql": "INSERT INTO items VALUES (2, 'a', 1.00, 1);\nINSERT INTO items VALUES (3, 'b', 2.00, 2);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              },
+              {
+                "type": "decimal",
+                "value": "1.00"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "b"
+              },
+              {
+                "type": "decimal",
+                "value": "2.00"
+              },
+              {
+                "type": "integer",
+                "value": "2"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "入れてから検索",
+      "sql": "INSERT INTO items VALUES (2, 'a', 1.00, 1);\nSELECT id, name FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "name",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "pen"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "a"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "price",
+              "type": "NEWDECIMAL"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "decimal",
+                "value": "1.20"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "a"
+              },
+              {
+                "type": "decimal",
+                "value": "1.00"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

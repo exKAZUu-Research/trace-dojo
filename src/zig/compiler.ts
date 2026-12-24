@@ -238,7 +238,5 @@ class Compiler extends StatementCompiler {
     }
   }
 
-  protected declVisited(decl: Decl): void {
-    void decl;
-  }
+  protected declVisited(_decl: Decl): void {}
 }

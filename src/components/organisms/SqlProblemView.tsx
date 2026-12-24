@@ -1,0 +1,51 @@
+import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
+import { SqlProblemBadges } from '@/components/molecules/SqlProblemBadges';
+import { Button, Heading, HStack, Link, Text, VStack } from '@/infrastructures/useClient/chakra';
+import type { LocatedSqlProblem, SqlProblemSet } from '@/problems/sql/problemSet';
+
+import { SqlProblemBody } from './SqlProblemBody';
+
+interface Props {
+  problemSet: SqlProblemSet;
+  /** Located by the page, as a `notFound()` in this component would come after the response started with status 200. */
+  located: LocatedSqlProblem;
+}
+
+/** The page of a problem of a problem set, for signed-in learners. */
+export const SqlProblemView: React.FC<Props> = ({
+  problemSet: { id: problemSetId, title, path, lessons },
+  located: { lessonNumber, problem, previous, next },
+}) => (
+  <VStack align="stretch" spacing={8}>
+    <VStack align="stretch" spacing={3}>
+      <Link as={NextLinkWithoutPrefetch} color="gray.600" fontSize="sm" href={path}>
+        ← {title}
+      </Link>
+      <Text color="gray.600">
+        コマ {lessonNumber}　{lessons[lessonNumber - 1].title}
+      </Text>
+      <HStack spacing={3}>
+        <Heading as="h1" size="lg">
+          {problem.title}
+        </Heading>
+        <SqlProblemBadges problem={problem} />
+      </HStack>
+      <Text>{problem.statement}</Text>
+    </VStack>
+    <SqlProblemBody problemSetId={problemSetId} problem={problem} />
+    <HStack justify="space-between">
+      {previous ? (
+        <Button as={NextLinkWithoutPrefetch} href={`${path}/${previous.id}`} variant="outline">
+          ← 前の問題
+        </Button>
+      ) : (
+        <span />
+      )}
+      {next && (
+        <Button as={NextLinkWithoutPrefetch} href={`${path}/${next.id}`} variant="outline">
+          次の問題 →
+        </Button>
+      )}
+    </HStack>
+  </VStack>
+);

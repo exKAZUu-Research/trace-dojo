@@ -1,0 +1,61 @@
+{
+  "case": "dialect/sqlite/insert-or.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), stock INTEGER DEFAULT 0);\nINSERT INTO items VALUES (1, 'pen', 10);\nINSERT INTO items VALUES (2, 'note', 5);\n",
+  "queries": [
+    {
+      "name": "REPLACE INTO",
+      "sql": "REPLACE INTO items VALUES (2, 'notebook', 7);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "LONG"
+            },
+            {
+              "name": "name",
+              "type": "VAR_STRING"
+            },
+            {
+              "name": "stock",
+              "type": "LONG"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "notebook"
+              },
+              {
+                "type": "integer",
+                "value": "7"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
