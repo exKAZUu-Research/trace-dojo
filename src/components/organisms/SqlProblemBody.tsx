@@ -3,7 +3,6 @@
 import { MdCheckCircle } from 'react-icons/md';
 
 import { Alert, AlertIcon, Button, HStack, Icon, Text, VStack } from '@/infrastructures/useClient/chakra';
-import { POSTGRESQL_PROBLEM_SET_ID } from '@/problems/sql/postgresql/lessons';
 import type { SqlSubmission } from '@/problems/sql/submission';
 import type { SqlProblem } from '@/problems/sql/types';
 import { useSqlProblemRecord } from '@/problems/sql/useSqlProblemRecord';
@@ -12,9 +11,14 @@ import { SqlChoiceProblemBody } from './SqlChoiceProblemBody';
 import { SqlProblemRecordLoadAlert } from './SqlProblemRecordLoadAlert';
 import { SqlWritingProblemBody } from './SqlWritingProblemBody';
 
-/** A problem of the PostgreSQL problem set, which records each submission of the learner. */
-export const PostgresqlProblemBody: React.FC<{ problem: SqlProblem }> = ({ problem }) => {
-  const { solved, loadFailed, record, unsentCount, resend, resending } = useSqlProblemRecord(POSTGRESQL_PROBLEM_SET_ID);
+interface Props {
+  problemSetId: string;
+  problem: SqlProblem;
+}
+
+/** A problem of a problem set, which records each submission of the learner. */
+export const SqlProblemBody: React.FC<Props> = ({ problemSetId, problem }) => {
+  const { solved, loadFailed, record, unsentCount, resend, resending } = useSqlProblemRecord(problemSetId);
   const onSubmitted = (submission: SqlSubmission): void => record(problem.id, submission);
   return (
     <VStack align="stretch" spacing={6}>
