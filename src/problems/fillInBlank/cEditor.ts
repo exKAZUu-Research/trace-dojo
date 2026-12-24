@@ -49,8 +49,6 @@ const wordStart = String.raw`(?<![\p{L}_\d])`;
 const wordEnd = String.raw`(?![\p{L}_\d])`;
 /** The name a declarator ends with, before the lengths of an array. */
 const memberName = new RegExp(String.raw`(${word})\s*(?:\[[^\]]*\]\s*)*$`, 'u');
-/** A declared pointer to a turtle, as opposed to a function that returns one. */
-const turtlePointer = new RegExp(String.raw`${wordStart}Turtle\s*\*\s*(${word})${wordEnd}(?!\s*[[(])`, 'u');
 
 export const cEditor = {
   // C has no official formatter; clang-format indents by two spaces unless told otherwise.
@@ -96,26 +94,29 @@ function complete(context: CompletionContext): CompletionResult | null {
  */
 function nearestTurtle(before: string): string {
   const code = withoutComments(before).replaceAll(/"(?:[^"\\\n]|\\.)*"/g, '""');
-  const turtleMembers = new Map(
-    structsIn(code).flatMap(({ name, body }) => {
-      const member = turtlePointer.exec(body)?.[1];
-      return name && member ? [[name, member] as const] : [];
-    })
-  );
+  const turtleMembers = new Map<string, string>();
+  for (const { name, body } of structsIn(code)) {
+    // The parameters of a function pointer are no members.
+    const [member] = turtlesDeclaredIn(body.replaceAll(/\([^()]*\)/g, '()'), turtleMembers);
+    if (name && member) turtleMembers.set(name, member);
+  }
   // A function's closing brace stands at the start of a line, so the rest belongs to the cursor's function.
   const enclosing = code.slice(code.lastIndexOf('\n}') + 1);
+  return turtlesDeclaredIn(enclosing, turtleMembers).at(-1) ?? '亀';
+}
+
+/** The expressions for the turtles that declarations hold, given the turtle inside each struct type declared so far. */
+function turtlesDeclaredIn(code: string, turtleMembers: ReadonlyMap<string, string>): string[] {
   const types = ['Turtle', ...turtleMembers.keys()].join('|');
-  const declarations = enclosing.matchAll(
+  const declarations = code.matchAll(
     new RegExp(String.raw`${wordStart}(${types})(?:\s*(\*+)\s*|\s+)(${word})${wordEnd}\s*(\[)?(?!\s*\()`, 'gu')
   );
-  let nearest = '亀';
-  for (const [, type, stars = '', name, bracket] of declarations) {
+  return [...declarations].flatMap(([, type, stars = '', name, bracket]) => {
     const member = turtleMembers.get(type);
     const element = bracket ? `${name}[0]` : name;
-    if (type === 'Turtle' && stars) nearest = '*'.repeat(stars.length - 1) + element;
-    else if (member && stars.length <= 1) nearest = `${element}${stars ? '->' : '.'}${member}`;
-  }
-  return nearest;
+    if (type === 'Turtle') return stars ? '*'.repeat(stars.length - 1) + element : [];
+    return member && stars.length <= 1 ? `${element}${stars ? '->' : '.'}${member}` : [];
+  });
 }
 
 /** The members of every struct in the program, whose types the editor does not follow. */

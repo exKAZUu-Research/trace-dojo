@@ -36,6 +36,11 @@ test.each([
   ['a parameter', 'void corner(Turtle *相棒) {\n  ', '相棒'],
   ['a member', 'void move(Walker *self) {\n  ', 'self->t'],
   ['a member of a variable', 'int main(void) {\n  Walker w = {new_turtle(1, 2), {1, 2}, 3, draw_line};\n  ', 'w.t'],
+  [
+    'a member of a nested struct',
+    'typedef struct {\n  Walker base;\n  int size;\n} Curve;\n\nvoid draw_curve(Curve *self) {\n  ',
+    'self->base.t',
+  ],
   ['an element', 'int main(void) {\n  Turtle *turtles[2];\n  ', 'turtles[0]'],
   ['the function of the cursor', 'void corner(Turtle *t) {\n}\n\nint main(void) {\n  // Turtle *u\n  ', '亀'],
 ])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {
