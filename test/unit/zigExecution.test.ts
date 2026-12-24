@@ -7377,19 +7377,21 @@ test.each(['f80', 'f128'])('fused %s exponent alignment charges arithmetic work'
 });
 
 test('resolved collection layouts are reused across repeated runtime metadata queries', () => {
-  const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}:u8`).join(',');
-  const runQueries = (count: number): void => {
-    const source = `const std=@import("std");const S=struct{${fields}};pub fn main()void{const l:std.ArrayList(S)=.empty;var total:usize=0;for(0..${count})|_|{total+=l.allocatedSlice().len;}std.debug.print("{}",.{total});}`;
-    expect(executeProgram('zig', source)).toMatchObject({
-      kind: 'executed',
-      stderr: '0',
-      uncaughtException: undefined,
-    });
-  };
-  // The queries take about as long as one of them, and over 4 times as long when each computes the layout again.
-  createRelativeTimeLimit(() => runQueries(1))(2.5);
-  runQueries(200);
+  // Compiling the large struct makes the run about 4 times as long. A walk of its fields on each query would make it
+  // over 100 times as long.
+  createRelativeTimeLimit(() => runLayoutQueries(10))(15);
+  runLayoutQueries(30_000);
 });
+
+function runLayoutQueries(fieldCount: number): void {
+  const fields = Array.from({ length: fieldCount }, (_, i) => `f${i}:u8`).join(',');
+  const source = `const std=@import("std");const S=struct{${fields}};pub fn main()void{const l:std.ArrayList(S)=.empty;var total:usize=0;for(0..20000)|_|{total+=l.allocatedSlice().len;}std.debug.print("{}",.{total});}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '0',
+    uncaughtException: undefined,
+  });
+}
 
 test.each(['extern', 'packed'])('%s union allocations contain only payload bytes', (layout) => {
   for (const field of ['x', 'y']) {
