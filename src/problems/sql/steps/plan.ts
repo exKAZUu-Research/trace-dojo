@@ -11,7 +11,6 @@ import {
   stepTableOf,
 } from './columns';
 import type { NamedQueryKind } from './namedQuery';
-import { selectRows } from './operations';
 import { itemsEqual, parseItem, parseSelectItems, type SelectItem } from './selectItems';
 
 /** A part of the model answer whose table learners make. */
@@ -105,15 +104,6 @@ export function planSteps(
       },
     ];
   });
-  // SQLite gives a column beside `MAX` the value of one row of the group, which learners could not pick from the group.
-  const selecting = steps.find(({ clause }) => clause === 'select');
-  if (
-    selecting &&
-    selectRows(selecting, selected)
-      .flat()
-      .some(({ kind }) => kind === 'ambiguous')
-  )
-    return 'unsupported';
   const aliases =
     problem.columnNames &&
     selected.map((item, index) => {
