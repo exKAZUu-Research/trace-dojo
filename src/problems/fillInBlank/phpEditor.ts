@@ -82,6 +82,8 @@ const keywords = [...blockWords, ...otherWords, ...typeWords, ...literalWords].m
   label,
   type: 'keyword',
 }));
+/** A parameter list, a return type or a property declaration up to the type being typed. */
+const typePosition = /\bfunction\b[^{;]*$|\b(?:public|private|protected|static|readonly)\s+\??$/;
 const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
 
 export const phpEditor = {
@@ -109,19 +111,46 @@ function complete(context: CompletionContext): CompletionResult | null {
   const construction = startsStatement
     ? snippetCompletion(`$\${亀} = new Turtle${call};`, turtle)
     : { ...turtle, apply: `${/\bnew\s+\\?$/.test(before) ? '' : 'new '}Turtle${call}` };
-  return { from, to, options: [...keywords, construction, ...names] };
+  const turtleClass = typePosition.test(before) ? { ...turtle, detail: '亀の型' } : construction;
+  return { from, to, options: [...keywords, turtleClass, ...names] };
 }
 
-/** Whether the variable or property before the final `->` is declared as a turtle or assigned a new one. */
+/** Whether the variable, property or array element before the final `->` holds a turtle. */
 function isTurtle(before: string, program: string): boolean {
-  const name = /\$(?:this->)?([\p{L}_][\p{L}_\d]*)->$/u.exec(before)?.[1];
-  return (
-    !!name &&
-    new RegExp(
-      `\\bTurtle\\s+&?\\$${name}(?![\\p{L}_\\d])|(?:\\$|->)${name}\\s*=\\s*new\\s+\\\\?Turtle(?![\\p{L}_\\d])`,
-      'u'
-    ).test(program)
+  const name = /(?:\$|->)([\p{L}_][\p{L}_\d]*)(?:\[[^\]]*\])*->$/u.exec(before)?.[1];
+  return !!name && turtleNames(program).has(name);
+}
+
+/** The variables and properties that hold a turtle or an array of turtles, whichever function they belong to. */
+function turtleNames(program: string): Set<string> {
+  const names = new Set(namesIn(program, /(?<![\p{L}_\d])Turtle\s+&?\$(?<name>[\p{L}_\d]+)/gu));
+  const makers = new Set(
+    namesIn(program, /function\s+(?<name>[\p{L}_\d]+)\s*\([^)]*\)\s*:\s*[?\\]*Turtle(?![\p{L}_\d])/gu)
   );
+  const bindings = [
+    ...program.matchAll(/(?:\$|->)(?<name>[\p{L}_\d]+)(?:\[[^\]]*\])*\s*=(?![=>])(?<value>[^;]*)/gu),
+    ...program.matchAll(/foreach\s*\((?<value>.+?)\s+as\s+(?:[^)]*=>\s*)?\$(?<name>[\p{L}_\d]+)\s*\)/gu),
+  ].map(({ groups }) => ({ name: groups!.name, value: groups!.value }));
+  // A name can take its turtle from a name bound further down, such as a property that a constructor assigns.
+  for (let count = -1; count < names.size;) {
+    count = names.size;
+    for (const { name, value } of bindings) if (isTurtleValue(value, names, makers)) names.add(name);
+  }
+  return names;
+}
+
+/** An array counts as turtles when its first element is one. */
+function isTurtleValue(value: string, names: ReadonlySet<string>, makers: ReadonlySet<string>): boolean {
+  if (/^[\s[]*new\s+\\?Turtle(?![\p{L}_\d])/u.test(value)) return true;
+  const source =
+    /^[\s[&]*(?:\$[\p{L}_\d]+->)*\$?(?<name>[\p{L}_\d]+)(?:(?<call>\()|(?:\[[^\]]*\])*\s*(?:$|[,\]]))/u.exec(
+      value
+    )?.groups;
+  return !!source && (source.call ? makers : names).has(source.name);
+}
+
+function namesIn(program: string, pattern: RegExp): string[] {
+  return [...program.matchAll(pattern)].map(({ groups }) => groups!.name);
 }
 
 function memberNames(state: EditorState): Completion[] {
