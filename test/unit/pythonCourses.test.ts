@@ -116,17 +116,9 @@ test.each(['fillInBlank', 'bugFix'] as const)(
 
 // These seeds draw a blank in code that never runs or for an unused value unless such blanks are rejected.
 test.each([
-  { id: 'pythonChallengeII8CornerCheck', seed: '23500000-9876-4edc-abcd-000000000145', answer: 'pass' },
-  {
-    id: 'pythonChallengeI5SkippedElif',
-    seed: '23500000-9876-4edc-abcd-000000000027',
-    answer: 'elif unknown_name and',
-  },
-  {
-    id: 'pythonChallengeI8OverwriteElement',
-    seed: '23500000-9876-4edc-abcd-000000000037',
-    answer: 'object()',
-  },
+  { id: 'pythonChallengeII8CornerCheck', seed: 'q12', answer: 'pass' },
+  { id: 'pythonChallengeI5SkippedElif', seed: 'q74', answer: '!=' },
+  { id: 'pythonChallengeI8OverwriteElement', seed: 'q16', answer: 'object()' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
