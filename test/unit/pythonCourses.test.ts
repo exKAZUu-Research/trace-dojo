@@ -3,7 +3,7 @@ import { assert, expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
-import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -15,7 +15,6 @@ const pythonSources = [...sourcesById.values()].filter(({ courseId }) => courseI
 const challengeIds = pythonCourses.flatMap(({ courseId }) =>
   (lecturesByCourse.get(courseId) ?? []).flatMap(({ challenge }) => challenge.regular)
 );
-const randomNumber = /<(\d+)-(\d+)>/;
 /**
  * The share of random choices that the most common final board may take, which is the chance that a copied answer
  * fits. The movement lecture and the class-centred second course have fewer values to vary than the rest.
@@ -77,15 +76,12 @@ test.each(pythonSources.map(({ sourceId, program }) => ({ sourceId, program })))
 
 /** Every program a template can become, one for each choice of its random numbers. */
 function programChoices(template: string): string[] {
-  let programs = [template];
-  while (randomNumber.test(programs[0]))
-    programs = programs.flatMap((program) => {
-      const [marker, min, max] = randomNumber.exec(program)!;
-      return Array.from({ length: Number(max) - Number(min) }, (_, i) =>
-        program.replace(marker, String(Number(min) + i))
-      );
-    });
-  return programs;
+  const programs: string[] = [];
+  for (let draw = 0; ; draw++) {
+    const program = instantiateNumbers(template, '', draw);
+    if (program === undefined) return programs;
+    programs.push(program);
+  }
 }
 
 test.each(['fillInBlank', 'bugFix'] as const)(
