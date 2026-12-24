@@ -23,6 +23,11 @@ const walker = 'const Walker = struct {\n    t: Turtle,\n    speed: i32,\n';
 test.each([
   ['a turtle', 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.', turtleMethods],
   ['a turtle whose quoted method is begun', 'fn walk(t: Turtle) void {\n    t.@"前', turtleMethods],
+  [
+    'a turtle after an optional was unwrapped',
+    'pub fn main() void {\n    const o: ?i32 = 1;\n    const n = o.?;\n    const t = Turtle.init(n, 2);\n    t.',
+    turtleMethods,
+  ],
   ['a value of another type', 'pub fn main() void {\n    const n: i32 = 1;\n    n.', undefined],
   ['a struct', `${walker}\n    fn walk(self: *Walker) void {\n        self.`, ['t', 'speed', 'walk']],
   [

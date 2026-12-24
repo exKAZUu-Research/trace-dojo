@@ -477,7 +477,7 @@ const Vault = struct {
     generation: generation.modifiers,
   },
   zigChallengeII3ConsumeOldValue: {
-    title: '古い値を返してから更新する',
+    title: '更新前の値を返すメソッド',
     program: `pub fn main() void {
     var v = Vault.init(<0-5>, <1-7>);
     const first = v.take();

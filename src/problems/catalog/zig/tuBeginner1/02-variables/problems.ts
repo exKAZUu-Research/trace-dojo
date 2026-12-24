@@ -157,7 +157,7 @@ export const problems = {
     title: '作った後の座標',
     program: `pub fn main() void {
     var x: i32 = <0-4>;
-    var y: i32 = <0-4>;
+    var y: i32 = <0-2>;
     const t = Turtle.init(x, y);
     x += 2;
     y = x;

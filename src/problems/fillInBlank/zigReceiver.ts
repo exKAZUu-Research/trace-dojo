@@ -147,8 +147,8 @@ function receiverOf(before: string): string {
     const text = before.slice(0, start);
     if (/[)\]}]$/.test(text)) start = openingIndex(text);
     else {
-      const name = new RegExp(`(?:\\.[?*])|(?:\\.?${NAME})$`).exec(text)?.[0];
-      if (!name || !text.endsWith(name)) return before.slice(start, end);
+      const name = new RegExp(`(?:\\.[?*]|\\.?${NAME})$`).exec(text)?.[0];
+      if (!name) return before.slice(start, end);
       start -= name.length;
       if (!name.startsWith('.')) return before.slice(start, end);
     }
