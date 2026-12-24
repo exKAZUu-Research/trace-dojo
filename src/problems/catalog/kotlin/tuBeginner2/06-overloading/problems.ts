@@ -116,11 +116,14 @@ internal class LongLineTurtle(x: Int, y: Int) : LineTurtle(x, y) {
 open class MyTurtle {
     val t = Turtle(<0-5>, <0-4>)
 
-    // 引数を省くと、steps は 2 になる。
-    fun drawLine(steps: Int = 2) {
+    fun drawLine(steps: Int) {
         for (i in 0 until steps) {
             this.t.前に進む()
         }
+    }
+
+    fun drawLine() {
+        this.drawLine(2)
     }
 }
 
