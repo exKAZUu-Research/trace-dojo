@@ -210,21 +210,23 @@ export function collectKotlinCandidates(source: string, selectors: readonly Sele
 }
 
 /**
- * The program with `Unit` in the range, which works for an unused loop variable, the one with `;`, which works for an
- * `else` whose branch never runs, and the one without the innermost statement around the range. A simple statement
- * becomes `Unit`, which also finds one that runs without mattering. A compound one becomes an error, which finds only
- * code that never runs: the condition of a branch that is rightly skipped still matters.
+ * The programs with `Unit` in the range, which works for an unused loop variable, with `;`, which works for an `else`
+ * whose branch never runs, with an error in place of an expression or statement around the range, which works where
+ * Kotlin never evaluates it, and without the simple statement around the range, which also finds a statement that runs
+ * without mattering. An `Error` passes the handlers of the course programs, which catch exceptions.
  */
 export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
-  const programs = ['Unit', ';'].map((filler) => source.slice(0, start) + filler + source.slice(end));
-  parseSource(parser, source, { identifier: '名前' }, (root) => {
-    let node = root.descendantForIndex(start, end - 1);
-    while (node && !isStatement(node)) node = node.parent;
-    if (!node) return;
-    const replacement = COMPOUND_STATEMENTS.has(node.type) ? 'throw Exception()' : 'Unit';
-    programs.push(source.slice(0, node.startIndex) + replacement + source.slice(node.endIndex));
+  const replaced = (from: number, to: number, text: string): string => source.slice(0, from) + text + source.slice(to);
+  return parseSource(parser, source, { identifier: '名前' }, (root) => {
+    const programs = new Set([replaced(start, end, 'Unit'), replaced(start, end, ';')]);
+    for (let node = root.descendantForIndex(start, end - 1); node; node = node.parent) {
+      programs.add(replaced(node.startIndex, node.endIndex, '(throw Error())'));
+      if (!isStatement(node)) continue;
+      if (!COMPOUND_STATEMENTS.has(node.type)) programs.add(replaced(node.startIndex, node.endIndex, 'Unit'));
+      break;
+    }
+    return [...programs];
   });
-  return programs;
 }
 
 /** Whether a node is a statement of a block, or the only one of a branch or loop without braces. */

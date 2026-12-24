@@ -119,6 +119,7 @@ test.each([
   { id: 'pythonChallengeII8CornerCheck', seed: '23500000-9876-4edc-abcd-000000000145', answer: 'pass' },
   { id: 'pythonChallengeI3EmptyRange', seed: 'q5', answer: 'unknown' },
   { id: 'pythonChallengeI3OddCounter', seed: 'q7', answer: 'unknown' },
+  { id: 'pythonChallengeI5SkippedElif', seed: 'q83', answer: '!=' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
