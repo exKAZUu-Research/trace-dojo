@@ -1,7 +1,7 @@
 import { type Completion, CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
 import { ensureSyntaxTree, getIndentation, indentString } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
-import { expect, test } from 'vitest';
+import { EditorState, type Transaction } from '@codemirror/state';
+import { assert, expect, test } from 'vitest';
 
 import { sourcesById } from '../../src/problems/courses/mainEntries';
 import { cEditor } from '../../src/problems/fillInBlank/cEditor';
@@ -32,6 +32,28 @@ test.each([
 });
 
 test.each([
+  ['a variable', 'int main(void) {\n  Turtle *t1 = new_turtle(1, 2);\n  ', 't1'],
+  ['a parameter', 'void corner(Turtle *相棒) {\n  ', '相棒'],
+  ['a member', 'void move(Walker *self) {\n  ', 'self->t'],
+  ['a member of a variable', 'int main(void) {\n  Walker w = {new_turtle(1, 2), {1, 2}, 3, draw_line};\n  ', 'w.t'],
+  ['an element', 'int main(void) {\n  Turtle *turtles[2];\n  ', 'turtles[0]'],
+  ['the function of the cursor', 'void corner(Turtle *t) {\n}\n\nint main(void) {\n  // Turtle *u\n  ', '亀'],
+])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {
+  const state = EditorState.create({ doc: `${walker}\n${code}前`, extensions: cEditor.extensions });
+  const completions = await completionsIn(state);
+  const forward = completions?.find(({ label }) => label === '前に進む');
+  assert(typeof forward?.apply === 'function');
+  let completed = '';
+  forward.apply(
+    { state, dispatch: (transaction: Transaction) => (completed = transaction.newDoc.toString()) } as never,
+    forward,
+    state.doc.length - 1,
+    state.doc.length
+  );
+  expect(completed).toBe(`${walker}\n${code}前に進む(${turtle})`);
+});
+
+test.each([
   ['a comment', 'int main(void) {\n  // 前'],
   ['a string', 'int main(void) {\n  char text[] = "前'],
 ])('completes nothing in %s', async (_, code) => {
@@ -58,9 +80,12 @@ test.each(
 });
 
 async function completionsAfter(doc: string): Promise<readonly Completion[] | undefined> {
-  const state = EditorState.create({ doc, extensions: cEditor.extensions });
-  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', doc.length);
-  const result = await complete?.(new CompletionContext(state, doc.length, false));
+  return completionsIn(EditorState.create({ doc, extensions: cEditor.extensions }));
+}
+
+async function completionsIn(state: EditorState): Promise<readonly Completion[] | undefined> {
+  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', state.doc.length);
+  const result = await complete?.(new CompletionContext(state, state.doc.length, false));
   return result?.options;
 }
 

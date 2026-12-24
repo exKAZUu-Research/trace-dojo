@@ -45,8 +45,12 @@ const fixedLabels = [...keywords, turtle, turtleType, ...turtleMethodHints.map((
   ({ label }) => label
 );
 const word = String.raw`[\p{L}_][\p{L}_\d]*`;
+const wordStart = String.raw`(?<![\p{L}_\d])`;
+const wordEnd = String.raw`(?![\p{L}_\d])`;
 /** The name a declarator ends with, before the lengths of an array. */
 const memberName = new RegExp(String.raw`(${word})\s*(?:\[[^\]]*\]\s*)*$`, 'u');
+/** A declared pointer to a turtle, as opposed to a function that returns one. */
+const turtlePointer = new RegExp(String.raw`${wordStart}Turtle\s*\*\s*(${word})${wordEnd}(?!\s*[[(])`, 'u');
 
 export const cEditor = {
   // C has no official formatter; clang-format indents by two spaces unless told otherwise.
@@ -68,7 +72,7 @@ function complete(context: CompletionContext): CompletionResult | null {
   const { from, to, before, call } = site;
   if (/(?:\.|->)\s*$/.test(before)) return { from, to, options: memberNames(context.state) };
   if (!site.typed && !context.explicit) return null;
-  const receiver = lastTurtle(before);
+  const receiver = nearestTurtle(before);
   const functions = turtleMethodHints.map(([label, result, info]) => {
     const completion = {
       label,
@@ -86,21 +90,54 @@ function complete(context: CompletionContext): CompletionResult | null {
   };
 }
 
-/** The turtle declared last before the cursor, which the learner most likely moves next. */
-function lastTurtle(before: string): string {
-  return [...before.matchAll(new RegExp(String.raw`(?<![\p{L}_\d])Turtle\s*\*\s*(${word})`, 'gu'))].at(-1)?.[1] ?? '亀';
+/**
+ * The turtle that the cursor's function declares last, which the learner most likely moves next: a variable or a
+ * parameter, an element of an array, or a member of a struct, such as `self->t`.
+ */
+function nearestTurtle(before: string): string {
+  const code = withoutComments(before).replaceAll(/"(?:[^"\\\n]|\\.)*"/g, '""');
+  const turtleMembers = new Map(
+    structsIn(code).flatMap(({ name, body }) => {
+      const member = turtlePointer.exec(body)?.[1];
+      return name && member ? [[name, member] as const] : [];
+    })
+  );
+  // A function's closing brace stands at the start of a line, so the rest belongs to the cursor's function.
+  const enclosing = code.slice(code.lastIndexOf('\n}') + 1);
+  const types = ['Turtle', ...turtleMembers.keys()].join('|');
+  const declarations = enclosing.matchAll(
+    new RegExp(String.raw`${wordStart}(${types})(?:\s*(\*+)\s*|\s+)(${word})${wordEnd}\s*(\[)?(?!\s*\()`, 'gu')
+  );
+  let nearest = '亀';
+  for (const [, type, stars = '', name, bracket] of declarations) {
+    const member = turtleMembers.get(type);
+    const element = bracket ? `${name}[0]` : name;
+    if (type === 'Turtle' && stars) nearest = '*'.repeat(stars.length - 1) + element;
+    else if (member && stars.length <= 1) nearest = `${element}${stars ? '->' : '.'}${member}`;
+  }
+  return nearest;
 }
 
 /** The members of every struct in the program, whose types the editor does not follow. */
 function memberNames(state: EditorState): Completion[] {
-  const code = state.doc.toString().replaceAll(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
-  const declarations = [...code.matchAll(/\bstruct\b[^;{}()]*\{([^{}]*)\}/g)].flatMap(([, body]) => body.split(';'));
+  const declarations = structsIn(withoutComments(state.doc.toString())).flatMap(({ body }) => body.split(';'));
   const names = declarations.flatMap((declaration) => {
     const functionPointer = new RegExp(String.raw`\(\s*\*\s*(${word})\s*\)\s*\(`, 'u').exec(declaration);
     if (functionPointer) return functionPointer[1];
     return declaration.split(',').flatMap((part) => memberName.exec(part)?.[1] ?? []);
   });
   return [...new Set(names)].map((label) => ({ label, type: 'property' }));
+}
+
+function structsIn(code: string): { name: string | undefined; body: string }[] {
+  const definitions = code.matchAll(
+    new RegExp(String.raw`\bstruct\b\s*(${word})?\s*\{([^{}]*)\}[^\S\n]*(${word})?`, 'gu')
+  );
+  return [...definitions].map(([, tag, body, alias]) => ({ name: alias ?? tag, body }));
+}
+
+function withoutComments(code: string): string {
+  return code.replaceAll(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
 }
 
 /** The names in the program besides the word being typed. */
