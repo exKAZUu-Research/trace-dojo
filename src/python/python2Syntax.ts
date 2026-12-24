@@ -25,7 +25,10 @@ interface Replacement {
  */
 export function python2Candidates(root: Node, start: number, end: number): Python2Candidate[] {
   const tokens = leafTokens(root, start, end);
-  const separators = tokens.filter((token) => token.type === ';').map((token) => token.startIndex);
+  // Recovery can end the range in the middle of a statement's line.
+  const separators = leafTokens(root, start, root.endIndex)
+    .filter((token) => token.type === ';')
+    .map((token) => token.startIndex);
   const quotes = tokens.filter((token) => token.text === '`');
   const closingQuotes = new Map<Node, Node | undefined>();
   for (let index = 0; index < quotes.length; index += 2) closingQuotes.set(quotes[index], quotes.at(index + 1));
