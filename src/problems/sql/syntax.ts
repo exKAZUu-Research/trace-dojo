@@ -15,9 +15,13 @@ function hasSyntax(sql: string, pattern: string): boolean {
 }
 
 /**
- * The SQL with its comments, string literals, and quoted identifiers blanked, so that a word in them does not count as
- * syntax. A block comment ends at its first closing mark, as in PostgreSQL when it holds no nested comment.
+ * The SQL with its comments and quoted text blanked, so that a word in them does not count as syntax. A quoted name that
+ * means the same without its quotes stays, as `FROM "drinks"` reads the view that `FROM drinks` does. A block comment
+ * ends at its first closing mark, as in PostgreSQL when it holds no nested comment.
  */
 function codeOf(sql: string): string {
-  return sql.replaceAll(/--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g, ' ');
+  return sql.replaceAll(
+    /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g,
+    (part) => /^"([a-z_]\w*)"$/.exec(part)?.[1] ?? ' '
+  );
 }

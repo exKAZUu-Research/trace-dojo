@@ -75,7 +75,7 @@ INSERT INTO products VALUES (9, 'マンゴー', '果物', 800, 4);`,
       answer:
         'SELECT category, total FROM (SELECT category, SUM(stock) AS total FROM products GROUP BY category) AS t WHERE total >= 20;',
       columnNames: true,
-      requiredSyntax: [{ pattern: String.raw`\bFROM\s*\([\s(]*SELECT\b`, label: 'FROM に書いた副問い合わせ' }],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s*\([\s(]*(?:SELECT|WITH)\b`, label: 'FROM に書いた副問い合わせ' }],
     },
   ],
 };

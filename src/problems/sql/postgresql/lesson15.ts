@@ -90,7 +90,8 @@ COMMIT;`,
       checks: ['ROLLBACK;\nSELECT * FROM products;'],
       requiredSyntax: [
         {
-          pattern: String.raw`\bBEGIN\b(?:(?!\b(?:COMMIT|ROLLBACK)\b)[\s\S])*\bUPDATE\b[\s\S]*\bCOMMIT\b`,
+          // One transaction, so nothing between its ends may end it.
+          pattern: String.raw`\bBEGIN\b(?:(?!\b(?:COMMIT|ROLLBACK)\b)[\s\S])*\bUPDATE\b(?:(?!\bROLLBACK\b)[\s\S])*?\bCOMMIT\b`,
           label: 'BEGIN、UPDATE、COMMIT の順',
         },
       ],

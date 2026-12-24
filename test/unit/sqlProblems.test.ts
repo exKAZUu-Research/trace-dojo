@@ -29,6 +29,11 @@ const RIGHT_ANSWERS: Record<string, string[]> = {
   ],
   'subquery-from': [
     'SELECT category, total FROM ((SELECT category, SUM(stock) AS total FROM products GROUP BY category)) AS t WHERE total >= 20;',
+    'SELECT category, total FROM (WITH stocks AS (SELECT category, stock FROM products) SELECT category, SUM(stock) AS total FROM stocks GROUP BY category) AS t WHERE total >= 20;',
+  ],
+  'view-drinks': [
+    `CREATE VIEW "drinks" AS SELECT name, price FROM products WHERE category = '飲み物';
+SELECT * FROM "drinks" WHERE price >= 150;`,
   ],
   'create-table-references': [
     `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
@@ -91,6 +96,11 @@ SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(
   'transaction-commit': [
     'BEGIN;\nUPDATE products SET price = price - 20 WHERE stock >= 20;',
     'UPDATE products SET price = price - 20 WHERE stock >= 20;\nBEGIN;\nCOMMIT;',
+    `BEGIN;
+UPDATE products SET price = price - 20 WHERE stock >= 20;
+ROLLBACK;
+UPDATE products SET price = price - 20 WHERE stock >= 20;
+COMMIT;`,
   ],
   'window-row-number': ['SELECT name, price, ROW_NUMBER() OVER (ORDER BY price) AS no FROM products;'],
   'window-rank-partition': [
