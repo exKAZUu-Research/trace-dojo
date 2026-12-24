@@ -181,21 +181,20 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
 }
 
 /**
- * The program with an unknown name in the range, which works for an unused loop variable or in code that never runs,
- * and the one without the innermost statement around the range. A simple statement becomes `pass`, which also finds one
- * that runs without mattering. A compound one becomes an error, which finds only code that never runs: the condition of
- * a branch that is rightly skipped still matters.
+ * The programs with an unknown name in place of the range or of an expression around it, which fail wherever Python
+ * evaluates that name, and the one without the simple statement around the range, which also finds a statement that
+ * runs without mattering.
  */
 export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
-  const programs = [`${source.slice(0, start)}unknown_name${source.slice(end)}`];
-  parseSource(parser, source, { identifier: '名前' }, (root) => {
+  const replaced = (from: number, to: number, text: string): string => source.slice(0, from) + text + source.slice(to);
+  return parseSource(parser, source, { identifier: '名前' }, (root) => {
+    const programs = new Set([replaced(start, end, 'unknown_name')]);
     let node = root.descendantForIndex(start, end - 1);
-    while (node && !isStatement(node)) node = node.parent;
-    if (!node) return;
-    const replacement = COMPOUND_STATEMENTS.has(node.type) ? 'raise Exception()' : 'pass';
-    programs.push(source.slice(0, node.startIndex) + replacement + source.slice(node.endIndex));
+    for (; node && !isStatement(node); node = node.parent)
+      programs.add(replaced(node.startIndex, node.endIndex, 'unknown_name'));
+    if (node && !COMPOUND_STATEMENTS.has(node.type)) programs.add(replaced(node.startIndex, node.endIndex, 'pass'));
+    return [...programs];
   });
-  return programs;
 }
 
 function isStatement(node: Node): boolean {
