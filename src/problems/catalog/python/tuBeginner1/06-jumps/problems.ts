@@ -217,7 +217,7 @@ t.左を向く()`,
     generation: generation.jumps,
   },
   pythonChallengeI6InnerSkip: {
-    title: '内側で同じ番号を飛ばす',
+    title: '内側の一回を飛ばす',
     program: `t = Turtle(<1-5>, 4)
 for i in range(2):
     for j in range(3):

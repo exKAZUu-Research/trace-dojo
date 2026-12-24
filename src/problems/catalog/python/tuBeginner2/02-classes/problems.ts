@@ -213,7 +213,7 @@ mover.t = t2  # 参照されなくなった亀は、盤面から消えること�
 mover.move_square(3)`,
   },
   pythonChallengeII2LimitedRetreat: {
-    title: '上限のある後退',
+    title: '動ける回数の上限',
     program: `class Budget:
     def __init__(self, amount):
         self.t = Turtle(<3-6>, <3-5>)
@@ -276,7 +276,7 @@ b.t.左を向く()`,
     generation: generation.objects,
   },
   pythonChallengeII2SizeAndSelfSize: {
-    title: 'size と self.size',
+    title: '引数と属性に同じ名前',
     program: `class Memory:
     def __init__(self, size):
         self.t = Turtle(<3-6>, <1-3>)
