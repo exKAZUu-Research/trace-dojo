@@ -143,7 +143,7 @@ function resumeMethodCompletion(view: EditorView, script: ScriptLanguage): void 
     if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
     const context = new CompletionContext(state, pos, true, view);
     const isTurtle = await script.isTurtleReceiver(context, nameStart(context));
-    if (isTurtle && view.hasFocus && view.state === state) startCompletion(view);
+    if (isTurtle && view.state === state) startCompletion(view);
   });
 }
 
@@ -284,10 +284,12 @@ function isConstructedTurtle(context: CompletionContext, from: number): boolean 
   return path?.length === 1 && isTurtleBinding(context.state, path[0], from);
 }
 
-async function isTypedTurtle({ state }: CompletionContext, from: number): Promise<boolean> {
+async function isTypedTurtle({ state, view }: CompletionContext, from: number): Promise<boolean> {
   if (!/\.\s*$/.test(state.sliceDoc(0, from))) return false;
   // Only this editor needs the type checker, and the server, which renders the editor too, must not load it.
   const { isTurtleReceiver } = await import('./typescriptReceiver');
+  // CodeMirror closes the list on blur, but not one that a slow load opens afterwards.
+  if (view && !view.hasFocus) return false;
   return isTurtleReceiver(state.doc.toString(), from);
 }
 
