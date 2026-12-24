@@ -1,3 +1,5 @@
+import { bindBashTuBeginner1 } from '../catalog/bash/tuBeginner1/manifest';
+import { bindBashTuBeginner2 } from '../catalog/bash/tuBeginner2/manifest';
 import { bindTest } from '../catalog/java/test/manifest';
 import { bindTuBeginner1 } from '../catalog/java/tuBeginner1/manifest';
 import { bindTuBeginner2 } from '../catalog/java/tuBeginner2/manifest';
@@ -13,6 +15,8 @@ const binders = [
   bindJavascriptBasics,
   bindPythonTuBeginner1,
   bindPythonTuBeginner2,
+  bindBashTuBeginner1,
+  bindBashTuBeginner2,
 ];
 type Course = ReturnType<(typeof binders)[number]>;
 export type CourseId = Course['id'];

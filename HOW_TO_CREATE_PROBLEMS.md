@@ -29,6 +29,26 @@ The Python courses in `src/problems/catalog/python/` give the Java university co
 - Avoid values of type `float`: learners would have to enter `2.0` as `2`.
 - Vary the final board of every ordinary and challenge problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty, and make every choice run the same lines, so that no draw skips what the problem teaches.
 
+## Bash problems
+
+The Bash courses in `src/problems/catalog/bash/` give the lectures of the Java university courses Bash counterparts, and `src/problems/publicProblemSets.ts` lists them under 「公開問題」. Prefix every key with `bash`. Teach what Bash has instead of imitating what it lacks: functions with `local` and `echo` for methods, an associative array and the functions that use it for a class, `remove` for garbage collection, `return`, `$?` and `exit` for exceptions, and keys such as `${grid[$r,$c]}` for a multidimensional array. Never title or describe a problem as if Bash had classes, inheritance, private fields or exceptions. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the comment on `rules` in `src/problems/generation/languages/bash/collectCandidates.ts` tells how the Bash generator reads each selector.
+
+- Give a lecture at most as many ordinary problems and challenge sources as its Java counterpart, at least two ordinary problems for each learning item, and at least five challenge sources. Prefer fewer problems to similar ones.
+- Never put two problems in one lecture that differ only in their numbers, in the order of their statements, or in the directions the turtle turns. Each problem must practice something, sayable in one phrase, that no other problem of its lecture does.
+- Title an ordinary problem with the topic it practices and its number in the lecture (e.g. `while文を使おう(1)`), a challenge source with the concept it exercises, and a movement-lecture challenge `道順をたどろう(n)`. A title must not state the turtle's steps, turns, the shape it draws, or where it stops.
+- Introduce one new form of syntax per problem and keep the number of trace steps between 0.8 and 1.2 times that of the corresponding Java problem. Leave out what a beginner does not need: `local -n`, function names held in variables, `trap`, `set -e`, `shift`, `until` and `break 2`.
+- Vary the final board of every problem with `<min-max>` placeholders that replace existing start positions, counts, arguments and initial values, without adding statements. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `bashTuBeginner1`, and at most 1/2 in its movement lecture and in `bashTuBeginner2`. Every choice must run the same lines.
+- Use only black turtles and never put two turtles on one cell. Bash lets a turtle enter another turtle's cell without an error, so the interpreter does not catch this mistake.
+- A turtle stays on the board until `remove`, even when its variable is reassigned, unset or local to a function that ended.
+- Never leave a variable holding an empty string, because learners cannot submit an empty input. Declare a variable without a value (`local i`) rather than with an empty one.
+- Copy an argument into a variable (`local n=$2`) when learners need to see it: the variable table does not show `$1` or `$2`.
+- Start the name of a value that functions share with a capital letter (e.g. `TOTAL`). Step mode carries such a value over a function call and asks learners to enter the others again.
+- Print nothing to standard error. Bash reports a misspelled command or a broken expression there and runs on, so generation discards such a program and grading rejects it.
+- Quote every expansion that is an argument, indent by two spaces, write programs at the top level without a shebang, and keep them free of ShellCheck warnings for every choice of the placeholders. Names of variables must be ASCII.
+- Put `# atomic` on the line of the function definition that contains the opening `{`, as in `turn_twice() { # atomic`. On any other line it is a compile error.
+
+`test/unit/bashCourses.test.ts` checks these counts, the absence of problems that differ only in numbers, turns or line order, every choice of the placeholders, and the generated challenges.
+
 ## Generated exercises
 
 In `problems.ts`, add `generation` to each source published as a blank or a repair. Give every generated format you offer a nonempty list of rules. A regular-only source may omit `generation`. For example, this source asks the learner to fill in an arithmetic operator or repair a logical operator.

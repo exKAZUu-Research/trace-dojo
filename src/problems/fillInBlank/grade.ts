@@ -61,6 +61,8 @@ export async function gradeFillInBlankCode(
     }
     case 'executed': {
       if (execution.uncaughtException) return { status: 'incorrect', detail: 'The program threw an exception.' };
+      // Bash runs on after a misspelled command or a broken expression, mistakes that stop a program in the other languages.
+      if (language === 'bash' && execution.stderr) return { status: 'incorrect', detail: 'Bash reported an error.' };
       const expected = { board: problem.finalBoard, turtles: problem.finalTurtles };
       const actual = { board: execution.finalBoard, turtles: execution.finalTurtles };
       return isSameTurtleState(expected, actual)

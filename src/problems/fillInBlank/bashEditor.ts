@@ -1,0 +1,126 @@
+/* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  snippetCompletion,
+} from '@codemirror/autocomplete';
+import { type IndentContext, indentService, indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
+import { shell } from '@codemirror/legacy-modes/mode/shell';
+import { countColumn, type EditorState } from '@codemirror/state';
+
+import { turtleMethodHints } from './turtleMethodHints';
+
+const INDENT = 2;
+const language = StreamLanguage.define({
+  ...shell,
+  // The mode's own list completes commands such as `awk` and `wget`, which no problem uses.
+  languageData: {
+    closeBrackets: { brackets: ['(', '[', '{', '"', "'"] },
+    commentTokens: { line: '#' },
+    indentOnInput: /^\s*(?:fi|done|else|elif|esac|\}|\))$/,
+  },
+});
+const turtleCommands = turtleMethodHints.map(([label, result, info]) => ({
+  label,
+  type: 'function',
+  detail: result === 'boolean' ? '条件に書ける' : '亀を動かす',
+  info: info.replaceAll('true', '真'),
+}));
+const construction = { label: 'turtle_new', detail: '亀を作る', type: 'function' };
+const keywords = [
+  'if',
+  'then',
+  'elif',
+  'else',
+  'fi',
+  'while',
+  'for',
+  'in',
+  'do',
+  'done',
+  'break',
+  'continue',
+  'case',
+  'esac',
+  'local',
+  'readonly',
+  'declare',
+  'return',
+  'exit',
+  'echo',
+].map((label) => ({ label, type: 'keyword' }));
+
+export const bashEditor = {
+  extensions: [
+    language,
+    language.data.of({ autocomplete: complete }),
+    indentUnit.of(' '.repeat(INDENT)),
+    indentService.of(indentation),
+  ],
+  // A blank such as `"$【1】"` often lies in a string, so only a comment may keep the marks.
+  hasIncompletePlaceholders: (source: string): boolean => {
+    if (!source.includes('【')) return false;
+    const tree = language.parser.parse(source);
+    return [...source.matchAll(/【[1-9]\d*】/g)].some(({ index }) => tree.resolveInner(index + 1).name !== 'comment');
+  },
+};
+
+function complete(context: CompletionContext): CompletionResult | null {
+  const { state, pos } = context;
+  const prefix = context.matchBefore(/[\p{L}\d_]*/u);
+  if (!prefix) return null;
+  const { from } = prefix;
+  const line = state.doc.lineAt(from);
+  const before = state.sliceDoc(line.from, from);
+  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const names = programNames(state, from, to);
+  const token = syntaxTree(state).resolveInner(pos, -1).name;
+  if (token === 'comment') return null;
+  if (/\$\{?#?$/.test(before)) return { from, to, options: names.variables };
+  if (token === 'string' || (!prefix.text && !context.explicit)) return null;
+  const startsCommand = /(?:^|[;&|!(]|\b(?:if|elif|while|then|else|do))\s*$/.test(before);
+  const hasArguments = /^[ \t]*[^\s;)]/.test(state.sliceDoc(to, line.to));
+  const commands = startsCommand
+    ? [
+        ...turtleCommands.map((command) =>
+          hasArguments ? command : snippetCompletion(`${command.label} "$\${t}"`, command)
+        ),
+        hasArguments ? construction : snippetCompletion('turtle_new ${t} ${x} ${y}', construction),
+      ]
+    : [];
+  return { from, to, options: [...keywords, ...commands, ...names.functions, ...names.variables] };
+}
+
+// An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
+function programNames(state: EditorState, from: number, to: number): Record<'functions' | 'variables', Completion[]> {
+  const source = `${state.sliceDoc(0, from)} ${state.sliceDoc(to)}`;
+  const find = (type: string, ...patterns: RegExp[]): Completion[] => {
+    const labels = patterns.flatMap((pattern) => [...source.matchAll(pattern)].map(([, label]) => label));
+    return [...new Set(labels)].map((label) => ({ label, type }));
+  };
+  return {
+    functions: find('function', /^[ \t]*([\p{L}_][\p{L}\d_]*)[ \t]*\(\)/gmu),
+    variables: find(
+      'variable',
+      /(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?[ \t]*(?:[-+*/%]?=(?!=)|\+\+|--)/g,
+      /\b(?:for|turtle_new|local|readonly|declare(?:[ \t]+-\w+)?)[ \t]+['"]?([A-Za-z_]\w*)/g
+    ),
+  };
+}
+
+/** Indents a line from the one above it, as `if`, `do`, `{` and a `case` pattern open a block and `;;` ends one. */
+function indentation(context: IndentContext, pos: number): number | null {
+  const { state } = context;
+  const current = context.lineAt(pos, 1);
+  const above = context.lineAt(pos, -1);
+  let previous = above.from === current.from ? '' : above.text;
+  for (let number = state.doc.lineAt(above.from).number - 1; !previous.trim() && number > 0; number--)
+    previous = state.doc.line(number).text;
+  const code = previous.replace(/(?:^|\s)#.*$/, '').trim();
+  let level = 0;
+  if (/(?:(?:^|[\s;])(?:then|do|else|in)|[{(])$/.test(code) || /^[^()]+\)$/.test(code)) level++;
+  else if (/^[^)]*;;$/.test(code)) level--;
+  if (/^(?:(?:fi|done|else|elif|esac)\b|[})])/.test(current.text.trim())) level--;
+  return Math.max(0, countColumn(/^\s*/.exec(previous)![0], state.tabSize) + level * INDENT);
+}
