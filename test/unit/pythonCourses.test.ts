@@ -109,6 +109,10 @@ test.each(['fillInBlank', 'bugFix'] as const)(
         expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'python'), id).toMatchObject({
           status: 'incorrect',
         });
+        const withoutEffect = exercise.displayProgram.replace('【1】', 'pass');
+        expect(await gradeFillInBlankCode(nodeRunner, exercise, withoutEffect, 'python'), id).toMatchObject({
+          status: 'incorrect',
+        });
       }
   },
   600_000
