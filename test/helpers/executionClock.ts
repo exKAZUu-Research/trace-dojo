@@ -1,21 +1,16 @@
-import { afterEach, beforeEach, onTestFinished, vi } from 'vitest';
+import { beforeEach, onTestFinished, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
 
 export function useStillExecutionClock(): void {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['performance'] });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  beforeEach(stopExecutionClock);
 }
 
 /** Keeps the time limit out of a test that the other limits decide, so that a slow machine does not fail it. */
 export function stopExecutionClock(): void {
-  const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+  vi.useFakeTimers({ toFake: ['performance'] });
   onTestFinished(() => {
-    clock.mockRestore();
+    vi.useRealTimers();
   });
 }
 
