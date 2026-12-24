@@ -3,9 +3,10 @@ import { assert, expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
-import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { getCourseLanguage } from '../../src/problems/problemData';
 import { nodeRunner } from '../helpers/nodeProblems';
+import { programChoices } from '../helpers/programChoices';
 
 const kotlinCourses = [
   { courseId: 'kotlinTuBeginner1', javaCourseId: 'tuBeginner1' },
@@ -143,16 +144,6 @@ function warnedDeclarations(program: string): string[] {
     const rest = program.replaceAll(new RegExp(`\\b(val|var)\\s+${name}(?![\\p{L}\\d_])[^=\\n]*=?`, 'gu'), '');
     return keyword === 'var' && !write.test(rest) ? [`var ${name} is never assigned again`] : [];
   });
-}
-
-/** Every program a template can become, one for each choice of its random numbers. */
-function programChoices(template: string): string[] {
-  const programs: string[] = [];
-  for (let draw = 0; ; draw++) {
-    const program = instantiateNumbers(template, '', draw);
-    if (program === undefined) return programs;
-    programs.push(program);
-  }
 }
 
 test.each(

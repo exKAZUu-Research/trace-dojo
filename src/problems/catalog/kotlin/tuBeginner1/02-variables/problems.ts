@@ -156,8 +156,8 @@ export const problems = {
   kotlinChallengeI2CoordinateExchange: {
     title: '座標を入れ替える',
     program: `fun main() {
-    var x = <1-4>
-    var y = <2-5>
+    var x = <0-3>
+    var y = <3-6>
     val saved = x
     x = y
     y = saved
@@ -172,7 +172,7 @@ export const problems = {
   kotlinChallengeI2RemainderSplit: {
     title: '商と余りの座標',
     program: `fun main() {
-    var total = <3-12>
+    var total = <4-9>
     val x = total / 3
     total -= x
     val y = total % 3
@@ -188,7 +188,7 @@ export const problems = {
   kotlinChallengeI2DependencyDiamond: {
     title: '合流する計算',
     program: `fun main() {
-    val base = <1-7>
+    val base = <2-7>
     val left = base + 1
     val right = base * 2
     val x = right - left

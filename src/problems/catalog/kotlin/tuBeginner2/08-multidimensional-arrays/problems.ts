@@ -310,7 +310,7 @@ fun main() {
   kotlinChallengeII8MatrixDependency: {
     title: '書き換えた要素を使う',
     program: `fun main() {
-    val grid = arrayOf(intArrayOf(<1-4>, <0-3>), intArrayOf(3, 1))
+    val grid = arrayOf(intArrayOf(<1-4>, <0-3>), intArrayOf(5, 1))
     grid[1][0] = grid[0][1] + 2
     val x = grid[1][0]
     val y = grid[0][0] + 1

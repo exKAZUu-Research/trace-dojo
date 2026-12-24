@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector } from '../java/operators';
 import { argumentsOf, isArrayFactory, replacementsFor, type Role } from './mutations';
@@ -203,11 +204,10 @@ export function collectKotlinCandidates(source: string, selectors: readonly Sele
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
     if (!node || start === undefined || end === undefined) return;
-    while (start < end && /\s/.test(source[start])) start++;
-    while (end > start && /\s/.test(source[end - 1])) end--;
-    if (start >= end) return;
-    const text = source.slice(start, end);
-    candidates.push({ start, end, replacements: replacementsFor(node, role, text, selectors) });
+    const range = trimmedRange(source, start, end);
+    if (range.start >= range.end) return;
+    const text = source.slice(range.start, range.end);
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 

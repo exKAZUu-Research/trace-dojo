@@ -451,7 +451,7 @@ class Vault {
 class Vault {
     private val t = Turtle(<0-4>, <0-7>)
     private var width = 1
-    private var height = 1
+    private var height = 2
 
     fun resize(width: Int, height: Int) {
         this.width = width

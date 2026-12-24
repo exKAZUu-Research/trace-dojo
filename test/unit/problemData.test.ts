@@ -6,9 +6,10 @@ import { instantiateProblem } from '../helpers/nodeProblems';
 /** Problems that show how an uncaught exception stops a program. */
 const problemsEndingWithException = new Set(['exception2', 'exception5']);
 
-// pythonCourses.test.ts and kotlinCourses.test.ts run every choice of those languages' random numbers.
+// The course tests of these languages run every choice of their programs' random numbers.
+const coveredLanguages = new Set(['python', 'typescript', 'kotlin']);
 const problemIds = [...mainEntriesById.values()]
-  .filter(({ language }) => language !== 'python' && language !== 'kotlin')
+  .filter(({ language }) => !coveredLanguages.has(language))
   .map(({ id }) => id);
 
 test.each(problemIds)('Trace the program of %s', async (problemId) => {
