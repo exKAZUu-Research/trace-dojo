@@ -173,6 +173,8 @@ COMMIT;`,
 GROUP BY r.id, r.name;`,
     `SELECT r.name, NVL(SUM(t.hours), 0) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
 GROUP BY r.name;`,
+    `SELECT DISTINCT r.name, NVL(SUM(t.hours), 0) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
+GROUP BY r.id, r.name;`,
   ],
   'join-expensive-bikes': [
     `SELECT DISTINCT r.city, r.name, b.name

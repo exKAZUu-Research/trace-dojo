@@ -119,13 +119,13 @@ INSERT INTO rentals VALUES (1, 1, 5, 1), (2, 2, 1, 3), (3, 2, 3, 1), (4, 1, 1, 2
   ],
 };
 
-// Two riders share a name, so that grouping by the name alone merges them, and one rider rents the same bike twice for
-// the same hours, so that DISTINCT drops a rental.
+// Three riders share a name, so that grouping by the name alone merges them. Two of them have no rentals, and another
+// rider rents the same bike twice for the same hours, so that DISTINCT drops a rider or a rental.
 export const RENTALS_WITH_LOOKALIKES: SqlTables = {
   schema: RENTALS.schema,
   datasets: [
     ...RENTALS.datasets,
-    `INSERT INTO riders VALUES (1, '田中', '大津市'), (2, '田中', '京都市'), (3, '千葉', '草津市');
+    `INSERT INTO riders VALUES (1, '田中', '大津市'), (2, '田中', '京都市'), (3, '千葉', '草津市'), (4, '田中', '草津市');
 INSERT INTO bikes VALUES (1, 'こだま', 380), (2, 'のぞみ', 700);
 INSERT INTO rentals VALUES (1, 1, 1, 2), (2, 3, 2, 3), (3, 1, 2, 4), (4, 3, 2, 3);`,
   ],
