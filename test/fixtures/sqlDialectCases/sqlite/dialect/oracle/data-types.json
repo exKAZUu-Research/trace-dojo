@@ -1,0 +1,151 @@
+{
+  "case": "dialect/oracle/data-types.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "\n",
+  "queries": [
+    {
+      "name": "NUMBER と VARCHAR2 の表",
+      "sql": "CREATE TABLE t (n NUMBER(5, 2), m NUMBER, s VARCHAR2(10), c CHAR(3));\nINSERT INTO t VALUES (123.456, 1 / 3, 'abc', 'x');\nSELECT n, m, s, c, LENGTH(c) AS lc FROM t;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "n",
+            "type": "NUMBER(5, 2)"
+          },
+          {
+            "name": "m",
+            "type": "NUMBER"
+          },
+          {
+            "name": "s",
+            "type": "VARCHAR2(10)"
+          },
+          {
+            "name": "c",
+            "type": "CHAR(3)"
+          },
+          {
+            "name": "lc",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "float",
+              "value": "123.456"
+            },
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "x"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      },
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "n",
+              "type": "NUMBER(5, 2)"
+            },
+            {
+              "name": "m",
+              "type": "NUMBER"
+            },
+            {
+              "name": "s",
+              "type": "VARCHAR2(10)"
+            },
+            {
+              "name": "c",
+              "type": "CHAR(3)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "float",
+                "value": "123.456"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "text",
+                "value": "abc"
+              },
+              {
+                "type": "text",
+                "value": "x"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NUMBER の桁あふれ",
+      "sql": "CREATE TABLE t (n NUMBER(3));\nINSERT INTO t VALUES (1000);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "n",
+              "type": "NUMBER(3)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1000"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NUMBER の負の桁",
+      "sql": "CREATE TABLE t (n NUMBER(5, -2));\nINSERT INTO t VALUES (12345);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "t",
+          "columns": [
+            {
+              "name": "n",
+              "type": "NUMBER(5, -2)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "12345"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,340 @@
+{
+  "case": "stage3/subquery-scalar.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10), category VARCHAR(10), price INTEGER);\nINSERT INTO items VALUES (1, 'pen', 'office', 120);\nINSERT INTO items VALUES (2, 'note', 'office', 250);\nINSERT INTO items VALUES (3, 'cup', 'kitchen', 300);\nINSERT INTO items VALUES (4, 'dish', 'kitchen', NULL);\nINSERT INTO items VALUES (5, 'tape', 'office', 80);\n",
+  "queries": [
+    {
+      "name": "WHERE で平均と比べる",
+      "sql": "SELECT name FROM items WHERE price > (SELECT AVG(price) FROM items) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "note"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "WHERE で最大と等しい",
+      "sql": "SELECT name FROM items WHERE price = (SELECT MAX(price) FROM items);",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT 句の副問い合わせ",
+      "sql": "SELECT name, price, (SELECT MAX(price) FROM items) AS top FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "price",
+            "type": "int4"
+          },
+          {
+            "name": "top",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "120"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "note"
+            },
+            {
+              "type": "integer",
+              "value": "250"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "dish"
+            },
+            null,
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "tape"
+            },
+            {
+              "type": "integer",
+              "value": "80"
+            },
+            {
+              "type": "integer",
+              "value": "300"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "相関副問い合わせ（同じ分類の平均）",
+      "sql": "SELECT name FROM items i WHERE price > (SELECT AVG(price) FROM items j WHERE j.category = i.category) ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "note"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "SELECT 句の相関副問い合わせ",
+      "sql": "SELECT name, (SELECT COUNT(*) FROM items j WHERE j.category = i.category) AS same_cat FROM items i ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "same_cat",
+            "type": "int8"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "note"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "dish"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "tape"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "行がない副問い合わせは NULL",
+      "sql": "SELECT name, (SELECT price FROM items WHERE id = 99) AS none FROM items WHERE id = 1;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "none",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "複数の行を返す副問い合わせ",
+      "sql": "SELECT name FROM items WHERE price = (SELECT price FROM items WHERE category = 'office');",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "21000",
+        "message": "more than one row returned by a subquery used as an expression"
+      }
+    },
+    {
+      "name": "複数の列を返す副問い合わせ",
+      "sql": "SELECT name FROM items WHERE price = (SELECT price, id FROM items WHERE id = 1);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "42601",
+        "message": "subquery must return only one column"
+      }
+    },
+    {
+      "name": "平均との差",
+      "sql": "SELECT name, price - (SELECT AVG(price) FROM items) AS diff FROM items WHERE price IS NOT NULL ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "name",
+            "type": "varchar"
+          },
+          {
+            "name": "diff",
+            "type": "numeric"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "pen"
+            },
+            {
+              "type": "decimal",
+              "value": "-67.5000000000000000"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "note"
+            },
+            {
+              "type": "decimal",
+              "value": "62.5000000000000000"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "cup"
+            },
+            {
+              "type": "decimal",
+              "value": "112.5000000000000000"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "tape"
+            },
+            {
+              "type": "decimal",
+              "value": "-107.5000000000000000"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -20,7 +20,7 @@ export interface SessionOnServer {
 export async function getNullableSessionOnServer(cookies: ReadonlyRequestCookies): Promise<SessionOnServer> {
   let session: SessionOnNode | undefined;
   let hasToken = false;
-  let error: unknown = undefined;
+  let error: unknown;
 
   try {
     ({ hasToken, session } = await getSessionOnServer(cookies));

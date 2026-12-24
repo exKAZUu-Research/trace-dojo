@@ -14,6 +14,12 @@ import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnos
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
 
+/**
+ * Names for learners of the grammar's named tokens that error recovery may insert, by token type or by the inserted
+ * node; punctuation, and a token left unnamed, names itself.
+ */
+export type MissingTokenNames = Readonly<Record<string, string>> | ((missing: Node) => string | undefined);
+
 export interface LanguageParser {
   /** Parses one program with an optional per-call logger. Callbacks must finish before starting another parse. */
   parse(source: string, options?: ParseOptions, logger?: LogCallback): Tree | null;
@@ -61,14 +67,12 @@ function parseLanguage(language: Language, source: string, options?: ParseOption
 /**
  * Parses a program and converts its tree while the tree is alive, throwing a {@link CompileError} for syntax errors.
  *
- * @param missingTokenNames Names for learners of the grammar's named tokens that error recovery may insert;
- * punctuation names itself.
  * @param options.isBenignError Tells the error nodes of constructs that the language rejects only when it runs them.
  */
 export function parseSource<T>(
   parser: LanguageParser,
   source: string,
-  missingTokenNames: Record<string, string>,
+  missingTokenNames: MissingTokenNames,
   convert: (root: Node) => T,
   {
     maxNestingDepth = MAX_NESTING_DEPTH,
@@ -136,7 +140,7 @@ export function parseTree(parser: LanguageParser, source: string, progress?: (co
 export function findSyntaxErrors(
   parser: LanguageParser,
   source: string,
-  missingTokenNames: Record<string, string>,
+  missingTokenNames: MissingTokenNames,
   includeHidden = true
 ): SourceDiagnostic[] {
   const tree = parser.parse(source);
@@ -160,7 +164,7 @@ export function commentTokens(parser: LanguageParser, source: string): { index: 
 }
 
 /** Converting, compiling, and running recurse into nested constructs, so deeper nesting would exhaust the stack. */
-const MAX_NESTING_DEPTH = 300;
+export const MAX_NESTING_DEPTH = 300;
 
 export const NESTING_TOO_DEEP = '括弧やブロックなどの入れ子が深すぎます。';
 
@@ -201,9 +205,9 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
  * The syntax errors a tree shows, and with `includeHidden` also where only a node's error flag shows one: a token the
  * parser inserted to recover is invisible when its grammar rule is hidden, like Python's newline and dedent.
  */
-function collectSyntaxErrors(
+export function collectSyntaxErrors(
   root: Node,
-  missingTokenNames: Record<string, string>,
+  missingTokenNames: MissingTokenNames,
   includeHidden: boolean,
   isBenignError: (node: Node) => boolean = () => false,
   progress?: (cost?: number) => void
@@ -222,7 +226,8 @@ function collectSyntaxErrors(
     progress?.(node.childCount);
     for (const child of node.children) visit(child);
     if (includeHidden && errors.length === found) {
-      errors.push({ row: hiddenErrorRow(node), message: '書き方に誤りがあります。' });
+      const location = hiddenErrorNode(node);
+      errors.push(sourceDiagnostic(location.startPosition.row, location.startIndex, '書き方に誤りがあります。'));
     }
   };
   visit(root);
@@ -241,10 +246,9 @@ export function isExplainedError(node: Node, isBenignError: (node: Node) => bool
 }
 
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */
-function ownError(node: Node, missingTokenNames: Record<string, string>): SourceDiagnostic | undefined {
+function ownError(node: Node, missingTokenNames: MissingTokenNames): SourceDiagnostic | undefined {
   if (node.isMissing) {
-    // An own name only, as a token type such as `constructor` would otherwise find Object.prototype's.
-    const name = Object.hasOwn(missingTokenNames, node.type) ? missingTokenNames[node.type] : node.type;
+    const name = missingTokenName(missingTokenNames, node) ?? node.type;
     return sourceDiagnostic(rowBeforeMissing(node), node.startIndex, `「${name}」が足りません。`);
   }
   return node.isError
@@ -252,19 +256,25 @@ function ownError(node: Node, missingTokenNames: Record<string, string>): Source
     : undefined;
 }
 
+function missingTokenName(names: MissingTokenNames, missing: Node): string | undefined {
+  if (typeof names === 'function') return names(missing);
+  // An own name only, as a token type such as `constructor` would otherwise find Object.prototype's.
+  return Object.hasOwn(names, missing.type) ? names[missing.type] : undefined;
+}
+
 /**
- * The row of an error the parser recovered from with a hidden token: where two of the node's parts share a line with
- * nothing between them, as two statements do when the newline between them is missing, or else the node's own row.
+ * The node at an error the parser recovered from with a hidden token: where two of the node's parts share a line with
+ * nothing between them, as two statements do when the newline between them is missing, or else the node itself.
  */
-function hiddenErrorRow(node: Node): number {
+function hiddenErrorNode(node: Node): Node {
   const { children } = node;
   for (const [index, part] of children.slice(1).entries()) {
     const previous = children[index];
     if (previous.isNamed && part.isNamed && previous.endPosition.row === part.startPosition.row) {
-      return part.startPosition.row;
+      return part;
     }
   }
-  return node.startPosition.row;
+  return node;
 }
 
 /** The row where the code before a missing token ends, since the parser places that token at the next one. */

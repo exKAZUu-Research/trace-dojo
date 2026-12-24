@@ -1,6 +1,6 @@
 import { CRuntimeError } from '../c/errors';
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
-import { ExecutionLimitError } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { byteArray } from './bytes';
@@ -45,16 +45,17 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   // The turtles that main's variables reach when its body completes are the final ones, as in Java, before the
   // variables' lifetimes end and their turtles leave the board.
   // Destructors that run afterward may still move the captured turtles, so their positions are read at the end.
-  const captureTurtles = (): readonly TurtleState[] => {
+  const captureTurtles = (mainFrame?: Frame): readonly TurtleState[] => {
     if (!finalTurtles) {
       runtime.collectGarbage();
       finalTurtles = runtime.world.currentTurtles();
+      runtime.beginTeardown(mainFrame);
     }
     return finalTurtles;
   };
   runtime.onMainEnd = (frame) => {
     onEnd?.(frame);
-    captureTurtles();
+    captureTurtles(frame);
   };
   // An uncaught exception stops the program at the throw, so the turtles that state reaches are the final ones.
   runtime.onAbort = () => {
@@ -66,7 +67,7 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   } catch (error) {
     uncaughtException = describeFailure(error);
     // std::exit destroys the objects with static storage duration too.
-    if (error instanceof ProgramExit) uncaughtException = exitWithStatics(runtime);
+    if (error instanceof ProgramExit && !error.skipsStatics) uncaughtException = exitWithStatics(runtime);
   }
   runtime.flushOutput();
   return programRunOf(
@@ -76,7 +77,6 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
   );
 }
 
-/** Initializes the globals and runs main in the startup frame. */
 function runStartup(runtime: Runtime, program: CompiledProgram): void {
   runtime.globals = program.createGlobals(runtime);
   const startup = runtime.pushFrame(undefined, undefined, undefined, undefined);
@@ -119,8 +119,7 @@ function describeFailure(error: unknown): string | undefined {
   if (error instanceof ProgramExit) return undefined;
   if (error instanceof ProgramAbort || error instanceof CppRuntimeError || error instanceof CRuntimeError)
     return error.message;
-  if (error instanceof RangeError && /call stack/i.test(error.message))
-    return new CppRuntimeError('stackOverflow').message;
+  if (isHostStackOverflow(error)) return new CppRuntimeError('stackOverflow').message;
   throw error;
 }
 

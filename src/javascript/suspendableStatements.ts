@@ -356,6 +356,7 @@ export abstract class SuspendableStatementEvaluator extends StepEvaluator {
   }
 
   /** Runs the init of a `for` header, which records the header's step when it assigns something. */
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Called through `yield*`.
   private *forInitSteps({ init, stepRow }: Extract<Statement, { kind: 'for' }>): Steps<void> {
     if (init?.kind === 'declaration') {
       yield* this.declarationSteps(init);
@@ -516,6 +517,7 @@ export abstract class SuspendableStatementEvaluator extends StepEvaluator {
   }
 
   /** The index of the case to start from: the first whose value is strictly equal, else the default, else none. */
+  // oxlint-disable-next-line eslint/no-unused-private-class-members -- Called through `yield*`.
   private *matchingCaseSteps({ cases }: Extract<Statement, { kind: 'switch' }>, discriminant: Value): Steps<number> {
     for (const [index, switchCase] of cases.entries()) {
       if (switchCase.test !== undefined && (yield* this.valueSteps(switchCase.test)) === discriminant) return index;

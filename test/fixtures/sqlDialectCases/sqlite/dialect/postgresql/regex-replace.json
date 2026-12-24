@@ -1,0 +1,42 @@
+{
+  "case": "dialect/postgresql/regex-replace.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'tel: 03-1234-5678');\nINSERT INTO texts VALUES (2, '50%_off');\n",
+  "queries": [
+    {
+      "name": "LIKE で % を探す",
+      "sql": "SELECT id FROM texts WHERE s LIKE '%\\%%' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "ESCAPE で別のエスケープ文字",
+      "sql": "SELECT id FROM texts WHERE s LIKE '%!_%' ESCAPE '!' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

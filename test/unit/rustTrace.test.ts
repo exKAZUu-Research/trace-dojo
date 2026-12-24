@@ -182,8 +182,8 @@ fn main() {
 }`;
   const { traceItems } = traceProgram('rust', program, program);
   expect(traceItems.at(-1)?.referenceVars).toEqual({
-    t: { kind: 'object', entries: { 1: { kind: 'value', value: 1 } } },
-    s: { kind: 'object', entries: { b: { kind: 'value', value: 2 } } },
+    t: { kind: 'object', entries: [['1', { kind: 'value', value: 1 }]] },
+    s: { kind: 'object', entries: [['b', { kind: 'value', value: 2 }]] },
   });
 });
 
@@ -536,7 +536,7 @@ fn main() {
     let n = 0;
 }
 `;
-  const object = { kind: 'object', entries: { 0: { kind: 'value', value: 1 } } };
+  const object = { kind: 'object', entries: [['0', { kind: 'value', value: 1 }]] };
   expect(traceProgram('rust', program, program).traceItems.at(-1)?.referenceVars).toEqual({
     s: object,
     concrete: object,

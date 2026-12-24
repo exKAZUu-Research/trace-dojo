@@ -164,8 +164,14 @@ function blockPartition(a: number, start: number, end: number, context: Context)
     right.count -= count;
     left.start += count;
     right.start += count;
-    if (left.count === 0) [left.start, left.base] = [0, i];
-    if (right.count === 0) [right.start, right.base] = [0, j];
+    if (left.count === 0) {
+      left.start = 0;
+      left.base = i;
+    }
+    if (right.count === 0) {
+      right.start = 0;
+      right.base = j;
+    }
   }
   if (left.count > 0) {
     while (left.count > 0) {

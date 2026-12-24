@@ -1,3 +1,5 @@
+import type { SqlDialectName } from '../../sql/dialects';
+import type { SqlExecution, SqlRunOptions } from '../../sql/execute';
 import type { BrowserReadyLanguage } from '../browserReadyInterpreters';
 import { CompileError, type SourceDiagnostic } from '../diagnostics';
 import type { ProgramExecution, ProgramTrace } from '../interpreter';
@@ -12,12 +14,13 @@ export type InterpreterRequest =
       displayProgram: string;
       input?: ProgramInput;
     }
-  | { kind: 'execute'; language: BrowserReadyLanguage; source: string; input?: ProgramInput };
+  | { kind: 'execute'; language: BrowserReadyLanguage; source: string; input?: ProgramInput }
+  | { kind: 'sql'; dialect: SqlDialectName; setups: string[]; query: string; options?: SqlRunOptions };
 
 export type InterpreterResponse =
   /** The language's interpreter is loaded and the program starts now. */
   | { type: 'started' }
-  | { type: 'finished'; result: ProgramTrace | ProgramExecution }
+  | { type: 'finished'; result: ProgramTrace | ProgramExecution | SqlExecution[] }
   /** `loaded` is false when the interpreter itself failed to load, after which the worker can never load it. */
   | { type: 'failed'; error: TransferredError; loaded: boolean };
 

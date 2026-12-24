@@ -106,3 +106,15 @@ print(re.I | re.M)`
     )
   ).toMatchObject({ kind: 'executed', stdout: 're.IGNORECASE|re.MULTILINE\n', uncaughtException: undefined });
 });
+
+test('re and str agree on Unicode character classes and simple case mappings', () => {
+  const program = String.raw`import _sre, re
+assert _sre.unicode_iscased(ord('ª')) is False and 'ª'.islower() is True
+assert _sre.unicode_iscased(ord('ß')) is True
+assert bool(re.match(r'\d', '٣')) is '٣'.isdecimal() is True
+assert bool(re.match(r'(?i)i', '\u0130')) is True
+assert bool(re.match(r'(?i)[\U00010400-\U00010427]', '\U00010428')) is True
+assert re.findall(r'\s', '\u001c\u3000\ufeff') == [c for c in '\u001c\u3000\ufeff' if c.isspace()] == ['\x1c', '\u3000']
+assert re.findall(r'\w', '京_1!') == [c for c in '京_1!' if c.isalnum() or c == '_'] == ['京', '_', '1']`;
+  expect(executeProgram('python', program)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+});

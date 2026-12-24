@@ -1,0 +1,138 @@
+{
+  "case": "dialect/mysql/string-functions.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'www.example.com');\nINSERT INTO texts VALUES (2, 'あいう');\n",
+  "queries": [
+    {
+      "name": "LEFT と RIGHT",
+      "sql": "SELECT id, LEFT(s, 3) AS l, RIGHT(s, 3) AS r FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "l",
+            "type": "text"
+          },
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "www"
+            },
+            {
+              "type": "text",
+              "value": "com"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "あいう"
+            },
+            {
+              "type": "text",
+              "value": "あいう"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "LENGTH と CHAR_LENGTH",
+      "sql": "SELECT id, LENGTH(s) AS bytes, CHAR_LENGTH(s) AS chars FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "bytes",
+            "type": "int4"
+          },
+          {
+            "name": "chars",
+            "type": "int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "15"
+            },
+            {
+              "type": "integer",
+              "value": "15"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "REPEAT と REVERSE",
+      "sql": "SELECT REPEAT('ab', 3) AS r, REVERSE('abc') AS v;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "r",
+            "type": "text"
+          },
+          {
+            "name": "v",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ababab"
+            },
+            {
+              "type": "text",
+              "value": "cba"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

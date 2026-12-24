@@ -1,5 +1,14 @@
 import { defineNatives, type NativeCall } from '../natives';
-import { nullableUnderlying, sameType, type Type } from '../types';
+import { convertNumeric, type NumericValue } from '../numeric';
+import {
+  isReferenceType,
+  isValueType,
+  nullableUnderlying,
+  sameType,
+  specialOf,
+  type SpecialType,
+  type Type,
+} from '../types';
 import { copyValue, CsArray, CsBox, CsObject, type Value } from '../values';
 import { LibraryEnumerator } from './iteration';
 import {
@@ -12,6 +21,7 @@ import {
   indexOfValue,
   predicateOf,
   rangeBinarySearch,
+  readOnlyOver,
   reverseRange,
   sortChecked,
   sortItems,
@@ -101,6 +111,7 @@ function elementTypeOf(array: CsArray): Type {
 
 defineNatives({
   [`${ARRAY}.get_Length`]: (_call, receiver) => arrayOf(receiver).values.length,
+  [`${ARRAY}.get_Count`]: (_call, receiver) => arrayOf(receiver).values.length,
   [`${ARRAY}.get_LongLength`]: (_call, receiver) => BigInt(arrayOf(receiver).values.length),
   [`${ARRAY}.get_Rank`]: (_call, receiver) => arrayOf(receiver).type.rank,
   [`${ARRAY}.GetLength`]: (_call, receiver, [dimension]) => {
@@ -108,6 +119,53 @@ defineNatives({
     if ((dimension as number) < 0 || (dimension as number) >= array.lengths.length)
       fail('System.IndexOutOfRangeException', 'Array does not have that many dimensions.');
     return array.lengths[dimension as number];
+  },
+  [`${ARRAY}.GetLongLength`]: (_call, receiver, [dimension]) => {
+    const array = arrayOf(receiver);
+    if ((dimension as number) < 0 || (dimension as number) >= array.lengths.length)
+      fail('System.IndexOutOfRangeException', 'Array does not have that many dimensions.');
+    return BigInt(array.lengths[dimension as number]);
+  },
+  [`${ARRAY}.get_IsFixedSize`]: () => true,
+  [`${ARRAY}.get_IsReadOnly`]: () => false,
+  // .NET's `Array.MaxLength`, the most elements of an array of single bytes.
+  [`${ARRAY}.get_MaxLength`]: () => 0x7f_ff_ff_c7,
+  [`${ARRAY}.AsReadOnly`]: (call, _receiver, [array]) =>
+    readOnlyOver(call, arrayOf(array as Value).values, call.typeArgs[0]),
+  [`${ARRAY}.ConstrainedCopy`]: (call, _receiver, [source, sourceIndex, target, targetIndex, length]) => {
+    const from = arrayOf(source as Value, 'sourceArray');
+    const to = arrayOf(target as Value, 'destinationArray');
+    if ((length as number) < 0) failNegative(call, 'length', length as number);
+    for (const [name, index] of [
+      ['sourceIndex', sourceIndex],
+      ['destinationIndex', targetIndex],
+    ] as const) {
+      if ((index as number) < 0)
+        failOutOfRange(call, name, `${name} ('${index}') must be greater than or equal to '0'.`, String(index));
+    }
+    checkCopyRange(from, sourceIndex as number, to, targetIndex as number, length as number);
+    // A constrained copy cannot fail halfway, so it takes only element types that need no conversion.
+    const [fromElement, toElement] = [elementTypeOf(from), elementTypeOf(to)];
+    if (
+      !sameType(fromElement, toElement) &&
+      !(
+        isReferenceType(fromElement) &&
+        isReferenceType(toElement) &&
+        evaluatorOf(call).isAssignable(fromElement, toElement)
+      )
+    )
+      fail(
+        'System.ArrayTypeMismatchException',
+        "Array.ConstrainedCopy will only work on array types that are provably compatible, without any form of boxing, unboxing, widening, or casting of each array element.  Change the array types (i.e., copy a Derived[] to a Base[]), or use a mitigation strategy in the CER for Array.Copy's less powerful reliability contract, such as cloning the array or throwing away the potentially corrupt destination array."
+      );
+    storeInArray(
+      call,
+      to,
+      targetIndex as number,
+      from.values.slice(sourceIndex as number, (sourceIndex as number) + (length as number)),
+      fromElement
+    );
+    return;
   },
   [`${ARRAY}.GetUpperBound`]: (_call, receiver, [dimension]) => arrayOf(receiver).lengths[dimension as number] - 1,
   [`${ARRAY}.GetLowerBound`]: () => 0,
@@ -120,8 +178,7 @@ defineNatives({
   [`${ARRAY}.SetValue`]: (call, receiver, [value, index]) => {
     const array = arrayOf(receiver);
     checkValueIndex(array, index as number);
-    const stored = evaluatorOf(call).unbox(value as Value, elementTypeOf(array));
-    storeArrayElement(call, array, index as number, stored);
+    storeArrayElement(call, array, index as number, objectAsElement(call, value as Value, elementTypeOf(array)));
     return;
   },
   [`${ARRAY}.Clone`]: (call, receiver) => {
@@ -411,6 +468,19 @@ function copyArray(
   if (length < 0) failNegative(call, 'length', length);
   if (sourceIndex < 0 || targetIndex < 0)
     failOutOfRange(call, sourceIndex < 0 ? 'sourceIndex' : 'destinationIndex', 'Non-negative number required.');
+  checkCopyRange(source, sourceIndex, target, targetIndex, length);
+  storeInArray(call, target, targetIndex, source.values.slice(sourceIndex, sourceIndex + length), source.type.element);
+  return undefined;
+}
+
+/** That a copy's elements lie within both arrays, checked as `Array.Copy` checks them. */
+function checkCopyRange(
+  source: CsArray,
+  sourceIndex: number,
+  target: CsArray,
+  targetIndex: number,
+  length: number
+): void {
   if (sourceIndex + length > source.values.length)
     fail(
       'System.ArgumentException',
@@ -423,8 +493,6 @@ function copyArray(
       "Destination array was not long enough. Check the destination index, length, and the array's lower bounds.",
       'destinationArray'
     );
-  storeInArray(call, target, targetIndex, source.values.slice(sourceIndex, sourceIndex + length), source.type.element);
-  return undefined;
 }
 
 const ARRAY_HELPER = 'System.Linq.Internal.ArrayHelper`1';
@@ -481,3 +549,59 @@ defineNatives({
     return enumerator;
   },
 });
+
+/** .NET's primitive types, between which `Array.SetValue` widens or reports that it cannot. */
+const PRIMITIVES: ReadonlySet<SpecialType> = new Set([
+  'bool',
+  'char',
+  'sbyte',
+  'byte',
+  'short',
+  'ushort',
+  'int',
+  'uint',
+  'long',
+  'ulong',
+  'float',
+  'double',
+]);
+
+/** The primitive types that `Array.SetValue` widens each primitive to, besides itself (.NET's primitive widening). */
+const SET_VALUE_WIDENINGS: Partial<Record<SpecialType, SpecialType[]>> = {
+  byte: ['char', 'ushort', 'short', 'uint', 'int', 'ulong', 'long', 'float', 'double'],
+  sbyte: ['short', 'int', 'long', 'float', 'double'],
+  char: ['ushort', 'uint', 'int', 'ulong', 'long', 'float', 'double'],
+  ushort: ['char', 'uint', 'int', 'ulong', 'long', 'float', 'double'],
+  short: ['int', 'long', 'float', 'double'],
+  uint: ['ulong', 'long', 'float', 'double'],
+  int: ['long', 'float', 'double'],
+  ulong: ['float', 'double'],
+  long: ['float', 'double'],
+  float: ['double'],
+};
+
+/**
+ * An object as `Array.SetValue` stores it in an element: null as the element type's default, a value of the element
+ * type as it is, and a primitive widened to a primitive element type; another primitive cannot widen
+ * (ArgumentException), and any other value cannot be stored (InvalidCastException).
+ */
+function objectAsElement(call: NativeCall, value: Value, element: Type): Value {
+  const evaluator = evaluatorOf(call);
+  if (value === undefined) return evaluator.defaultOf(element);
+  if (evaluator.isInstanceOf(value, element)) return isValueType(element) ? evaluator.unbox(value, element) : value;
+  // An enum is stored as its underlying primitive, widened as one.
+  const boxed = value instanceof CsBox ? value.type : undefined;
+  const from = boxed
+    ? specialOf(boxed.kind === 'named' && boxed.symbol.enumUnderlying ? boxed.symbol.enumUnderlying : boxed)
+    : undefined;
+  const to = specialOf(element);
+  if (from && to && PRIMITIVES.has(from) && PRIMITIVES.has(to)) {
+    if (from === to || SET_VALUE_WIDENINGS[from]?.includes(to))
+      return convertNumeric((value as CsBox).value as NumericValue, from, to);
+    fail(
+      'System.ArgumentException',
+      'Cannot widen from source type to target type either because the source type is a not a primitive type or the conversion cannot be accomplished.'
+    );
+  }
+  return fail('System.InvalidCastException', 'Object cannot be stored in an array of this type.');
+}

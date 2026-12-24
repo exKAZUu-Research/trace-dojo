@@ -280,13 +280,16 @@ test('integers a number cannot hold exactly keep every digit in the variables', 
   expect(last.referenceVars).toEqual({
     y: {
       kind: 'array',
-      entries: { 0: { kind: 'value', value: 9_007_199_254_740_994n }, 1: { kind: 'value', value: 2 } },
+      entries: [
+        ['0', { kind: 'value', value: 9_007_199_254_740_994n }],
+        ['1', { kind: 'value', value: 2 }],
+      ],
     },
   });
 });
 
 test.each([
-  ['an int and a string', 'd = {2: "a", 1: "b", "1": "c"}', ['1', '2', "'1'"]],
+  ['an int and a string', 'd = {2: "a", 1: "b", "1": "c"}', ['2', '1', "'1'"]],
   ['None and a string', 'd = {None: 0, "None": 1}', ['None', "'None'"]],
   ['two instances of one class', 'class A:\n    pass\nd = {A(): 1, A(): 2}', ['<A> (1)', '<A> (2)']],
   [
@@ -296,14 +299,14 @@ test.each([
   ],
 ])('dict keys of the same text, %s, keep distinct entries', (_name, program, labels) => {
   const node = traceProgram('python', program, program).traceItems.at(-1)?.referenceVars.d;
-  expect(node?.kind === 'object' && Object.keys(node.entries)).toEqual(labels);
+  expect(node?.kind === 'object' && node.entries.map(([key]) => key)).toEqual(labels);
 });
 
 test('a dict of many keys is traced in time', () => {
   // Labeling each key by scanning all the others takes seconds for this dict, beyond the test's timeout.
   const program = 'd = {i: i for i in range(30000)}\nx = 1';
   const node = traceProgram('python', program, program).traceItems.at(-1)?.referenceVars.d;
-  expect(node?.kind === 'object' ? Object.keys(node.entries) : []).toHaveLength(30_000);
+  expect(node?.kind === 'object' ? node.entries : []).toHaveLength(30_000);
 });
 
 test.each([
@@ -343,7 +346,7 @@ test('display programs lose their annotations', () => {
 test.each([
   ['an atomic annotation outside a function header', 'i = 0  # atomic', '# atomic は'],
   ['an atomic annotation in a function body', 'def f():\n    x = 1  # atomic', '# atomic は'],
-  ['invalid syntax', 't = Turtle(', '書き方に誤りがあります'],
+  ['an unclosed call', 't = Turtle(', '括弧が閉じていません'],
   ['a Python 2 long literal', 'x = 1L', '末尾の L は'],
 ])('a model program with %s is rejected', (_, program, message) => {
   expect(() => traceProgram('python', program, program)).toThrow(message);
