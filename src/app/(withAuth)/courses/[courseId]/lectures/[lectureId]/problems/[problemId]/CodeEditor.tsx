@@ -70,6 +70,7 @@ export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'ruby') return <RubyEditor {...props} />;
   if (props.language === 'dart') return <DartEditor {...props} />;
   if (props.language === 'zig') return <ZigEditor {...props} />;
+  if (props.language === 'go') return <GoEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
 
@@ -121,6 +122,11 @@ const RubyEditor = lazy(async () => {
 const ZigEditor = lazy(async () => {
   const { zigEditor } = await import('@/problems/fillInBlank/zigEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={zigEditor} /> };
+});
+
+const GoEditor = lazy(async () => {
+  const { goEditor } = await import('@/problems/fillInBlank/goEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={goEditor} /> };
 });
 
 const JavaScriptEditor = lazy(async () => {

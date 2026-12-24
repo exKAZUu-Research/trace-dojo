@@ -93,6 +93,10 @@ async function loadGenerator(
     const { generateZigExercise } = await import('./languages/zig/generate');
     return generateZigExercise;
   }
+  if (language === 'go') {
+    const { generateGoExercise } = await import('./languages/go/generate');
+    return generateGoExercise;
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;
 }
