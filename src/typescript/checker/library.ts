@@ -118,7 +118,7 @@ export const localeOptionsTree = (() => {
 
 /**
  * The library's root, kept because every read of `rootNode` makes a node without the children that earlier walks have
- * read, and reading them again takes most of the time of checking a small program.
+ * read, so each check would read the library's declarations from the parser again.
  */
 export const libraryRoot = libraryTree.rootNode;
 
