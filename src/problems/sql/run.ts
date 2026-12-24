@@ -80,7 +80,10 @@ export async function runAnswer(
   return attemptOf(datasets[0], execution);
 }
 
-/** Runs a learner's SQL on every dataset, which passes when its outcome equals the target on all of them. */
+/**
+ * Runs a learner's SQL on every dataset. It passes when its outcome equals the target on all of them and it also meets
+ * the problem's `requiredSyntax`, `refusedStatements`, and `checks`.
+ */
 export async function gradeAnswer(
   execute: ExecuteSql,
   problem: SqlWritingProblem,
