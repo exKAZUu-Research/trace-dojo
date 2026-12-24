@@ -493,11 +493,14 @@ function optionalIndexSignatureError(node: Node): SourceDiagnostic | undefined {
   return { row: annotation.startPosition.row, message: 'インデックスシグネチャに ? は付けられません。' };
 }
 
+const PARENTHESIZED_TYPE_ERROR =
+  '括弧の中の式に「: 型」は付けられません。型を指定するには (式 as 型) と書いてください。';
+
 /** The type annotation in `(value: Type)`, a Flow cast that the grammar accepts. */
 function parenthesizedTypeError(node: Node): SourceDiagnostic | undefined {
   const annotation = node.type === 'parenthesized_expression' ? node.childForFieldName('type') : undefined;
   return annotation
-    ? sourceDiagnostic(annotation.startPosition.row, annotation.startIndex, '「)」が足りません。')
+    ? sourceDiagnostic(annotation.startPosition.row, annotation.startIndex, PARENTHESIZED_TYPE_ERROR)
     : undefined;
 }
 
