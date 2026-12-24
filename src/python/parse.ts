@@ -350,6 +350,21 @@ function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
   return errors;
 }
 
+const BLOCK_KEYWORDS = new Set([
+  'async',
+  'class',
+  'def',
+  'elif',
+  'else',
+  'except',
+  'finally',
+  'for',
+  'if',
+  'try',
+  'while',
+  'with',
+]);
+
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
 function firstErrorIndex(node: Node): number | undefined {
   if (!node.hasError && !node.isMissing) return undefined;
@@ -358,11 +373,14 @@ function firstErrorIndex(node: Node): number | undefined {
     if (index !== undefined) return index;
   }
   if (!node.isError) return node.isMissing ? node.startIndex : undefined;
-  // Recovery can put the complete statements before the error into its node.
-  const incomplete = node.children.find(
-    (child) => child.type !== ';' && !/_(?:statement|definition)$/.test(child.type)
-  );
-  return (incomplete ?? node).startIndex;
+  // Recovery can put the complete statements before the error, and the headers of their blocks, into its node.
+  const { children } = node;
+  let start = 0;
+  for (const [index, { type }] of children.entries()) {
+    const endsHeader = type === ':' && BLOCK_KEYWORDS.has(children[start].type);
+    if (endsHeader || (index === start && (type === ';' || /_(?:statement|definition)$/.test(type)))) start = index + 1;
+  }
+  return (children.at(start) ?? node).startIndex;
 }
 
 function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
