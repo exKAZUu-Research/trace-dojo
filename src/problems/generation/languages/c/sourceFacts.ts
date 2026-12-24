@@ -22,14 +22,48 @@ function descendants(node: Node, type: string): Node[] {
   return found;
 }
 
-/** Strips the pointers, arrays, parameters and initializer around the name that a declarator declares. */
-function declaredName(declarator: Node | null | undefined): string | undefined {
-  let current = declarator;
-  while (current && !['identifier', 'type_identifier'].includes(current.type))
+function declaredName(declarator: Node | null): string | undefined {
+  const innermost = declaratorChain(declarator).at(-1);
+  return innermost && ['identifier', 'type_identifier'].includes(innermost.type) ? innermost.text : undefined;
+}
+
+/** A declarator and those nested in it, down to the name it declares, if any: a parameter may be unnamed. */
+function declaratorChain(declarator: Node | null): Node[] {
+  const chain: Node[] = [];
+  let current: Node | null | undefined = declarator;
+  while (current) {
+    chain.push(current);
     current =
       current.childForFieldName('declarator') ??
-      (current.type === 'parenthesized_declarator' ? meaningfulChildren(current)[0] : undefined);
-  return current?.text;
+      (current.type.endsWith('parenthesized_declarator') ? meaningfulChildren(current)[0] : undefined);
+  }
+  return chain;
+}
+
+/** The type a declarator gives its name, written alike for `int *` and `int[]`, which C passes alike. */
+function declaredType(declaration: Node, declarator: Node | null): string {
+  const base = declaration.childForFieldName('type')?.text ?? '';
+  return base + declaratorChain(declarator).map(typeSuffix).join('');
+}
+
+function typeSuffix(declarator: Node): string {
+  if (isFunctionDeclarator(declarator)) return `(${parameterTypes(declarator).join(',')})`;
+  return /^(?:abstract_)?(?:pointer|array)_declarator$/.test(declarator.type) ? '*' : '';
+}
+
+function isFunctionDeclarator(node: Node): boolean {
+  return node.type.endsWith('function_declarator');
+}
+
+function parameterTypes(functionDeclarator: Node): string[] {
+  return parameterDeclarations(functionDeclarator)
+    .map((parameter) => declaredType(parameter, parameter.childForFieldName('declarator')))
+    .filter((type) => type !== 'void');
+}
+
+function parameterDeclarations(functionDeclarator: Node | undefined): Node[] {
+  const parameters = functionDeclarator?.childForFieldName('parameters');
+  return parameters ? meaningfulChildren(parameters) : [];
 }
 
 /** The struct types the program declares with `typedef` or a tag. */
@@ -72,8 +106,7 @@ export function interchangeableFunctions(name: Node): string[] {
 }
 
 function signatureOf(definition: Node): string {
-  const result = `${definition.childForFieldName('type')?.text}${'*'.repeat(indirections(definition))}`;
-  return [result, ...parametersOf(definition).map(({ type }) => type)].join(',');
+  return declaredType(definition, definition.childForFieldName('declarator'));
 }
 
 /** Whether a node is the `return 0;` that ends `main`, which tells the system a status and changes no trace. */
@@ -124,7 +157,6 @@ export function isVariableUse(node: Node): boolean {
 
 interface Variable {
   name: string;
-  /** The declared type, with one `*` for each pointer or array level, so that `int *` and `int[]` match. */
   type: string;
 }
 
@@ -156,27 +188,26 @@ function fileScopeVariables(node: Node): Variable[] {
 
 /** The variables of a declaration or a parameter, leaving out the functions that a prototype declares. */
 function variablesOf(declaration: Node): Variable[] {
-  const type = declaration.childForFieldName('type')?.text ?? '';
   return declaration
     .childrenForFieldName('declarator')
-    .filter((declarator) => descendants(declarator, 'function_declarator').length === 0)
+    .filter((declarator) => !isPrototype(declarator))
     .flatMap((declarator) => {
       const name = declaredName(declarator);
-      return name ? [{ name, type: type + '*'.repeat(indirections(declarator)) }] : [];
+      return name ? [{ name, type: declaredType(declaration, declarator) }] : [];
     });
 }
 
-function indirections(declarator: Node): number {
-  let count = 0;
-  for (let current: Node | null = declarator; current; current = current.childForFieldName('declarator'))
-    if (['pointer_declarator', 'array_declarator'].includes(current.type)) count++;
-  return count;
+/** Whether the declared name is a function itself; in `void (*f)(void)` a pointer stands between the two. */
+function isPrototype(declarator: Node): boolean {
+  const holder = declaratorChain(declarator)
+    .slice(0, -1)
+    .findLast((node) => node.type !== 'parenthesized_declarator');
+  return !!holder && isFunctionDeclarator(holder);
 }
 
 function parametersOf(definition: Node): Variable[] {
-  const [declarator] = descendants(definition.childForFieldName('declarator') ?? definition, 'function_declarator');
-  const parameters = declarator?.childForFieldName('parameters');
-  return (parameters ? meaningfulChildren(parameters) : []).flatMap(variablesOf);
+  const declarator = declaratorChain(definition.childForFieldName('declarator')).find(isFunctionDeclarator);
+  return parameterDeclarations(declarator).flatMap(variablesOf);
 }
 
 function variablesDeclaredBefore(definition: Node, reference: Node): Variable[] {

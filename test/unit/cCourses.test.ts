@@ -3,6 +3,7 @@ import { assert, expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
+import { collectCCandidates } from '../../src/problems/generation/languages/c/collectCandidates';
 import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -126,4 +127,15 @@ test.each([
   assert.isDefined(exercise);
   const program = exercise.displayProgram.replace('【1】', answer);
   expect(await gradeFillInBlankCode(nodeRunner, exercise, program, 'c')).toMatchObject({ status: 'incorrect' });
+});
+
+test('a function pointer is replaced only by one that takes the same parameters', () => {
+  const text = `void run(Turtle *t, void (*callback)(Turtle *)) {
+  void (*saved)(Turtle *) = callback;
+  void (*counted)(Turtle *, int) = walk;
+  void (*chosen)(Turtle *) = saved;
+}`;
+  const start = text.lastIndexOf('saved');
+  const candidate = collectCCandidates(text, ['variableReference']).find((c) => c.start === start);
+  expect(candidate?.replacements).toEqual(['callback']);
 });
