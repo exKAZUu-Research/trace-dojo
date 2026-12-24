@@ -245,13 +245,12 @@ const (
 )
 
 func main() {
-	// 要素の数が決まっている三次元の配列。
-	arr := [3][3][2]int{
+	arr := [][][]int{
 		{{<0-2>, 0}, {right, 1}, {forward, 1}},
 		{{3, 1}, {forward, <2-4>}, {right, 2}},
 		{{4, 5}, {left, 3}, {forward, 2}},
 	}
-	var turtles [3]*Turtle
+	turtles := make([]*Turtle, len(arr))
 	for i, plan := range arr {
 		turtles[i] = NewTurtle(plan[0][0], plan[0][1])
 		// plan[1:] は、plan の2番目から最後までの要素を並べたスライス。

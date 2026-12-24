@@ -8,7 +8,7 @@ export const problems = {
 
 func main() {
 	t := NewTurtle(<0-3>, <0-3>)
-	steps := [3]int{2, <1-4>, 1}
+	steps := []int{2, <1-4>, 1}
 	for i := 0; i < len(steps); i++ {
 		N歩前に進める(t, steps[i])
 		t.右を向く()
