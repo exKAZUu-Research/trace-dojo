@@ -2,6 +2,7 @@ import fastDeepEqual from 'fast-deep-equal';
 
 import type { BrowserReadyLanguage } from '../../interpreter/browserReadyInterpreters';
 import type { ColorChar } from '../../types';
+import { formatTraceValue } from '../formatTraceValue';
 import type { TraceItemVariable, TurtleTrace } from '../trace';
 
 export interface RegularGradingResult {
@@ -37,11 +38,12 @@ export function gradeRegularAnswers(input: {
   }
   for (const [name, value] of Object.entries(input.answerVariables)) {
     const expected = input.expectedVariables[name];
-    if (normalizeAnswer(value, expected) === normalizeAnswer(String(expected), expected)) continue;
+    const expectedText = formatTraceValue(expected, input.programmingLanguageId);
+    if (normalizeAnswer(value, expected) === normalizeAnswer(expectedText, expected)) continue;
 
     const isExpression = /[+\-*/%()[\]\\.]/.test(name);
     incorrectLocations.push(isExpression ? `式「${name}」` : `変数${name}`);
-    if (input.initialVariables[name] === String(expected)) hints.push(assignmentHint(input.programmingLanguageId));
+    if (input.initialVariables[name] === expectedText) hints.push(assignmentHint(input.programmingLanguageId));
     if (input.sourceLine?.includes(' % ')) hints.push(REMAINDER_HINT);
   }
 

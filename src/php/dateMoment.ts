@@ -4,6 +4,7 @@ import {
   daysInMonth,
   epochDays,
   fieldsToSeconds,
+  limitField,
   normalizeFields,
   rangeLimit,
   secondsToFields,
@@ -257,11 +258,11 @@ export function diffMoments(first: Moment, second: Moment): DiffResult {
   }
   const days = diffDays(one, two, a, b);
   const base = invert ? a : b;
-  [rt.us, rt.s] = rangeLimit(0, 1_000_000, 1_000_000, rt.us, rt.s);
-  [rt.s, rt.i] = rangeLimit(0, 60, 60, rt.s, rt.i);
-  [rt.i, rt.h] = rangeLimit(0, 60, 60, rt.i, rt.h);
-  [rt.h, rt.d] = rangeLimit(0, 24, 24, rt.h, rt.d);
-  [rt.m, rt.y] = rangeLimit(0, 12, 12, rt.m, rt.y);
+  limitField(rt, 'us', 's', 0, 1_000_000, 1_000_000);
+  limitField(rt, 's', 'i', 0, 60, 60);
+  limitField(rt, 'i', 'h', 0, 60, 60);
+  limitField(rt, 'h', 'd', 0, 24, 24);
+  limitField(rt, 'm', 'y', 0, 12, 12);
   let [year, month] = [base.y, base.m];
   while (rt.d < 0) {
     if (invert) {
@@ -274,7 +275,7 @@ export function diffMoments(first: Moment, second: Moment): DiffResult {
       rt.m--;
     }
   }
-  [rt.m, rt.y] = rangeLimit(0, 12, 12, rt.m, rt.y);
+  limitField(rt, 'm', 'y', 0, 12, 12);
   if (sameId && one.zone.type === 3) correctZoneDiff(rt, { id: one.zone.id, one, two, a, b, dstCorrection });
   return { ...rt, invert, days };
 }

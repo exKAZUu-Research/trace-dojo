@@ -1,71 +1,48 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
-import { applyRules, type NodeRule } from '../../applyRules';
-import { uniqueCandidates } from '../../candidates';
-import {
-  emitArguments,
-  fields,
-  keywords,
-  meaningfulChildren,
-  operandStatement,
-  type RangeEmitter,
-} from '../../syntaxRanges';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
-import { isConstruction, isVariableUse } from './sourceFacts';
+import { isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
+import { applyRules, type NodeRule } from './visit';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
 
-type Emit = RangeEmitter<Role>;
+type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
 interface Rule extends NodeRule<Emit> {
   selector: Selector;
 }
 
 /**
- * The Python counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
- * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
+ * Unlike the Java rules, headers do not expose structural keywords such as `if`: they have no replacement, so
+ * `requiresEffectiveBlank` would never offer them.
  * Python has no declarations, so `variableDeclaration` exposes an assignment that binds a plain name.
  */
 const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      fields(node, emit, ['left', 'right']);
-    },
+    collect: (node, emit) => fields(node, emit, ['left', 'right']),
   },
   {
     selector: 'while',
     nodeTypes: ['while_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while']);
-      fields(node, emit, ['condition']);
-    },
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
   {
     selector: 'if',
     nodeTypes: ['if_statement', 'elif_clause'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if', 'elif']);
-      fields(node, emit, ['condition']);
-    },
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
-  { selector: 'if', nodeTypes: ['else_clause'], collect: (node, emit) => keywords(node, emit, ['else']) },
   {
     selector: 'switch',
     nodeTypes: ['match_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['match']);
-      fields(node, emit, ['subject']);
-    },
+    collect: (node, emit) => fields(node, emit, ['subject']),
   },
   {
     selector: 'switch',
     nodeTypes: ['case_clause'],
     collect: (node, emit) => {
-      keywords(node, emit, ['case']);
       for (const child of meaningfulChildren(node)) if (child.type === 'case_pattern') emit(child);
     },
   },
@@ -184,7 +161,7 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
       emitter(source, candidates, selectors),
       (node) => node.type === 'comment' || node.type === 'string'
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -214,4 +191,29 @@ function unwrapHeader(node: Node, start: number, end: number): Node {
   return isCondition && node.type === 'parenthesized_expression' && start === node.startIndex && end === node.endIndex
     ? (meaningfulChildren(node)[0] ?? node)
     : node;
+}
+
+function keywords(node: Node, emit: Emit, words: string[]): void {
+  for (const child of node.children) if (child && !child.isNamed && words.includes(child.text)) emit(child, 'keyword');
+}
+
+function fields(node: Node, emit: Emit, names: string[]): void {
+  for (const name of names) {
+    const parts = node.childrenForFieldName(name);
+    if (parts.length > 1) emit(node, 'expression', parts[0].startIndex, parts.at(-1)!.endIndex);
+    else emit(parts[0]);
+  }
+}
+
+function operandStatement(node: Node, emit: Emit): void {
+  emit(node, 'statement');
+  for (const child of meaningfulChildren(node)) emit(child);
+}
+
+function emitArguments(node: Node, emit: Emit): void {
+  const args = node.childForFieldName('arguments');
+  if (!args) return;
+  const children = meaningfulChildren(args);
+  for (const child of children) emit(child);
+  if (children.length > 0) emit(args, 'arguments', children[0].startIndex, children.at(-1)!.endIndex);
 }

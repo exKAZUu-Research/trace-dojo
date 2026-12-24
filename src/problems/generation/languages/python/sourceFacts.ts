@@ -1,9 +1,11 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { meaningfulChildren } from '../../syntaxRanges';
-
 const BUILTIN_CLASSES = ['Turtle'];
 const SCOPES = new Set(['module', 'function_definition', 'class_definition', 'lambda']);
+
+export function meaningfulChildren(node: Node): Node[] {
+  return node.namedChildren.filter((child): child is Node => !!child && child.type !== 'comment');
+}
 
 /** The classes a call can construct: the turtle class and the classes the program defines. */
 export function classNames(node: Node): string[] {
@@ -47,14 +49,14 @@ export function isVariableUse(node: Node): boolean {
 }
 
 /**
- * The names a reference could be confused with: the parameters and plain assignment targets of its own scope,
- * read before the reference so that a confusion never names a variable that does not exist yet.
+ * The names a reference could be confused with: the parameters of its own scope and the plain names whose assignment
+ * starts before the reference. Some may still be unbound when it runs; executing the mutated program rejects those.
  */
 export function visibleNames(node: Node): string[] {
   let scope = node.parent;
   while (scope && !SCOPES.has(scope.type)) scope = scope.parent;
   if (!scope) return [];
-  const names = new Set([...parameterNames(scope), ...namesAssignedBefore(scope, node.startIndex)]);
+  const names = new Set([...parameterNames(scope), ...namesWithAssignmentStartingBefore(scope, node.startIndex)]);
   names.delete(node.text);
   return [...names];
 }
@@ -67,8 +69,7 @@ function parameterNames(scope: Node): string[] {
     .map((name) => name.text);
 }
 
-/** The plain names that the scope's own assignments and `for` loops bind before `index`. */
-function namesAssignedBefore(scope: Node, index: number): string[] {
+function namesWithAssignmentStartingBefore(scope: Node, index: number): string[] {
   const names: string[] = [];
   const stack = [scope.childForFieldName('body') ?? scope];
   while (stack.length > 0) {

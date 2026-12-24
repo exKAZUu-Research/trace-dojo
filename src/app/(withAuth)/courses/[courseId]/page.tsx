@@ -14,7 +14,7 @@ const CoursePage: MyAuthorizedNextPageOrLayout<{ courseId: CourseId }> = async (
   if (!Object.hasOwn(courseIdToLectureIds, params.courseId) || !courseIdToLectureIds[params.courseId].some(Boolean))
     notFound();
 
-  const periodFilter = getLearningPeriodFilter();
+  const periodFilter = getLearningPeriodFilter(params.courseId);
   const currentUserProblemSessions = await db.query.problemSessions.findMany({
     orderBy: { completedAt: 'desc' },
     columns: { problemId: true, completedAt: true },

@@ -1,0 +1,105 @@
+{
+  "case": "dialect/sqlite/ifnull-iif.sql",
+  "db": "MySQL 8.4.13（mysql:8.4.13）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, name VARCHAR(20), phone VARCHAR(20), points INTEGER);\nINSERT INTO members VALUES (1, 'Aoki', '090-1', 10);\nINSERT INTO members VALUES (2, 'Baba', NULL, NULL);\nINSERT INTO members VALUES (3, 'Chiba', '', 0);\n",
+  "queries": [
+    {
+      "name": "IFNULL",
+      "sql": "SELECT id, IFNULL(phone, 'none') AS tel FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "tel",
+            "type": "VAR_STRING"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "090-1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "none"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "text",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "IFNULL で数",
+      "sql": "SELECT id, IFNULL(points, 0) + 1 AS p FROM members ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "LONG"
+          },
+          {
+            "name": "p",
+            "type": "LONGLONG"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "11"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

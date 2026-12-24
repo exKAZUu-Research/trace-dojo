@@ -1,4 +1,4 @@
-import { ExecutionLimitError, LIMITS } from '../interpreter/limits';
+import { ExecutionLimitError, isHostStackOverflow, LIMITS } from '../interpreter/limits';
 import type {
   BlockDef,
   Body,
@@ -2058,23 +2058,29 @@ function* invokeUser(
   }
 }
 
+/** Stands for the host's stack overflow while the calls nearest to it unwind. */
+const STACK_OVERFLOW = { stackOverflow: true };
+
+/** Clears any in-progress host stack overflow unwind when `error` is a host overflow sentinel or error. */
+export function consumeStackOverflow(error: unknown): boolean {
+  if (error !== STACK_OVERFLOW && !isHostStackOverflow(error)) return false;
+  rt().overflowDepth = undefined;
+  return true;
+}
+
 /**
  * The host's stack may run out before the call depth reaches its limit, which Ruby reports as SystemStackError. The
  * error becomes one only after unwinding some calls, since building it needs stack.
  */
 function hostStackOverflow(error: unknown, depth: number): unknown {
-  const isOverflow =
-    error === STACK_OVERFLOW || (error instanceof RangeError && error.message.startsWith('Maximum call stack'));
+  const isOverflow = error === STACK_OVERFLOW || isHostStackOverflow(error);
   if (!isOverflow) return error;
-  overflowDepth ??= depth;
-  if (depth > overflowDepth - 32) return STACK_OVERFLOW;
-  overflowDepth = undefined;
-  return rubyError(rt().c.SystemStackError, 'stack level too deep');
+  const runtime = rt();
+  runtime.overflowDepth ??= depth;
+  if (depth > runtime.overflowDepth - 32) return STACK_OVERFLOW;
+  runtime.overflowDepth = undefined;
+  return rubyError(runtime.c.SystemStackError, 'stack level too deep');
 }
-
-/** Stands for the host's stack overflow while the calls nearest to it unwind. */
-export const STACK_OVERFLOW = { stackOverflow: true };
-let overflowDepth: number | undefined;
 
 // code-gauge-allow functionCognitiveComplexity -- Super dispatches a found method or the shared missing-method handler while preserving lexical block control flow.
 // code-gauge-allow functionNcss -- Super forwards explicit or implicit arguments and the active block to the next method owner.

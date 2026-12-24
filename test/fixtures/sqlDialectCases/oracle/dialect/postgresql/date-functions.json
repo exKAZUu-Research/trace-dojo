@@ -1,0 +1,118 @@
+{
+  "case": "dialect/postgresql/date-functions.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE events (id INTEGER PRIMARY KEY, held DATE);\nINSERT INTO events VALUES (1, '2024-01-31');\nINSERT INTO events VALUES (2, '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "日付に整数を足す",
+      "sql": "SELECT id, held + 1 AS d1 FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "D1",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-02-01 00:00:00"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "datetime",
+              "value": "2024-03-01 00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TO_CHAR",
+      "sql": "SELECT id, TO_CHAR(held, 'YYYY/MM/DD') AS s, TO_CHAR(held, 'Mon DD') AS t FROM events ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          },
+          {
+            "name": "S",
+            "type": "VARCHAR2(10)"
+          },
+          {
+            "name": "T",
+            "type": "VARCHAR2(15)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "2024/01/31"
+            },
+            {
+              "type": "text",
+              "value": "Jan 31"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "2024/02/29"
+            },
+            {
+              "type": "text",
+              "value": "Feb 29"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "TO_DATE",
+      "sql": "SELECT TO_DATE('2024/03/05', 'YYYY/MM/DD') AS d;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "D",
+            "type": "DATE"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "datetime",
+              "value": "2024-03-05 00:00:00"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

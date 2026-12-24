@@ -196,7 +196,7 @@ export class StateMachine {
 
   appendString(): undefined {
     this.last.length++;
-    return undefined;
+    return;
   }
 
   push(isObject: boolean): LibError | undefined {

@@ -26,9 +26,14 @@ export type Selector =
   | 'continue'
   | 'modifier';
 export type ChallengeFormat = 'fillInBlank' | 'bugFix';
-export type GenerationRule =
-  | { selector: 'declarationKeyword'; context?: 'reassignedVariable' }
-  | { selector: Exclude<Selector, 'declarationKeyword'>; context?: never };
+export const contextualRules = [
+  { selector: 'declarationKeyword', context: 'reassignedVariable' },
+  { selector: 'call', context: 'argumentList' },
+  { selector: 'comparisonOperator', context: 'branchCondition' },
+  { selector: 'member', context: 'super' },
+] as const satisfies readonly { selector: Selector; context: string }[];
+
+export type GenerationRule = { selector: Selector; context?: never } | (typeof contextualRules)[number];
 export type GenerationRules = readonly [GenerationRule, ...GenerationRule[]];
 export interface ChallengeTarget {
   finalBoard: string;
@@ -69,10 +74,16 @@ export interface GenerationAdapter<T> {
   equals: (left: T, right: T) => boolean;
   /** Whether some edit of a source could change this final state, so that grading against it tests the learner. */
   isJudgeable: (target: T) => boolean;
+  /**
+   * Offer a blank only when some replacement inside it runs and misses the target. Without this, a blank needs only its
+   * text, which code that never runs or a value that nothing uses also does.
+   */
+  requiresEffectiveBlank?: boolean;
 }
 
 export interface MainGenerationInput {
   kind: 'main';
+  resampleNumbers?: boolean;
   language: CourseLanguage;
   programTemplate: string;
   format: ChallengeFormat;

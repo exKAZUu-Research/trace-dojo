@@ -1,10 +1,14 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
-import { type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  snippetCompletion,
+} from '@codemirror/autocomplete';
 import { pythonLanguage as language } from '@codemirror/lang-python';
 import { indentUnit, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 
-import { completionSite, hasIncompletePlaceholdersIn, turtleCreation } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
 const methods: Completion[] = turtleMethodHints.map(([label, result, info]) => ({
@@ -42,19 +46,30 @@ const keywords = [
 const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
 
 export const pythonEditor = {
-  // A line indented otherwise than by the problems' four spaces does not run.
   extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
-  hasIncompletePlaceholders: (source: string): boolean => hasIncompletePlaceholdersIn(language, source),
+  hasIncompletePlaceholders: (source: string): boolean => {
+    if (!source.includes('【')) return false;
+    const tree = language.parser.parse(source);
+    return [...source.matchAll(/【[1-9]\d*】/g)].some(
+      ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
+    );
+  },
 };
 
 function complete(context: CompletionContext): CompletionResult | null {
-  const site = completionSite(context);
-  if (!site) return null;
-  const { state } = context;
-  const { from, to, before, call } = site;
+  const { state, pos } = context;
+  const prefix = context.matchBefore(/[\p{L}\d_]*/u);
+  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
+  const { from } = prefix;
+  const before = state.sliceDoc(0, from);
+  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   if (!before.endsWith('.')) {
-    if (!site.typed && !context.explicit) return null;
-    const construction = turtleCreation(site, turtle, '${亀} = #');
+    if (!prefix.text && !context.explicit) return null;
+    const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
+    const construction = startsStatement
+      ? snippetCompletion(`\${亀} = Turtle${call}`, turtle)
+      : { ...turtle, apply: `Turtle${call}` };
     return { from, to, options: [...keywords, construction, ...programNames(state, from, to)] };
   }
   const receiver = /([\p{L}_][\p{L}_\d]*)\.$/u.exec(before)?.[1];

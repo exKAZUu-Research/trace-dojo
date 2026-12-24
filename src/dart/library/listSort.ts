@@ -114,7 +114,11 @@ function choosePivots(
     [1, 2],
     [3, 4],
   ] as const) {
-    if (compare(el[x], el[y]) > 0) [el[x], el[y]] = [el[y], el[x]];
+    if (compare(el[x], el[y]) > 0) {
+      const element = el[x];
+      el[x] = el[y];
+      el[y] = element;
+    }
   }
   a.write(index1, el[0]);
   a.write(index3, el[2]);

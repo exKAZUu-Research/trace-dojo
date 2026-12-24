@@ -38,6 +38,14 @@ const wasmUrls: Record<string, () => URL> = {
     new URL('../../node_modules/@willbooster/tree-sitter-ruby/tree-sitter-ruby.wasm', import.meta.url),
   '@willbooster/tree-sitter-rust/tree-sitter-rust.wasm': () =>
     new URL('../../node_modules/@willbooster/tree-sitter-rust/tree-sitter-rust.wasm', import.meta.url),
+  '@willbooster/tree-sitter-sql/tree-sitter-mysql.wasm': () =>
+    new URL('../../node_modules/@willbooster/tree-sitter-sql/tree-sitter-mysql.wasm', import.meta.url),
+  '@willbooster/tree-sitter-sql/tree-sitter-oracle.wasm': () =>
+    new URL('../../node_modules/@willbooster/tree-sitter-sql/tree-sitter-oracle.wasm', import.meta.url),
+  '@willbooster/tree-sitter-sql/tree-sitter-postgresql.wasm': () =>
+    new URL('../../node_modules/@willbooster/tree-sitter-sql/tree-sitter-postgresql.wasm', import.meta.url),
+  '@willbooster/tree-sitter-sql/tree-sitter-sqlite.wasm': () =>
+    new URL('../../node_modules/@willbooster/tree-sitter-sql/tree-sitter-sqlite.wasm', import.meta.url),
   '@willbooster/tree-sitter-typescript/tree-sitter-typescript.wasm': () =>
     new URL('../../node_modules/@willbooster/tree-sitter-typescript/tree-sitter-typescript.wasm', import.meta.url),
   '@willbooster/tree-sitter-zig/tree-sitter-zig.wasm': () =>

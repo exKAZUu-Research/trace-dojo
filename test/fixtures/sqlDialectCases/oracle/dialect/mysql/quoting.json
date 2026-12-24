@@ -1,0 +1,44 @@
+{
+  "case": "dialect/mysql/quoting.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO items VALUES (1, 'pen');\n",
+  "queries": [
+    {
+      "name": "バックスラッシュのエスケープ",
+      "sql": "SELECT 'tab\\there' AS a, 'back\\\\slash' AS b, LENGTH('a\\\\b') AS n;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "A",
+            "type": "CHAR(9)"
+          },
+          {
+            "name": "B",
+            "type": "CHAR(11)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "tab\\there"
+            },
+            {
+              "type": "text",
+              "value": "back\\\\slash"
+            },
+            {
+              "type": "decimal",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

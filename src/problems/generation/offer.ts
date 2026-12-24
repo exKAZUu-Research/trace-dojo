@@ -29,13 +29,13 @@ export async function requestExercise<T extends object>(
   request: (confirmation?: Confirmation) => Promise<T | GenerationOffer>,
   generate: (offer: GenerationOffer) => Promise<Confirmation | undefined>,
   isCurrent: () => boolean = () => true
-): Promise<Exclude<T, GenerationOffer> | { status: 'noProblems' }> {
+): Promise<Exclude<T, GenerationOffer> | undefined> {
   const result = await request();
   if (!isOffer(result)) return result as Exclude<T, GenerationOffer>;
   if (!isCurrent()) throw new Error('Exercise request is no longer active');
   const confirmation = await generate(result);
   if (!isCurrent()) throw new Error('Exercise request is no longer active');
-  if (!confirmation) return { status: 'noProblems' };
+  if (!confirmation) return undefined;
   const saved = await request(confirmation);
   if (isOffer(saved)) throw new Error('Challenge confirmation was not accepted');
   return saved as Exclude<T, GenerationOffer>;

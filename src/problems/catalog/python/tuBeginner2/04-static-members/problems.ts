@@ -245,7 +245,7 @@ a.t.左を向く()`,
     generation: generation.modifiers,
   },
   pythonChallengeII4CommonTickets: {
-    title: '三枚の切符を分け合う',
+    title: '切符を分け合う亀',
     program: `class Shared:
     left = 3
 

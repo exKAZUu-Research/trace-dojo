@@ -150,7 +150,10 @@ function locatePhpErrors(
     const shifted = shiftPhpTagError(error, diagnostics);
     if (shifted) return shifted;
   }
-  return diagnostics;
+  return diagnostics.filter(
+    (item, index) =>
+      index === 0 || item.row !== diagnostics[index - 1].row || item.message !== diagnostics[index - 1].message
+  );
 }
 
 /** A change to the source that lets the grammar parse valid PHP it does not know, keeping every offset. */
@@ -228,6 +231,11 @@ const PROPERTY_START =
 // code-gauge-allow functionNcss -- Recognizes each recovered enum form in the order PHP reports them.
 function recoveredEnumError(root: Node, error: Node, rewrites: Rewrite[]): SourceDiagnostic | undefined {
   const parts = error.children.filter((node) => node.type !== 'comment');
+  if (error.parent?.type === 'enum_declaration_list') {
+    const name = error.parent.parent?.childForFieldName('name');
+    if (name && PROPERTY_START.test(error.text))
+      return { row: error.startPosition.row, message: `Enum ${qualifiedName(root, name)} cannot include properties` };
+  }
   const last = parts.at(-1);
   const next = error.nextSibling;
   if (last?.type.endsWith('_modifier') && next?.type === 'enum_declaration')
@@ -310,26 +318,30 @@ function qualifiedName(root: Node, name: Node): string {
 }
 
 function recoveredMatchError(error: Node): SourceDiagnostic | undefined {
-  const next = error.nextNamedSibling;
-  if (
-    error.parent?.type === 'match_block' &&
-    next?.type === 'match_default_expression' &&
-    error.namedChildCount === 1 &&
-    error.firstNamedChild?.type === 'match_condition_list'
-  ) {
-    return { row: next.startPosition.row, message: 'syntax error, unexpected token "default", expecting "=>"' };
-  }
-  const children = error.children;
+  const unexpected = unexpectedMatchDefault(error);
+  if (unexpected)
+    return { row: unexpected.startPosition.row, message: 'syntax error, unexpected token "default", expecting "=>"' };
+  const children = error.children.filter((child) => child.type !== 'comment');
   const open = children.findIndex((node) => node.type === '{');
-  if (
-    open < 2 ||
-    children[open - 2].text.toLowerCase() !== 'match' ||
-    children[open - 1].type !== 'parenthesized_expression'
-  )
-    return undefined;
-  const token = children.slice(open + 1).find((node) => node.type !== 'comment');
+  const startsBlock = error.parent?.type === 'match_block' && previousSignificantSibling(error)?.type === '{';
+  const containsBlock =
+    open >= 2 &&
+    children[open - 2].text.toLowerCase() === 'match' &&
+    children[open - 1].type === 'parenthesized_expression';
+  const token = startsBlock ? children[0] : containsBlock ? children[open + 1] : undefined;
   if (token?.type === ',')
     return { row: token.startPosition.row, message: 'syntax error, unexpected token ",", expecting "}"' };
+  return undefined;
+}
+
+function unexpectedMatchDefault(error: Node): Node | undefined {
+  const next = nextSignificantSibling(error);
+  if (error.parent?.type === 'match_block' && next?.type === 'match_default_expression')
+    return error.namedChildCount === 1 && error.firstNamedChild?.type === 'match_condition_list' ? next : undefined;
+  if (error.parent?.type === 'match_conditional_expression' && next?.type === '=>')
+    return previousSignificantSibling(error)?.type === 'match_condition_list' && error.firstChild?.type === 'default'
+      ? error.firstChild
+      : undefined;
   return undefined;
 }
 
@@ -385,6 +397,8 @@ function newKeywordError(root: Node, recovering: boolean): SourceDiagnostic | un
 
 function creationClassDiagnostic(root: Node, expression: Node): SourceDiagnostic | undefined {
   const name = expression.namedChildren.find((child) => child.type !== 'comment');
+  if (name?.type === 'ERROR' && name.firstChild?.type === 'name')
+    return unexpectedNewName(name.firstChild, startsNewArgument(expression));
   if (name?.type !== 'name') return undefined;
   if (name.isMissing) {
     const keyword = expression.children.find((child) => child.type === 'new');
@@ -407,6 +421,7 @@ function startsNewArgument(expression: Node): boolean {
   const parent = expression.parent;
   if (parent?.type === 'argument') return parent.startIndex === expression.startIndex;
   if (parent?.type !== 'ERROR' && parent?.type !== 'arguments') return false;
+  if (parent.type === 'ERROR' && parent.startIndex === expression.startIndex) return startsNewArgument(parent);
   const parts = parent.children.filter((child) => child.type !== 'comment');
   const index = parts.findIndex((part) => part.id === expression.id);
   return followsArgumentSeparator(parts, index, parent.type === 'arguments');
@@ -428,6 +443,12 @@ function followsArgumentSeparator(parts: Node[], index: number, knownArguments: 
   );
 }
 
+function previousSignificantSibling(node: Node): Node | undefined {
+  let previous = node.previousSibling;
+  while (previous?.type === 'comment') previous = previous.previousSibling;
+  return previous ?? undefined;
+}
+
 function nextSignificantSibling(node: Node): Node | undefined {
   let next = node.nextSibling;
   while (next?.type === 'comment') next = next.nextSibling;
@@ -437,6 +458,8 @@ function nextSignificantSibling(node: Node): Node | undefined {
 // code-gauge-allow functionCognitiveComplexity -- Keeps the ordered PHP cases together because each branch shares the same dispatch state.
 function recoveredNewName(root: Node, error: Node): SourceDiagnostic | undefined {
   const parts = error.children.filter((child) => child.type !== 'comment');
+  const previous = previousSignificantSibling(error);
+  if (parts[0]?.type === '(' && previous) parts.unshift(previous);
   if (
     error.parent?.type === 'object_creation_expression' &&
     parts[0]?.type === 'readonly_modifier' &&

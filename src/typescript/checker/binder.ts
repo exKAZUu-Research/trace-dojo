@@ -28,7 +28,6 @@ export const functionLikeTypes = new Set([
   'method_definition',
   'function_signature',
   'method_signature',
-  'abstract_method_signature',
   'class_static_block',
   'call_signature',
   'construct_signature',
@@ -386,7 +385,9 @@ export class Binder {
 
   /** The names an `import` declares, which stand for what a module exports. */
   private bindImport(node: TreeNode, scope: Scope): void {
-    const clause = node.childForFieldName('import_clause');
+    const clause = node.namedChildren.find(
+      (child) => child.type === 'import_clause' || child.type === 'import_require_clause'
+    );
     const source = node.childForFieldName('source') ?? clause?.childForFieldName('source');
     if (!source || !clause) return;
     const module = stringValue(source);
@@ -535,9 +536,8 @@ export class Binder {
 
   private bindForIn(node: TreeNode, scope: Scope): void {
     const blockScope = this.newScope(node, 'block', scope);
-    const header = node.childForFieldName('header') ?? node;
-    const left = header.childForFieldName('left');
-    const kind = header.childForFieldName('kind')?.text as 'let' | 'const' | 'var' | undefined;
+    const left = node.childForFieldName('left');
+    const kind = node.childForFieldName('kind')?.text as 'let' | 'const' | 'var' | undefined;
     if (left && kind) {
       const target = kind === 'var' ? scope.functionScope : blockScope;
       for (const identifier of patternIdentifiers(left)) target.declareValue(identifier.text, kind, node, identifier);

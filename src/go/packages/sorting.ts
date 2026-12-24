@@ -252,13 +252,10 @@ function* median(
   third: number,
   swaps: { count: number }
 ): Suspending<number> {
-  let [a, b] = yield* order2(data, first, second, swaps);
-  let c: number;
-  [b, c] = yield* order2(data, b, third, swaps);
-  void c;
-  [a, b] = yield* order2(data, a, b, swaps);
-  void a;
-  return b;
+  const [a, b] = yield* order2(data, first, second, swaps);
+  const [lower] = yield* order2(data, b, third, swaps);
+  const [, middle] = yield* order2(data, a, lower, swaps);
+  return middle;
 }
 
 function* order2(
