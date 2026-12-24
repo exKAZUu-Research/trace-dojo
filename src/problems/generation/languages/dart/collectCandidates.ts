@@ -25,7 +25,7 @@ interface Rule extends NodeRule<Emit> {
 
 /**
  * The Dart counterpart of the Java rules: headers expose their parts but never their bodies, nor keywords such as `if`,
- * `static` and `rethrow`, which have no replacement, so `requiresEffectiveBlank` would never offer them;
+ * `static` and `rethrow`, which have no replacement, so `requiresEffectiveBlank` would never offer them on their own;
  * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
  * `return` also exposes the expression after `=>`.
  */
