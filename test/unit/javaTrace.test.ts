@@ -885,6 +885,7 @@ class Main {
         minLong: 'ー9223372036854775808',
       },
       initialVariables: {},
+      programmingLanguageId: 'java',
     })
   ).toEqual({ status: 'correct', incorrectLocations: [], hintText: '' });
   expect(
@@ -896,6 +897,7 @@ class Main {
       answerTurtles: result.finalTurtles,
       answerVariables: { sq: '1000000014000000000', big: '9007199254740992' },
       initialVariables: {},
+      programmingLanguageId: 'java',
     })
   ).toMatchObject({ status: 'incorrect', incorrectLocations: ['変数sq', '変数big'] });
 });

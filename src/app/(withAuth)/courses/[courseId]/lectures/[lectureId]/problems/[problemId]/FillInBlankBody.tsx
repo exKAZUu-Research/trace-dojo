@@ -385,9 +385,9 @@ function toIncorrectMessage(detail: string, language: CourseLanguage): string {
   if (detail.startsWith('Time limit'))
     return 'プログラムが終了しませんでした。無限ループになっていないか確認してください。';
   if (detail.startsWith('The program threw an exception')) {
-    return language === 'javascript'
-      ? 'プログラムが実行中にエラーで停止しました。変数や関数の使い方と、亀が盤面の外に出ていないかを確認してください。'
-      : 'プログラムが実行中にエラーで停止しました。亀が盤面の外に出ていないか確認してください。';
+    return language === 'java'
+      ? 'プログラムが実行中にエラーで停止しました。亀が盤面の外に出ていないか確認してください。'
+      : 'プログラムが実行中にエラーで停止しました。変数や関数の使い方と、亀が盤面の外に出ていないかを確認してください。';
   }
   if (detail.includes('too much output')) {
     return 'プログラムを最後まで実行できませんでした。出力の量を減らしてください。';

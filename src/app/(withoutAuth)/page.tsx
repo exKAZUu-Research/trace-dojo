@@ -1,10 +1,12 @@
 import type { NextPage } from 'next';
 import { cookies } from 'next/headers';
 
+import { CourseCardGrid } from '@/components/course/CourseCardGrid';
 import { LinkCard } from '@/components/molecules/LinkCard';
 import { TryRefreshComponent } from '@/components/molecules/TryRefreshComponent';
 import { Box, Heading, SimpleGrid, Text, VStack } from '@/infrastructures/useClient/chakra';
 import { courseManifests } from '@/problems/courses/mainEntries';
+import { publicProblemSetCourseIds, publicProblemSets } from '@/problems/publicProblemSets';
 import { sqlProblemSets } from '@/problems/sql/problemSets';
 import { getNullableSessionOnServer } from '@/utils/session';
 
@@ -31,7 +33,19 @@ const HomePage = (async () => {
       <VStack align="stretch" spacing={6}>
         <Heading as="h2">コース</Heading>
 
-        <CourseList courses={courseManifests.map(({ id, title, language }) => ({ id, title, language }))} />
+        <CourseList
+          courses={courseManifests
+            .filter(({ id }) => !publicProblemSetCourseIds.has(id))
+            .map(({ id, title, language }) => ({ id, title, language }))}
+        />
+      </VStack>
+
+      <VStack align="stretch" spacing={6}>
+        <Heading as="h2">公開問題</Heading>
+
+        <CourseCardGrid
+          courses={publicProblemSets.map(({ id, title }) => ({ href: `/public-problems/${id}`, name: title }))}
+        />
       </VStack>
 
       <VStack align="stretch" spacing={6}>

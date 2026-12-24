@@ -3,6 +3,7 @@
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 
 import { Box, Card, Flex, Heading, HStack, Tag, VStack } from '@/infrastructures/useClient/chakra';
+import { formatTraceValue } from '@/problems/formatTraceValue';
 import type { InstantiatedProblem } from '@/problems/instantiateTemplate';
 import type { TraceItemVariable } from '@/problems/trace';
 import type { ProblemType } from '@/types';
@@ -134,8 +135,7 @@ export const deriveRegularProblemView = (
     currentVariables,
     initialVariables: getInitialVariables(
       problemType,
-      problem.language === 'javascript' ? [...commonAnswerTypes, 'boolean'] : commonAnswerTypes,
-      problem.traceItems,
+      problem,
       previousTraceItemIndex,
       currentTraceItemIndex,
       currentVariables
@@ -145,12 +145,14 @@ export const deriveRegularProblemView = (
 
 const getInitialVariables = (
   problemType: ProblemType,
-  answerTypes: readonly string[],
-  traceItems: InstantiatedProblem['traceItems'],
+  { language, traceItems }: InstantiatedProblem,
   previousIndex: number,
   currentIndex: number,
   current: TraceItemVariable
 ): Record<string, string> => {
+  const answerTypes = language === 'java' ? commonAnswerTypes : [...commonAnswerTypes, 'boolean'];
+  const previousValue = (index: number, key: string): string =>
+    formatTraceValue(traceItems[index].vars[key] ?? '', language);
   let adjustedPreviousIndex = previousIndex;
   let emptyNonGlobals = false;
   if (problemType === 'step') {
@@ -171,9 +173,9 @@ const getInitialVariables = (
       .map(([key]) => {
         const first = key.slice(0, 1);
         const isGlobal = first === first.toUpperCase() && first !== first.toLowerCase();
-        if (isGlobal) return [key, String(traceItems[previousIndex].vars[key] ?? '')];
+        if (isGlobal) return [key, previousValue(previousIndex, key)];
         if (emptyNonGlobals) return [key, ''];
-        return [key, String(traceItems[adjustedPreviousIndex].vars[key] ?? '')];
+        return [key, previousValue(adjustedPreviousIndex, key)];
       })
   );
 };

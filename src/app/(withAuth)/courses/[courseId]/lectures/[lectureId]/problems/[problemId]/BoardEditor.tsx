@@ -111,6 +111,7 @@ export const BoardEditor = forwardRef<TurtleGraphicsHandle, TurtleGraphicsProps>
       answerTurtles: turtles,
       answerVariables: variables,
       initialVariables: props.initialVariables,
+      programmingLanguageId: props.problem.language,
       sourceLine: props.problem.displayProgram.split('\n')[(currentLine ?? -1) - 1],
     });
   };

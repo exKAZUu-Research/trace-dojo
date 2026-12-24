@@ -43,7 +43,9 @@ test('disambiguates dotted, bracketed, and empty-string object keys with indepen
 m["a.items[0]"] = {"bracketed": 7}
 `;
     const last = traceProgram('python', program, program).traceItems.at(-1)!;
-    render(<Variables referenceVars={last.referenceVars} traceItemVars={last.vars} />, { wrapper: Providers });
+    render(<Variables programmingLanguageId="python" referenceVars={last.referenceVars} traceItemVars={last.vars} />, {
+      wrapper: Providers,
+    });
 
     await user.click(buttonWithLabel('m'));
     await user.click(buttonWithLabel('m.a'));
@@ -98,7 +100,10 @@ test('disambiguates JS array own properties containing brackets from nested arra
 arr["0][0"] = { own: 2 };
 `;
     const last = traceProgram('javascript', program, program).traceItems.at(-1)!;
-    render(<Variables referenceVars={last.referenceVars} traceItemVars={last.vars} />, { wrapper: Providers });
+    render(
+      <Variables programmingLanguageId="javascript" referenceVars={last.referenceVars} traceItemVars={last.vars} />,
+      { wrapper: Providers }
+    );
 
     await user.click(buttonWithLabel('arr'));
     await user.click(buttonWithLabel('arr[0]'));
@@ -137,9 +142,16 @@ new Box().inspect();
     const insideMethod = traced.traceItems.find((item) => item.line === 8)!;
     expect(insideMethod.vars).toMatchObject({ 'this.speed': 2, 'this.a.b': 1, done: true });
 
-    render(<Variables referenceVars={insideMethod.referenceVars} traceItemVars={insideMethod.vars} />, {
-      wrapper: Providers,
-    });
+    render(
+      <Variables
+        programmingLanguageId="javascript"
+        referenceVars={insideMethod.referenceVars}
+        traceItemVars={insideMethod.vars}
+      />,
+      {
+        wrapper: Providers,
+      }
+    );
 
     expect(buttonWithLabel('this')).toHaveAttribute('aria-expanded', 'true');
     expect(scalarRows()).toEqual([
@@ -170,16 +182,25 @@ toString = {"inserted": {"v": 0}, "first": {"v": 1}}
   const firstStep = traced.traceItems.find((item) => item.line === 1)!;
   const secondStep = traced.traceItems.find((item) => item.line === 2)!;
 
-  const { rerender } = render(<Variables referenceVars={firstStep.referenceVars} traceItemVars={firstStep.vars} />, {
-    wrapper: Providers,
-  });
+  const { rerender } = render(
+    <Variables programmingLanguageId="python" referenceVars={firstStep.referenceVars} traceItemVars={firstStep.vars} />,
+    {
+      wrapper: Providers,
+    }
+  );
 
   expect(buttonWithLabel('toString')).toHaveAttribute('aria-expanded', 'false');
   await user.click(buttonWithLabel('toString'));
   await user.click(buttonWithLabel('toString.first'));
   expect(buttonWithLabel('toString.first')).toHaveAttribute('aria-expanded', 'true');
 
-  rerender(<Variables referenceVars={secondStep.referenceVars} traceItemVars={secondStep.vars} />);
+  rerender(
+    <Variables
+      programmingLanguageId="python"
+      referenceVars={secondStep.referenceVars}
+      traceItemVars={secondStep.vars}
+    />
+  );
   expect(buttonWithLabel('toString.inserted')).toHaveAttribute('aria-expanded', 'false');
   expect(buttonWithLabel('toString.first')).toHaveAttribute('aria-expanded', 'true');
   expect(scalarRows()).toContainEqual(['toString.first.v', '1']);

@@ -49,7 +49,7 @@ test.each(['executionResult', 'step'] as const)(
 test('keeps the normal three-wrong automatic fallback through the real editor', async () => {
   count.value = 0;
   const problem = await instantiateProblem('test3', 'normal-component');
-  const createSubmission = vi.fn(async () => {});
+  const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
   const updateSession = vi.fn(async () => {});
   const user = userEvent.setup();
   render(
@@ -83,13 +83,47 @@ test('keeps the normal three-wrong automatic fallback through the real editor', 
 }, 15_000);
 
 test.each([
+  { wrongAttempts: 0, praise: '一発正解です！' },
+  { wrongAttempts: 1, praise: '正解です。' },
+])('praises a whole-program answer after $wrongAttempts mistakes', async ({ wrongAttempts, praise }) => {
+  count.value = 0;
+  const problem = await instantiateProblem('test3', 'normal-component');
+  const user = userEvent.setup();
+  render(
+    <ChakraProvider>
+      <ProblemBody
+        problem={problem}
+        problemSession={{ id: 3, problemType: 'executionResult', traceItemIndex: 0 } as never}
+        createSubmissionUpdatingProblemSession={vi.fn(async () => ({ hadEarlierMistake: wrongAttempts > 0 }))}
+        updateProblemSession={vi.fn(async () => {})}
+      />
+    </ChakraProvider>
+  );
+  const [a, c] = screen.getAllByRole('textbox');
+  await user.type(c, '4');
+  for (let attempt = 0; attempt < wrongAttempts; attempt += 1) {
+    await user.type(a, '999');
+    await user.click(screen.getByRole('button', { name: /提出/ }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+    await user.click(screen.getByRole('button', { name: /閉じる/ }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await user.clear(a);
+  }
+  await user.type(a, '2');
+  await user.click(screen.getByRole('button', { name: /提出/ }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent(`${praise}この問題は完了です。`);
+  if (wrongAttempts > 0) expect(dialog).not.toHaveTextContent('一発正解');
+});
+
+test.each([
   { traceItemIndex: 1, typedValue: '1', isCompleted: false, nextIndex: 2 },
   { traceItemIndex: 5, typedValue: '4', isCompleted: true, nextIndex: undefined },
 ])(
   'keeps normal correct step $traceItemIndex advance/completion through the real editor',
   async ({ traceItemIndex, typedValue, isCompleted, nextIndex }) => {
     const problem = await instantiateProblem('test3', 'normal-component');
-    const createSubmission = vi.fn(async () => {});
+    const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
     const updateSession = vi.fn(async () => {});
     const user = userEvent.setup();
     render(
@@ -113,6 +147,32 @@ test.each([
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   }
 );
+
+test('asks for a Boolean of a Python step in the spelling of Python', async () => {
+  const problem = await instantiateProblem('pythonChallengeI7FarEnough', 'normal-component');
+  const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
+  const user = userEvent.setup();
+  render(
+    <ChakraProvider>
+      <ProblemBody
+        problem={problem}
+        problemSession={
+          {
+            id: 8,
+            problemType: 'step',
+            traceItemIndex: problem.traceItems.findIndex(({ vars }) => vars.over === false),
+          } as never
+        }
+        createSubmissionUpdatingProblemSession={createSubmission}
+        updateProblemSession={vi.fn(async () => {})}
+      />
+    </ChakraProvider>
+  );
+  await user.type(within(screen.getByRole('row', { name: /^over/ })).getByRole('textbox'), 'False');
+  await user.click(screen.getByRole('button', { name: /提出/ }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('正解です');
+  expect(createSubmission).toHaveBeenCalledWith(true, false);
+});
 
 test('renders the normal step instruction with concrete current and previous line references', async () => {
   const problem = await instantiateProblem('test3', 'normal-component');
@@ -158,7 +218,7 @@ test.each([
 test('resets the close guard so Escape and a later close each finish one intermediate alert', async () => {
   navigation.push.mockClear();
   const problem = await instantiateProblem('test3', 'normal-component');
-  const createSubmission = vi.fn(async () => {});
+  const createSubmission = vi.fn(async () => ({ hadEarlierMistake: false }));
   const updateSession = vi.fn(async () => {});
   const user = userEvent.setup();
   const rendered = render(
