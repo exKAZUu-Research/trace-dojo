@@ -2630,9 +2630,8 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   }
 
   private constCast(value: Expr, type: Type, row: number): Expr {
-    const strip = (t: Type): Type => (t.kind === 'pointer' ? pointerTo(strip(t.to)) : unqualified(t));
     if (type.kind === 'reference') {
-      if (!value.isLvalue || !sameType(strip(value.type), strip(type.to), false))
+      if (!value.isLvalue || !sameType(unqualifiedAtEachLevel(value.type), unqualifiedAtEachLevel(type.to), false))
         return this.error(row, `${typeName(value.type)} は const_cast で ${typeName(type)} に変換できません。`);
       return { ...value, type: type.to, isXvalue: type.isRvalue === true ? true : undefined };
     }
@@ -2640,7 +2639,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     if (
       type.kind !== 'pointer' ||
       pointer.type.kind !== 'pointer' ||
-      !sameType(strip(pointer.type), strip(type), false)
+      !sameType(unqualifiedAtEachLevel(pointer.type), unqualifiedAtEachLevel(type), false)
     )
       return this.error(row, `${typeName(value.type)} は const_cast で ${typeName(type)} に変換できません。`);
     return { ...pointer, type };
@@ -3726,6 +3725,11 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
       return this.error(row, `auto* の初期値にポインタを書いてください（${typeName(actual)}）。`);
     return pointerTo(this.deduceAutoPattern(declared.to, actual.to, row), isConst);
   }
+}
+
+/** The type without const at any level of its pointers, which `const_cast` may differ in. */
+function unqualifiedAtEachLevel(type: Type): Type {
+  return type.kind === 'pointer' ? pointerTo(unqualifiedAtEachLevel(type.to)) : unqualified(type);
 }
 
 function declaresNonCopyAssignment(cls: ClassInfo): boolean {
