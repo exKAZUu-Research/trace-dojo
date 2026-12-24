@@ -246,14 +246,14 @@ function hasArgumentList(node: SyntaxNode): boolean {
 function receiverPath(context: CompletionContext): readonly string[] | undefined {
   const path = completionPath(context)?.path;
   if (path) return path;
-  const receiver = context.matchBefore(
-    /(?:(?:\bthis|\])\.[\p{ID_Continue}$]+|[\p{ID_Continue}$]+\[[^[\]]*\])\.[\p{ID_Continue}$]*/u
-  );
-  if (!receiver) return undefined;
-  const member = syntaxTree(context.state).resolveInner(receiver.from, 1);
-  if (!['this', ']', 'VariableName'].includes(member.name)) return undefined;
-  const [, array, field] = /^(?:([^.[\]]+)\[.*\]|(?:this|\])\.([^.]+))\.[^.]*$/.exec(receiver.text) ?? [];
-  return array ? [array, '[]'] : ['this', field];
+  const { state } = context;
+  const node = syntaxTree(state).resolveInner(context.pos, -1);
+  const receiver = ['.', 'PropertyName'].includes(node.name) ? node.parent?.firstChild : undefined;
+  if (receiver?.name !== 'MemberExpression') return undefined;
+  const field = receiver.getChild('PropertyName');
+  if (field) return ['this', state.sliceDoc(field.from, field.to)];
+  const array = receiver.firstChild;
+  return array?.name === 'VariableName' ? [state.sliceDoc(array.from, array.to), '[]'] : undefined;
 }
 
 function isTurtleReceiver(state: EditorState, path: readonly string[], pos: number): boolean {
