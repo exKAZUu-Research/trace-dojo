@@ -65,6 +65,31 @@ describe.each(browserEngines)('%s', (engine) => {
     },
     { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
     {
+      name: 'Rust',
+      language: 'rust',
+      programTemplate: 'fn main() {\n    let mut t = Turtle::new(<1-3>, 2);\n    t.前に進む();\n    t.右を向く();\n}',
+    },
+    {
+      name: 'Kotlin',
+      language: 'kotlin',
+      programTemplate: 'fun main() {\n    val t = Turtle(<1-3>, 2)\n    t.前に進む()\n    t.右を向く()\n}',
+    },
+    {
+      name: 'PHP',
+      language: 'php',
+      programTemplate: '<?php\n$t = new Turtle(<1-3>, 2);\n$t->前に進む();\n$t->右を向く();',
+    },
+    {
+      name: 'Haskell',
+      language: 'haskell',
+      programTemplate: 'main :: IO ()\nmain = do\n  t <- newTurtleAt <1-3> 2\n  前に進む t\n  右を向く t',
+    },
+    {
+      name: 'Bash',
+      language: 'bash',
+      programTemplate: 'turtle_new t <1-3> 2\n前に進む "$t"\n右を向く "$t"',
+    },
+    {
       name: 'Zig',
       language: 'zig',
       programTemplate:

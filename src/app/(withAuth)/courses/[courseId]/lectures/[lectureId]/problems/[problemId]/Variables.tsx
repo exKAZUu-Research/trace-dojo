@@ -139,8 +139,7 @@ const buildReferenceRows = (
   }
 
   const expanded =
-    expandedPaths[id] ??
-    label === (programmingLanguageId === 'python' || programmingLanguageId === 'zig' ? 'self' : 'this');
+    expandedPaths[id] ?? label === (['python', 'rust', 'zig'].includes(programmingLanguageId) ? 'self' : 'this');
   const row: DisplayRow = { kind: 'reference', id, label, node, depth, expanded };
   if (!expanded) return [row];
   return [

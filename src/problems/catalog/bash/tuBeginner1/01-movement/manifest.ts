@@ -1,0 +1,29 @@
+import { defineLecture } from '../../../../courses/manifest';
+import { publishedRegularFor } from '../../../java/publishedRegular';
+import { problems } from './problems';
+
+const publishedRegular = publishedRegularFor(problems);
+const challenges = [
+  'bashChallengeI1ForkReturn',
+  'bashChallengeI1BackwardEast',
+  'bashChallengeI1OpenArch',
+  'bashChallengeI1OffsetNotch',
+  'bashChallengeI1CrossbarRetreat',
+  'bashChallengeI1OpposedArms',
+  'bashChallengeI1BackwardCorner',
+] as const;
+
+export const movement = defineLecture({
+  id: 'movement',
+  title: '逐次実行',
+  problems,
+  main: [
+    publishedRegular('bashStraight'),
+    publishedRegular('bashStepBack'),
+    publishedRegular('bashTurnRight'),
+    publishedRegular('bashTurnAround'),
+    publishedRegular('bashBackAfterTurn'),
+    publishedRegular('bashStairs'),
+  ],
+  challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
+});

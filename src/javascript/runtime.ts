@@ -57,7 +57,6 @@ export class Runtime {
   private readonly objectToString: Value;
   private readonly errorToString: Value;
   readonly world = new TurtleWorld();
-  readonly budget = new ExecutionBudget();
   readonly io: ProgramIO;
   readonly frames: Frame[] = [];
   readonly eventLoop = new EventLoop(this);
@@ -78,7 +77,10 @@ export class Runtime {
   private readonly nodeErrorBrand = Symbol('kIsNodeError');
   private readonly errorConstructors: Map<string, Value>;
 
-  constructor(input?: ProgramInput) {
+  constructor(
+    input?: ProgramInput,
+    readonly budget = new ExecutionBudget()
+  ) {
     this.io = new ProgramIO(this.budget, input);
     this.realm = createRealm(this);
     this.errorConstructors = new Map(

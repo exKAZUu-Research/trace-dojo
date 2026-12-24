@@ -389,6 +389,12 @@ function toIncorrectMessage(detail: string, language: CourseLanguage): string {
       ? 'プログラムが実行中にエラーで停止しました。亀が盤面の外に出ていないか確認してください。'
       : 'プログラムが実行中にエラーで停止しました。変数や関数の使い方と、亀が盤面の外に出ていないかを確認してください。';
   }
+  if (detail.startsWith('PHP printed a warning')) {
+    return 'PHPの警告が出ました。宣言や代入をしていない変数やプロパティ、配列にない添字、整数が必要なところの小数などがないか確認してください。';
+  }
+  if (detail.startsWith('Bash reported an error')) {
+    return '実行中にBashのエラーが出ました。コマンドや関数の名前、値を入れていない変数、計算式、引用符の書き方を確認してください。';
+  }
   if (detail.includes('too much output')) {
     return 'プログラムを最後まで実行できませんでした。出力の量を減らしてください。';
   }
