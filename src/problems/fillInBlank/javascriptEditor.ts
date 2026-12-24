@@ -179,7 +179,6 @@ function nameOptions(
   const options = [...languageKeywords, ...statements];
   if (!bindings.has('Turtle')) options.push(...declarations);
   for (const [label, { binding }] of bindings) {
-    if (binding.name === 'TypeDefinition') continue;
     if (binding.parent?.name === 'FunctionDeclaration') {
       options.push({ label, type: 'function', detail: 'コード内の関数' });
     } else if (binding.to <= from) {
@@ -248,7 +247,13 @@ function isTurtleBinding(state: EditorState, name: string, pos: number): boolean
   const binding = sourceNames(state, pos).bindings.get(name)?.binding;
   let next = nextCodeNode(binding);
   if (next?.name === 'TypeAnnotation') {
-    if (namesTurtle(state, next.getChild('TypeName'))) return true;
+    const type = next.getChild('TypeName');
+    if (
+      type &&
+      namesTurtle(state, type) &&
+      !sourceNames(state, type.from, type.from, 'TypeDefinition').bindings.has('Turtle')
+    )
+      return true;
     next = nextCodeNode(next);
   }
   if (next?.name !== 'Equals') return false;
@@ -274,16 +279,20 @@ interface SourceNames {
   words: Set<string>;
 }
 
-function sourceNames(state: EditorState, from: number, pos = from): SourceNames {
+function sourceNames(
+  state: EditorState,
+  from: number,
+  pos = from,
+  definition: 'VariableDefinition' | 'TypeDefinition' = 'VariableDefinition'
+): SourceNames {
   const bindings: SourceNames['bindings'] = new Map();
   const words = new Set<string>();
   syntaxTree(state).iterate({
     enter(ref) {
-      const isDefinition = ref.name === 'VariableDefinition' || ref.name === 'TypeDefinition';
-      if (!isDefinition && !['VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
+      if (![definition, 'VariableName', 'PropertyName', 'PropertyDefinition'].includes(ref.name)) return;
       const name = state.sliceDoc(ref.from, ref.to);
       if (from < pos && (ref.from > from || ref.to < pos)) words.add(name);
-      if (!isDefinition) return;
+      if (ref.name !== definition) return;
       const binding = ref.node;
       const scope = bindingScope(binding);
       if (!scope || from < scope.from || from > scope.to) return;
