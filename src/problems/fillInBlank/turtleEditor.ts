@@ -9,6 +9,8 @@ import {
 import { indentUnit, type Language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 
+import { placeholderCheck } from './placeholders';
+
 interface TurtleEditorOptions {
   language: Language;
   keywords: readonly string[];
@@ -43,13 +45,7 @@ export function turtleEditor(options: TurtleEditorOptions): TurtleEditor {
 export function completingEditor(language: Language, complete: CompletionSource): TurtleEditor {
   return {
     extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
-    hasIncompletePlaceholders: (source) => {
-      if (!source.includes('【')) return false;
-      const tree = language.parser.parse(source);
-      return [...source.matchAll(/【[1-9]\d*】/g)].some(
-        ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
-      );
-    },
+    hasIncompletePlaceholders: placeholderCheck(language),
   };
 }
 

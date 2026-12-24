@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { FaJava, FaJsSquare, FaPython, FaRust } from 'react-icons/fa';
+import { FaJava, FaJsSquare, FaPhp, FaPython, FaRust } from 'react-icons/fa';
 import { SiKotlin, SiTypescript } from 'react-icons/si';
 
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
@@ -16,6 +16,7 @@ const languages = {
   rust: { label: 'Rust', icon: FaRust },
   typescript: { label: 'TypeScript', icon: SiTypescript },
   kotlin: { label: 'Kotlin', icon: SiKotlin },
+  php: { label: 'PHP', icon: FaPhp },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 
 interface Props {

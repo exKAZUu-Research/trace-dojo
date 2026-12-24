@@ -64,6 +64,10 @@ async function loadGenerator(
     const { generateKotlinExercise } = await import('./languages/kotlin/generate');
     return generateKotlinExercise;
   }
+  if (language === 'php') {
+    const { generatePhpExercise } = await import('./languages/php/generate');
+    return generatePhpExercise;
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;
 }
