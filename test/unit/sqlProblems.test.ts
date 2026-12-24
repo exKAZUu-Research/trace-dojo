@@ -171,6 +171,8 @@ COMMIT;`,
   'left-join-total-hours': [
     `SELECT r.name, SUM(t.hours) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
 GROUP BY r.id, r.name;`,
+    `SELECT r.name, NVL(SUM(t.hours), 0) AS total_hours FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
+GROUP BY r.name;`,
   ],
   'full-join-shops': [
     `SELECT e.item AS item, e.price AS east_price, w.price AS west_price

@@ -50,8 +50,15 @@ JOIN bikes b ON t.bike_id = b.id;`,
       title: 'すべての利用者の合計時間',
       dialect: 'oracle',
       statement:
-        '利用者の表 riders のすべての利用者について、利用者の名前 name と、その人が借りた時間 hours の合計を取り出してください。一度も借りていない利用者の合計は、NULL ではなく 0 にします。合計の列の名前は total_hours にします。',
-      ...RENTALS,
+        '利用者の表 riders のすべての利用者について、利用者の名前 name と、その人が借りた時間 hours の合計を取り出してください。同じ名前の利用者がいても、id が違えば別の行にします。一度も借りていない利用者の合計は、NULL ではなく 0 にします。合計の列の名前は total_hours にします。',
+      schema: RENTALS.schema,
+      datasets: [
+        ...RENTALS.datasets,
+        // Two riders share a name, so that grouping by the name alone merges them.
+        `INSERT INTO riders VALUES (1, '田中', '大津市'), (2, '田中', '京都市'), (3, '千葉', '草津市');
+INSERT INTO bikes VALUES (1, 'こだま', 380), (2, 'のぞみ', 700);
+INSERT INTO rentals VALUES (1, 1, 1, 2), (2, 3, 2, 3), (3, 1, 2, 4);`,
+      ],
       answer: `SELECT r.name, NVL(SUM(t.hours), 0) AS total_hours
 FROM riders r LEFT JOIN rentals t ON t.rider_id = r.id
 GROUP BY r.id, r.name;`,
