@@ -7,7 +7,18 @@ import { instantiateProblem } from '../helpers/nodeProblems';
 const problemsEndingWithException = new Set(['exception2', 'exception5']);
 
 // The course tests of these languages run every choice of their programs' random numbers.
-const coveredLanguages = new Set(['python', 'typescript', 'kotlin', 'rust', 'php', 'haskell', 'bash', 'c', 'dart']);
+const coveredLanguages = new Set([
+  'python',
+  'typescript',
+  'kotlin',
+  'rust',
+  'php',
+  'haskell',
+  'bash',
+  'c',
+  'ruby',
+  'dart',
+]);
 const problemIds = [...mainEntriesById.values()]
   .filter(({ language }) => !coveredLanguages.has(language))
   .map(({ id }) => id);
