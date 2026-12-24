@@ -153,6 +153,8 @@ test.each(
       });
       expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'typescript')).toMatchObject({
         status: 'incorrect',
+        // A bug has to leave a program that runs, so that the learner can trace it.
+        ...(format === 'bugFix' && { detail: 'The final state differs from the expected one.' }),
       });
     }
   },

@@ -242,18 +242,30 @@ function hasArgumentList(node: SyntaxNode): boolean {
   return (parent?.name === 'NewExpression' || parent?.name === 'CallExpression') && !!parent.getChild('ArgList');
 }
 
-/** `completionPath` finds no path that starts at `this`. */
+/** `completionPath` finds no path through `this` or an index, whose last part `[]` stands for any index. */
 function receiverPath(context: CompletionContext): readonly string[] | undefined {
   const path = completionPath(context)?.path;
   if (path) return path;
-  const field = context.matchBefore(/\bthis\.[\p{ID_Continue}$]+\.[\p{ID_Continue}$]*/u);
-  if (!field || syntaxTree(context.state).resolveInner(field.from, 1).name !== 'this') return undefined;
-  return field.text.split('.').slice(0, 2);
+  const receiver = context.matchBefore(
+    /(?:(?:\bthis|\])\.[\p{ID_Continue}$]+|[\p{ID_Continue}$]+\[[^[\]]*\])\.[\p{ID_Continue}$]*/u
+  );
+  if (!receiver) return undefined;
+  const member = syntaxTree(context.state).resolveInner(receiver.from, 1);
+  if (!['this', ']', 'VariableName'].includes(member.name)) return undefined;
+  const [, array, field] = /^(?:([^.[\]]+)\[.*\]|(?:this|\])\.([^.]+))\.[^.]*$/.exec(receiver.text) ?? [];
+  return array ? [array, '[]'] : ['this', field];
 }
 
 function isTurtleReceiver(state: EditorState, path: readonly string[], pos: number): boolean {
   if (path.length === 1) return isTurtleBinding(state, path[0], pos);
-  return path.length === 2 && isTurtleField(state, path[1]);
+  if (path.length !== 2) return false;
+  return path[1] === '[]' ? isTurtleArray(state, path[0], pos) : isTurtleField(state, path[1]);
+}
+
+function isTurtleArray(state: EditorState, name: string, pos: number): boolean {
+  const annotation = nextCodeNode(sourceNames(state, pos).bindings.get(name)?.binding);
+  const elements = annotation?.name === 'TypeAnnotation' && annotation.getChild('ArrayType');
+  return !!elements && annotatesTurtle(state, elements);
 }
 
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {

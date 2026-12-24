@@ -214,7 +214,7 @@ const t = new Turtle(3, 3);`,
   typescriptChallengeII1TwoNames: {
     title: '二つの名前で交互に操る',
     program: `const a = new Turtle(<3-5>, 4);
-const b = a;
+const b: Turtle = a;
 const c = new Turtle(1, <4-6>);
 b.後に戻る();
 a.左を向く();
@@ -233,7 +233,7 @@ c.後に戻る();`,
 let second = new Turtle(5, <1-4>);
 first.右を向く();
 second.左を向く();
-const saved = first;
+const saved: Turtle = first;
 first = second;
 second = saved;
 first.前に進む();
@@ -251,7 +251,7 @@ second.後に戻る();`,
     program: `const a = new Turtle(<1-3>, 3);
 const b = new Turtle(5, <2-5>);
 const pair: Turtle[] = [a, b];
-const selected = pair[0];
+const selected: Turtle = pair[0];
 selected.右を向く();
 pair[0].前に進む();
 pair[1].後に戻る();
@@ -267,7 +267,7 @@ a.後に戻る();`,
     program: `const old = new Turtle(<5-7>, 4);
 const replacement = new Turtle(2, <1-4>);
 const slots: Turtle[] = [old, replacement];
-const held = slots[1];
+const held: Turtle = slots[1];
 slots[1] = old;
 held.前に進む();
 slots[1].左を向く();
@@ -282,7 +282,7 @@ slots[0].前に進む();`,
     title: '操る相手を途中で変える',
     program: `const first = new Turtle(<1-3>, 1);
 const second = new Turtle(5, <4-6>);
-let active = second;
+let active: Turtle = second;
 active.後に戻る();
 active.左を向く();
 active = first;
@@ -353,7 +353,7 @@ b.前に進む();`,
   typescriptChallengeII1RememberFirst: {
     title: '最初の亀を覚えておく',
     program: `let current = new Turtle(<4-6>, 2);
-const original = current;
+const original: Turtle = current;
 current.前に進む();
 current = new Turtle(1, <3-5>);
 current.右を向く();
