@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { executeProgram } from '../../src/interpreter/program';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 /** Runs a program whose list `actual` must equal `expected`, the list CPython 3.14.10 computes. */
 function expectSameAsCPython(program: string): void {
@@ -17,6 +18,7 @@ if len(actual) != len(expected):
 }
 
 test('zlib and gzip compress byte for byte as zlib 1.2.12 does, and decompress with its errors', () => {
+  stopExecutionClock();
   expectSameAsCPython(`import zlib, gzip, io
 def error(f):
     try:
