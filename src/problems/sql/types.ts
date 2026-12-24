@@ -14,6 +14,18 @@ export interface SqlWritingProblem extends SqlProblemBase {
    * `NOT NULL`, `UNIQUE`, `REFERENCES`), which the rows of the tables do not show. Each runs after learners' SQL.
    */
   refusedStatements?: string[];
+  /**
+   * SQL whose last query must return the same after learners' SQL as after the model answer, for problems that ask for
+   * what the tables after do not show (a view, a default, a commit). Each runs in the same run as the SQL before it, so
+   * that a transaction left open is still open.
+   */
+  checks?: string[];
+  /**
+   * The constructs that the statement asks for (e.g. `BETWEEN`), which give the same result as other SQL. Each pattern,
+   * the source of a regular expression so that the problem passes to client components, must match learners' SQL in
+   * upper case with its comments and string literals blanked.
+   */
+  requiredSyntax?: { pattern: string; label: string }[];
 }
 
 /**

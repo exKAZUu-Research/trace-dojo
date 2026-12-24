@@ -1,7 +1,8 @@
 import type { SqlTables } from '../lesson';
 
 // Each dataset has a product priced 150 and one out of stock, and no two products share a price or a stock, so that
-// conditions on those values and orders by them give a different, unambiguous result on every dataset.
+// conditions on those values and orders by them give a different, unambiguous result on every dataset. The second has
+// a stock of exactly 10, which tells `stock < 10` from `stock <= 10`.
 export const PRODUCTS: SqlTables = {
   schema: `CREATE TABLE products (
   id INTEGER PRIMARY KEY,
@@ -25,7 +26,8 @@ export const PRODUCTS: SqlTables = {
   (3, 'ジュース', '飲み物', 150, 25),
   (4, 'チョコ', '菓子', 100, 40),
   (5, 'せんべい', '菓子', 180, 0),
-  (6, '水', '飲み物', 90, 18);`,
+  (6, '水', '飲み物', 90, 18),
+  (7, 'あめ', '菓子', 130, 10);`,
     `INSERT INTO products VALUES
   (1, 'メロン', '果物', 800, 2),
   (2, 'ドーナツ', '菓子', 150, 22),
@@ -59,7 +61,8 @@ export const MEMBERS: SqlTables = {
   (2, '中村', 37, '東京', 'nakamura@example.com'),
   (3, '小林', 45, '大阪', 'kobayashi@example.com'),
   (4, '加藤', 30, '東京', NULL),
-  (5, '吉田', 18, '仙台', 'yoshida@example.com');`,
+  (5, '吉田', 18, '仙台', 'yoshida@example.com'),
+  (6, '藤田', 26, '横浜', NULL);`,
     `INSERT INTO members VALUES
   (1, '山田', 29, '福岡', 'yamada@example.com'),
   (2, '佐々木', 63, '東京', NULL),
@@ -94,7 +97,7 @@ INSERT INTO books VALUES (1, 'SQL入門', 2000), (2, 'Python入門', 2500), (3, 
 INSERT INTO orders VALUES (1, 1, 1, 1), (2, 1, 3, 2), (3, 2, 1, 1), (4, 3, 2, 3), (5, 1, 2, 1), (6, 2, 4, 2);`,
     `INSERT INTO customers VALUES (1, '山本', '札幌'), (2, '中村', '東京'), (3, '小林', '大阪'), (4, '加藤', '東京'), (5, '吉田', '福岡');
 INSERT INTO books VALUES (1, 'データベース', 2800), (2, 'Web制作', 2200), (3, '英会話', 1800);
-INSERT INTO orders VALUES (1, 2, 1, 1), (2, 2, 2, 1), (3, 3, 1, 2), (4, 5, 3, 1), (5, 2, 3, 2);`,
+INSERT INTO orders VALUES (1, 2, 1, 1), (2, 2, 2, 1), (3, 3, 1, 2), (4, 5, 3, 1), (5, 2, 3, 2), (6, 4, 1, 3);`,
     `INSERT INTO customers VALUES (1, '山田', '福岡'), (2, '松本', '名古屋'), (3, '井上', '東京');
 INSERT INTO books VALUES (1, '数学パズル', 1200), (2, '歴史の旅', 1600), (3, '宇宙の話', 2400), (4, '絵本', 900), (5, '写真集', 3500);
 INSERT INTO orders VALUES (1, 1, 5, 1), (2, 3, 1, 4), (3, 3, 4, 1), (4, 1, 2, 2), (5, 3, 3, 1), (6, 1, 1, 1), (7, 3, 5, 1);`,

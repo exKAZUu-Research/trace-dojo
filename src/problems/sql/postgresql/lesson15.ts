@@ -57,6 +57,10 @@ SELECT * FROM cheap_products ORDER BY price;`,
       ...PRODUCTS,
       answer: `CREATE VIEW drinks AS SELECT name, price FROM products WHERE category = '飲み物';
 SELECT * FROM drinks WHERE price >= 150;`,
+      // A table made from the same SELECT keeps the old prices, and a view that takes only prices of 150 or more, which
+      // the statement asks of the SELECT from the view, shows no rows.
+      checks: ['UPDATE products SET price = 100;\nSELECT * FROM drinks;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+DRINKS\b`, label: 'FROM drinks' }],
     },
     {
       id: 'view-category-stock',
@@ -68,6 +72,9 @@ SELECT * FROM drinks WHERE price >= 150;`,
       ...PRODUCTS,
       answer: `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS total FROM products GROUP BY category;
 SELECT * FROM category_stock WHERE total >= 20;`,
+      columnNames: true,
+      checks: ['UPDATE products SET stock = 1;\nSELECT * FROM category_stock;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+CATEGORY_STOCK\b`, label: 'FROM category_stock' }],
     },
     {
       id: 'transaction-commit',
@@ -80,6 +87,14 @@ SELECT * FROM category_stock WHERE total >= 20;`,
       answer: `BEGIN;
 UPDATE products SET price = price - 20 WHERE stock >= 20;
 COMMIT;`,
+      checks: ['ROLLBACK;\nSELECT * FROM products;'],
+      requiredSyntax: [
+        {
+          // One transaction, so nothing between its ends may end it.
+          pattern: String.raw`\bBEGIN\b(?:(?!\b(?:COMMIT|ROLLBACK)\b)[\s\S])*\bUPDATE\b(?:(?!\bROLLBACK\b)[\s\S])*?\bCOMMIT\b`,
+          label: 'BEGIN、UPDATE、COMMIT の順',
+        },
+      ],
     },
   ],
 };
