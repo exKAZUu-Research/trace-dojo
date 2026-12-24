@@ -133,7 +133,7 @@ t.前に進む`,
   rubyChallengeI5RemainderOfTotal: {
     title: '合計の余りで選ぶ',
     program: `t = Turtle.new(<2-6>, <3-6>)
-total = <0-2>
+total = <6-8>
 1.upto(3) do |i|
   total += i
   case total % 3

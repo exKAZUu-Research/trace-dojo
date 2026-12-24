@@ -87,7 +87,7 @@ end`,
   },
   rubyChallengeI4OuterTotal: {
     title: '外側の番号を足し込む',
-    program: `合計 = 0
+    program: `合計 = 14
 1.upto(<2-4>) do |i|
   2.times do
     合計 += i

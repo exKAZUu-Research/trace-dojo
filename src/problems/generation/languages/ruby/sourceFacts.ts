@@ -16,6 +16,7 @@ const NON_READING_PARENTS = new Set([
   'keyword_parameter',
   'splat_parameter',
   'block_parameter',
+  'left_assignment_list',
   'method',
   'singleton_method',
   'class',
@@ -102,8 +103,7 @@ function namesAssignedBefore(scope: Node, node: Node): string[] {
   while (stack.length > 0) {
     const current = stack.pop()!;
     if (!mayBind(current, scope, node)) continue;
-    const name = boundName(current, node.startIndex);
-    if (name) names.push(name);
+    names.push(...boundNames(current, node.startIndex));
     for (const child of current.namedChildren) if (child) stack.push(child);
   }
   return names;
@@ -116,15 +116,16 @@ function mayBind(current: Node, scope: Node, node: Node): boolean {
   return !BLOCKS.has(current.type) || (current.startIndex <= node.startIndex && node.endIndex <= current.endIndex);
 }
 
-/** The name `current` binds by `index`: an assignment binds it once it ends, a `for` loop before its body runs. */
-function boundName(current: Node, index: number): string | undefined {
+/** The names `current` binds by `index`: an assignment binds it once it ends, a `for` loop before its body runs. */
+function boundNames(current: Node, index: number): string[] {
   if (current.type === 'for') {
     const pattern = current.childForFieldName('pattern');
-    return pattern?.type === 'identifier' && pattern.endIndex <= index ? pattern.text : undefined;
+    return pattern?.type === 'identifier' && pattern.endIndex <= index ? [pattern.text] : [];
   }
-  if (!['assignment', 'operator_assignment'].includes(current.type) || current.endIndex > index) return;
+  if (!['assignment', 'operator_assignment'].includes(current.type) || current.endIndex > index) return [];
   const left = current.childForFieldName('left');
-  return left?.type === 'identifier' ? left.text : undefined;
+  const targets = left?.type === 'left_assignment_list' ? meaningfulChildren(left) : [left];
+  return targets.filter((target) => target?.type === 'identifier').map((target) => target!.text);
 }
 
 /** The other instance or class variables of the class that holds `node`, which a reference could be confused with. */
