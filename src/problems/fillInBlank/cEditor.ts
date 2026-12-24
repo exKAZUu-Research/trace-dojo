@@ -95,7 +95,8 @@ function complete(context: CompletionContext): CompletionResult | null {
 function nearestTurtle(before: string): string {
   const code = withoutComments(before)
     .replaceAll(/"(?:[^"\\\n]|\\.)*"/g, '""')
-    .replaceAll(/\bconst\s*/g, '');
+    .replaceAll(new RegExp(`${wordStart}const${wordEnd}`, 'gu'), '')
+    .replaceAll(/\*\s+/g, '*');
   const turtleMembers = new Map<string, string>();
   for (const { name, body } of structsIn(code)) {
     // The parameters of a function pointer are no members.

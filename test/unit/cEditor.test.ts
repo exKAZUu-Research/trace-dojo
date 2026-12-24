@@ -44,7 +44,8 @@ test.each([
   ],
   ['an element', 'int main(void) {\n  Turtle *turtles[2];\n  ', 'turtles[0]'],
   ['an element of a row', 'int main(void) {\n  Turtle *grid[2][3];\n  ', 'grid[0][0]'],
-  ['a constant pointer', 'void move(const Walker *const *const self, Turtle *const *t1) {\n  ', '*t1'],
+  ['a constant pointer', 'void move(const Walker *const *const self, Turtle *const * const *t1) {\n  ', '**t1'],
+  ['a variable named after a keyword', 'int main(void) {\n  Turtle *const亀 = new_turtle(1, 2);\n  ', 'const亀'],
   ['the function of the cursor', 'void corner(Turtle *t) {\n}\n\nint main(void) {\n  // Turtle *u\n  ', '亀'],
 ])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {
   const state = EditorState.create({ doc: `${walker}\n${code}前`, extensions: cEditor.extensions });
