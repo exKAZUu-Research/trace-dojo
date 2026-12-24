@@ -142,7 +142,8 @@ function resumeMethodCompletion(view: EditorView, script: ScriptLanguage): void 
     const pos = selection.main.head;
     if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
     const context = new CompletionContext(state, pos, true, view);
-    if ((await script.isTurtleReceiver(context, nameStart(context))) && view.state === state) startCompletion(view);
+    const isTurtle = await script.isTurtleReceiver(context, nameStart(context));
+    if (isTurtle && view.hasFocus && view.state === state) startCompletion(view);
   });
 }
 
