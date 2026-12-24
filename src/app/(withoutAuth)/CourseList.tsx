@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { FaJava, FaJsSquare, FaPhp, FaPython } from 'react-icons/fa';
-import { SiDart, SiKotlin, SiTypescript } from 'react-icons/si';
+import { SiDart, SiHaskell, SiKotlin, SiTypescript } from 'react-icons/si';
 
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
 import { Flex, HStack, Icon, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
@@ -16,6 +16,7 @@ const languages = {
   typescript: { label: 'TypeScript', icon: SiTypescript },
   kotlin: { label: 'Kotlin', icon: SiKotlin },
   php: { label: 'PHP', icon: FaPhp },
+  haskell: { label: 'Haskell', icon: SiHaskell },
   dart: { label: 'Dart', icon: SiDart },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 

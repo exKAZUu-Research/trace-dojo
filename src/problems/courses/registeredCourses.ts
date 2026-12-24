@@ -1,5 +1,7 @@
 import { bindDartTuBeginner1 } from '../catalog/dart/tuBeginner1/manifest';
 import { bindDartTuBeginner2 } from '../catalog/dart/tuBeginner2/manifest';
+import { bindHaskellTuBeginner1 } from '../catalog/haskell/tuBeginner1/manifest';
+import { bindHaskellTuBeginner2 } from '../catalog/haskell/tuBeginner2/manifest';
 import { bindTest } from '../catalog/java/test/manifest';
 import { bindTuBeginner1 } from '../catalog/java/tuBeginner1/manifest';
 import { bindTuBeginner2 } from '../catalog/java/tuBeginner2/manifest';
@@ -27,6 +29,8 @@ const binders = [
   bindKotlinTuBeginner2,
   bindPhpTuBeginner1,
   bindPhpTuBeginner2,
+  bindHaskellTuBeginner1,
+  bindHaskellTuBeginner2,
   bindDartTuBeginner1,
   bindDartTuBeginner2,
 ];
