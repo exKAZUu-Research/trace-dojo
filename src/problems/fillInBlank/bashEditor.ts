@@ -130,7 +130,7 @@ function indentation(context: IndentContext, pos: number): number | null {
   const code = previous.replace(/(?:^|\s)#.*$/, '').trim();
   let level = 0;
   if (/(?:(?:^|[\s;])(?:then|do|else|in)|[{(])$/.test(code) || /^[^()]+\)$/.test(code)) level++;
-  else if (/^[^)]*;;$/.test(code)) level--;
+  else if (code.endsWith(';;') && !/^[^()]*\)/.test(code)) level--;
   if (/^(?:(?:fi|done|else|elif|esac)\b|[})])/.test(current.text.trim())) level--;
   return Math.max(0, countColumn(/^\s*/.exec(previous)![0], state.tabSize) + level * INDENT);
 }
