@@ -1,0 +1,130 @@
+{
+  "case": "dialect/postgresql/column-names.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(20), price DECIMAL(6, 2), held DATE);\nINSERT INTO items VALUES (1, 'pen', 120.50, '2024-01-31');\nINSERT INTO items VALUES (2, 'Note', NULL, '2024-02-29');\n",
+  "queries": [
+    {
+      "name": "CASE",
+      "sql": "SELECT CASE WHEN price > 100 THEN 'high' ELSE 'low' END, CASE WHEN price > 100 THEN 'x' ELSE name END FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "CASE WHEN price > 100 THEN 'high' ELSE 'low' END",
+            "type": ""
+          },
+          {
+            "name": "CASE WHEN price > 100 THEN 'x' ELSE name END",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "high"
+            },
+            {
+              "type": "text",
+              "value": "x"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "low"
+            },
+            {
+              "type": "text",
+              "value": "Note"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "関数と副問い合わせ",
+      "sql": "SELECT COALESCE(price, 0), NULLIF(id, 1), UPPER(name), (SELECT MAX(price) FROM items), EXISTS (SELECT 1 FROM items), COUNT(*) OVER () FROM items ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "COALESCE(price, 0)",
+            "type": ""
+          },
+          {
+            "name": "NULLIF(id, 1)",
+            "type": ""
+          },
+          {
+            "name": "UPPER(name)",
+            "type": ""
+          },
+          {
+            "name": "(SELECT MAX(price) FROM items)",
+            "type": ""
+          },
+          {
+            "name": "EXISTS (SELECT 1 FROM items)",
+            "type": ""
+          },
+          {
+            "name": "COUNT(*) OVER ()",
+            "type": ""
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "float",
+              "value": "120.5"
+            },
+            null,
+            {
+              "type": "text",
+              "value": "PEN"
+            },
+            {
+              "type": "float",
+              "value": "120.5"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "0"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "NOTE"
+            },
+            {
+              "type": "float",
+              "value": "120.5"
+            },
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

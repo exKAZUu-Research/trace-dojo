@@ -15,6 +15,7 @@ export interface ClassType {
   cls: ClassSymbol;
   args: TypeArgument[];
   nullable: boolean;
+  platform?: true;
   outer?: ClassType;
   commonContract?: CommonClassContract;
   isJvmView?: true;
@@ -38,6 +39,7 @@ export interface ParameterType {
   kind: 'param';
   param: TypeParameterSymbol;
   nullable: boolean;
+  platform?: true;
   allowsUnsafeVariance?: true;
   /** Whether the type is `T & Any`, which no `null` is of, whatever `T` is. */
   definitelyNonNull?: boolean;
@@ -49,6 +51,7 @@ export interface FunctionType {
   params: KType[];
   returnType: KType;
   nullable: boolean;
+  platform?: true;
   /** Whether the type is `suspend () -> R`, whose values only coroutines and suspend functions call. */
   isSuspend?: boolean;
   reflectiveInterface?: ClassSymbol;
@@ -66,6 +69,7 @@ export interface VariableType {
   kind: 'variable';
   variable: InferenceVariable;
   nullable: boolean;
+  platform?: true;
   definitelyNonNull?: boolean;
 }
 
@@ -103,30 +107,53 @@ export function classType(cls: ClassSymbol, args: KType[] = [], nullable = false
 
 export function withNullability<T extends KType>(type: T, nullable: boolean): T {
   if ((type.kind === 'param' || type.kind === 'variable') && nullable && type.definitelyNonNull)
-    return { ...type, nullable, definitelyNonNull: undefined };
-  if (type.nullable === nullable) return type;
-  return { ...type, nullable };
+    return { ...type, nullable, platform: undefined, definitelyNonNull: undefined };
+  if (type.nullable === nullable && !(type.kind !== 'nothing' && type.platform)) return type;
+  return type.kind === 'nothing' ? { ...type, nullable } : { ...type, nullable, platform: undefined };
 }
 
 export function nullable(type: KType): KType {
   return withNullability(type, true);
 }
 
+export function platform<T extends KType>(type: T): T {
+  if (type.kind === 'nothing' || type.nullable) return type;
+  if ((type.kind === 'param' || type.kind === 'variable') && type.definitelyNonNull)
+    return { ...type, nullable: false, definitelyNonNull: undefined, platform: true };
+  if (type.platform) return type;
+  return { ...type, platform: true };
+}
+
 export function nonNull(type: KType): KType {
   if (type.kind === 'variable' && type.variable.fixed) return nonNull(type.variable.fixed);
   // A type parameter that may stand for a nullable type is `T & Any` once a value of it is known not to be null.
-  if (type.kind === 'param' && !type.definitelyNonNull && isNullable({ ...type, nullable: false }))
-    return { ...type, nullable: false, definitelyNonNull: true };
+  if (type.kind === 'param' && !type.definitelyNonNull && isNullable({ ...type, nullable: false, platform: undefined }))
+    return { ...type, nullable: false, platform: undefined, definitelyNonNull: true };
   return withNullability(type, false);
 }
 
-/** Whether a value of the type may be `null`, which a type parameter without a non-null bound may hold. */
+/** Whether a value of the type is strictly nullable (cannot fill a non-null type without a check). */
 export function isNullable(type: KType): boolean {
   if (type.nullable) return true;
   if (type.kind === 'param')
-    return !type.definitelyNonNull && (type.param.bounds.length === 0 || type.param.bounds.every(isNullable));
-  if (type.kind === 'variable' && type.variable.fixed) return isNullable(type.variable.fixed);
+    return (
+      !type.definitelyNonNull &&
+      !type.platform &&
+      (type.param.bounds.length === 0 || type.param.bounds.every(isNullable))
+    );
+  if (type.kind === 'variable' && type.variable.fixed) return isNullable(resolved(type));
   return false;
+}
+
+/** Whether the type has Java platform nullability (`T!`), usable as either `T` or `T?`. */
+export function isPlatform(type: KType): boolean {
+  const actual = resolved(type);
+  return actual.kind !== 'nothing' && !actual.nullable && actual.platform === true;
+}
+
+/** Whether a value of the type may hold `null` at run time (strictly nullable or platform). */
+export function mayBeNull(type: KType): boolean {
+  return isNullable(type) || isPlatform(type);
 }
 
 /** Whether the type is `Nothing` itself, the type of expressions that never complete. */
@@ -136,7 +163,7 @@ export function isNothing(type: KType): boolean {
 
 export function isNonNullClass(type: KType | undefined, cls: ClassSymbol): boolean {
   const actual = type && resolved(type);
-  return actual?.kind === 'class' && actual.cls === cls && !actual.nullable;
+  return actual?.kind === 'class' && actual.cls === cls && !actual.nullable && !actual.platform;
 }
 
 /** The argument types of a class type, with a star projection read as its bound. */
@@ -151,13 +178,7 @@ export function substitute(type: KType, substitution: Substitution): KType {
   if (substitution.size === 0) return type;
   switch (type.kind) {
     case 'param': {
-      const replacement = substitution.get(type.param);
-      if (!replacement) return type;
-      if (type.definitelyNonNull)
-        return replacement.kind === 'variable' && !replacement.variable.fixed
-          ? { ...replacement, nullable: false, definitelyNonNull: true }
-          : nonNull(replacement);
-      return type.nullable ? nullable(replacement) : replacement;
+      return substituteParameter(type, substitution);
     }
     case 'class': {
       return mapClassArguments(type, (argument) => substitute(argument, substitution));
@@ -176,6 +197,17 @@ export function substitute(type: KType, substitution: Substitution): KType {
   }
 }
 
+function substituteParameter(type: ParameterType, substitution: Substitution): KType {
+  const replacement = substitution.get(type.param);
+  if (!replacement) return type;
+  if (type.definitelyNonNull)
+    return replacement.kind === 'variable' && !replacement.variable.fixed
+      ? { ...replacement, nullable: false, platform: undefined, definitelyNonNull: true }
+      : nonNull(replacement);
+  if (type.nullable) return nullable(replacement);
+  return type.platform ? platform(replacement) : replacement;
+}
+
 /** Follows fixed inference variables to the types they stand for. */
 export function resolved(type: KType): KType {
   switch (type.kind) {
@@ -184,7 +216,8 @@ export function resolved(type: KType): KType {
       if (!fixed) return type;
       const inner = resolved(fixed);
       if (type.definitelyNonNull) return nonNull(inner);
-      return type.nullable ? nullable(inner) : inner;
+      if (type.nullable) return nullable(inner);
+      return type.platform ? platform(inner) : inner;
     }
     case 'class': {
       return mapClassArguments(type, resolved);
@@ -278,7 +311,7 @@ export function mentionsVariable(type: KType, test: (variable: InferenceVariable
 /** Writes a type as Kotlin's compiler does in its messages. */
 // code-gauge-allow functionCognitiveComplexity -- each branch is one case of the Kotlin rule this function implements, and they read best side by side.
 export function typeToString(type: KType): string {
-  const suffix = type.nullable ? '?' : '';
+  const suffix = type.nullable ? '?' : type.kind !== 'nothing' && type.platform ? '!' : '';
   switch (type.kind) {
     case 'class': {
       const args =
@@ -300,19 +333,20 @@ export function typeToString(type: KType): string {
     case 'function': {
       const receiver = type.receiver ? `${typeToString(type.receiver)}.` : '';
       const text = `${type.isSuspend ? 'suspend ' : ''}${receiver}(${type.params.map(typeToString).join(', ')}) -> ${typeToString(type.returnType)}`;
-      return type.nullable ? `(${text})?` : text;
+      return suffix ? `(${text})${suffix}` : text;
     }
     case 'nothing': {
       return `Nothing${suffix}`;
     }
     case 'variable': {
       return type.variable.fixed
-        ? typeToString(withNullabilityOf(type.variable.fixed, type.nullable))
+        ? typeToString(withNullabilityOf(type.variable.fixed, type.nullable, type.platform))
         : `${type.variable.param.name}${suffix}`;
     }
   }
 }
 
-function withNullabilityOf(type: KType, addsNullable: boolean): KType {
-  return addsNullable ? nullable(type) : type;
+function withNullabilityOf(type: KType, addsNullable: boolean, addsPlatform?: true): KType {
+  if (addsNullable) return nullable(type);
+  return addsPlatform ? platform(type) : type;
 }

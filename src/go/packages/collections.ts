@@ -109,7 +109,7 @@ function swapSliceElements(slice: Slice, i: number, j: number): void {
 
 function sortSlice(slice: Value, isLess: (a: Value, b: Value) => boolean, stable = false): undefined {
   runToEnd(resumeSortSlice(slice, isLess, stable));
-  return undefined;
+  return;
 }
 
 function* resumeSortSlice(
@@ -242,11 +242,10 @@ function search(count: number, predicate: (index: number) => boolean): number {
 }
 
 /** The slice inside the `any` that `sort.Slice` receives, which must hold a slice. */
-function anySlice(value: Value, name: string): Slice | undefined {
+function anySlice(value: Value, _name: string): Slice | undefined {
   if (!(value instanceof Iface) || underlying(value.type).kind !== 'slice') {
     stringPanic(`reflect: call of Swapper on ${value instanceof Iface ? underlying(value.type).kind : 'zero'} Value`);
   }
-  void name;
   return value.value as Slice | undefined;
 }
 

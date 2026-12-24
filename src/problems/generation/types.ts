@@ -73,6 +73,7 @@ export interface GenerationAdapter<T> {
 
 export interface MainGenerationInput {
   kind: 'main';
+  resampleNumbers?: boolean;
   language: CourseLanguage;
   programTemplate: string;
   format: ChallengeFormat;

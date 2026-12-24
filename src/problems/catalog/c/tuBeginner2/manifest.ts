@@ -17,8 +17,8 @@ export const bindCTuBeginner2 = (): CourseManifest<'cTuBeginner2'> =>
     problemIdPrefix: '',
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [
       references,
       classes,

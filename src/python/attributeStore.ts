@@ -154,7 +154,7 @@ export class AttributeStore extends DictStore {
     const entries = this.ordered();
     if (entry === undefined) return entries.at(-1);
     const index = entries.findIndex((each) => each.key === entry.key && typeof each.key === typeof entry.key);
-    return index > 0 ? entries[index - 1] : undefined;
+    return entries[index - 1];
   }
 
   override last(): DictEntry | undefined {

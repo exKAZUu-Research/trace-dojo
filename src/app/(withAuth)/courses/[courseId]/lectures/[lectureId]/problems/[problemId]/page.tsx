@@ -16,16 +16,21 @@ const ProblemPage: MyAuthorizedNextPageOrLayout<{
   problemId: ProblemId;
 }> = async ({ params, session }) => {
   const mainEntry = getMainEntry(params.courseId, params.lectureId, params.problemId) ?? notFound();
+  const { format } = mainEntry;
   const { courseId, lectureId, problemId } = params;
   const identity = { courseId, lectureId, problemId, userId: session.superTokensUserId };
   const incompleteProblemSession = db.transaction((tx) => {
     const existing = tx.query.problemSessions
       .findFirst({
-        where: { ...identity, ...getLearningPeriodFilter(), completedAt: { isNull: true } },
+        where: {
+          ...identity,
+          ...getLearningPeriodFilter(courseId),
+          completedAt: { isNull: true },
+          problemType: format === 'regular' ? { in: ['executionResult', 'step'] } : format,
+        },
       })
       .sync();
     if (existing) return existing;
-    const { format } = mainEntry;
     return tx
       .insert(problemSessions)
       .values({

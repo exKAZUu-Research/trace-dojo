@@ -19,6 +19,7 @@ import {
   wrapUnmodifiable,
 } from './builtinCollectionSupport';
 import { createStore, NO_ENTRY } from './builtinMaps';
+import { hasEntries, navigableViews } from './builtinNavigable';
 import { stringify } from './builtins';
 import { addMethod, newString, type Registry } from './builtinSupport';
 import { type BoxableKind, hashOf } from './builtinWrappers';
@@ -376,12 +377,17 @@ function unmodifiableSetOrMap(
   // As the JDK's, an unmodifiable set or map is returned as it is rather than wrapped again.
   if (unmodifiableWrappers.has(source) && frame.runtime.isInstance(source, owner)) return source;
   // Like the other builtins, a wrapper reads only the builtin collections, whose elements it can share.
-  if (!source.store && !source.elements && !mapViewSources.has(source)) itemsOf(frame, source);
+  if (!hasEntries(source) && !source.elements && !mapViewSources.has(source)) itemsOf(frame, source);
   // A set without a store of its own, such as a map's key set, shares its elements, which it reads afresh.
-  const view = frame.runtime.allocateObject(frame, source.store ? immutable : collections.unmodifiableViewSet);
-  view.store = source.store;
-  // A map's view keeps its map's iterators, which traverse the entries they started with.
   const mapSource = mapViewSources.get(source);
+  const view = frame.runtime.allocateObject(
+    frame,
+    hasEntries(source) && !mapSource ? immutable : collections.unmodifiableViewSet
+  );
+  view.store = source.store;
+  const navView = navigableViews.get(source);
+  if (navView) navigableViews.set(view, navView);
+  // A map's view keeps its map's iterators, which traverse the entries they started with.
   if (mapSource) mapViewSources.set(view, mapSource);
   return wrapUnmodifiable(view, source);
 }
@@ -739,7 +745,9 @@ function defineCollectionsClass(
       for (let index = values.length - 1; index > 0; index--) {
         const randomClass = (random as JavaObject).cls;
         const other = frame.runtime.invokeVirtual(frame, randomClass, 'nextInt', random, [index + 1]) as number;
-        [values[index], values[other]] = [values[other], values[index]];
+        const value = values[index];
+        values[index] = values[other];
+        values[other] = value;
       }
     }
   );

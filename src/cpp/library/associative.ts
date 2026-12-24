@@ -1,5 +1,5 @@
 import { CompileError } from '../../interpreter/diagnostics';
-import { implicitConversion } from '../conversions';
+import { decayedFunction, implicitConversion } from '../conversions';
 import { CppRuntimeError } from '../errors';
 import type { Expr } from '../expr';
 import type { ExpressionCompiler } from '../expressionCompiler';
@@ -26,17 +26,22 @@ import {
   withConst,
 } from '../types';
 import { CObject, holdValues, Ptr, type Value } from '../values';
-import { MapValue, NodePositions } from './containerValues';
+import { MapValue, NodeCell, NodePositions } from './containerValues';
 import {
   assignElement,
-  destroyElements,
+  copyFunctionObject,
   type ElementOperations,
   elementOperations,
   equalTo,
+  functionObjectCall,
+  functionObjectConstructorGap,
+  functionObjectKeeper,
+  lessOperator,
   lessThan,
   requireDefaultConstruction,
   requireElementUse,
   swapElements,
+  swapFunctionObjects,
   type ValueComparison,
 } from './elements';
 import {
@@ -57,7 +62,6 @@ import { addMethod, constRef, generic, native, nativeConstructor, type NativeOpt
 import { typeKey } from './templates';
 import { functorClass } from './utility';
 
-/** `std::pair<T1, T2>`, an object with the members `first` and `second`. */
 export function pairClass(library: Library, first: Type, second: Type): ClassInfo {
   const key = `pair<${typeKey(first)},${typeKey(second)}>`;
   const cached = library.instances.get(key);
@@ -147,7 +151,12 @@ export function pairClass(library: Library, first: Type, second: Type): ClassInf
       ...nativeConstructor(cls, [], () => {}),
       instantiate: (args) => {
         if (args.length !== 2) return;
-        const forwarded = pairForwarding(library.compiler, cls, args, ops);
+        const forwarded = pairForwarding(
+          library.compiler,
+          cls,
+          args.map((arg) => decayedFunction(library.compiler, arg)),
+          ops
+        );
         return nativeConstructor(cls, forwarded.params, forwarded.run, forwarded.options);
       },
       isTemplate: true,
@@ -241,13 +250,14 @@ export function pairClass(library: Library, first: Type, second: Type): ClassInf
 
 /** `std::make_pair(a, b)`, whose pair's member types are the arguments' decayed types. */
 export function makePair(library: Library): FunctionInfo {
-  return generic('make_pair', (args, specified) => {
-    if (args.length !== 2 || (specified && specified.length > 2)) return;
+  return generic('make_pair', (written, specified) => {
+    if (written.length !== 2 || (specified && specified.length > 2)) return;
+    const compiler = library.compiler;
+    const args = written.map((arg) => decayedFunction(compiler, arg));
     if (specified?.some((type, at) => type.kind !== 'reference' && args[at].isLvalue && !args[at].isXvalue)) return;
     const types = args.map((arg, at) => decayed(nonReference(specified?.[at] ?? arg.type)));
     if (types.some((type) => type.kind === 'void')) return;
     const cls = pairClass(library, types[0], types[1]);
-    const compiler = library.compiler;
     const ops = (): ElementOperations[] => types.map((type) => elementOperations(compiler, type, 0));
     const forwarded = pairForwarding(compiler, cls, args, ops, specified);
     return native('make_pair', forwarded.params, classType(cls), forwarded.run, forwarded.options);
@@ -278,7 +288,9 @@ function pairForwarding(
     cls.fields.map(({ type }, index) => {
       const arg = args[index];
       const explicit = specified?.[index];
-      const incoming = explicit ? nonReference(explicit) : arg.braced ? nonReference(type) : arg.type;
+      // A braced list or an overloaded function's name deduces no type, so it initializes the member as
+      // `pair(const T1&, const T2&)` takes it.
+      const incoming = explicit ? nonReference(explicit) : arg.braced || arg.functions ? nonReference(type) : arg.type;
       if (type.kind === 'reference') {
         params.push(type);
         return { make: (_frame: Frame, loc: Ptr) => loc, isImplicit: true, isConstant: true };
@@ -390,12 +402,24 @@ export class OrderedValue extends MapValue {
   private readonly nodes = new NodePositions(this);
   private clearedPrefix = 0;
 
-  get entries(): readonly Value[] {
-    return this.tree.values;
-  }
-
   get size(): bigint {
     return this.tree.size;
+  }
+
+  entryAt(index: number): Value {
+    return this.tree.at(index);
+  }
+
+  toArray(): Value[] {
+    return this.tree.toArray();
+  }
+
+  findEqual(compare: (entry: Value) => -1 | 0 | 1): [number, boolean] {
+    return this.tree.findEqual(compare);
+  }
+
+  bound(goRight: (entry: Value) => boolean): number {
+    return this.tree.bound(goRight);
   }
 
   begin(): Ptr {
@@ -404,8 +428,9 @@ export class OrderedValue extends MapValue {
 
   override location(index: number): Ptr {
     if (index === this.length) throw new CppRuntimeError('invalidIterator');
-    const location = this.iteratorLocation(index).cellLocation(this.entryType);
-    const value = this.entries[index];
+    const node = this.iteratorLocation(index);
+    const location = node.cellLocation(() => new NodeCell(node, this.entryType).location(0));
+    const value = this.tree.at(index);
     if (value instanceof CObject) value.bindContainerCell(location);
     return location;
   }
@@ -420,16 +445,40 @@ export class OrderedValue extends MapValue {
     return this.tree.splice(from, remove, entries);
   }
 
+  erase(frame: Frame, from: number, count: number, destroy: ElementOperations['destroy']): number {
+    if (count === 0) return 0;
+    const nodes = Array.from({ length: count }, (_, offset) =>
+      this.nodes.detach(from + offset, this.tree.at(from + offset))
+    );
+    const removed = this.splice(from, count);
+    try {
+      if (destroy) {
+        holdValues(frame, removed, () => {
+          for (const [index, value] of removed.entries()) {
+            destroy(frame, value);
+            const node = nodes[index];
+            if (node) node.invalidate();
+          }
+        });
+      }
+    } finally {
+      for (const node of nodes) if (node) node.invalidate();
+    }
+    return removed.length;
+  }
+
   clear(frame: Frame, destroy: ElementOperations['destroy']): void {
     try {
-      if (destroy)
-        holdValues(frame, this.entries, () => {
-          for (const [index, value] of this.entries.entries()) {
+      if (destroy) {
+        const entries = this.tree.toArray();
+        holdValues(frame, entries, () => {
+          for (const [index, value] of entries.entries()) {
             destroy(frame, value);
             this.nodes.invalidate(index);
             this.clearedPrefix = index + 1;
           }
         });
+      }
     } finally {
       this.nodes.splice(0, this.length, 0);
       this.tree.clear();
@@ -437,8 +486,21 @@ export class OrderedValue extends MapValue {
     }
   }
 
+  /**
+   * Takes another container's nodes and comparator, leaving it empty, as moving a container does: iterators into the
+   * source follow its elements here.
+   */
+  takeFrom(frame: Frame, source: OrderedValue, destroy: ElementOperations['destroy']): void {
+    if (this === source) return;
+    this.clear(frame, destroy);
+    this.swap(source);
+    // The source keeps its comparator, as libc++ leaves a moved-from container usable.
+    copyFunctionObject(source, this);
+  }
+
   assignFrom(frame: Frame, source: OrderedValue, operations: ElementOperations): void {
     if (this === source) return;
+    copyFunctionObject(this, source);
     frame.runtime.spend(Math.ceil((this.length + source.length) / 64));
     const mark = frame.pending.length;
     try {
@@ -463,52 +525,61 @@ export class OrderedValue extends MapValue {
 
   swap(other: OrderedValue): void {
     this.nodes.swap(other.nodes);
-    [this.tree, other.tree] = [other.tree, this.tree];
+    const tree = this.tree;
+    this.tree = other.tree;
+    other.tree = tree;
+    swapFunctionObjects(this, other);
   }
 
   get length(): number {
-    return this.entries.length;
+    return this.tree.length;
   }
 
   get(index: number): Value {
     this.checkAlive();
-    if (index < this.clearedPrefix || index >= this.entries.length) throw new CppRuntimeError('invalidIterator');
-    return this.entries[index];
+    if (index < this.clearedPrefix || index >= this.length) throw new CppRuntimeError('invalidIterator');
+    return this.tree.at(index);
   }
 
   set(index: number, value: Value): void {
     this.checkAlive();
-    if (index < this.clearedPrefix || index >= this.entries.length) throw new CppRuntimeError('invalidIterator');
+    if (index < this.clearedPrefix || index >= this.length) throw new CppRuntimeError('invalidIterator');
     this.tree.set(index, value);
   }
 
   children(): Iterable<Value> {
-    return this.clearedPrefix === 0 ? this.entries : this.entries.slice(this.clearedPrefix);
+    return this.clearedPrefix === 0 ? this.tree.values() : this.tree.toArray().slice(this.clearedPrefix);
   }
 }
 
-type Order = ValueComparison<number>;
+type KeyLess = ValueComparison<boolean>;
 
 const keyWithoutOrder = (keyType: Type): string =>
   `${typeName(keyType)} の値は < で比べられないので、キーにできません。`;
 
-/** The order of a container's comparator: `std::less<K>` (the default) or `std::greater<K>`. */
-export function comparatorOrder(
+export function comparatorLess(
   compiler: ExpressionCompiler,
   keyType: Type,
   comparator: Type | undefined,
-  row: number
-): Order {
-  const less = lessThan(unqualified(keyType));
-  if (!less) return compiler.error(row, keyWithoutOrder(keyType));
-  if (!comparator) return less;
+  row: number,
+  isConst = true
+): KeyLess {
+  // Only the default `std::less<K>` uses the key's `<`; another comparator is all the container calls.
+  if (!comparator) return lessOperator(unqualified(keyType)) ?? compiler.error(row, keyWithoutOrder(keyType));
   if (comparator.kind === 'class' && comparator.cls.library?.kind === 'functor') {
     const name = comparator.cls.name.replace(/<.*$/, '');
     if (name === 'std::less' || name === 'std::greater') {
       const apply = comparator.cls.library.apply?.(unqualified(keyType), unqualified(keyType));
-      if (!apply) return compiler.error(row, `${typeName(comparator)} は ${typeName(keyType)} のキーに使えません。`);
-      return (a, b, frame) => (apply(a, b, frame) ? -1 : apply(b, a, frame) ? 1 : 0);
+      if (apply) return (a, b, frame) => Boolean(apply(a, b, frame));
+      if (unqualified(keyType).kind !== 'class')
+        return compiler.error(row, `${typeName(comparator)} は ${typeName(keyType)} のキーに使えません。`);
     }
+  }
+  // A comparator class the program wrote (a function object or a lambda's closure type), with the object the container
+  // keeps, or a standard one that calls a program class's own operator.
+  if (comparator.kind === 'class' && (!comparator.cls.library || comparator.cls.library.kind === 'functor')) {
+    const call = functionObjectCall(compiler, unqualified(keyType), comparator.cls, 2, isConst, { row });
+    return (a, b, frame, container) => Number(call([a, b], frame, container)) !== 0;
   }
   return compiler.unsupported(row, `比べ方に ${typeName(comparator)} を使うこと`);
 }
@@ -553,16 +624,21 @@ export function orderedClass(
   library.instances.set(key, cls);
   cls.isComplete = true;
   const compiler = library.compiler;
-  // A container of keys without `<` stops only at a member that compares them, as libc++ instantiates members on use.
-  const hasOrder = lessThan(unqualified(keyType)) !== undefined;
+  // A container of keys without `<` and with the default comparator stops only at a member that compares them, as
+  // libc++ instantiates members on use; the program may declare the key's `<` after naming the container's type.
+  let order =
+    custom !== undefined || lessThan(unqualified(keyType)) !== undefined
+      ? comparatorLess(compiler, keyType, custom, 0)
+      : undefined;
+  // A comparing member instantiates `std::less<K>` at the end of the translation unit too, so its `<` may follow.
   const checkOrder = (compiler_: ExpressionCompiler, row: number): void => {
-    if (!hasOrder) compiler_.error(row, keyWithoutOrder(keyType));
+    order ??= lessOperator(unqualified(keyType));
+    if (!order) compiler_.checkWhenUsed(() => (order ??= comparatorLess(compiler_, keyType, undefined, row)));
   };
-  const order: Order = hasOrder
-    ? comparatorOrder(compiler, keyType, custom, 0)
-    : () => {
-        throw new CppRuntimeError('custom', keyWithoutOrder(keyType));
-      };
+  const less: KeyLess = (a, b, frame, container) => {
+    if (!order) throw new CppRuntimeError('custom', keyWithoutOrder(keyType));
+    return order(a, b, frame, container);
+  };
   const isMap = valueType !== undefined;
   const isMulti = kind.startsWith('multi');
   const isSelf = (expr: Expr | undefined): boolean => expr?.type.kind === 'class' && expr.type.cls === cls;
@@ -608,51 +684,67 @@ export function orderedClass(
   };
   const keyOf = isMap ? (entry: Value): Value => (entry as CObject).values[0] : (entry: Value): Value => entry;
   const make = (): OrderedValue => new OrderedValue(entryType);
+  // libc++ searches a tree of unique keys with both comparisons at each node, stopping at an equal key, and a tree of
+  // equal keys with one, which a program's comparator can observe.
+  const range = (frame: Frame, self: OrderedValue, key: Value): [number, number] => {
+    if (isMulti) return [bound(frame, self, key, false), bound(frame, self, key, true)];
+    const [at, found] = findEqual(frame, self, key);
+    return [at, found ? at + 1 : at];
+  };
   /** The first position whose key is not less than `key` (`upper` false) or greater than it (`upper` true). */
   const bound = (frame: Frame, self: OrderedValue, key: Value, upper: boolean): number => {
-    let low = 0;
-    let high = self.entries.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      frame.runtime.spend();
-      const comparison = order(keyOf(self.entries[middle]), key, frame);
-      if (comparison < 0 || (upper && comparison === 0)) low = middle + 1;
-      else high = middle;
+    if (!isMulti) {
+      const [at, found] = findEqual(frame, self, key);
+      return upper && found ? at + 1 : at;
     }
-    return low;
+    return self.bound((entry) => {
+      frame.runtime.spend();
+      const candidate = keyOf(entry);
+      return upper ? !less(key, candidate, frame, self) : less(candidate, key, frame, self);
+    });
   };
   const find = (frame: Frame, self: OrderedValue, key: Value): number => {
-    const at = bound(frame, self, key, false);
-    return at < self.entries.length && order(keyOf(self.entries[at]), key, frame) === 0 ? at : -1;
-  };
-  /** Inserts an entry, giving its position and whether it was inserted, as `insert` does. */
-  const insert = (frame: Frame, self: OrderedValue, entry: Value, hint?: Ptr): [number, boolean] => {
-    const key = keyOf(entry);
     if (!isMulti) {
-      const existing = find(frame, self, key);
-      if (existing >= 0) return [existing, false];
+      const [at, found] = findEqual(frame, self, key);
+      return found ? at : -1;
+    }
+    const at = bound(frame, self, key, false);
+    return at < self.length && !less(key, keyOf(self.entryAt(at)), frame, self) ? at : -1;
+  };
+  /** The position of an entry with the key, or where it goes, as `__find_equal` looks for it. */
+  const findEqual = (frame: Frame, self: OrderedValue, key: Value): [number, boolean] =>
+    self.findEqual((entry) => {
+      frame.runtime.spend();
+      const candidate = keyOf(entry);
+      if (less(key, candidate, frame, self)) return -1;
+      if (less(candidate, key, frame, self)) return 1;
+      return 0;
+    });
+  const insert = (frame: Frame, self: OrderedValue, entry: Value, hint?: Ptr, slot?: number): [number, boolean] => {
+    const key = keyOf(entry);
+    let at: number;
+    if (isMulti) at = hint ? hintedPosition(frame, self, key, positionOf(self, hint)) : bound(frame, self, key, true);
+    else {
+      const [position, found] = slot === undefined ? findEqual(frame, self, key) : [slot, false];
+      if (found) return [position, false];
+      at = position;
     }
     frame.runtime.reserve(1);
-    const at =
-      isMulti && hint ? hintedPosition(frame, self, key, positionOf(self, hint)) : bound(frame, self, key, true);
     self.splice(at, 0, entry);
     return [at, true];
   };
   const hintedPosition = (frame: Frame, self: OrderedValue, key: Value, hint: number): number => {
-    if (hint < self.entries.length && order(keyOf(self.entries[hint]), key, frame) < 0)
-      return bound(frame, self, key, false);
-    if (hint > 0 && order(key, keyOf(self.entries[hint - 1]), frame) < 0) return bound(frame, self, key, true);
+    if (hint < self.length && less(keyOf(self.entryAt(hint)), key, frame, self)) return bound(frame, self, key, false);
+    if (hint > 0 && less(key, keyOf(self.entryAt(hint - 1)), frame, self)) return bound(frame, self, key, true);
     return hint;
-  };
-  const destroyAll = (frame: Frame, entries: Value[]): void => {
-    destroyElements(frame, entries, ops().destroy);
   };
   const table: EntryTable<OrderedValue> = {
     make,
     keyOf,
     lookup: (frame, self, key) => {
-      const at = isMulti ? -1 : find(frame, self, key);
-      return at >= 0 ? at : undefined;
+      if (isMulti) return;
+      const [at, found] = findEqual(frame, self, key);
+      return { at, found };
     },
     insert,
     checkHint: positionOf,
@@ -691,8 +783,8 @@ export function orderedClass(
           run: compiler_.subscriptObject(left, keyRun, (frame, receiver, key) => {
             const self = receiver as OrderedValue;
             const keyValue = (key as Ptr).read();
-            let at = find(frame, self, keyValue);
-            if (at < 0) {
+            let [at, found] = findEqual(frame, self, keyValue);
+            if (!found) {
               const keyOps = elementOperations(compiler, unqualified(keyType), row);
               [at] = insert(
                 frame,
@@ -702,10 +794,12 @@ export function orderedClass(
                   (entryType as Extract<Type, { kind: 'class' }>).cls,
                   [(f, target) => keyOps.copy(f, keyValue, target), (f, target) => mapped().make(f, target)],
                   (index) => (index === 0 ? keyOps.destroy : mapped().destroy)
-                )
+                ),
+                undefined,
+                at
               );
             }
-            return new Ptr(self.entries[at] as CObject, 1);
+            return new Ptr(self.entryAt(at) as CObject, 1);
           }),
         };
       }
@@ -718,8 +812,8 @@ export function orderedClass(
           isLvalue: false,
           row,
           run: compiler_.compareObjects(left, right, (first, second, frame) => {
-            const x = (first as OrderedValue).entries;
-            const y = (second as OrderedValue).entries;
+            const x = (first as OrderedValue).toArray();
+            const y = (second as OrderedValue).toArray();
             if (operator === '==' || operator === '!=') {
               const same =
                 x.length === y.length &&
@@ -753,8 +847,7 @@ export function orderedClass(
         member === 'emplace_hint' ||
         (member === 'insert' &&
           callArgs.length === 2 &&
-          second?.type.kind === 'class' &&
-          second.type.cls.library?.kind === 'pair');
+          (second.braced !== undefined || (second.type.kind === 'class' && second.type.cls.library?.kind === 'pair')));
       if (isHinted && !first) return compiler_.error(row, 'emplace_hint には挿入位置を書いてください。');
       const hint = isHinted ? compiler_.convert(first, types.constIterator, row).run : undefined;
       const returnsIterator = isHinted || isMulti;
@@ -770,7 +863,7 @@ export function orderedClass(
           hint,
           resultType: returnsIterator ? types.iterator : classType(insertResult),
           isTemporaryObject: !returnsIterator,
-          mappedLocation: valueType && !isMulti ? (self, at) => new Ptr(self.entries[at] as CObject, 1) : undefined,
+          mappedLocation: valueType && !isMulti ? (self, at) => new Ptr(self.entryAt(at) as CObject, 1) : undefined,
           result: isHinted ? (_frame, self, at) => self.iteratorLocation(at) : insertionResult,
         }
       );
@@ -785,19 +878,39 @@ export function orderedClass(
     copy: (frame, source) => {
       const target = make();
       const original = source as OrderedValue;
+      copyFunctionObject(target, original);
       if (original.size !== 0n) target.assignFrom(frame, original, ops());
       return target;
     },
     assign: (frame, target, source) => {
       (target as OrderedValue).assignFrom(frame, source as OrderedValue, ops());
     },
+    move: (source, target, frame) => {
+      const to = (target as OrderedValue | undefined) ?? make();
+      to.takeFrom(frame, source as OrderedValue, ops().destroy);
+      return to;
+    },
     destroy: (frame, value) => (value as OrderedValue).clear(frame, ops().destroy),
   };
   cls.constructors = [
     nativeConstructor(cls, [], make, {
-      uses: (row) => compiler.requireLibraryObjectUse(entryType, 'destroy', row),
+      uses: (row) => {
+        compiler.requireLibraryObjectUse(entryType, 'destroy', row);
+        if (custom?.kind === 'class' && custom.cls.fields.length > 0) requireDefaultConstruction(compiler, custom, row);
+      },
     }),
   ];
+  if (custom?.kind === 'class' && !custom.cls.library) {
+    const keep = functionObjectKeeper(compiler, custom);
+    cls.constructors.push(
+      nativeConstructor(cls, [constRef(custom)], ([comparison], { frame }) => keep(frame, make(), comparison), {
+        isExplicit: true,
+        uses: (row) => compiler.requireLibraryObjectUse(entryType, 'destroy', row),
+      })
+    );
+  }
+  if (custom?.kind === 'class' && !custom.cls.library)
+    cls.constructors.push(functionObjectConstructorGap(compiler, cls, [custom], 2));
   addRangeMembers(compiler, cls, entryType, table);
   const method = (
     memberName: string,
@@ -825,24 +938,19 @@ export function orderedClass(
     const it = isConst ? types.constIterator : types.iterator;
     const rit = isConst ? types.constReverseIterator : types.reverseIterator;
     method('begin', [], it, (self) => self.begin(), { isConst });
-    method('end', [], it, (self) => self.iteratorLocation(self.entries.length), { isConst });
-    const range = pairClass(library, it, it);
+    method('end', [], it, (self) => self.iteratorLocation(self.length), { isConst });
+    const rangeResult = pairClass(library, it, it);
     method(
       'equal_range',
       [constRef(keyType)],
-      classType(range),
+      classType(rangeResult),
       (self, [key], frame) => {
-        const value = keyArg(key);
-        return pairResult(
-          frame,
-          range,
-          self.iteratorLocation(bound(frame, self, value, false)),
-          self.iteratorLocation(bound(frame, self, value, true))
-        );
+        const [from, to] = range(frame, self, keyArg(key));
+        return pairResult(frame, rangeResult, self.iteratorLocation(from), self.iteratorLocation(to));
       },
       { isConst }
     );
-    method('rbegin', [], rit, (self) => self.iteratorLocation(self.entries.length), { isConst });
+    method('rbegin', [], rit, (self) => self.iteratorLocation(self.length), { isConst });
     method('rend', [], rit, (self) => self.begin(), { isConst });
     method(
       'find',
@@ -850,7 +958,7 @@ export function orderedClass(
       it,
       (self, [k], frame) => {
         const at = find(frame, self, keyArg(k));
-        return self.iteratorLocation(at < 0 ? self.entries.length : at);
+        return self.iteratorLocation(at < 0 ? self.length : at);
       },
       { isConst }
     );
@@ -880,19 +988,22 @@ export function orderedClass(
         (self, [k], frame) => {
           const at = find(frame, self, keyArg(k));
           if (at < 0) return throwLibrary(frame, library.exception('out_of_range'), 'map::at:  key not found');
-          return new Ptr(self.entries[at] as CObject, 1);
+          return new Ptr(self.entryAt(at) as CObject, 1);
         },
         { isConst }
       );
     }
   }
   method('cbegin', [], types.constIterator, (self) => self.begin(), { isConst: true });
-  method('cend', [], types.constIterator, (self) => self.iteratorLocation(self.entries.length), { isConst: true });
+  method('cend', [], types.constIterator, (self) => self.iteratorLocation(self.length), { isConst: true });
   method(
     'count',
     [constRef(keyType)],
     SIZE_T,
-    (self, [k], frame) => BigInt(bound(frame, self, keyArg(k), true) - bound(frame, self, keyArg(k), false)),
+    (self, [k], frame) => {
+      const [from, to] = range(frame, self, keyArg(k));
+      return BigInt(to - from);
+    },
     { isConst: true }
   );
   method('contains', [constRef(keyType)], BOOL, (self, [k], frame) => (find(frame, self, keyArg(k)) >= 0 ? 1 : 0), {
@@ -915,22 +1026,17 @@ export function orderedClass(
     copyEntry
   );
   method('erase', [constRef(keyType)], SIZE_T, (self, [k], frame) => {
-    const keyValue = keyArg(k);
-    const from = bound(frame, self, keyValue, false);
-    const to = bound(frame, self, keyValue, true);
-    const removed = self.splice(from, to - from);
-    destroyAll(frame, removed);
-    return BigInt(removed.length);
+    const [from, to] = range(frame, self, keyArg(k));
+    return BigInt(self.erase(frame, from, to - from, ops().destroy));
   });
   method('erase', [types.constIterator], types.iterator, (self, [at], frame) => {
     const index = positionOf(self, at, false);
-    const [removed] = self.splice(index, 1);
-    ops().destroy?.(frame, removed);
+    self.erase(frame, index, 1, ops().destroy);
     return self.iteratorLocation(index);
   });
   method('erase', [types.constIterator, types.constIterator], types.iterator, (self, [first, last], frame) => {
     const [from, to] = rangePositions(self, first, last);
-    destroyAll(frame, self.splice(from, to - from));
+    self.erase(frame, from, to - from, ops().destroy);
     return self.iteratorLocation(from);
   });
   method('swap', [referenceTo(classType(cls))], VOID, (self, [other]) => {

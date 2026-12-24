@@ -42,7 +42,6 @@ const keywords = [
 const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
 
 export const pythonEditor = {
-  // A line indented otherwise than by the problems' four spaces does not run.
   extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
   hasIncompletePlaceholders: (source: string): boolean => hasIncompletePlaceholdersIn(language, source),
 };

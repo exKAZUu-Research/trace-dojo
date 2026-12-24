@@ -5,7 +5,7 @@ import { jvmFunctionArity } from './jvmSignatures';
 import type { Frame } from './runtime';
 import type { ClassSymbol } from './symbols';
 import { functionInterfaceForArity } from './typeRelations';
-import { type ClassType, type FunctionType, type KType, nullable, resolved } from './types';
+import { type ClassType, type FunctionType, isPlatform, type KType, nullable, resolved } from './types';
 import { KObject, type Value } from './values';
 
 /** A test of whether a value is an instance of a type, as `is` checks it with type arguments erased. */
@@ -123,10 +123,11 @@ function kotlinTypeName(type: KType): string {
 export function checkedRead(core: Core, read: (frame: Frame) => Value, narrowed: KType): (frame: Frame) => Value {
   const kind = resolved(narrowed).kind;
   if (kind !== 'class' && kind !== 'function') return read;
-  const test = instanceTest(core, narrowed);
+  const target = isPlatform(narrowed) ? nullable(narrowed) : narrowed;
+  const test = instanceTest(core, target);
   return (frame) => {
     const value = read(frame);
-    if (!test(value)) throwCastFailure(frame, value, narrowed);
+    if (!test(value)) throwCastFailure(frame, value, target);
     return value;
   };
 }

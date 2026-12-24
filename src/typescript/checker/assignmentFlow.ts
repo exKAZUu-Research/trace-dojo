@@ -242,11 +242,10 @@ class AssignmentFlow {
    * the next iteration then replace: an assignment replaces every value the field held, so this reaches the fixpoint.
    */
   private loop(node: TreeNode, values: Values, labels: string[] = []): Values {
-    const header = node.childForFieldName('header') ?? node;
     const isForIn = node.type === 'for_in_statement';
-    const initializer = header.childForFieldName(isForIn ? 'right' : 'initializer');
+    const initializer = node.childForFieldName(isForIn ? 'right' : 'initializer');
     const before = initializer ? this.statement(initializer, values) : values;
-    const condition = isForIn ? undefined : loopCondition(header);
+    const condition = isForIn ? undefined : loopCondition(node);
     const entry: LoopEntry = { kind: 'loopEntry' };
     const target: JumpTarget = { isLoop: true, labels, breaks: [], continues: [] };
     const returnCount = this.returns.length;
@@ -292,9 +291,7 @@ class AssignmentFlow {
         ? this.bindValues(entered, (assign, evaluate) => this.bindings!.iteration(node, assign, evaluate))
         : entered;
     const end = merge([this.statement(body, iteration), ...target.continues]);
-    const increment = (node.childForFieldName('header') ?? node)
-      .childrenForFieldName('increment')
-      .find((child) => child.isNamed);
+    const increment = node.childrenForFieldName('increment').find((child) => child.isNamed);
     return { tested, next: increment ? this.expression(increment, end) : end };
   }
 
@@ -509,8 +506,8 @@ function merge(paths: Values[]): Values {
 }
 
 /** The condition of a `while`, `do`, or `for` loop, which a `for` loop may omit. */
-function loopCondition(header: TreeNode): TreeNode | undefined {
-  const condition = header
+function loopCondition(node: TreeNode): TreeNode | undefined {
+  const condition = node
     .childrenForFieldName('condition')
     .find((child) => child.isNamed && child.type !== 'empty_statement');
   return condition?.type === 'expression_statement' ? named(condition)[0] : condition;
