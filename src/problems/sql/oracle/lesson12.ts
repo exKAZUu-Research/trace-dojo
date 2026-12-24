@@ -11,7 +11,7 @@ export const lesson12: SqlLesson = {
       title: 'DECODE で分ける',
       dialect: 'oracle',
       statement:
-        '動物園の動物の表 animals に、次の SQL を実行します。DECODE は、1 つ目の引数を、後に続く「値, 結果」の組と順に比べ、等しい値の結果を返す Oracle の関数です。どれとも等しくなければ、最後の引数を返します。',
+        '動物園の動物の表 animals に、次の SQL を実行します。DECODE は、1 つ目の引数を、後に続く「値, 結果」の組と順に比べ、等しい値の結果を返す Oracle の関数です。どれとも等しくなければ、組の後に 1 つだけ書いた引数を返し、それもなければ NULL を返します。',
       ...ANIMALS,
       answer: `SELECT name, DECODE(species, 'ゾウ', '東の広場', 'キリン', '西の広場', '小屋') AS place
 FROM animals;`,
