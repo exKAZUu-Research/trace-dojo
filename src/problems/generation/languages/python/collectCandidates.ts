@@ -14,7 +14,7 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The Python counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
+ * The Python counterpart of the Java rules: headers expose their parts but neither their keywords nor their bodies,
  * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
  * Python has no declarations, so `variableDeclaration` exposes an assignment that binds a plain name.
  */
@@ -22,41 +22,27 @@ const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      fields(node, emit, ['left', 'right']);
-    },
+    collect: (node, emit) => fields(node, emit, ['left', 'right']),
   },
   {
     selector: 'while',
     nodeTypes: ['while_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while']);
-      fields(node, emit, ['condition']);
-    },
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
   {
     selector: 'if',
     nodeTypes: ['if_statement', 'elif_clause'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if', 'elif']);
-      fields(node, emit, ['condition']);
-    },
+    collect: (node, emit) => fields(node, emit, ['condition']),
   },
-  { selector: 'if', nodeTypes: ['else_clause'], collect: (node, emit) => keywords(node, emit, ['else']) },
   {
     selector: 'switch',
     nodeTypes: ['match_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['match']);
-      fields(node, emit, ['subject']);
-    },
+    collect: (node, emit) => fields(node, emit, ['subject']),
   },
   {
     selector: 'switch',
     nodeTypes: ['case_clause'],
     collect: (node, emit) => {
-      keywords(node, emit, ['case']);
       for (const child of meaningfulChildren(node)) if (child.type === 'case_pattern') emit(child);
     },
   },
