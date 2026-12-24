@@ -162,8 +162,9 @@ function parseSourceModule(
     // converting would only take long before the host's stack ran out.
     {
       locateErrors: (root, visible) => {
-        const errors = locateStarredTargetError(root, withJoinedStatement(root, visible));
-        return errors.length === 0 ? errors : earlierGrammarError(root, source, errors, futureFeatures);
+        const joined = joinedStatement(root);
+        const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+        return errors.length === 0 ? errors : earlierGrammarError(root, source, errors, joined, futureFeatures);
       },
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
       tooDeepMessage: deepNestingError().message,
@@ -259,19 +260,17 @@ function normalizeIdentifiers(source: string): string {
 
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
-    const errors = locateStarredTargetError(
-      root,
-      withJoinedStatement(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true))
-    );
+    const joined = joinedStatement(root);
+    const visible = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
+    const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
     if (converted) return converted;
-    return earlierGrammarError(root, text, errors, futureFeatures);
+    return earlierGrammarError(root, text, errors, joined, futureFeatures);
   });
 }
 
 /** Adds the error of a line break missing between statements, which only the flag of the node around them shows. */
-function withJoinedStatement(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const joined = joinedStatement(root);
+function withJoinedStatement(joined: Node | undefined, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const firstIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
   if (!joined || firstIndex <= joined.startIndex) return errors;
   return [sourceDiagnostic(joined.startPosition.row, joined.startIndex, '書き方に誤りがあります。'), ...errors];
@@ -302,9 +301,10 @@ function earlierGrammarError(
   root: Node,
   source: string,
   errors: SourceDiagnostic[],
+  joined: Node | undefined,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  const errorIndex = firstErrorIndex(root);
+  const errorIndex = joined?.startIndex ?? firstVisibleErrorIndex(root);
   const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
   return cause ?? withGrammarError(root, errors);
 }
@@ -390,7 +390,7 @@ function python2Error(
   if (isInPlace && !(node && isInPlace(node))) return undefined;
   const { row } = token.startPosition;
   const grammar = firstGrammarSyntaxError(repairedRoot);
-  if (grammar && grammar.node.startIndex < token.startIndex) return withGrammarError(repairedRoot, []);
+  if (grammar && grammar.node.startIndex < token.startIndex) return grammarDiagnostics(grammar);
   const before = repaired.slice(0, token.startIndex);
   const earlier = withPythonTree(before, (prefixRoot) => convertedGrammarError(prefixRoot, before, futureFeatures));
   if (earlier) return earlier;
@@ -404,15 +404,19 @@ function python2Error(
 function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const errorIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
   const grammar = firstGrammarSyntaxError(root);
-  if (grammar && grammar.node.startIndex < errorIndex)
-    return [{ row: grammar.node.startPosition.row, message: grammar.message }];
-  return errors;
+  return grammar && grammar.node.startIndex < errorIndex ? grammarDiagnostics(grammar) : errors;
+}
+
+function grammarDiagnostics({ node, message }: { node: Node; message: string }): SourceDiagnostic[] {
+  return [{ row: node.startPosition.row, message }];
+}
+
+function firstErrorIndex(root: Node): number | undefined {
+  return joinedStatement(root)?.startIndex ?? firstVisibleErrorIndex(root);
 }
 
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
-function firstErrorIndex(root: Node): number | undefined {
-  const joined = joinedStatement(root);
-  if (joined) return joined.startIndex;
+function firstVisibleErrorIndex(root: Node): number | undefined {
   let node = root;
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
