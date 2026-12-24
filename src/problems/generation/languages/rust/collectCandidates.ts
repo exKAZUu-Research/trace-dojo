@@ -1,9 +1,9 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
+import { applyRules, type NodeRule } from '../../applyRules';
 import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
-import { applyRules, type NodeRule } from '../python/visit';
 import {
   OPERATOR_NODES,
   operatorFamilies,

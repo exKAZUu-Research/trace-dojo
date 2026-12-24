@@ -7,6 +7,7 @@ export const languageNames = {
   python: 'Python',
   rust: 'Rust',
   typescript: 'TypeScript',
+  kotlin: 'Kotlin',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;

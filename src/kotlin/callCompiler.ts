@@ -352,11 +352,12 @@ export abstract class CallCompiler extends CompilerCore {
    * Reads a property by its simple name; one imported from an object, such as `Duration.Companion.ZERO`, reads that
    * object as its receiver.
    */
-  protected topLevelPropertyRead(symbol: PropertySymbol): Eval {
+  protected topLevelPropertyRead(symbol: PropertySymbol, row: number): Eval {
     const holder = symbol.owner?.isObject ? this.objectInstance(symbol.owner) : undefined;
+    const callRow = this.callRowAt(row);
     return (frame) =>
       symbol.constantSlot === undefined
-        ? getPropertyValue(symbol, frame, holder ? (holder(frame) as Value) : NULL)
+        ? getPropertyValue(symbol, frame, holder ? (holder(frame) as Value) : NULL, true, callRow)
         : frame.runtime.globals[symbol.constantSlot];
   }
 
@@ -2209,7 +2210,7 @@ export abstract class CallCompiler extends CompilerCore {
     const evaluateArgs = argumentEvaluator(symbol, evaluations, packAfter, (type) =>
       this.varargArrayFactory(type, substitute(type, substitution))
     );
-    const callRow = this.recordsSteps && !this.file.isLibrary ? row : undefined;
+    const callRow = this.callRowAt(row);
     const { dispatch } = candidate;
     const dispatchEval =
       dispatch instanceof ReceiverSymbol

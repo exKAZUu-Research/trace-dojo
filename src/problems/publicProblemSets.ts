@@ -11,6 +11,7 @@ export const publicProblemSets: readonly PublicProblemSet[] = [
   { id: 'python', title: 'Pythonの問題集', courseIds: ['pythonTuBeginner1', 'pythonTuBeginner2'] },
   { id: 'rust', title: 'Rustの問題集', courseIds: ['rustTuBeginner1', 'rustTuBeginner2'] },
   { id: 'typescript', title: 'TypeScriptの問題集', courseIds: ['typescriptTuBeginner1', 'typescriptTuBeginner2'] },
+  { id: 'kotlin', title: 'Kotlinの問題集', courseIds: ['kotlinTuBeginner1', 'kotlinTuBeginner2'] },
 ];
 
 export const publicProblemSetCourseIds: ReadonlySet<string> = new Set(

@@ -69,6 +69,11 @@ describe.each(browserEngines)('%s', (engine) => {
       language: 'rust',
       programTemplate: 'fn main() {\n    let mut t = Turtle::new(<1-3>, 2);\n    t.前に進む();\n    t.右を向く();\n}',
     },
+    {
+      name: 'Kotlin',
+      language: 'kotlin',
+      programTemplate: 'fun main() {\n    val t = Turtle(<1-3>, 2)\n    t.前に進む()\n    t.右を向く()\n}',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {

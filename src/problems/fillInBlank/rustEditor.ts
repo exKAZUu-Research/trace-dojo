@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each editor completes its own language; only the frame around it looks alike.
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
 import {
   type Completion,
@@ -6,10 +5,11 @@ import {
   type CompletionResult,
   snippetCompletion,
 } from '@codemirror/autocomplete';
-import { indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
+import { StreamLanguage, syntaxTree } from '@codemirror/language';
 import { rust } from '@codemirror/legacy-modes/mode/rust';
 import type { EditorState } from '@codemirror/state';
 
+import { completingEditor } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
 const language = StreamLanguage.define(rust);
@@ -66,17 +66,7 @@ const NAME = String.raw`[\p{L}_][\p{L}\p{N}_]*`;
 const START = String.raw`(?<![\p{L}\p{N}_.])`;
 const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
 
-export const rustEditor = {
-  // rustfmt indents by four spaces.
-  extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
-  hasIncompletePlaceholders: (source: string): boolean => {
-    if (!source.includes('【')) return false;
-    const tree = language.parser.parse(source);
-    return [...source.matchAll(/【[1-9]\d*】/g)].some(
-      ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
-    );
-  },
-};
+export const rustEditor = completingEditor(language, complete);
 
 function complete(context: CompletionContext): CompletionResult | null {
   const { state, pos } = context;

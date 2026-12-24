@@ -62,6 +62,7 @@ export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'python') return <PythonEditor {...props} />;
   if (props.language === 'rust') return <RustEditor {...props} />;
   if (props.language === 'typescript') return <TypeScriptEditor {...props} />;
+  if (props.language === 'kotlin') return <KotlinEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
 
@@ -73,6 +74,11 @@ const PythonEditor = lazy(async () => {
 const RustEditor = lazy(async () => {
   const { rustEditor } = await import('@/problems/fillInBlank/rustEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={rustEditor} /> };
+});
+
+const KotlinEditor = lazy(async () => {
+  const { kotlinEditor } = await import('@/problems/fillInBlank/kotlinEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={kotlinEditor} /> };
 });
 
 const JavaScriptEditor = lazy(async () => {
