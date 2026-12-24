@@ -16,12 +16,15 @@ import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './litera
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { leadingFutureFeatures, ProgramConverter } from './programConverter';
-import { type LegacySyntaxError, python2SyntaxError } from './python2Syntax';
+import { INEQUALITY_ERROR, type Python2Candidate, python2Candidates, TUPLE_PARAMETER_ERROR } from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
+
+/** Each attempt parses the whole program. */
+const MAX_REPAIR_ATTEMPTS = 50;
 
 const FLUFL_ERROR = 'from __future__ import barry_as_FLUFL は、この採点環境では使えません。';
 
@@ -262,33 +265,56 @@ function earlierGrammarError(
   errors: SourceDiagnostic[],
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  const legacy = errors.length > 0 ? python2SyntaxError(root, source) : undefined;
-  if (!legacy) return withGrammarError(root, errors);
-  return withPythonTree(legacy.repaired, (repairedRoot) => {
-    const earlier = errorsBefore(repairedRoot, legacy, futureFeatures);
-    if (earlier) return earlier;
-    // `!=` is an error under this feature, so replacing `<>` with it would not help.
-    const isFlufl =
-      legacy.isInequality && [...futureFeatures, ...leadingFutureFeatures(repairedRoot)].includes('barry_as_FLUFL');
-    return [{ row: legacy.row, message: isFlufl ? FLUFL_ERROR : legacy.message }];
-  });
+  if (errors.length === 0) return withGrammarError(root, errors);
+  const errorIndex = firstProblemIndex(root);
+  let attempts = 0;
+  for (const candidate of python2Candidates(statementsAt(root, errorIndex), source)) {
+    if (++attempts > MAX_REPAIR_ATTEMPTS) break;
+    // The repaired code must also parse past the construct: `async f()` does not use `async` as a name.
+    const reached = Math.max(errorIndex, candidate.next?.startIndex ?? 0);
+    const cause = withPythonTree(candidate.repaired, (repairedRoot) =>
+      firstProblemIndex(repairedRoot) > reached ? python2Error(candidate, repairedRoot, futureFeatures) : undefined
+    );
+    if (cause) return cause;
+  }
+  return withGrammarError(root, errors);
 }
 
-/** The errors of a program without its Python 2 constructs, when the first is before the first construct. */
-function errorsBefore(
+/** The statement, or error node, around an index, with the neighbors that recovery may have split from it. */
+function statementsAt(root: Node, index: number): Node[] {
+  let node = root.descendantForIndex(index) ?? root;
+  while (node.parent && node.parent.type !== 'module' && node.parent.type !== 'block') node = node.parent;
+  const { previousSibling, nextSibling } = node;
+  const isSplit = previousSibling?.type === 'expression_statement' || previousSibling?.isError;
+  return [...(isSplit ? [previousSibling] : []), node, ...(nextSibling ? [nextSibling] : [])];
+}
+
+function firstProblemIndex(root: Node): number {
+  return Math.min(
+    firstErrorIndex(root) ?? Number.POSITIVE_INFINITY,
+    firstGrammarSyntaxError(root)?.node.startIndex ?? Number.POSITIVE_INFINITY
+  );
+}
+
+/** The error of a construct whose repair gave `repairedRoot`, or an earlier one that only converting finds. */
+function python2Error(
+  { token, message, repaired }: Python2Candidate,
   repairedRoot: Node,
-  legacy: LegacySyntaxError,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
-  const errorIndex = firstErrorIndex(repairedRoot) ?? Number.POSITIVE_INFINITY;
-  const grammarIndex = firstGrammarSyntaxError(repairedRoot)?.node.startIndex ?? Number.POSITIVE_INFINITY;
-  if (Math.min(errorIndex, grammarIndex) < legacy.startIndex) {
-    const errors = collectSyntaxErrors(repairedRoot, MISSING_TOKEN_NAMES, true);
-    return withGrammarError(repairedRoot, locateStarredTargetError(repairedRoot, errors));
+  if (message === TUPLE_PARAMETER_ERROR) {
+    const index = token.startIndex + repaired.slice(token.startIndex).search(/\S/);
+    const parameter = repairedRoot.descendantForIndex(index);
+    if (!parameter?.parent?.type.endsWith('parameters')) return undefined;
   }
-  if (repairedRoot.hasError) return undefined;
-  const converted = convertedGrammarError(repairedRoot, legacy.repaired, futureFeatures);
-  return converted && converted[0].row < legacy.row ? converted : undefined;
+  const { row } = token.startPosition;
+  const converted = convertedGrammarError(repairedRoot, repaired, futureFeatures);
+  if (converted && converted[0].row < row) return converted;
+  // `!=` is an error under this feature, so replacing `<>` with it would not help.
+  const isFlufl =
+    message === INEQUALITY_ERROR &&
+    [...futureFeatures, ...leadingFutureFeatures(repairedRoot)].includes('barry_as_FLUFL');
+  return [{ row, message: isFlufl ? FLUFL_ERROR : message }];
 }
 
 function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
