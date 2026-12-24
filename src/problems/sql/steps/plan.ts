@@ -38,12 +38,6 @@ export interface StepQuery extends Pick<SqlStepPlan, 'sources' | 'selected' | 'h
   tables?: SqlTableContents[];
 }
 
-/** A column of the model answer's result and its name there. */
-export interface ResultName {
-  item: SelectItem;
-  name: string;
-}
-
 /** How learners solve a problem one part at a time, in the order SQL evaluates the parts. */
 export interface SqlStepPlan {
   /** The tables that the model answer reads or changes. */
@@ -51,8 +45,11 @@ export interface SqlStepPlan {
   steps: SqlStep[];
   /** The columns that the model answer's `SELECT` takes. */
   selected: SelectItem[];
-  /** The names of the result's columns, when the statement asks for them; the assembled SQL gives them with `AS`. */
-  names?: ResultName[];
+  /**
+   * For each column of the result, the name that it gets with `AS`, when the statement asks for names and the model
+   * answer's column does not have its name already.
+   */
+  aliases?: (string | undefined)[];
   /** The columns that `ORDER BY` orders rows by although `SELECT` does not take them. */
   hiddenSortKeys: ColumnId[];
   /** The columns that the model answer's `SET` changes. */
@@ -107,8 +104,13 @@ export function planSteps(
       },
     ];
   });
-  const names = problem.columnNames && selected.map((item, index) => ({ item, name: select.columns[index] }));
-  return { sources, steps, selected, names, hiddenSortKeys, assigned: [] };
+  const aliases =
+    problem.columnNames &&
+    selected.map((item, index) => {
+      const name = select.columns[index];
+      return item.kind === 'column' && item.column.split('.')[1] === name ? undefined : name;
+    });
+  return { sources, steps, selected, aliases, hiddenSortKeys, assigned: [] };
 }
 
 /** Reads the parts of the model answer that learners make, or returns `undefined` when the parts offered cannot make one. */

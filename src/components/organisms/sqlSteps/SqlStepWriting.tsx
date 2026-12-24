@@ -95,7 +95,7 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     // The table to start from is part of the answer when the SQL joins tables.
     return emptyAssembly(sources.length === 1 ? sources[0].table : tablesOf(part)[0].name);
   };
-  const [assembly, setAssembly] = useImmer((): Assembly => ({ ...startOf(undefined), names: plan.names }));
+  const [assembly, setAssembly] = useImmer((): Assembly => ({ ...startOf(undefined), aliases: plan.aliases }));
   const [namedAssembly, setNamedAssembly] = useImmer(() => startOf(plan.named?.kind));
   const [grading, setGrading] = useState<'running' | 'runnerFailed'>();
 
