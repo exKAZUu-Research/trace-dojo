@@ -6,7 +6,7 @@ import { ExecutionLimitError, MAX_TRACE_ITEMS } from './limits';
 import type { StepRecorder, StepTracker } from './stepTracker';
 import type { TurtleWorld } from './turtleWorld';
 
-export type TraceVariables = Pick<TraceItem, 'vars' | 'referenceVars'>;
+export type TraceVariables = Pick<TraceItem, 'vars' | 'referenceVars' | 'globalNames'>;
 type IgnoreStateVariable = (value: unknown, otherValue: unknown) => boolean;
 
 /** What the recorder reads from a language's runtime while it runs a model program. */

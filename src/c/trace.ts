@@ -69,11 +69,14 @@ class Snapshotter {
     }
     if (!withContext) return variables;
     this.addReceiverFields(variables, frame);
+    const ownNames = new Set(Object.keys(variables.vars));
     for (const global of this.program.globals) {
       if (!global.isShown || locals.some((local) => local.name === global.name)) continue;
       const block = this.runtime.globals[global.index];
       if (block) this.addVariable(variables, global.name, global.type, { address: block.base });
     }
+    const globalNames = Object.keys(variables.vars).filter((name) => !ownNames.has(name));
+    if (globalNames.length > 0) variables.globalNames = globalNames;
     return variables;
   }
 

@@ -25,6 +25,8 @@ export interface TraceItem {
   callLines: number[];
   vars: TraceItemVariable;
   referenceVars: Record<string, DisplayNode>;
+  /** The names in `vars` that every function shares, so that a call or a return keeps their values. */
+  globalNames?: string[];
   turtles: TurtleTrace[];
   board: string;
 }

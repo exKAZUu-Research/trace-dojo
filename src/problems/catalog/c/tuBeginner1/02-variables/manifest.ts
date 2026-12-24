@@ -22,7 +22,6 @@ export const variables = defineLecture({
   main: [
     publishedRegular('cSquare1'),
     publishedRegular('cSquare3'),
-    publishedRegular('cSquare4'),
     publishedRegular('cVariable'),
     publishedRegular('cVariable2'),
     publishedRegular('cVariable3'),

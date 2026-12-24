@@ -181,3 +181,21 @@ int main(void) {
   expect(inSum.length).toBeGreaterThan(0);
   for (const item of inSum) expect(Object.keys(item.vars)).not.toContain('ap');
 });
+
+test('a step names the globals it shows, except one that a local hides', () => {
+  const program = `int speed = 2;
+void run(int n) {
+  int count = n;
+}
+void hide(int speed) {
+  int count = speed;
+}
+int main(void) {
+  run(1);
+  hide(3);
+  return 0;
+}`;
+  const { traceItems } = traceProgram('c', program, program);
+  expect(traceItems.find(({ line }) => line === 3)).toMatchObject({ vars: { speed: 2 }, globalNames: ['speed'] });
+  expect(traceItems.find(({ line }) => line === 6)).not.toHaveProperty('globalNames');
+});

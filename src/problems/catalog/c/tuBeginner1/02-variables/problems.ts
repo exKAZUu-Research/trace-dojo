@@ -28,24 +28,6 @@ export const problems = {
   return 0;
 }`,
   },
-  cSquare4: {
-    title: '図形を描こう(3)',
-    program: `int main(void) {
-  Turtle *亀 = new_turtle(<0-5>, <0-5>);
-  前に進む(亀);
-  前に進む(亀);
-  右を向く(亀);
-  前に進む(亀);
-  前に進む(亀);
-  右を向く(亀);
-  前に進む(亀);
-  前に進む(亀);
-  右を向く(亀);
-  前に進む(亀);
-  前に進む(亀);
-  return 0;
-}`,
-  },
   cVariable: {
     title: '変数を使おう(1)',
     program: `int main(void) {

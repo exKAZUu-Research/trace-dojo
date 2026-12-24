@@ -153,6 +153,9 @@ const getInitialVariables = (
   const answerTypes = language === 'java' ? commonAnswerTypes : [...commonAnswerTypes, 'boolean'];
   const previousValue = (index: number, key: string): string =>
     formatTraceValue(traceItems[index].vars[key] ?? '', language);
+  // A local of the other function may have the global's name.
+  const isSharedGlobal = (key: string): boolean =>
+    [previousIndex, currentIndex].every((index) => traceItems[index].globalNames?.includes(key));
   let adjustedPreviousIndex = previousIndex;
   let emptyNonGlobals = false;
   if (problemType === 'step') {
@@ -172,8 +175,8 @@ const getInitialVariables = (
       .filter(([, value]) => answerTypes.includes(typeof value))
       .map(([key]) => {
         const first = key.slice(0, 1);
-        const isGlobal = first === first.toUpperCase() && first !== first.toLowerCase();
-        if (isGlobal) return [key, previousValue(previousIndex, key)];
+        const isClassVariable = first === first.toUpperCase() && first !== first.toLowerCase();
+        if (isClassVariable || isSharedGlobal(key)) return [key, previousValue(previousIndex, key)];
         if (emptyNonGlobals) return [key, ''];
         return [key, previousValue(adjustedPreviousIndex, key)];
       })
