@@ -48,7 +48,7 @@ const CLOSERS = new Set([')', ']', '}']);
 
 /** The first Python 2 construct, or keyword used as a name, in a program that has a syntax error. */
 export function python2SyntaxError(root: Node, source: string): LegacySyntaxError | undefined {
-  const constructs = findConstructs(leafTokens(root), source);
+  const constructs = findConstructs(leafTokens(root), joinedLines(root, source));
   if (constructs.length === 0) return undefined;
   const { token, message } = constructs[0];
   let repaired = '';
@@ -67,7 +67,7 @@ export function python2SyntaxError(root: Node, source: string): LegacySyntaxErro
   };
 }
 
-function findConstructs(tokens: readonly Node[], source: string): Construct[] {
+function findConstructs(tokens: readonly Node[], joined: string): Construct[] {
   const constructs: Construct[] = [];
   let depth = 0;
   let parameters: ParameterList | undefined;
@@ -82,7 +82,7 @@ function findConstructs(tokens: readonly Node[], source: string): Construct[] {
           }
         : parameters?.depth === depth && opensParameter(tokens, index)
           ? tupleParameter(tokens, index)
-          : tokenConstruct(tokens, index, depth, source);
+          : tokenConstruct(tokens, index, depth, joined);
     if (construct) constructs.push(construct);
     if (OPENERS.has(token.type)) depth++;
     else if (CLOSERS.has(token.type)) depth--;
@@ -126,16 +126,16 @@ function parameterListAfter(token: Node, depth: number, current: ParameterList |
   return isLambdaEnd || isClosed ? undefined : current;
 }
 
-function tokenConstruct(tokens: readonly Node[], index: number, depth: number, source: string): Construct | undefined {
+function tokenConstruct(tokens: readonly Node[], index: number, depth: number, joined: string): Construct | undefined {
   const token = tokens[index];
   const previous = index > 0 ? tokens[index - 1] : undefined;
   const next = tokens.at(index + 1);
   const { text } = token;
   if (
     STATEMENT_FUNCTIONS.has(text) &&
-    startsStatement(token, previous, depth, source) &&
+    startsStatement(token, previous, depth, joined) &&
     next &&
-    isOnSameLine(token, next, source) &&
+    isOnSameLine(token, next, joined) &&
     (OPERAND_STARTS.has(next.type) || (next.type === 'not' && tokens.at(index + 2)?.type !== 'in'))
   )
     return {
@@ -163,14 +163,25 @@ function tokenConstruct(tokens: readonly Node[], index: number, depth: number, s
   return numberError ? { token, message: numberError, replacements: [{ token: next, text: '0' }] } : undefined;
 }
 
-function startsStatement(token: Node, previous: Node | undefined, depth: number, source: string): boolean {
+function startsStatement(token: Node, previous: Node | undefined, depth: number, joined: string): boolean {
   if (depth > 0) return false;
-  return !previous || !isOnSameLine(previous, token, source) || [';', ':'].includes(previous.type);
+  return !previous || !isOnSameLine(previous, token, joined) || [';', ':'].includes(previous.type);
 }
 
-/** Whether no line ends between two tokens, other than one that a backslash continues. */
-function isOnSameLine(before: Node, after: Node, source: string): boolean {
-  return !/(?<!\\)\r?\n/.test(source.slice(before.endIndex, after.startIndex));
+/** Whether no line ends between two tokens of a source from `joinedLines`. */
+function isOnSameLine(before: Node, after: Node, joined: string): boolean {
+  return !/[\r\n]/.test(joined.slice(before.endIndex, after.startIndex));
+}
+
+/** The source with spaces for the line breaks that a backslash continues. */
+function joinedLines(root: Node, source: string): string {
+  let joined = '';
+  let copied = 0;
+  for (const { startIndex, endIndex } of root.descendantsOfType('line_continuation')) {
+    joined += source.slice(copied, startIndex) + ' '.repeat(endIndex - startIndex);
+    copied = endIndex;
+  }
+  return joined + source.slice(copied);
 }
 
 function isUsedAsName(keyword: string, previous: Node | undefined, next: Node | undefined): boolean {

@@ -1552,6 +1552,7 @@ export class Converter extends DeclarationConverter {
       const word = lower(fnNode.text);
       if (word === 'isset' || word === 'empty') return this.quietCheck(node, argumentsNode, word, row);
       if (word === 'eval') this.unsupported(node, 'eval');
+      if (word === '__halt_compiler') this.unsupported(node, '__halt_compiler');
       if (word === 'die' || word === 'exit') {
         const { args, fcc } = this.args(argumentsNode);
         return this.withCallRows(
