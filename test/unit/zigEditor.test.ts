@@ -69,17 +69,23 @@ test.each([
   expect(options?.find(({ label }) => label === 'Turtle')?.apply).toBe(expected);
 });
 
-test.each(['', '左', '@', '@"', '@"右を', '@"右を向く'])(
-  'replaces a whole turtle call from after `t.%s`',
-  async (typed) => {
-    const call = '@"右を向く"();';
-    const head = 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.';
-    const doc = head + (call.startsWith(typed) ? call : typed + call);
-    const result = await completeAt(doc, head.length + typed.length);
-    const { apply } = result!.options.find(({ displayLabel }) => displayLabel === '@"左を向く"')!;
-    expect(`${doc.slice(0, result!.from)}${String(apply)}${doc.slice(result!.to)}`).toBe(`${head}@"左を向く"();`);
-  }
-);
+test.each([
+  ['', '@"右を向く"();'],
+  ['左', '@"右を向く"();'],
+  ['@', '"右を向く"();'],
+  ['@"', '右を向く"();'],
+  ['@"右を', '向く"();'],
+  ['@"右を向く', '"();'],
+  ['@"右を', '向く();'],
+  ['@"右を', '向く'],
+])('replaces a whole turtle call at `t.%s|%s`', async (typed, rest) => {
+  const head = 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.';
+  const doc = head + typed + rest;
+  const result = await completeAt(doc, head.length + typed.length);
+  const { apply } = result!.options.find(({ displayLabel }) => displayLabel === '@"左を向く"')!;
+  const end = rest.endsWith(';') ? '();' : '()';
+  expect(`${doc.slice(0, result!.from)}${String(apply)}${doc.slice(result!.to)}`).toBe(`${head}@"左を向く"${end}`);
+});
 
 async function completionsAfter(doc: string, position?: number): Promise<string[] | undefined> {
   const options = await optionsAfter(doc, position);

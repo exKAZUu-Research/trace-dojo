@@ -90,8 +90,8 @@ function complete(context: CompletionContext): CompletionResult | null {
 
 /** What follows the cursor of the name begun with `text`, of which `@"name"` is one token wherever the cursor is. */
 function restOfName(text: string): RegExp {
-  if (text === '@') return /^(?:"[^"\n]*"?)?/;
-  return text.startsWith('@') ? /^[^"\n]*"/ : /^[\p{L}_\d]*(?:@"[^"\n]*"?)?/u;
+  if (text === '@') return /^(?:"[\p{L}_\d]*"?)?/u;
+  return text.startsWith('@') ? /^[\p{L}_\d]*"?/u : /^[\p{L}_\d]*(?:@"[\p{L}_\d]*"?)?/u;
 }
 
 function memberOptions(members: ReturnType<typeof receiverMembers>, isQuoted: boolean, call: string): Completion[] {
