@@ -47,6 +47,13 @@ const sources = lectures.flatMap(({ name, lecture, limit }) =>
 const problemsEndingWithException = new Set(['kotlinException2', 'kotlinException5']);
 const randomNumber = /<(\d+)-(\d+)>/;
 
+test.each(kotlinCourses)(
+  '$courseId has a counterpart of each lecture of $javaCourseId',
+  ({ courseId, javaCourseId }) => {
+    expect(lecturesByCourse.get(courseId)).toHaveLength(lecturesByCourse.get(javaCourseId)!.length);
+  }
+);
+
 test.each(lectures)(
   '$name keeps each Java topic and at most as many problems as Java',
   ({ courseId, lecture, javaLecture }) => {
