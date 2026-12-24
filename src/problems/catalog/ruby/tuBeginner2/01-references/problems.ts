@@ -170,22 +170,6 @@ end
 線を描く(<0-3>, 6, 2, 7)
 t = Turtle.new(<3-6>, 3)`,
   },
-  rubyChallengeII1TwoNames: {
-    title: '同じ亀を指す二つの名前',
-    program: `a = Turtle.new(<1-4>, 2)
-b = a
-c = Turtle.new(5, <0-3>)
-a.前に進む
-b.右を向く
-a.前に進む
-c.左を向く
-c.前に進む
-b.後に戻る
-a.左を向く
-b.前に進む
-c.後に戻る`,
-    generation: generation.arrays,
-  },
   rubyChallengeII1SwapNames: {
     title: '多重代入で名前を入れ替える',
     program: `left = Turtle.new(<1-4>, 1)

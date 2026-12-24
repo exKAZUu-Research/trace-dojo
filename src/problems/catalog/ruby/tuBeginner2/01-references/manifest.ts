@@ -5,7 +5,6 @@ import { problems } from './problems';
 
 const publishedRegular = publishedRegularFor(problems);
 const challenges = [
-  'rubyChallengeII1TwoNames',
   'rubyChallengeII1SwapNames',
   'rubyChallengeII1PickedFromArray',
   'rubyChallengeII1OverwrittenSlot',
