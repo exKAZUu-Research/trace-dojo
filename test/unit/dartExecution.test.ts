@@ -10867,6 +10867,7 @@ test('Dart missing semicolon diagnostics use the statement row in recovered cont
     ['void main() {\n  print(1)\n  return;\n}', [1]],
     ['void main() {\n  print(1) print(2);\n}', [1]],
     ['void main() {\n  print(1)\n  print(2)\n  print(3);\n}', [1, 2]],
+    ['void main() {\n  Point(:x) = p\n  print(2)\n  print(3);\n}', [1, 2]],
     ['void main() {\n  var x = 0;\n  do {\n    x++;\n  } while (x < 3)\n  print(x);\n}', [4]],
   ] as const) {
     expect(executeProgram('dart', program)).toMatchObject({

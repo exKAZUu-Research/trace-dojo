@@ -902,8 +902,8 @@ function binaryExpression(node: Node, span: Span): Expression {
   const right = node.childForFieldName('right') as Node;
   const operatorNode = node.childForFieldName('operator') as Node;
   const operator = operatorNode.type as BinaryOperator;
-  if (isRepetition(node)) fail(operatorNode, REPETITION_ERROR);
   const leftOperand = expression(left);
+  if (isRepetition(node)) fail(operatorNode, REPETITION_ERROR);
   const rightOperand = expression(right);
   checkOperatorSpacing(operatorNode);
   // Zig's grammar does not chain comparisons, which tree-sitter's parses as nested binary expressions.

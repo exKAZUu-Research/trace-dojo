@@ -98,8 +98,12 @@ function zigSyntaxErrors(
 
 /** The first `**` at or before the first parse error, which its operand can cause. */
 function repetitionError(root: Node, errorIndex: number): SourceDiagnostic | undefined {
-  const repetition = root.descendantsOfType('binary_expression').find(isRepetition);
-  const operator = repetition?.childForFieldName('operator');
+  // The outer expression of a chain comes first in the tree, but its operator is the last one.
+  const [operator] = root
+    .descendantsOfType('binary_expression')
+    .filter(isRepetition)
+    .map((repetition) => repetition.childForFieldName('operator') as Node)
+    .toSorted((a, b) => a.startIndex - b.startIndex);
   if (!operator || operator.startIndex > errorIndex) return undefined;
   return { row: operator.startPosition.row, message: REPETITION_ERROR };
 }

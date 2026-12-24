@@ -47,7 +47,7 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   // The grammar can read `f(x)` without its `;` as an object pattern, alone or assigned the next statement.
   if (node.isError && isCallPattern(node.lastNamedChild)) return node.endPosition.row;
-  const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isInCallAssignment(node);
+  const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
   if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
   const previous = tokens[index];
@@ -63,13 +63,14 @@ function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
   return startsStatementBody(tokens, index) ? node.endPosition.row : previous.endPosition.row;
 }
 
-/** Whether an operator is part of an assignment that recovery made of a call and the statements after it. */
-function isInCallAssignment(operator: Node): boolean {
-  for (let node = operator.parent; node; node = node.parent) {
-    if (node.type !== 'pattern_assignment') continue;
-    return node.children.some((child) => child.isMissing && child.type === '=') && isCallPattern(node.firstNamedChild);
-  }
-  return false;
+/** Whether recovery inserted an operator to read separate statements as one. */
+function isBetweenStatements(operator: Node): boolean {
+  const { parent } = operator;
+  if (operator.type === '=') return parent?.type === 'pattern_assignment' && isCallPattern(parent.firstNamedChild);
+  let node = parent;
+  while (node && /_(?:operator|expression)$/.test(node.type) && node.type !== 'parenthesized_expression')
+    node = node.parent;
+  return node?.type === 'pattern_assignment';
 }
 
 /** Whether an object pattern is also a call, unlike one that binds variables or uses the `:name` shorthand. */
