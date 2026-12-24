@@ -41,6 +41,7 @@ async function generateTemplate(
   return undefined;
 }
 
+// code-gauge-allow functionNcss -- One flat branch per language keeps each generator a separately loaded chunk.
 async function loadGenerator(
   language: MainGenerationInput['language']
 ): Promise<(input: GenerationInput) => TurtleExercise | undefined> {
@@ -79,6 +80,10 @@ async function loadGenerator(
   if (language === 'bash') {
     const { generateBashExercise } = await import('./languages/bash/generate');
     return generateBashExercise;
+  }
+  if (language === 'ruby') {
+    const { generateRubyExercise } = await import('./languages/ruby/generate');
+    return generateRubyExercise;
   }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;

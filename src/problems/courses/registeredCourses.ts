@@ -14,6 +14,8 @@ import { bindPhpTuBeginner1 } from '../catalog/php/tuBeginner1/manifest';
 import { bindPhpTuBeginner2 } from '../catalog/php/tuBeginner2/manifest';
 import { bindPythonTuBeginner1 } from '../catalog/python/tuBeginner1/manifest';
 import { bindPythonTuBeginner2 } from '../catalog/python/tuBeginner2/manifest';
+import { bindRubyTuBeginner1 } from '../catalog/ruby/tuBeginner1/manifest';
+import { bindRubyTuBeginner2 } from '../catalog/ruby/tuBeginner2/manifest';
 import { bindRustTuBeginner1 } from '../catalog/rust/tuBeginner1/manifest';
 import { bindRustTuBeginner2 } from '../catalog/rust/tuBeginner2/manifest';
 import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
@@ -41,6 +43,8 @@ const binders = [
   bindBashTuBeginner2,
   bindCTuBeginner1,
   bindCTuBeginner2,
+  bindRubyTuBeginner1,
+  bindRubyTuBeginner2,
 ];
 type Course = ReturnType<(typeof binders)[number]>;
 export type CourseId = Course['id'];

@@ -211,7 +211,6 @@ interface RecursionContext {
 export class Runtime implements TracedRuntime<Frame> {
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
-  readonly budget = new ExecutionBudget();
   readonly io: ProgramIO;
   readonly frames: Frame[] = [];
   readonly globals = new Map<string, Value>();
@@ -268,7 +267,10 @@ export class Runtime implements TracedRuntime<Frame> {
   random: unknown;
   private allocatedSlots = 0;
 
-  constructor(input?: ProgramInput) {
+  constructor(
+    input?: ProgramInput,
+    readonly budget = new ExecutionBudget()
+  ) {
     this.io = new ProgramIO(this.budget, input);
   }
 
