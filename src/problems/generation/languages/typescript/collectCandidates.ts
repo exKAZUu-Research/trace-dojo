@@ -198,7 +198,7 @@ const rules: Rule[] = [
 
 /** DFS visits nested constructs even when their ancestors are disabled. Parser nodes never escape the lifetime of parseSource. */
 // code-gauge-allow functionCognitiveComplexity -- The DFS stack and enabled-rule dispatch share one traversal lifetime, as in the Java collector.
-// code-gauge-allow duplicateLines -- The Java collector walks its own grammar's tree the same way; a shared walk would change the Python generator too, which this course leaves to its own pull request.
+// code-gauge-allow duplicateLines -- The Java collector walks its own grammar's tree the same way; a shared walk would also change the Python generator, which keeps its own copy.
 export function collectTypeScriptCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
@@ -212,6 +212,48 @@ export function collectTypeScriptCandidates(source: string, selectors: readonly 
       for (const child of node.children.toReversed()) if (child) stack.push(child);
     }
     return candidates;
+  });
+}
+
+const STATEMENT_PARENTS = new Set(['program', 'statement_block', 'switch_case', 'switch_default']);
+const COMPOUND_STATEMENTS = new Set([
+  'if_statement',
+  'for_statement',
+  'for_in_statement',
+  'while_statement',
+  'do_statement',
+  'switch_statement',
+  'try_statement',
+  'labeled_statement',
+  'statement_block',
+  'function_declaration',
+  'class_declaration',
+  'abstract_class_declaration',
+]);
+/** A call that type-checks wherever a value is expected and throws only when it runs. */
+const NEVER_EVALUATED = 'neverEvaluated()';
+const NEVER_EVALUATED_DECLARATION = '\nfunction neverEvaluated(): never {\n  throw new Error();\n}\n';
+
+/**
+ * The programs with a call that throws in place of the range or of an expression around it, which fail wherever the
+ * program evaluates it, the one without the simple statement around the range, which also finds a statement that
+ * runs without mattering, and those with the range's own wrong alternatives, which find a value that the program
+ * evaluates but never reads.
+ */
+export function neutralizedPrograms(source: string, { start, end, replacements }: Candidate): string[] {
+  const replaced = (from: number, to: number, text: string): string =>
+    source.slice(0, from) + text + source.slice(to) + NEVER_EVALUATED_DECLARATION;
+  return parseSource(parser, source, { identifier: '名前' }, (root) => {
+    const programs = new Set([
+      replaced(start, end, NEVER_EVALUATED),
+      ...replacements.map((replacement) => replaced(start, end, replacement)),
+    ]);
+    let node = root.descendantForIndex(start, end - 1);
+    for (; node && !STATEMENT_PARENTS.has(node.parent?.type ?? 'program'); node = node.parent)
+      programs.add(replaced(node.startIndex, node.endIndex, NEVER_EVALUATED));
+    if (node && node.type !== 'program' && !COMPOUND_STATEMENTS.has(node.type))
+      programs.add(replaced(node.startIndex, node.endIndex, ';'));
+    return [...programs];
   });
 }
 

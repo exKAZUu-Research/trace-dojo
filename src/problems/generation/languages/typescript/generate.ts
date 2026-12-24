@@ -3,7 +3,7 @@ import { removeAnnotations } from '../../../../interpreter/traceAnnotations';
 import { generateTurtleExercise, type TurtleExercise } from '../../generateTurtleExercise';
 import { supportsRule } from '../../rules';
 import type { GenerationInput } from '../../types';
-import { collectTypeScriptCandidates } from './collectCandidates';
+import { collectTypeScriptCandidates, neutralizedPrograms } from './collectCandidates';
 
 export function generateTypeScriptExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('typescript', rule))) return;
@@ -16,5 +16,6 @@ export function generateTypeScriptExercise(input: GenerationInput): TurtleExerci
       ),
     // A bug that the type checker or the runtime reports names its own line, so it would not make the learner trace.
     acceptsRepairFailure: () => false,
+    neutralize: neutralizedPrograms,
   });
 }

@@ -81,7 +81,7 @@ function operatorReplacements(token: Node, learned: readonly Selector[]): string
   return ALTERNATIVES[token.text] ?? [];
 }
 
-// code-gauge-allow duplicateLines -- The Python generator makes the same edits on its own grammar's nodes, and sharing them would change that generator, which this course leaves to its own pull request.
+// code-gauge-allow duplicateLines -- The Python generator makes the same edits on its own grammar's nodes; sharing them would also change the Python generator, which keeps its own copy.
 function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
   const results: string[] = [];
   if (learned.includes('literal')) results.push(...literalChanges(node, learned));
