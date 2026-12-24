@@ -1,8 +1,70 @@
-import { type Completion, type CompletionContext, snippetCompletion } from '@codemirror/autocomplete';
-import { type Language, syntaxTree } from '@codemirror/language';
+/* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  type CompletionSource,
+  snippetCompletion,
+} from '@codemirror/autocomplete';
+import { indentUnit, type Language, syntaxTree } from '@codemirror/language';
+import type { EditorState, Extension } from '@codemirror/state';
 
-/** Where a completion applies: the word around the cursor, outside strings and comments. */
-export interface CompletionSite {
+import { placeholderCheck } from './placeholders';
+
+interface TurtleEditorOptions {
+  language: Language;
+  keywords: readonly string[];
+  methods: readonly Completion[];
+  /** The statement that declares a turtle, with `${亀}` for the name the learner types. */
+  declaration: (construction: string) => string;
+  /** Whether the expression that ends `before`, whose dot the learner has just typed, is a turtle. */
+  isTurtle: (before: string, source: string) => boolean;
+  /** Whether a node of the language's syntax tree names a variable, function or class of the program. */
+  isProgramName: (nodeName: string) => boolean;
+}
+
+export interface TurtleEditor {
+  extensions: Extension;
+  hasIncompletePlaceholders: (source: string) => boolean;
+}
+
+type CompletionOptions = Omit<TurtleEditorOptions, 'language' | 'keywords'> & { keywords: Completion[] };
+
+const turtle = { label: 'Turtle', detail: '亀を作る', type: 'class' };
+
+/**
+ * An editor for a turtle course: it completes turtle methods after a turtle's name, and keywords, `Turtle` and the
+ * program's own names elsewhere, and indents by the four spaces the problems use.
+ */
+export function turtleEditor(options: TurtleEditorOptions): TurtleEditor {
+  const keywords = options.keywords.map((label) => ({ label, type: 'keyword' }));
+  return completingEditor(options.language, (context) => completeTurtleProgram(context, { ...options, keywords }));
+}
+
+/** The frame of an editor for a turtle course, around the completion of its language. */
+export function completingEditor(language: Language, complete: CompletionSource): TurtleEditor {
+  return {
+    extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
+    hasIncompletePlaceholders: placeholderCheck(language),
+  };
+}
+
+function completeTurtleProgram(context: CompletionContext, options: CompletionOptions): CompletionResult | null {
+  const site = completionSite(context);
+  if (!site) return null;
+  const { state } = context;
+  const { from, to, before, call } = site;
+  if (!before.endsWith('.')) {
+    if (!site.typed && !context.explicit) return null;
+    const construction = turtleCreation(site, turtle, options.declaration);
+    return { from, to, options: [...options.keywords, construction, ...programNames(state, from, to, options)] };
+  }
+  if (!options.isTurtle(before.slice(0, -1), state.sliceDoc())) return null;
+  return { from, to, options: options.methods.map((method) => ({ ...method, apply: method.label + call })) };
+}
+
+/** Where a completion applies: the word around the cursor. */
+interface CompletionSite {
   from: number;
   to: number;
   /** The document before the word. */
@@ -14,6 +76,7 @@ export interface CompletionSite {
   startsStatement: boolean;
 }
 
+/** The site at the cursor, unless it is in a string or a comment. */
 export function completionSite(context: CompletionContext): CompletionSite | undefined {
   const { state, pos } = context;
   const prefix = context.matchBefore(/[\p{L}\d_]*/u);
@@ -30,22 +93,31 @@ export function completionSite(context: CompletionContext): CompletionSite | und
   };
 }
 
-/**
- * The completion that creates a turtle: a whole statement with a placeholder name at the start of a line, and the
- * call alone inside an expression.
- */
-export function turtleCreation(site: CompletionSite, completion: Completion, statement: string): Completion {
-  const call = `${completion.label}${site.call}`;
+/** The completion that creates a turtle: a whole declaration at the start of a line, and the call alone elsewhere. */
+export function turtleCreation(
+  site: CompletionSite,
+  completion: Completion,
+  declaration: (construction: string) => string
+): Completion {
+  const construction = completion.label + site.call;
   return site.startsStatement
-    ? snippetCompletion(statement.replace('#', call), completion)
-    : { ...completion, apply: call };
+    ? snippetCompletion(declaration(construction), completion)
+    : { ...completion, apply: construction };
 }
 
-/** Whether a `【n】` blank remains outside strings and comments. */
-export function hasIncompletePlaceholdersIn(language: Language, source: string): boolean {
-  if (!source.includes('【')) return false;
-  const tree = language.parser.parse(source);
-  return [...source.matchAll(/【[1-9]\d*】/g)].some(
-    ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
-  );
+// An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.
+function programNames(
+  state: EditorState,
+  from: number,
+  to: number,
+  { keywords, methods, isProgramName }: CompletionOptions
+): Completion[] {
+  const names = new Set<string>();
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (isProgramName(node.name) && (node.to < from || node.from > to)) names.add(state.sliceDoc(node.from, node.to));
+    },
+  });
+  for (const { label } of [...keywords, turtle, ...methods]) names.delete(label);
+  return [...names].filter((name) => /^[\p{L}_][\p{L}_\d]*$/u.test(name)).map((label) => ({ label, type: 'variable' }));
 }

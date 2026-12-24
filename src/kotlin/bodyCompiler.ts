@@ -827,11 +827,11 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const none: unknown[] = [];
     const local = this.localCapture(entry.cls?.symbol, context);
     symbol.get = local
-      ? (frame, receiver) => {
+      ? (frame, receiver, callRow) => {
           const { captured, enclosing } = local(frame, receiver);
-          return frame.runtime.call(info, frame, captured, receiver, [], undefined, run, enclosing);
+          return frame.runtime.call(info, frame, captured, receiver, [], callRow, run, enclosing);
         }
-      : (frame, receiver) => frame.runtime.call(info, frame, none, receiver, [], undefined, run);
+      : (frame, receiver, callRow) => frame.runtime.call(info, frame, none, receiver, [], callRow, run);
   }
 
   private compileGetterExpression(
@@ -876,7 +876,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
     const { info } = context;
     const none: unknown[] = [];
     const local = this.localCapture(entry.cls?.symbol, context);
-    symbol.set = (frame, receiver, newValue) => {
+    symbol.set = (frame, receiver, newValue, callRow) => {
       const { captured, enclosing } = local?.(frame, receiver) ?? { captured: none, enclosing: undefined };
       frame.runtime.call(
         info,
@@ -884,7 +884,7 @@ export abstract class BodyCompiler extends DeclarationCompiler {
         captured,
         receiver,
         [newValue],
-        undefined,
+        callRow,
         (inner) => {
           evaluate(inner);
           return UNIT;

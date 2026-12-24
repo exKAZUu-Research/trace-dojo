@@ -64,6 +64,43 @@ describe.each(browserEngines)('%s', (engine) => {
       programTemplate: javascriptSessionCourse.lectures[0].problems.corner.program.replace('3, 3', '<2-4>, 3'),
     },
     { name: 'Python', language: 'python', programTemplate: 't = Turtle(<1-3>, 2)\nt.前に進む()\nt.右を向く()' },
+    {
+      name: 'Rust',
+      language: 'rust',
+      programTemplate: 'fn main() {\n    let mut t = Turtle::new(<1-3>, 2);\n    t.前に進む();\n    t.右を向く();\n}',
+    },
+    {
+      name: 'Kotlin',
+      language: 'kotlin',
+      programTemplate: 'fun main() {\n    val t = Turtle(<1-3>, 2)\n    t.前に進む()\n    t.右を向く()\n}',
+    },
+    {
+      name: 'PHP',
+      language: 'php',
+      programTemplate: '<?php\n$t = new Turtle(<1-3>, 2);\n$t->前に進む();\n$t->右を向く();',
+    },
+    {
+      name: 'Haskell',
+      language: 'haskell',
+      programTemplate: 'main :: IO ()\nmain = do\n  t <- newTurtleAt <1-3> 2\n  前に進む t\n  右を向く t',
+    },
+    {
+      name: 'Bash',
+      language: 'bash',
+      programTemplate: 'turtle_new t <1-3> 2\n前に進む "$t"\n右を向く "$t"',
+    },
+    {
+      name: 'C',
+      language: 'c',
+      programTemplate:
+        'int main(void) {\n  Turtle *t = new_turtle(<1-3>, 2);\n  前に進む(t);\n  右を向く(t);\n  return 0;\n}',
+    },
+    { name: 'Ruby', language: 'ruby', programTemplate: 't = Turtle.new(<1-3>, 2)\nt.前に進む\nt.右を向く' },
+    {
+      name: 'Go',
+      language: 'go',
+      programTemplate: 'package main\n\nfunc main() {\n\tt := NewTurtle(<1-3>, 2)\n\tt.前に進む()\n\tt.右を向く()\n}',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {

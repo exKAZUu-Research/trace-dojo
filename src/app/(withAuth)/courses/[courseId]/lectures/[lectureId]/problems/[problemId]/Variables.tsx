@@ -12,6 +12,7 @@ interface VariablesProps {
   referenceVars?: Record<string, DisplayNode>;
 }
 
+type ContainerNode = Extract<DisplayNode, { kind: 'object' | 'array' }>;
 type DisplayRow =
   | { kind: 'scalar'; id: string; label: string; depth: number; text: string }
   | {
@@ -19,7 +20,7 @@ type DisplayRow =
       id: string;
       label: string;
       depth: number;
-      node: Extract<DisplayNode, { kind: 'object' | 'array' }>;
+      node: ContainerNode;
       expanded: boolean;
     };
 
@@ -138,7 +139,8 @@ const buildReferenceRows = (
     return [{ kind: 'scalar', id, label, text: formatScalar(node, programmingLanguageId), depth }];
   }
 
-  const expanded = expandedPaths[id] ?? label === (programmingLanguageId === 'python' ? 'self' : 'this');
+  const expanded =
+    expandedPaths[id] ?? label === (['python', 'rust', 'c'].includes(programmingLanguageId) ? 'self' : 'this');
   const row: DisplayRow = { kind: 'reference', id, label, node, depth, expanded };
   if (!expanded) return [row];
   return [
@@ -146,7 +148,7 @@ const buildReferenceRows = (
     ...node.entries.flatMap(([key, child]) =>
       buildReferenceRows(
         `${id},${JSON.stringify(key)}`,
-        childLabel(label, node.kind, key),
+        childLabel(label, node, key),
         child,
         depth + 1,
         expandedPaths,
@@ -158,21 +160,22 @@ const buildReferenceRows = (
 
 const collectPaths = (path: string, node: DisplayNode): string[] => {
   if (node.kind === 'value') return [path];
-  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(rawChildPath(path, node.kind, key), child))];
+  return [path, ...node.entries.flatMap(([key, child]) => collectPaths(rawChildPath(path, node, key), child))];
 };
 
 const UNQUOTED_ARRAY_INDEX = /^(?:0|[1-9]\d*)$/;
 const QUOTED_OBJECT_KEY = /[.[\]"'\\\s\p{Cc}]/u;
 
-const childLabel = (label: string, kind: 'object' | 'array', key: string): string => {
+const childLabel = (label: string, { kind, isPointer }: ContainerNode, key: string): string => {
   if (kind === 'array') {
     return UNQUOTED_ARRAY_INDEX.test(key) || key === '…' ? `${label}[${key}]` : `${label}[${JSON.stringify(key)}]`;
   }
+  if (isPointer) return `${label}->${key}`;
   return key.length > 0 && !QUOTED_OBJECT_KEY.test(key) ? `${label}.${key}` : `${label}[${JSON.stringify(key)}]`;
 };
 
-const rawChildPath = (path: string, kind: 'object' | 'array', key: string): string =>
-  kind === 'array' ? `${path}[${key}]` : `${path}.${key}`;
+const rawChildPath = (path: string, { kind, isPointer }: ContainerNode, key: string): string =>
+  kind === 'array' ? `${path}[${key}]` : `${path}${isPointer ? '->' : '.'}${key}`;
 
 const formatSummary = (node: DisplayNode, programmingLanguageId: BrowserReadyLanguage): string => {
   if (node.kind === 'value') return formatScalar(node, programmingLanguageId);

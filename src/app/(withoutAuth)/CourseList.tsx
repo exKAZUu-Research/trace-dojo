@@ -1,8 +1,8 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { FaJava, FaJsSquare, FaPython } from 'react-icons/fa';
-import { SiGo } from 'react-icons/si';
+import { FaJava, FaJsSquare, FaPhp, FaPython, FaRust } from 'react-icons/fa';
+import { SiC, SiGnubash, SiGo, SiHaskell, SiKotlin, SiRuby, SiTypescript } from 'react-icons/si';
 
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
 import { Flex, HStack, Icon, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
@@ -13,6 +13,14 @@ const languages = {
   java: { label: 'Java', icon: FaJava },
   javascript: { label: 'JavaScript', icon: FaJsSquare },
   python: { label: 'Python', icon: FaPython },
+  rust: { label: 'Rust', icon: FaRust },
+  typescript: { label: 'TypeScript', icon: SiTypescript },
+  kotlin: { label: 'Kotlin', icon: SiKotlin },
+  php: { label: 'PHP', icon: FaPhp },
+  haskell: { label: 'Haskell', icon: SiHaskell },
+  bash: { label: 'Bash', icon: SiGnubash },
+  c: { label: 'C', icon: SiC },
+  ruby: { label: 'Ruby', icon: SiRuby },
   go: { label: 'Go', icon: SiGo },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 

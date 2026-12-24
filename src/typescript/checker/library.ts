@@ -116,6 +116,12 @@ export const localeOptionsTree = (() => {
   return tree;
 })();
 
+/**
+ * The library's root, kept because every read of `rootNode` makes a node without the children that earlier walks have
+ * read, so each check would read the library's declarations from the parser again.
+ */
+export const libraryRoot = libraryTree.rootNode;
+
 export function libraryScope(): Scope {
   const scope = new Scope('global', undefined, undefined);
   const builtinUndefined = new Sym('undefined', scope);

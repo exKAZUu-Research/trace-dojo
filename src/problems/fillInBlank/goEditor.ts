@@ -1,10 +1,10 @@
 /* oxlint-disable unicorn/no-null -- CodeMirror expects null when there is no completion. */
-import { type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
+import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import { indentUnit, StreamLanguage } from '@codemirror/language';
 import { go } from '@codemirror/legacy-modes/mode/go';
-import type { EditorState } from '@codemirror/state';
 
-import { completionSite, hasIncompletePlaceholdersIn, turtleCreation } from './turtleEditor';
+import { goCompletionSite } from './goProgram';
+import { completingEditor, completionSite, turtleCreation } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
 const language = StreamLanguage.define(go);
@@ -44,56 +44,49 @@ const keywords = [
   'error',
   'len',
   'append',
+  'make',
   'panic',
   'recover',
 ].map((label) => ({ label, type: 'keyword' }));
+/** The functions of the standard packages that the courses use. */
+const packageFunctions = new Map([
+  ['strings', ['Count', 'Fields', 'Repeat', 'Split']],
+  ['strconv', ['Atoi', 'Itoa']],
+  ['errors', ['New', 'Is', 'As']],
+  ['fmt', ['Errorf']],
+]);
 const turtle = { label: 'NewTurtle', detail: '亀を作る', type: 'function' };
 const turtleType = { label: 'Turtle', type: 'type' };
+const fixedLabels = new Set([...keywords, turtle, turtleType].map(({ label }) => label));
 
+const editor = completingEditor(language, complete);
 export const goEditor = {
-  // gofmt indents with tabs.
-  extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('\t')],
-  hasIncompletePlaceholders: (source: string): boolean => hasIncompletePlaceholdersIn(language, source),
+  ...editor,
+  // The first unit wins, and gofmt indents with tabs.
+  extensions: [indentUnit.of('\t'), editor.extensions],
 };
 
 function complete(context: CompletionContext): CompletionResult | null {
   const site = completionSite(context);
   if (!site) return null;
-  const { from, to, before, call } = site;
-  if (!before.endsWith('.')) {
-    if (!site.typed && !context.explicit) return null;
-    const construction = turtleCreation(site, turtle, '${亀} := #');
-    return { from, to, options: [...keywords, construction, turtleType] };
+  const { from, to, call } = site;
+  const { receiver, members, names } = goCompletionSite(context.state.sliceDoc(), from, to);
+  if (receiver) {
+    if (receiver.type === 'Turtle')
+      return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
+    const functions = receiver.type ? undefined : packageFunctions.get(receiver.text);
+    const options = completionsOf(functions ?? members, functions ? 'function' : 'property');
+    return options.length > 0 ? { from, to, options } : null;
   }
-  const [, selected, receiver] = /(\.\s*)?([\p{L}_][\p{L}_\d]*)\.$/u.exec(before) ?? [];
-  if (!receiver || selected || !isTurtle(receiver, codeBefore(context.state, before.length))) return null;
-  return { from, to, options: methods.map((method) => ({ ...method, apply: method.label + call })) };
+  if (/(?<!\.\.)\.$/.test(site.before) || (!site.typed && !context.explicit)) return null;
+  const construction = turtleCreation(site, turtle, (creation) => `\${亀} := ${creation}`);
+  const programNames = completionsOf(
+    names.filter((name) => !fixedLabels.has(name)),
+    'variable'
+  );
+  return { from, to, options: [...keywords, construction, turtleType, ...programNames] };
 }
 
-/** The document before `end` with comments and strings blanked out, so that only code declares a turtle. */
-function codeBefore(state: EditorState, end: number): string {
-  const characters = state.sliceDoc(0, end).split('');
-  syntaxTree(state).iterate({
-    to: end,
-    enter({ name, from, to }) {
-      if (/string|comment/iu.test(name)) characters.fill(' ', from, Math.min(to, end));
-    },
-  });
-  return characters.join('');
-}
-
-const word = String.raw`[\p{L}_][\p{L}_\d]*`;
-
-/**
- * Whether the latest binding of `name` in the function that `code` ends in, its signature included, is
- * `name := NewTurtle(...)`, `name = NewTurtle(...)` or a `*Turtle` declaration. Other receivers, such as fields,
- * aliases, slice elements and names bound together with others, are not followed, and blocks inside a function are
- * not told apart.
- */
-function isTurtle(name: string, code: string): boolean {
-  const assignment = String.raw`(?<![\p{L}_\d.]|,[ \t]*)${name}[ \t]*(?::=|=(?!=))[ \t]*(\S*)`;
-  const declaration = String.raw`(?<![\p{L}_\d.])${name}(?:[ \t]*,[ \t]*${word})*[ \t]+(\*?${word})`;
-  const bindings = new RegExp(`${assignment}|${declaration}`, 'gu');
-  const [, value, type] = [...code.slice(code.lastIndexOf('\nfunc ') + 1).matchAll(bindings)].at(-1) ?? [];
-  return value?.startsWith('NewTurtle(') === true || type === '*Turtle';
+function completionsOf(labels: string[], type: string): Completion[] {
+  return labels.map((label) => ({ label, type }));
 }

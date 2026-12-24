@@ -909,12 +909,14 @@ export abstract class ExpressionCompiler extends CallCompiler {
     const isStable = receiver.stableKey !== undefined && this.isStableProperty(symbol, receiver.type);
     const key = isStable ? `${receiver.stableKey}.${keyOf(symbol)}` : undefined;
     const narrowed = key ? this.flow.narrowed.get(key) : undefined;
+    const callRow = this.callRowAt(row);
     return {
       type: narrowed ?? type,
       unnarrowedType: narrowed && type,
       repr: propertyRepr(symbol),
       eval: (frame) => {
-        if (symbol.constantSlot === undefined) return getPropertyValue(symbol, frame, receiverEval(frame));
+        if (symbol.constantSlot === undefined)
+          return getPropertyValue(symbol, frame, receiverEval(frame), true, callRow);
         if (!receiver.isObjectQualifier) receiverEval(frame);
         return frame.runtime.globals[symbol.constantSlot];
       },
@@ -944,7 +946,7 @@ export abstract class ExpressionCompiler extends CallCompiler {
     return {
       type: narrowed ?? type,
       repr: propertyRepr(symbol),
-      eval: this.topLevelPropertyRead(symbol),
+      eval: this.topLevelPropertyRead(symbol, row),
       readProperty: symbol,
       stableKey: this.isStableProperty(symbol) ? key : undefined,
     };
@@ -1290,10 +1292,11 @@ export abstract class ExpressionCompiler extends CallCompiler {
   ): Compiled {
     const { property, receiver } = this.resolveSuperProperty(scope, context, name, row, qualifier);
     const { symbol } = property;
+    const callRow = this.callRowAt(row);
     return {
       type: resolved(substitute(this.ensurePropertyType(symbol, row), property.substitution)),
       repr: propertyRepr(symbol),
-      eval: (frame) => getPropertyValue(symbol, frame, receiver.eval(frame), false),
+      eval: (frame) => getPropertyValue(symbol, frame, receiver.eval(frame), false, callRow),
     };
   }
 

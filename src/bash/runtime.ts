@@ -92,7 +92,6 @@ const FIRST_PROCESS_ID = 1000;
 export class Runtime implements TracedRuntime<Frame> {
   readonly world = new TurtleWorld();
   readonly steps = new StepTracker();
-  readonly budget = new ExecutionBudget();
   readonly io: ProgramIO;
   readonly frames: Frame[] = [];
   readonly step: StepMeter = () => {
@@ -104,7 +103,10 @@ export class Runtime implements TracedRuntime<Frame> {
   private slots = 0;
   private nextProcessId = FIRST_PROCESS_ID;
 
-  constructor(input?: ProgramInput) {
+  constructor(
+    input?: ProgramInput,
+    readonly budget = new ExecutionBudget()
+  ) {
     this.io = new ProgramIO(this.budget, input);
   }
 

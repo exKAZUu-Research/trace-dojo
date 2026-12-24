@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
-import { uniqueCandidates } from '../../candidates';
+import { trimmedRange } from '../../candidates';
 import {
   emitArguments,
   fields,
@@ -30,7 +30,7 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The Go counterpart of the Java rules: headers expose their keywords and parts but never their bodies,
+ * The Go counterpart of the Java rules: headers expose their parts but neither their keywords nor their bodies,
  * calls expose the call, receiver, name and arguments, and operators and literals expose themselves.
  * Go writes Java's `while` as a `for` with a condition alone, so `while` exposes that form and `for` the others.
  * `variableDeclaration` exposes `:=` and `var` declarations, `throw` the calls of `panic` and `errors.New`,
@@ -42,7 +42,6 @@ const rules: Rule[] = [
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
       if (isConditionLoop(node)) return;
-      keywords(node, emit, ['for']);
       for (const clause of meaningfulChildren(node)) {
         if (clause.type === 'for_clause') fields(clause, emit, ['initializer', 'condition', 'update']);
         if (clause.type === 'range_clause') fields(clause, emit, ['left', 'right']);
@@ -53,34 +52,18 @@ const rules: Rule[] = [
     selector: 'while',
     nodeTypes: ['for_statement'],
     collect: (node, emit) => {
-      if (!isConditionLoop(node)) return;
-      keywords(node, emit, ['for']);
-      emit(meaningfulChildren(node)[0]);
+      if (isConditionLoop(node)) emit(meaningfulChildren(node)[0]);
     },
   },
   {
     selector: 'if',
     nodeTypes: ['if_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if', 'else']);
-      fields(node, emit, ['initializer', 'condition']);
-    },
+    collect: (node, emit) => fields(node, emit, ['initializer', 'condition']),
   },
   {
     selector: 'switch',
-    nodeTypes: ['expression_switch_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['switch']);
-      fields(node, emit, ['value']);
-    },
-  },
-  {
-    selector: 'switch',
-    nodeTypes: ['expression_case', 'default_case'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['case', 'default']);
-      fields(node, emit, ['value']);
-    },
+    nodeTypes: ['expression_switch_statement', 'expression_case'],
+    collect: (node, emit) => fields(node, emit, ['value']),
   },
   {
     selector: 'switch',
@@ -116,7 +99,6 @@ const rules: Rule[] = [
     nodeTypes: ['short_var_declaration'],
     collect: (node, emit) => {
       emit(node, 'statement');
-      keywords(node, emit, [':=']);
       fields(node, emit, ['right']);
     },
   },
@@ -124,8 +106,8 @@ const rules: Rule[] = [
     selector: 'variableDeclaration',
     nodeTypes: ['var_spec'],
     collect: (node, emit) => {
-      keywords(node.parent, emit, ['var']);
-      fields(node, emit, ['type', 'value']);
+      emit(node.parent, 'statement');
+      fields(node, emit, ['value']);
     },
   },
   {
@@ -228,7 +210,7 @@ export function collectGoCandidates(source: string, selectors: readonly Selector
       (node) =>
         node.type === 'comment' || node.type === 'interpreted_string_literal' || node.type === 'import_declaration'
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -236,12 +218,11 @@ export function collectGoCandidates(source: string, selectors: readonly Selector
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
     if (!node || start === undefined || end === undefined) return;
-    while (start < end && /\s/.test(source[start])) start++;
-    while (end > start && /\s/.test(source[end - 1])) end--;
-    if (start >= end) return;
+    const range = trimmedRange(source, start, end);
+    const text = source.slice(range.start, range.end);
     const target =
       node.type === 'expression_list' && meaningfulChildren(node).length === 1 ? meaningfulChildren(node)[0] : node;
-    candidates.push({ start, end, replacements: replacementsFor(target, role, source.slice(start, end), selectors) });
+    candidates.push({ ...range, replacements: replacementsFor(target, role, text, selectors) });
   };
 }
 

@@ -11,7 +11,7 @@ export const operatorFamilies = {
   updateOperator: ['++', '--'],
 } as const;
 export type OperatorSelector = keyof typeof operatorFamilies;
-const alternatives: Record<string, string[]> = {
+export const alternatives: Record<string, string[]> = {
   '+': ['-', '*'],
   '-': ['+', '*'],
   '*': ['+', '/'],

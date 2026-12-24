@@ -39,8 +39,7 @@ console.log(reads, value);`;
       ['0', { kind: 'value', value: '[Getter]', verbatim: true }],
       ['1', { kind: 'value', value: '[Setter]', verbatim: true }],
       ['2', { kind: 'value', value: '[Getter/Setter]', verbatim: true }],
-      // oxlint-disable-next-line unicorn/no-null -- The trace represents an undefined array element with null.
-      ['3', { kind: 'value', value: null }],
+      ['3', { kind: 'value', value: 'undefined', verbatim: true }],
     ],
   });
 });

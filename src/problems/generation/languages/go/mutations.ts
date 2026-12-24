@@ -143,10 +143,7 @@ function nameChanges(node: Node, text: string, learned: readonly Selector[]): st
   return declaredCallables(node).filter((value) => value !== text && !constructorNames(node).includes(value));
 }
 
-/**
- * `break` and `continue` swap in loops; `fallthrough` and the `*` of a pointer receiver may go missing.
- * Other keywords are only blanked.
- */
+/** `break` and `continue` swap in loops; `fallthrough` and the `*` of a pointer receiver may go missing. */
 function keywordChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.text === 'fallthrough') return learned.includes('switch') ? [''] : [];
   if (node.text === '*') return learned.includes('modifier') ? [''] : [];
