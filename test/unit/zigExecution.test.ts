@@ -6,6 +6,7 @@ import { compileSource } from '../../src/zig/compiler';
 import { runProgram } from '../../src/zig/execute';
 import { parseZig } from '../../src/zig/parse';
 import { Runtime } from '../../src/zig/runtime';
+import { createRelativeTimeLimit, stopExecutionClock } from '../helpers/executionClock';
 
 test('contextual builtin and comparison operands run their comptime effects once', () => {
   const program = `const std = @import("std");
@@ -7376,10 +7377,21 @@ test.each(['f80', 'f128'])('fused %s exponent alignment charges arithmetic work'
 });
 
 test('resolved collection layouts are reused across repeated runtime metadata queries', () => {
-  const fields = Array.from({ length: 30_000 }, (_, i) => `f${i}:u8`).join(',');
-  const source = `const std=@import("std");const S=struct{${fields}};pub fn main()void{const l:std.ArrayList(S)=.empty;var total:usize=0;for(0..200)|_|{total+=l.allocatedSlice().len;}std.debug.print("{}",.{total});}`;
-  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', stderr: '0', uncaughtException: undefined });
+  // Compiling the large struct makes the run about 4 times as long. A walk of its fields on each query would make it
+  // over 100 times as long.
+  createRelativeTimeLimit(() => runLayoutQueries(10))(15);
+  runLayoutQueries(30_000);
 });
+
+function runLayoutQueries(fieldCount: number): void {
+  const fields = Array.from({ length: fieldCount }, (_, i) => `f${i}:u8`).join(',');
+  const source = `const std=@import("std");const S=struct{${fields}};pub fn main()void{const l:std.ArrayList(S)=.empty;var total:usize=0;for(0..20000)|_|{total+=l.allocatedSlice().len;}std.debug.print("{}",.{total});}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'executed',
+    stderr: '0',
+    uncaughtException: undefined,
+  });
+}
 
 test.each(['extern', 'packed'])('%s union allocations contain only payload bytes', (layout) => {
   for (const field of ['x', 'y']) {
@@ -10560,6 +10572,7 @@ test('count reads the value of a one-element needle once', () => {
 });
 
 test('recursive frames reserve slots for locals in untaken branches', () => {
+  stopExecutionClock();
   const locals = Array.from({ length: 20_000 }, (_, index) => `const a${index}:u8=0;_=a${index};`).join('');
   const source = `fn f(n:u16)void{if(n==65535){${locals}}if(n>0)f(n-1);}pub fn main()void{f(200);}`;
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'limitExceeded', limit: 'storage' });

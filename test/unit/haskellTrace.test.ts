@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { ExecutionLimitError } from '../../src/interpreter/limits';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
 import type { DisplayNode, TraceItem } from '../../src/problems/trace';
+import { stopExecutionClock } from '../helpers/executionClock';
 
 const javaMain = (body: string, members = ''): string => `public class Main {
   public static void main(String[] args) {
@@ -939,7 +940,9 @@ make=do
 
 test.each(['i+200', ''])('normal demand exposes scalar values and aliases after composite previews: %s', (end) => {
   const source = scalarAliasesProgram(1000, end);
-  const recording = traceProgram('haskell', source, source);
+  // Previews stop at a time limit, without which they exhaust the memory, so the clock advances by its readings alone.
+  let ticks = 0;
+  const recording = traceWithClock(source, () => ticks++ / 1000);
   expect(recording.uncaughtException).toBeUndefined();
   expect(recording.stdout).toBe(Array.from({ length: 1000 }, (_, i) => `${(i + 1) * 2}\n`).join(''));
   expect(recording.traceItems).toHaveLength(5001);
@@ -1317,6 +1320,7 @@ main=do
 });
 
 test.each([10, 100])('returned previewed values retain execution costs across retired cohorts: sum 1..%i', (count) => {
+  stopExecutionClock();
   const source = `import Control.Monad
 build i=do
  let n=sum [1..${count}::Int]+i
@@ -1356,6 +1360,7 @@ main=forM_ [1..1000::Int] $ \\i -> do
 });
 
 test('demanding previewed computations still enforces the execution budget', () => {
+  stopExecutionClock();
   const source = 'import Control.Monad\nmain=forM_ [1..1000::Int] $ \\i -> do\n let n=sum [1..100::Int]+i\n print n';
   expect(executeProgram('haskell', source)).toMatchObject({ kind: 'limitExceeded', limit: 'operations' });
   expect(() => traceProgram('haskell', source, source)).toThrowError(ExecutionLimitError);
@@ -1366,6 +1371,7 @@ test.each([
   ['map (+i) [1..162::Int]', 'let ys=xs in sum ys'],
   ['scanl (+) i [1..100::Int]', 'sum xs'],
 ])('demanded list previews preserve the execution budget: %s', (list, result) => {
+  stopExecutionClock();
   const source = `import Control.Monad
 main=forM_ [1..300::Int] $ \\i -> do
  let xs=${list}
@@ -1382,6 +1388,7 @@ test.each([
   ['(x+1,x+2)', 'snd p'],
   ['(x+1,x+2,x+3)', 'case p of (_,_,z)->z'],
 ])('shared inner previews preserve execution limits: %s', (tuple, result) => {
+  stopExecutionClock();
   const source = `import Control.Monad
 main=forM_ [1..800::Int] $ \\i -> do
  let p=let x=sum [1..100::Int]+i in ${tuple}
@@ -1391,6 +1398,7 @@ main=forM_ [1..800::Int] $ \\i -> do
 });
 
 test('shared inner previews charge a demanded computation once', () => {
+  stopExecutionClock();
   const source = `import Control.Monad
 main=forM_ [1..400::Int] $ \\i -> do
  let p=let x=sum [1..100::Int]+i in (x+1,x+2,x+3)
