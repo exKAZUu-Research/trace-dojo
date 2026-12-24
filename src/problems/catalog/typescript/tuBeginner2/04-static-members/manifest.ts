@@ -24,7 +24,6 @@ export const staticMembers = defineLecture({
   main: [
     publishedRegular('typescriptStaticMethod1'),
     publishedRegular('typescriptStaticMethod2'),
-    publishedRegular('typescriptStaticMethod3'),
     publishedRegular('typescriptStaticProperty1'),
     publishedRegular('typescriptStaticProperty2'),
     publishedRegular('typescriptStaticProperty3'),

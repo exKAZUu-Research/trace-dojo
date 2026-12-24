@@ -61,31 +61,6 @@ try {
   t: Turtle = new Turtle(<0-6>, 0);
 
   drawLine(): void {
-    for (let i = 0; i < 4; i++) {
-      if (!this.t.前に進めるか()) {
-        throw new Error("前に進めない！");
-      }
-      this.t.前に進む();
-    }
-  }
-}
-
-const m = new MyTurtle();
-try {
-  m.drawLine();
-  m.drawLine();
-} catch (e) {
-  m.t.右を向く();
-  m.t.前に進む();
-  m.t.左を向く();
-}`,
-  },
-  typescriptException4: {
-    title: '例外(4)',
-    program: `class MyTurtle {
-  t: Turtle = new Turtle(<0-6>, 0);
-
-  drawLine(): void {
     try {
       for (let i = 0; i < 4; i++) {
         if (!this.t.前に進めるか()) {
@@ -109,8 +84,8 @@ try {
   m.t.右を向く();
 }`,
   },
-  typescriptException5: {
-    title: '例外(5)',
+  typescriptException4: {
+    title: '例外(4)',
     program: `class MyTurtle {
   t: Turtle = new Turtle(<0-6>, 0);
 

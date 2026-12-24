@@ -19,21 +19,6 @@ Controller.moveTwoSteps(t2);`,
   typescriptStaticMethod2: {
     title: '静的メソッド(2)',
     program: `class Controller {
-  static moveTwoSteps(t: Turtle): void {
-    t.前に進む();
-    t.前に進む();
-  }
-}
-
-const t1 = new Turtle(<0-3>, <0-3>);
-const t2 = new Turtle(<3-7>, <1-5>);
-Controller.moveTwoSteps(t1);
-Controller.moveTwoSteps(t2);
-t1.前に進む();`,
-  },
-  typescriptStaticMethod3: {
-    title: '静的メソッド(3)',
-    program: `class Controller {
   static drawSquare(t: Turtle, size: number): void {
     for (let i = 0; i < 4; i++) {
       Controller.drawLine(t, size - 1);

@@ -26,11 +26,9 @@ export const branches = defineLecture({
     publishedRegular('typescriptDoubleLoop2'),
     publishedRegular('typescriptDoubleLoop3'),
     publishedRegular('typescriptDoubleLoop4'),
-    publishedRegular('typescriptDoubleLoop5'),
     publishedRegular('typescriptIf1'),
     publishedRegular('typescriptIf2'),
     publishedRegular('typescriptIf3'),
-    publishedRegular('typescriptIf4'),
   ],
   challenge: { regular: challenges, fillInBlank: challenges, bugFix: challenges },
 });

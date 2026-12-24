@@ -36,16 +36,18 @@ const lectures = typescriptCourses.flatMap(({ courseId, javaCourseId }) => {
 const typescriptSources = [...sourcesById.values()].filter(({ courseId }) => courseId.startsWith('typescript'));
 const randomNumber = /<(\d+)-(\d+)>/;
 /** Problems that show how an uncaught exception stops a program, like the Java problems they correspond to. */
-const problemsEndingWithException = new Set(['typescriptException2', 'typescriptException5']);
+const problemsEndingWithException = new Set(['typescriptException2', 'typescriptException4']);
 
 test.each(lectures)(
   '$name has no fewer problems than it needs and no more than its Java lecture',
   ({ courseId, lecture, java }) => {
     expect(getCourseLanguage(courseId)).toBe('typescript');
     expect(lecture.main.length).toBeLessThanOrEqual(java.main.length);
-    expect(lecture.challenge.regular.length).toBeLessThanOrEqual(java.challenge.regular.length);
-    // The challenge mode draws from the lecture's sources, which must be enough to vary.
-    expect(lecture.challenge.regular.length).toBeGreaterThanOrEqual(5);
+    for (const format of ['regular', 'fillInBlank', 'bugFix'] as const) {
+      expect(lecture.challenge[format].length).toBeLessThanOrEqual(java.challenge[format].length);
+      // The challenge mode draws from the list of the chosen format, which must be enough to vary.
+      expect(lecture.challenge[format].length).toBeGreaterThanOrEqual(5);
+    }
     // Every Java topic keeps at least two ordinary problems, or its only one.
     const counts = topicCounts(lecture.main);
     const javaCounts = topicCounts(java.main);
@@ -148,7 +150,7 @@ function programChoices(template: string): string[] {
 
 test.each(
   (['fillInBlank', 'bugFix'] as const).flatMap((format) =>
-    lectures.flatMap(({ lecture }) => lecture.challenge.regular.map((id) => ({ id, format })))
+    lectures.flatMap(({ lecture }) => lecture.challenge[format].map((id) => ({ id, format })))
   )
 )(
   '$id generates playable $format exercises',

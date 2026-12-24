@@ -14,17 +14,6 @@ for (let i = 0; i < 2; i++) {
   },
   typescriptDoubleLoop2: {
     title: '二重ループ(2)',
-    program: `const t = new Turtle(<0-4>, <0-4>);
-t.右を向く();
-for (let i = 0; i < 2; i++) {
-  for (let j = 0; j < <1-4>; j++) {
-    t.前に進む();
-  }
-  t.左を向く();
-}`,
-  },
-  typescriptDoubleLoop3: {
-    title: '二重ループ(3)',
     program: `const t = new Turtle(<0-4>, <0-3>);
 for (let i = <3-4>; i > 0; i--) {
   for (let j = 0; j < i; j++) {
@@ -33,8 +22,8 @@ for (let i = <3-4>; i > 0; i--) {
   t.右を向く();
 }`,
   },
-  typescriptDoubleLoop4: {
-    title: '二重ループ(4)',
+  typescriptDoubleLoop3: {
+    title: '二重ループ(3)',
     program: `const t = new Turtle(<0-4>, <0-3>);
 for (let i = 3; i > 0; i--) {
   let j = i;
@@ -45,8 +34,8 @@ for (let i = 3; i > 0; i--) {
   t.右を向く();
 }`,
   },
-  typescriptDoubleLoop5: {
-    title: '二重ループ(5)',
+  typescriptDoubleLoop4: {
+    title: '二重ループ(4)',
     program: `const t = new Turtle(<0-4>, 0);
 for (let i = 0; i < 3; i++) {
   for (let j = <0-2>; j <= i; j++) {
@@ -72,17 +61,6 @@ for (let i = 0; i < <7-9>; i++) {
   typescriptIf2: {
     title: 'if文を使おう(2)',
     program: `const t = new Turtle(<0-5>, <0-4>);
-t.右を向く();
-for (let i = 0; i < <6-8>; i++) {
-  t.前に進む();
-  if (i % 3 === 1) {
-    t.左を向く();
-  }
-}`,
-  },
-  typescriptIf3: {
-    title: 'if文を使おう(3)',
-    program: `const t = new Turtle(<0-5>, <0-4>);
 for (let i = 0; i < <3-6>; i++) {
   t.前に進む();
   if (i % 2 === 0) {
@@ -92,8 +70,8 @@ for (let i = 0; i < <3-6>; i++) {
   }
 }`,
   },
-  typescriptIf4: {
-    title: 'if文を使おう(4)',
+  typescriptIf3: {
+    title: 'if文を使おう(3)',
     program: `const t = new Turtle(<0-3>, <0-3>);
 for (let i = 0; i < <3-5>; i++) {
   for (let j = 0; j < 2; j++) {

@@ -26,7 +26,6 @@ export const exceptions = defineLecture({
     publishedRegular('typescriptException2'),
     publishedRegular('typescriptException3'),
     publishedRegular('typescriptException4'),
-    publishedRegular('typescriptException5'),
     publishedRegular('typescriptCustomException1'),
     publishedRegular('typescriptCustomException2'),
     publishedRegular('typescriptCustomException3'),
