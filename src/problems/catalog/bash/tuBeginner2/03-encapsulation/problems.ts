@@ -37,7 +37,7 @@ turtle_new t <0-4> <0-4>
 draw_curve "$t" 3`,
   },
   bashSetter1: {
-    title: '値を設定する関数を使おう(1)',
+    title: '値を読み書きする関数を使おう(1)',
     program: `move_forward() {
   local i
   for (( i = 0; i < robot[speed]; i++ )); do
@@ -57,7 +57,7 @@ change_speed <1-3>
 move_forward`,
   },
   bashSetter2: {
-    title: '値を設定する関数を使おう(2)',
+    title: '値を読み書きする関数を使おう(2)',
     program: `init_robot() {
   turtle_new 'robot[t]' "$1" "$2"
   robot[speed]=$3
