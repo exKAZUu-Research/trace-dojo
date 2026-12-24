@@ -192,6 +192,7 @@ test.each([
   ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200', 'BETWEEN'],
   ['in-cities', "SELECT * FROM members WHERE city IN ('大阪', '東京')", undefined],
   ['in-cities', "SELECT * FROM members WHERE city = '東京' OR city = '大阪'", 'IN'],
+  ['in-cities', "SELECT * FROM members WHERE city NOT IN ('名古屋', '福岡', '札幌', '仙台', '横浜')", 'IN'],
   // The first step makes the query of `EXISTS`, which the next step puts into it.
   ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', undefined],
 ])('grades the syntax of the first step of %s: %s', async (id, query, missing) => {
