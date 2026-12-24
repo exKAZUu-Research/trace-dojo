@@ -942,7 +942,7 @@ test.each(['i+200', ''])('normal demand exposes scalar values and aliases after 
   const source = scalarAliasesProgram(1000, end);
   // Previews stop at a time limit, without which they exhaust the memory, so the clock advances by its readings alone.
   let ticks = 0;
-  const recording = traceWithClock(source, () => ticks++ / 3000);
+  const recording = traceWithClock(source, () => ticks++ / 1000);
   expect(recording.uncaughtException).toBeUndefined();
   expect(recording.stdout).toBe(Array.from({ length: 1000 }, (_, i) => `${(i + 1) * 2}\n`).join(''));
   expect(recording.traceItems).toHaveLength(5001);
