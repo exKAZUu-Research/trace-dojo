@@ -61,6 +61,7 @@ export const CodeEditor: React.FC<Props> = (props) => {
   if (props.language === 'java') return <MountedEditor {...props} support={javaEditor} />;
   if (props.language === 'python') return <PythonEditor {...props} />;
   if (props.language === 'rust') return <RustEditor {...props} />;
+  if (props.language === 'typescript') return <TypeScriptEditor {...props} />;
   return <JavaScriptEditor {...props} />;
 };
 
@@ -77,6 +78,11 @@ const RustEditor = lazy(async () => {
 const JavaScriptEditor = lazy(async () => {
   const { javascriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
   return { default: (props: Props) => <MountedEditor {...props} support={javascriptEditor} /> };
+});
+
+const TypeScriptEditor = lazy(async () => {
+  const { typescriptEditor } = await import('@/problems/fillInBlank/javascriptEditor');
+  return { default: (props: Props) => <MountedEditor {...props} support={typescriptEditor} /> };
 });
 
 // code-gauge-allow functionCognitiveComplexity -- The mounted view shares its refs across the composition, history, and diagnostics handlers.
