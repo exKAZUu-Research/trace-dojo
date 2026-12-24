@@ -1,6 +1,7 @@
 import type { SqlClause, SqlExecution, SqlRunOptions, SqlTableContents } from '../../../sql/execute';
 import { executedOf, type ExecuteSql, setupsOf, type SqlDataset, type SqlGrade } from '../run';
-import type { SqlProblem } from '../types';
+import { missingSyntax } from '../syntax';
+import type { SqlProblem, SqlWritingProblem } from '../types';
 import { columnIdsOf, sourceOf, type SqlSource, type SqlStepClause, type StepTable, stepTableOf } from './columns';
 import { stepTablesMatch } from './compare';
 import { combinedOf, isCompound, parseCompound } from './compound';
@@ -79,22 +80,29 @@ export async function runStep(
   return stepAttemptOf(execution, step, sources);
 }
 
-/** Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. */
+/**
+ * Runs the SQL that learners assembled up to a step on every dataset and compares the tables that the step leaves. The
+ * SQL must also have the required syntax that the model answer has in this step, as learners cannot return to it later.
+ */
 export async function gradeStep(
   execute: ExecuteSql,
-  problem: SqlProblem,
+  problem: SqlWritingProblem,
   query: string,
   step: SqlStep,
   sources: readonly SqlSource[]
-): Promise<SqlGrade['verdict']> {
+): Promise<Pick<SqlGrade, 'verdict' | 'missing'>> {
   const executions = await execute(problem.dialect, setupsOf(problem), query, TRACED);
   const { expected } = step;
   const passed = executions.map((execution, index) => {
     const attempt = stepAttemptOf(execution, step, sources);
     return attempt.kind === 'executed' && stepTablesMatch(expected[index], attempt.table);
   });
-  if (!passed[0]) return 'incorrect';
-  return passed.every(Boolean) ? 'correct' : 'incorrectOnHidden';
+  if (!passed[0]) return { verdict: 'incorrect' };
+  if (!passed.every(Boolean)) return { verdict: 'incorrectOnHidden' };
+  // The steps of the query of `EXISTS` run SQL rewritten from the model answer, in which their offsets do not hold.
+  const modelPart = step.part === 'exists' ? '' : problem.answer.slice(step.start, step.end);
+  const missing = missingSyntax(problem, query, modelPart);
+  return missing === undefined ? { verdict: 'correct' } : { verdict: 'incorrect', missing };
 }
 
 /**

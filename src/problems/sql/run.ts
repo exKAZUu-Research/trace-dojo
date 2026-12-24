@@ -3,6 +3,7 @@ import seedrandom from 'seedrandom';
 import type { SqlDialectName } from '../../sql/dialects';
 import type { SqlExecution, SqlRunOptions, SqlTableContents } from '../../sql/execute';
 import { outcomeLike, outcomesMatch, type SqlOutcome, targetOf } from './outcome';
+import { missingSyntax } from './syntax';
 import type { SqlChoiceProblem, SqlProblem, SqlWritingProblem } from './types';
 
 /** Runs `query` after each of `setups`, each against a new database, as `executeSql` of the interpreter runner does. */
@@ -33,6 +34,10 @@ export interface SqlGrade {
   hiddenFailure?: SqlFailure;
   /** Under `incorrect` for SQL whose outcome equals the target, one of the problem's `refusedStatements` that ran. */
   accepted?: string;
+  /** Under `incorrect` for SQL whose outcome equals the target, one of the problem's `checks` that returned otherwise. */
+  differing?: string;
+  /** Under `incorrect` for SQL whose outcome equals the target, the label of a `requiredSyntax` that the SQL lacks. */
+  missing?: string;
 }
 
 type SqlFailure = Exclude<SqlAttempt, { kind: 'executed' }>;
@@ -75,7 +80,10 @@ export async function runAnswer(
   return attemptOf(datasets[0], execution);
 }
 
-/** Runs a learner's SQL on every dataset, which passes when its outcome equals the target on all of them. */
+/**
+ * Runs a learner's SQL on every dataset. It passes when its outcome equals the target on all of them and it also meets
+ * the problem's `requiredSyntax`, `refusedStatements`, and `checks`.
+ */
 export async function gradeAnswer(
   execute: ExecuteSql,
   problem: SqlWritingProblem,
@@ -90,8 +98,12 @@ export async function gradeAnswer(
   const [shown] = attempts;
   if (!passed[0]) return { shown, verdict: 'incorrect' };
   if (passed.every(Boolean)) {
+    const missing = missingSyntax(problem, query);
+    if (missing !== undefined) return { shown, verdict: 'incorrect', missing };
     const accepted = await acceptedStatement(execute, problem, query);
-    return accepted === undefined ? { shown, verdict: 'correct' } : { shown, verdict: 'incorrect', accepted };
+    if (accepted !== undefined) return { shown, verdict: 'incorrect', accepted };
+    const differing = await differingCheck(execute, problem, query);
+    return differing === undefined ? { shown, verdict: 'correct' } : { shown, verdict: 'incorrect', differing };
   }
   const hiddenFailure = attempts.find((attempt): attempt is SqlFailure => attempt.kind !== 'executed');
   return { shown, verdict: 'incorrectOnHidden', hiddenFailure };
@@ -131,6 +143,25 @@ async function acceptedStatement(
     // Learners' SQL runs as part of the setup, so that only an error of the statement itself counts as a refusal.
     const [execution] = await execute(problem.dialect, [`${setup}\n${query}`], statement);
     if (execution.kind !== 'error' || execution.error.part !== 'query') return statement;
+  }
+  return undefined;
+}
+
+/** The first of a problem's `checks` that returns otherwise after a learner's SQL than after the model answer. */
+async function differingCheck(
+  execute: ExecuteSql,
+  problem: SqlWritingProblem,
+  query: string
+): Promise<string | undefined> {
+  const setups = setupsOf(problem).slice(0, 1);
+  for (const check of problem.checks ?? []) {
+    // The empty statement ends SQL that lacks a final semicolon.
+    const [[model], [learner]] = await Promise.all(
+      [problem.answer, query].map((sql) => execute(problem.dialect, setups, `${sql}\n;\n${check}`))
+    );
+    if (model.kind !== 'executed' || !model.result) throw new SqlProblemDefinitionError(problem, check, model);
+    const expected = targetOf(model, problem.columnNames);
+    if (learner.kind !== 'executed' || !outcomesMatch(expected, outcomeLike(expected, learner))) return check;
   }
   return undefined;
 }

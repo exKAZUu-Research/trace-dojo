@@ -187,7 +187,7 @@ t.前に進む()`,
     generation: generation.arrays,
   },
   pythonChallengeI8FindFirst: {
-    title: '三が見つかる場所',
+    title: '最初に見つかる要素',
     program: `values = [1, 5, 3, 3]
 found = 0
 for i in range(len(values)):
@@ -214,7 +214,7 @@ t.左を向く()`,
     generation: generation.arrays,
   },
   pythonChallengeI8CountLetters: {
-    title: 'moon の o を数える',
+    title: '指定した文字の出現回数',
     program: `text = "moon"
 count = 0
 for ch in text:
@@ -267,7 +267,7 @@ t.右を向く()`,
     generation: generation.arrays,
   },
   pythonChallengeI8UntilComma: {
-    title: 'カンマまでの文字数',
+    title: '区切りまでの文字数',
     program: `text = "ab,cd"
 count = 0
 for ch in text:
