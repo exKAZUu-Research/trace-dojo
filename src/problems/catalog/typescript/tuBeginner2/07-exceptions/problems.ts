@@ -189,6 +189,8 @@ try {
   if (e instanceof OutOfBoardError) {
     m.t.右を向く();
     m.t.前に進む();
+  } else {
+    throw e;
   }
 }`,
   },
@@ -224,6 +226,8 @@ try {
   } else if (e instanceof ColoredError) {
     m.t.前に進む();
     m.t.左を向く();
+  } else {
+    throw e;
   }
 }`,
   },
@@ -295,6 +299,8 @@ for (let n = 0; n < 3; n++) {
     } else if (e instanceof ColoredError) {
       m.t.前に進む();
       m.t.前に進む();
+    } else {
+      throw e;
     }
   }
 }`,
@@ -444,6 +450,8 @@ try {
   if (e instanceof EmptyRequestError) {
     t.右を向く();
     t.前に進む();
+  } else {
+    throw e;
   }
 }
 t.左を向く();
@@ -473,6 +481,8 @@ try {
   if (e instanceof NoBudgetError) {
     t.右を向く();
     t.前に進む();
+  } else {
+    throw e;
   }
 }
 t.左を向く();
@@ -497,6 +507,8 @@ for (let i = 0; i < 3; i++) {
   } catch (e) {
     if (e instanceof SkippedVisitError) {
       t.右を向く();
+    } else {
+      throw e;
     }
   }
 }
@@ -524,6 +536,8 @@ try {
   if (e instanceof RouteFinishedError) {
     t.右を向く();
     t.前に進む();
+  } else {
+    throw e;
   }
 }
 t.左を向く();
@@ -556,6 +570,8 @@ try {
     t.前に進む();
     t.左を向く();
     t.前に進む();
+  } else {
+    throw e;
   }
 }
 t.後に戻る();
