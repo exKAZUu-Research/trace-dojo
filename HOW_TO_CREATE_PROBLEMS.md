@@ -27,7 +27,7 @@ The Python courses in `src/problems/catalog/python/` give the Java university co
 
 - Title an ordinary problem like its Java counterpart, with the topic it practices and its number in the lecture (e.g. `elif文を使おう(1)`), and a challenge source with the concept it exercises. Learners see the title before tracing, so it must not state the turtle's steps, turns, the shape it draws, or where it stops. The same title heads the blanks and repairs made from the source, so it must not state a number or string of the program either.
 - Use only black turtles, and never put two turtles on one cell: the board editor can enter neither.
-- Give module-level variables names that start with a lowercase letter. Step mode takes a capitalized name for a class variable, whose value it does not carry over a function call.
+- Do not start the name of a module-level variable with an uppercase letter. Step mode takes such a name for a class variable and fills in its value only from the step just before. After a function call that step lies inside the function, where a module-level variable has no value, so learners would have to enter the value again.
 - Avoid values of type `float`: learners would have to enter `2.0` as `2`.
 - Vary the final board of every ordinary and challenge problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty, and make every choice run the same lines, so that no draw skips what the problem teaches.
 
@@ -119,6 +119,6 @@ The interpreter records traces using these rules:
 
 ## Validation
 
-Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/pythonCourses.test.ts` checks the Python courses, `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
+Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates of the other languages than Python; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/pythonCourses.test.ts` checks the Python courses, `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
 
 Open the applicable lecture and check each format you published in its mode (main assignments, tracing or generated practice, and challenges). Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.
