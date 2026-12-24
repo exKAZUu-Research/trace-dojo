@@ -4,8 +4,7 @@ import {
   type CompletionResult,
   type CompletionSource,
 } from '@codemirror/autocomplete';
-import { EditorState, type TransactionSpec } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorState } from '@codemirror/state';
 import { expect, test } from 'vitest';
 
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
@@ -56,8 +55,11 @@ test.each(
   const { program } = sourcesById.get(id)!;
   const calls = [...program.matchAll(/\.(?=@")/g)];
   expect(calls).not.toEqual([]);
-  for (const { index } of calls)
-    expect(await completionsAfter(program, index + 1), program.slice(0, index + 1)).toEqual(turtleMethods);
+  for (const { index } of calls) {
+    const typed = program.slice(0, index + 1);
+    const withoutName = typed + program.slice(index + 1).replace(/^@"[^"]*"/, '');
+    expect(await completionsAfter(withoutName, typed.length), typed).toEqual(turtleMethods);
+  }
 });
 
 test.each([
@@ -71,29 +73,17 @@ test.each([
 });
 
 test.each([
-  ['', '@"右を向く"();', '();'],
-  ['左', '@"右を向く"();', '();'],
-  ['@', '"右を向く"();', '();'],
-  ['@"', '右を向く"();', '();'],
-  ['@"右を', '向く"();', '();'],
-  ['@"右を向く', '"();', '();'],
-  ['@"右を', '向く();', '();'],
-  ['@"右を', '向く', '()'],
-  ['@"右', ' を向く"();', '();'],
-  ['', '@"右を向く()"();', '();'],
-  ['@"右を', '向く + "x";', '() + "x";'],
-])('replaces a whole turtle call at `t.%s|%s`', async (typed, rest, left) => {
-  const head = 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.';
+  ['a call without a name', 't.', '();', 't.@"左を向く"();'],
+  ['a quote that the editor has closed', 't.@"左', '"', 't.@"左を向く"()'],
+  ['a name that is there already', 't.', '@"右を向く"();', undefined],
+  ['a name whose quote is missing', 't.@"右', 'を向く();', undefined],
+])('completes a turtle method before %s', async (_, typed, rest, expected) => {
+  const head = 'fn turn(t: Turtle) void {\n    ';
   const doc = head + typed + rest;
-  const pos = head.length + typed.length;
-  const { from, to, options } = (await completeAt(doc, pos))!;
-  // CodeMirror filters the options by the text up to `to`, which must not hold the name to be replaced.
-  expect(to).toBeUndefined();
-  const option = options.find(({ displayLabel }) => displayLabel === '@"左を向く"')!;
-  let state = EditorState.create({ doc });
-  const view = { state, dispatch: (spec: TransactionSpec) => (state = state.update(spec).state) };
-  if (typeof option.apply === 'function') option.apply(view as unknown as EditorView, option, from, pos);
-  expect(state.doc.toString()).toBe(`${head}@"左を向く"${left}`);
+  const result = await completeAt(doc, head.length + typed.length);
+  const option = result?.options.find(({ displayLabel }) => displayLabel === '@"左を向く"');
+  const completed = result && `${doc.slice(0, result.from)}${String(option?.apply)}${doc.slice(result.to)}`;
+  expect(completed).toBe(expected && head + expected);
 });
 
 async function completionsAfter(doc: string, position?: number): Promise<string[] | undefined> {

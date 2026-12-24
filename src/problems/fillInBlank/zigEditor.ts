@@ -3,7 +3,6 @@ import {
   type Completion,
   type CompletionContext,
   type CompletionResult,
-  insertCompletionText,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { StreamLanguage, type StringStream, syntaxTree } from '@codemirror/language';
@@ -72,53 +71,24 @@ function complete(context: CompletionContext): CompletionResult | null {
   const typed = context.matchBefore(/(?:@"?)?[\p{L}\d_]*/u);
   if (!typed || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
   const { from, text } = typed;
-  const to = pos + lengthOfRest(text, state.sliceDoc(pos, state.doc.lineAt(pos).to));
+  // The editor closes a quote as soon as the learner opens it.
+  const to = text.startsWith('@"') && state.sliceDoc(pos, pos + 1) === '"' ? pos + 1 : pos;
+  // Where a name follows, completing would have to guess how much of it to replace, as its quote may be missing.
+  if (/^[\p{L}_\d@"]/u.test(state.sliceDoc(to))) return null;
   const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
   const code = codeOf(state);
   const before = code.slice(0, from);
   // `0..n` is a range, whose end is a name of its own.
   if (/(?<!\.)\.$/.test(before)) {
     const options = memberOptions(receiverMembers(before, code), text.startsWith('@'), call);
-    return options.length > 0 ? { from, options: replacingUntil(options, to - pos) } : null;
+    return options.length > 0 ? { from, to, options } : null;
   }
   if (text.startsWith('@') || (!text && !context.explicit)) return null;
   return {
     from,
-    options: replacingUntil(
-      [...keywords, turtleConstruction(state, before, to, call), ...programNames(code, from, to)],
-      to - pos
-    ),
+    to,
+    options: [...keywords, turtleConstruction(state, before, to, call), ...programNames(code, from, to)],
   };
-}
-
-/** How far the name begun with `text` goes on in `after`, the rest of its line. `@"name"` is one token. */
-function lengthOfRest(text: string, after: string): number {
-  const letters = /^[\p{L}_\d]*/u;
-  const opening = text === '@' ? /^"/ : text.startsWith('@') ? /^/ : /^[\p{L}_\d]*@"/u;
-  const start = opening.exec(after)?.[0].length;
-  if (start === undefined) return text === '@' ? 0 : letters.exec(after)![0].length;
-  const rest = after.slice(start);
-  // Quotes pair up on a line, so an odd number of them means that the first one closes this name.
-  const isClosed = rest.split('"').length % 2 === 0;
-  return start + (isClosed ? rest.indexOf('"') + 1 : letters.exec(rest)![0].length);
-}
-
-/**
- * Options that also replace the `length` characters after the cursor. The `to` of a completion result would do so too,
- * but CodeMirror filters the options by all the text up to it, which leaves only the name to be replaced.
- */
-function replacingUntil(options: Completion[], length: number): Completion[] {
-  if (length === 0) return options;
-  return options.map((option) => {
-    const { apply = option.label } = option;
-    return {
-      ...option,
-      apply: (view, completion, from, to) => {
-        if (typeof apply === 'function') apply(view, completion, from, to + length);
-        else view.dispatch(insertCompletionText(view.state, apply, from, to + length));
-      },
-    };
-  });
 }
 
 function memberOptions(members: ReturnType<typeof receiverMembers>, isQuoted: boolean, call: string): Completion[] {
