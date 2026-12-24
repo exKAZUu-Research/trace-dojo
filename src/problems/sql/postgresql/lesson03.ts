@@ -42,6 +42,7 @@ export const lesson03: SqlLesson = {
         '商品の表 products から、価格 price が 100 円以上 200 円以下の商品の名前 name と価格 price を、BETWEEN を使って取り出してください。',
       ...PRODUCTS,
       answer: 'SELECT name, price FROM products WHERE price BETWEEN 100 AND 200;',
+      requiredSyntax: [{ pattern: String.raw`\bBETWEEN\b`, label: 'BETWEEN' }],
     },
     {
       id: 'in-cities',
@@ -52,6 +53,7 @@ export const lesson03: SqlLesson = {
         "会員の表 members から、住んでいる市 city が '東京' か '大阪' の会員の名前 name と市 city を、IN を使って取り出してください。",
       ...MEMBERS,
       answer: "SELECT name, city FROM members WHERE city IN ('東京', '大阪');",
+      requiredSyntax: [{ pattern: String.raw`\bIN\s*\(`, label: 'IN' }],
     },
     {
       id: 'like-name-ends',
@@ -62,6 +64,7 @@ export const lesson03: SqlLesson = {
         '会員の表 members から、名前 name が「藤」で終わる会員の名前 name を、LIKE を使って取り出してください。% は 0 文字以上の任意の文字列を表します。',
       ...MEMBERS,
       answer: "SELECT name FROM members WHERE name LIKE '%藤';",
+      requiredSyntax: [{ pattern: String.raw`\bLIKE\b`, label: 'LIKE' }],
     },
   ],
 };

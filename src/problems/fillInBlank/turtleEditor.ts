@@ -35,7 +35,6 @@ export function turtleEditor(options: TurtleEditorOptions): {
   const complete = (context: CompletionContext): CompletionResult | null =>
     completeTurtleProgram(context, { ...options, keywords });
   return {
-    // Python runs a line only when it is indented as the problems are, and Kotlin's coding conventions use four spaces.
     extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
     hasIncompletePlaceholders: (source) => {
       if (!source.includes('【')) return false;

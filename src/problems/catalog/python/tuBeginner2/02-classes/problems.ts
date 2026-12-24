@@ -364,7 +364,7 @@ signal.act()`,
     generation: generation.objects,
   },
   pythonChallengeII2CombinedAllowance: {
-    title: '二つの引数を足した回数',
+    title: '引数から決まる残り回数',
     program: `class Allowance:
     def __init__(self, base, extra):
         self.t = Turtle(<2-5>, <2-4>)
