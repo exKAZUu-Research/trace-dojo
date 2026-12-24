@@ -2,13 +2,21 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
+import {
+  emitArguments,
+  fields,
+  keywords,
+  meaningfulChildren,
+  operandStatement,
+  type RangeEmitter,
+} from '../../syntaxRanges';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
-import { isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
+import { isConstruction, isVariableUse } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
 
-type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
+type Emit = RangeEmitter<Role>;
 interface Rule extends NodeRule<Emit> {
   selector: Selector;
 }
@@ -191,29 +199,4 @@ function unwrapHeader(node: Node, start: number, end: number): Node {
   return isCondition && node.type === 'parenthesized_expression' && start === node.startIndex && end === node.endIndex
     ? (meaningfulChildren(node)[0] ?? node)
     : node;
-}
-
-function keywords(node: Node, emit: Emit, words: string[]): void {
-  for (const child of node.children) if (child && !child.isNamed && words.includes(child.text)) emit(child, 'keyword');
-}
-
-function fields(node: Node, emit: Emit, names: string[]): void {
-  for (const name of names) {
-    const parts = node.childrenForFieldName(name);
-    if (parts.length > 1) emit(node, 'expression', parts[0].startIndex, parts.at(-1)!.endIndex);
-    else emit(parts[0]);
-  }
-}
-
-function operandStatement(node: Node, emit: Emit): void {
-  emit(node, 'statement');
-  for (const child of meaningfulChildren(node)) emit(child);
-}
-
-function emitArguments(node: Node, emit: Emit): void {
-  const args = node.childForFieldName('arguments');
-  if (!args) return;
-  const children = meaningfulChildren(args);
-  for (const child of children) emit(child);
-  if (children.length > 0) emit(args, 'arguments', children[0].startIndex, children.at(-1)!.endIndex);
 }

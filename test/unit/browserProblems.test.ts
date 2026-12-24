@@ -89,6 +89,12 @@ describe.each(browserEngines)('%s', (engine) => {
       language: 'bash',
       programTemplate: 'turtle_new t <1-3> 2\n前に進む "$t"\n右を向く "$t"',
     },
+    {
+      name: 'C',
+      language: 'c',
+      programTemplate:
+        'int main(void) {\n  Turtle *t = new_turtle(<1-3>, 2);\n  前に進む(t);\n  右を向く(t);\n  return 0;\n}',
+    },
   ] as const)(
     'ordinary $name entries use their template, seed and source rules in the generation worker',
     async ({ name, language, programTemplate }) => {

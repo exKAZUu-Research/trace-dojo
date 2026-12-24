@@ -9,6 +9,7 @@ import { CRuntimeError } from './errors';
 import { compileC, runProgram } from './execute';
 import { readBits, readScalar } from './expressionCompiler';
 import type { Allocation } from './memory';
+import { reachableEnd } from './pointerBounds';
 import { type Frame, type FunctionInfo, Runtime } from './runtime';
 import { type CType, hasVla, isCharType, sizeIn, sizeOf } from './types';
 
@@ -26,8 +27,10 @@ export function traceCProgram(program: string, trace: TraceOptions, input?: Prog
 
 const NOT_SCALAR = Symbol('notScalar');
 type Scalarish = TraceItemVariable[string];
-// oxlint-disable-next-line unicorn/no-null -- The trace format shows NULL and values never written as null.
+// oxlint-disable-next-line unicorn/no-null -- The trace format shows NULL as null.
 const NULL_NODE: DisplayNode = { kind: 'value', value: null };
+/** A value the program never wrote, which holds no particular value in C, not NULL either. */
+const UNWRITTEN_NODE: DisplayNode = { kind: 'value', value: '未初期化', verbatim: true };
 
 /** Reads the program's variables as learners see them, without stopping at bytes the program never wrote. */
 class Snapshotter {
@@ -66,11 +69,14 @@ class Snapshotter {
     }
     if (!withContext) return variables;
     this.addReceiverFields(variables, frame);
+    const ownNames = new Set(Object.keys(variables.vars));
     for (const global of this.program.globals) {
       if (!global.isShown || locals.some((local) => local.name === global.name)) continue;
       const block = this.runtime.globals[global.index];
       if (block) this.addVariable(variables, global.name, global.type, { address: block.base });
     }
+    const globalNames = Object.keys(variables.vars).filter((name) => !ownNames.has(name));
+    if (globalNames.length > 0) variables.globalNames = globalNames;
     return variables;
   }
 
@@ -159,7 +165,10 @@ class Snapshotter {
     return block !== undefined && this.runtime.varargTypes.has(block.base);
   }
 
-  /** A pointer as a scalar: the string it points to, or the elements it reaches in an array of scalars. */
+  /**
+   * A pointer as a scalar: the string it points to, or the elements it reaches in an array of scalars. A pointer to
+   * nothing readable, such as one to freed memory, is none, since learners answer every string among the scalars.
+   */
   private pointerScalar(
     type: Extract<CType, { kind: 'pointer' }>,
     where: Where
@@ -167,14 +176,12 @@ class Snapshotter {
     const value = this.read(type, where);
     if (value === undefined || this.isVaList(value as number)) return undefined;
     if (value === 0) return NOT_SCALAR;
-    const block = this.runtime.memory.find(value as number);
-    if (type.to.kind !== 'function' && (!block || type.to.kind === 'void')) return `0x${Number(value).toString(16)}`;
     if (isCharType(type.to)) return this.stringAt(value as number) ?? NOT_SCALAR;
     if (isArrayLike(this.runtime, type, where)) return this.elementsFrom(type.to, value as number);
     return NOT_SCALAR;
   }
 
-  /** The elements a pointer into a block of scalars reaches, from the pointer to the block's end. */
+  /** The elements a pointer into an array of scalars reaches, from the pointer to the array's end. */
   private elementsFrom(type: CType, address: number): Scalarish | typeof NOT_SCALAR {
     if (!isScalarElement(type)) return NOT_SCALAR;
     const block = this.runtime.memory.find(address);
@@ -182,7 +189,8 @@ class Snapshotter {
     const size = sizeIn(type, this.vla);
     if (size === 0) return NOT_SCALAR;
     const items: Scalarish[] = [];
-    for (let at = address; at + size <= block.end; at += size) {
+    const end = reachableEnd(block, address, type);
+    for (let at = address; at + size <= end; at += size) {
       const item = this.scalarOf(type, { address: at });
       // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
       items.push(item === NOT_SCALAR || item === undefined ? null : item);
@@ -206,19 +214,16 @@ class Snapshotter {
       case 'float': {
         const value = this.read(type, where);
         return value === undefined
-          ? NULL_NODE
+          ? UNWRITTEN_NODE
           : { kind: 'value', value: scalarValue(type, value) as number | string | boolean };
       }
       case 'pointer': {
         const value = this.read(type, where);
         if (value === undefined || this.isVaList(value as number)) return undefined;
         if (value === 0) return NULL_NODE;
-        return (
-          this.pointeeNode(type.to, value as number, seen) ?? {
-            kind: 'value',
-            value: `0x${Number(value).toString(16)}`,
-          }
-        );
+        const pointee = this.pointeeNode(type.to, value as number, seen);
+        if (pointee?.kind === 'object') return { ...pointee, isPointer: true };
+        return pointee ?? { kind: 'value', value: `0x${Number(value).toString(16)}` };
       }
       case 'array': {
         return 'address' in where ? this.arrayNode(type, where.address, seen) : undefined;
@@ -239,7 +244,7 @@ class Snapshotter {
       type.length === undefined && type.vla === undefined ? this.flexibleLength(address, size) : this.lengthOf(type);
     if (isCharType(type.of)) return { kind: 'value', value: this.stringAt(address, length * size) ?? '' };
     for (let index = 0; index < length; index++) {
-      entries.push([String(index), this.nodeOf(type.of, { address: address + index * size }, seen) ?? NULL_NODE]);
+      entries.push([String(index), this.nodeOf(type.of, { address: address + index * size }, seen) ?? UNWRITTEN_NODE]);
     }
     return { kind: 'array', entries };
   }
@@ -266,7 +271,7 @@ class Snapshotter {
         field.bitWidth === undefined
           ? this.nodeOf(field.type, { address: address + field.offset }, seen)
           : this.bitFieldNode(type, field.name, address);
-      entries.push([field.name, node ?? NULL_NODE]);
+      entries.push([field.name, node ?? UNWRITTEN_NODE]);
     }
     if (!alreadySeen) seen.delete(address);
     return { kind: 'object', entries };
@@ -285,11 +290,11 @@ class Snapshotter {
       };
     } catch (error) {
       if (!(error instanceof CRuntimeError) || error.kind !== 'uninitialized') throw error;
-      return NULL_NODE;
+      return UNWRITTEN_NODE;
     }
   }
 
-  /** What a pointer points to: a turtle, a struct, the elements from it to its block's end, or a single value. */
+  /** What a pointer points to: a turtle, a struct, the elements from it to its array's end, or a single value. */
   private pointeeNode(type: CType, address: number, seen: Set<number>): DisplayNode | undefined {
     // A struct that points back to one being shown, as in a cyclic list, shows as nothing there.
     if (seen.has(address)) return undefined;
@@ -321,8 +326,9 @@ class Snapshotter {
     if (size > 0 && blockIsArray(block, type) && type.kind !== 'record') {
       const entries: DisplayEntry[] = [];
       let index = 0;
-      for (let at = address; at + size <= block.end; at += size)
-        entries.push([String(index++), this.nodeOf(type, { address: at }, seen) ?? NULL_NODE]);
+      const end = reachableEnd(block, address, type);
+      for (let at = address; at + size <= end; at += size)
+        entries.push([String(index++), this.nodeOf(type, { address: at }, seen) ?? UNWRITTEN_NODE]);
       return { kind: 'array', entries };
     }
     return this.nodeOf(type, { address }, seen);

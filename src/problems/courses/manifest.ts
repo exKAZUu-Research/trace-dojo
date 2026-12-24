@@ -11,6 +11,7 @@ export const languageNames = {
   php: 'PHP',
   haskell: 'Haskell',
   bash: 'Bash',
+  c: 'C',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;

@@ -55,11 +55,13 @@ int main(void) {
   expect(trace.traceItems.find((item) => item.line === 4)?.vars).toEqual({ 'm->speed': 2 });
   expect(trace.traceItems.find((item) => item.line === 9)?.referenceVars.m1).toEqual({
     kind: 'object',
+    isPointer: true,
     entries: [
       [
         't',
         {
           kind: 'object',
+          isPointer: true,
           entries: [
             ['x', { kind: 'value', value: 0 }],
             ['y', { kind: 'value', value: 0 }],
@@ -67,6 +69,24 @@ int main(void) {
         },
       ],
       ['speed', { kind: 'value', value: 1 }],
+    ],
+  });
+});
+
+test('a pointer into a row of an array shows only the rest of that row', () => {
+  const program = `int main(void) {
+  int grid[2][2] = {{1, 2}, {3, 4}};
+  int *row = grid[0];
+  int *second = &grid[0][1];
+  return *row + *second;
+}`;
+  const { vars, referenceVars } = traceProgram('c', program, program).traceItems.at(-1)!;
+  expect(vars).toMatchObject({ row: [1, 2], second: [2] });
+  expect(referenceVars.row).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
     ],
   });
 });
@@ -82,8 +102,7 @@ int main(void) {
   return 0;
 }`;
   const trace = traceProgram('c', program, program);
-  // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
-  const unset = { kind: 'value', value: null };
+  const unset = { kind: 'value', value: '未初期化', verbatim: true };
   expect(trace.traceItems.find((item) => item.line === 2)?.referenceVars.m).toEqual({
     kind: 'array',
     entries: [
@@ -135,8 +154,7 @@ int main(void) {
   return 0;
 }`;
   const trace = traceProgram('c', program, program);
-  // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
-  const unset = { kind: 'value', value: null };
+  const unset = { kind: 'value', value: '未初期化', verbatim: true };
   const atList = trace.traceItems.find((item) => item.line === 19);
   expect(atList?.referenceVars.d).toEqual({
     kind: 'object',
@@ -147,6 +165,7 @@ int main(void) {
   });
   expect(atList?.referenceVars.l).toEqual({
     kind: 'object',
+    isPointer: true,
     entries: [
       ['count', { kind: 'value', value: 2 }],
       [
@@ -164,4 +183,22 @@ int main(void) {
   const inSum = trace.traceItems.filter((item) => item.callLines.length === 1);
   expect(inSum.length).toBeGreaterThan(0);
   for (const item of inSum) expect(Object.keys(item.vars)).not.toContain('ap');
+});
+
+test('a step names the globals it shows, except one that a local hides', () => {
+  const program = `int speed = 2;
+void run(int n) {
+  int count = n;
+}
+void hide(int speed) {
+  int count = speed;
+}
+int main(void) {
+  run(1);
+  hide(3);
+  return 0;
+}`;
+  const { traceItems } = traceProgram('c', program, program);
+  expect(traceItems.find(({ line }) => line === 3)).toMatchObject({ vars: { speed: 2 }, globalNames: ['speed'] });
+  expect(traceItems.find(({ line }) => line === 6)).not.toHaveProperty('globalNames');
 });
