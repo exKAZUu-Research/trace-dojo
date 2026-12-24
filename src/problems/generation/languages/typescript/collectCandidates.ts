@@ -237,8 +237,8 @@ const NEVER_EVALUATED_DECLARATION = '\nfunction neverEvaluated(): never {\n  thr
 /**
  * The programs with a call that throws in place of the range or of an expression around it, which fail wherever the
  * program evaluates it, the one without the simple statement around the range, which also finds a statement that
- * runs without mattering, and those with the range's own wrong alternatives, which find a value that the program
- * evaluates but never reads.
+ * runs without mattering, and those with the range's own wrong alternatives, or another string for a string literal
+ * without any, which find a value that the program evaluates but never reads.
  */
 export function neutralizedPrograms(source: string, { start, end, replacements }: Candidate): string[] {
   const replaced = (from: number, to: number, text: string): string =>
@@ -249,6 +249,8 @@ export function neutralizedPrograms(source: string, { start, end, replacements }
       ...replacements.map((replacement) => replaced(start, end, replacement)),
     ]);
     let node = root.descendantForIndex(start, end - 1);
+    if (node?.type === 'string' && node.startIndex === start && node.endIndex === end)
+      programs.add(replaced(start, end, `${node.text.slice(0, -1)}x${node.text.slice(-1)}`));
     for (; node && !STATEMENT_PARENTS.has(node.parent?.type ?? 'program'); node = node.parent)
       programs.add(replaced(node.startIndex, node.endIndex, NEVER_EVALUATED));
     if (node && node.type !== 'program' && !COMPOUND_STATEMENTS.has(node.type))
