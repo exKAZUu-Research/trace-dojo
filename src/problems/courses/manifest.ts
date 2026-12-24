@@ -13,6 +13,7 @@ export const languageNames = {
   bash: 'Bash',
   c: 'C',
   ruby: 'Ruby',
+  dart: 'Dart',
 } as const;
 export const exerciseFormats = ['regular', 'fillInBlank', 'bugFix'] as const;
 export type ExerciseFormat = 'regular' | ChallengeFormat;
