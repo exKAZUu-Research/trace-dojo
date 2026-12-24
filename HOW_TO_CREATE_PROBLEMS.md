@@ -1,6 +1,6 @@
 ## Course and lecture manifests
 
-Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript self-study lectures are always available and may be reordered. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
+Each course under `src/problems/catalog/java/` or `src/problems/catalog/javascript/` has a `manifest.ts` that imports lectures in teaching order. Keep configured university lecture IDs at their original array indices because slots determine deadlines and visit history. A missing ID leaves a university slot visible with no handout link. JavaScript self-study lectures are always available and may be reordered. A university course sets `resetsEachTerm` so that learners see only the sessions they started in the current term. Omit it in a self-study course, whose progress and unfinished exercises stay available. Preserve lecture and exercise IDs to keep existing routes and progress. Course and lecture together identify a route because courses can share lecture IDs.
 
 Each numbered lecture directory has two files.
 
@@ -19,7 +19,7 @@ The universities share the same dedicated challenge list across all three format
 
 When withdrawing a tracing challenge, keep its original program and key in `problems.ts` and leave the key out of `practice` while learners still have open attempts. Moving the key to practice blocks those attempts. Registration rejects blank markers, empty programs and practice keys reused in main assignments or challenges. Starting again in a university course selects only current regular challenges. The checking course also resumes older regular challenges with available programs. Practice always requires membership in the lecture's current practice list for that format; withdrawing a practice format sends stale attempts to the remaining practice options or back to the lecture after reload while preserving prior submissions.
 
-The lecture menu and exercise routes share one eligibility rule: a challenge choice is shown when the learner can draw a new problem from the lecture's list or resume an eligible saved session (including a completed session awaiting an explicit end) for the current learner and learning period under the course's resume policy.
+The lecture menu and exercise routes share one eligibility rule: a challenge choice is shown when the learner can draw a new problem from the lecture's list or resume an eligible saved session (including a completed session awaiting an explicit end) for the current learner (within the current learning period if the course sets `resetsEachTerm`) under the course's resume policy.
 
 ## Generated exercises
 

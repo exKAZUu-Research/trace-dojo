@@ -576,7 +576,9 @@ export class SequenceValue extends Store {
     if (this.deque && other.deque) {
       this.deque.end++;
       other.deque.end++;
-      [this.deque, other.deque] = [other.deque, this.deque];
+      const deque = this.deque;
+      this.deque = other.deque;
+      other.deque = deque;
       this.deque.owner = this;
       other.deque.owner = other;
     }
@@ -584,10 +586,16 @@ export class SequenceValue extends Store {
     if (this.list && other.list) {
       this.list.swap(other.list);
     } else {
-      [this.cells, other.cells] = [other.cells, this.cells];
-      [this.head, other.head] = [other.head, this.head];
+      const cells = this.cells;
+      this.cells = other.cells;
+      other.cells = cells;
+      const head = this.head;
+      this.head = other.head;
+      other.head = head;
     }
-    [this.capacity, other.capacity] = [other.capacity, this.capacity];
+    const capacity = this.capacity;
+    this.capacity = other.capacity;
+    other.capacity = capacity;
   }
 
   /** The capacity a `std::vector` has, which libc++ grows by doubling. */

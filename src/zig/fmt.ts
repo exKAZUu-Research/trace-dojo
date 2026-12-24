@@ -413,7 +413,6 @@ export function printValue(
   const kind = type.kind;
   const rule = SPECIFIERS.get(spec);
   if (rule) return rule.print(out, value, type, options, info);
-  const isAny = spec === ANY;
   switch (kind) {
     case 'float':
     case 'comptime_float': {
@@ -554,15 +553,13 @@ export function printValue(
       return alignBuffer(out, utf8('null'), options);
     }
     default: {
-      void isAny;
       return;
     }
   }
 }
 
 /** The interpreter prints zero for all addresses so grading output stays deterministic across runs. */
-function addressOf(value: Value): bigint {
-  void value;
+function addressOf(_value: Value): bigint {
   return 0n;
 }
 

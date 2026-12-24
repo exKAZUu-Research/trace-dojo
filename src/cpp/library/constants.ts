@@ -1,22 +1,6 @@
 import type { Expr } from '../expr';
 import type { Entity } from '../scopes';
-import {
-  CHAR,
-  DOUBLE,
-  FLOAT,
-  INT,
-  LLONG,
-  LONG,
-  pointerTo,
-  SCHAR,
-  SHORT,
-  type Type,
-  UCHAR,
-  UINT,
-  ULLONG,
-  ULONG,
-  USHORT,
-} from '../types';
+import { DOUBLE, FLOAT, INT, LLONG, LONG, pointerTo, type Type, UINT, ULLONG, ULONG } from '../types';
 import { Ptr } from '../values';
 import type { Library } from './registry';
 
@@ -115,6 +99,5 @@ export function constantsOf(library: Library): Map<string, Entity> {
     const store = library.fileStore(name);
     set(name, (row) => ({ type: filePointer, isLvalue: false, row, run: () => new Ptr(store, 0) }));
   }
-  void [CHAR, SCHAR, SHORT, UCHAR, USHORT];
   return entries;
 }

@@ -103,7 +103,7 @@ const 亀 = new Turtle(flag.x, flag.y);`,
   },
   inheritParent: {
     generation: { fillInBlank: [{ selector: 'member', context: 'super' }] },
-    title: '親のコンストラクタに値を渡そう',
+    title: '往復の歩数を求めよう',
     program: `class Trip {
   constructor(steps) {
     this.steps = steps;
@@ -119,7 +119,7 @@ const 亀 = new Turtle(trip.steps, 2);`,
   },
   inheritStep: {
     generation: { fillInBlank: members },
-    title: '親の動きに方向転換を加えよう',
+    title: '曲がり角のある道を進もう',
     program: `class Move {
   run(turtle) {
     turtle.前に進む();

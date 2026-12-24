@@ -130,7 +130,11 @@ function nextBytes(source: RandomSource, buffer: Value[]): void {
 function shuffle(source: RandomSource, items: Value[]): void {
   for (let index = 0; index < items.length - 1; index++) {
     const other = nextBetween(source, index, items.length);
-    if (other !== index) [items[index], items[other]] = [items[other], items[index]];
+    if (other !== index) {
+      const item = items[index];
+      items[index] = items[other];
+      items[other] = item;
+    }
   }
 }
 

@@ -218,7 +218,7 @@ export function runBlocks(state: ExecState, resumption?: Resumption): Completion
   const byRefReturn = frame.fn?.kind === 'user' && frame.fn.decl.byRefReturn;
   const stack = state.stack;
   let input = resumption;
-  let completion: Completion | typeof SUSPENDED = undefined;
+  let completion: Completion | typeof SUSPENDED;
   try {
     completion = closeOnResume(stack, input);
   } catch (error) {

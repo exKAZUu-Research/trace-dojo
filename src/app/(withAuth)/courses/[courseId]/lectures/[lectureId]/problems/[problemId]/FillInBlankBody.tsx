@@ -179,7 +179,7 @@ const EditingBody: React.FC<Props & { baseline: string; draftKey: string; restor
           if (diagnostics) setFeedback({ diagnostics, isStale: false });
           setAlert({
             title: '不正解',
-            message: toIncorrectMessage(result.detail),
+            message: toIncorrectMessage(result.detail, props.language),
             diagnostics,
             isCompleted: false,
           });
@@ -380,12 +380,14 @@ function toUngradableMessage(detail: string): string {
     : '問題が切り替わったため、採点しませんでした。ページを再読み込みしてから、もう一度提出してください。';
 }
 
-function toIncorrectMessage(detail: string): string {
+function toIncorrectMessage(detail: string, language: CourseLanguage): string {
   if (detail.startsWith('Compile error')) return `${javaFeedbackSummary}入力したコードを見直してください。`;
   if (detail.startsWith('Time limit'))
     return 'プログラムが終了しませんでした。無限ループになっていないか確認してください。';
   if (detail.startsWith('The program threw an exception')) {
-    return 'プログラムが実行中にエラーで停止しました。亀が盤面の外に出ていないか確認してください。';
+    return language === 'javascript'
+      ? 'プログラムが実行中にエラーで停止しました。変数や関数の使い方と、亀が盤面の外に出ていないかを確認してください。'
+      : 'プログラムが実行中にエラーで停止しました。亀が盤面の外に出ていないか確認してください。';
   }
   if (detail.includes('too much output')) {
     return 'プログラムを最後まで実行できませんでした。出力の量を減らしてください。';
