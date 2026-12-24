@@ -25,7 +25,7 @@ export const lesson14: SqlLesson = {
       title: 'シーケンスの番号',
       dialect: 'oracle',
       statement:
-        '鉄道の路線の表 lines がある所で、次の SQL を実行します。シーケンスは番号を順に作る仕組みで、「名前.NEXTVAL」と書くたびに次の番号を返します。',
+        '鉄道の路線の表 lines がある所で、次の SQL を実行します。シーケンスは番号を順に作る仕組みで、「名前.NEXTVAL」と書くと、加える行ごとに次の番号を返します。',
       ...LINES,
       answer: `CREATE SEQUENCE ticket_numbers START WITH 100 INCREMENT BY 10;
 CREATE TABLE tickets (id NUMBER PRIMARY KEY, label VARCHAR2(20 CHAR));
