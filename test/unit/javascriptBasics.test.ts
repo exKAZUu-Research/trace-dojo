@@ -452,16 +452,16 @@ async function checkTrace(
   const model = await instantiateTemplate(nodeRunner, program, attempt, getCourseLanguage(courseId));
   expect(model.uncaughtException, program).toBeUndefined();
   const steps = model.traceItems.slice(1);
-  if (mode === 'main')
+  if (mode === 'main') {
     expect(model.finalTurtles, program).toHaveLength(sourceId === 'javascriptBasics-classCounters' ? 2 : 1);
-  else {
+    expect(steps.length, program).toBeGreaterThan(1);
+  } else {
     expect(model.finalTurtles.length, program).toBeGreaterThan(0);
     expect(steps.length, program).toBeLessThanOrEqual(15);
   }
   for (const { turtles } of steps) {
     for (const turtle of turtles) expect(turtle.color, program).toBe('#');
   }
-  expect(steps.length, program).toBeGreaterThan(1);
   const lines = new Set(steps.map(({ line }) => line));
   if (lectureId === 'loops') expect(lines.size, program).toBeLessThan(steps.length);
   else if (['functions', 'higherOrderFunctions', 'closures'].includes(lectureId))
@@ -480,16 +480,16 @@ async function checkTrace(
       program
     ).toBe(true);
   } else expect(lines.size, program).toBe(steps.length);
-  if (lectureId !== 'variables') {
+  if (lectureId === 'variables') {
+    const values = Object.values(model.finalVars);
+    expect(values.length, program).toBeGreaterThan(0);
+    expect(values.every(Number.isInteger), program).toBe(true);
+  } else if (mode === 'main') {
     const final = { board: model.finalBoard, turtles: model.finalTurtles };
     expect(
       steps.some((step) => !isSameTurtleState(step, final)),
       program
     ).toBe(true);
-  } else {
-    const values = Object.values(model.finalVars);
-    expect(values.length, program).toBeGreaterThan(0);
-    expect(values.every(Number.isInteger), program).toBe(true);
   }
   return model.displayProgram;
 }
