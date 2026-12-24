@@ -11,7 +11,7 @@ export const lesson14: SqlLesson = {
       title: '番号が入る主キー',
       dialect: 'sqlite',
       statement:
-        '植物の表 plants がある所で、次の SQL を実行します。SQLite では、INTEGER PRIMARY KEY の列は、INSERT で値を指定しないと、1 から順に番号が入ります。',
+        '植物の表 plants がある所で、次の SQL を実行します。SQLite では、INTEGER PRIMARY KEY の列は、INSERT で値を指定しないと、表にある最も大きい番号の次の番号が入ります。空の表では、1 から順に入ります。',
       ...PLANTS,
       answer: `CREATE TABLE indoor_plants (
   id INTEGER PRIMARY KEY,
@@ -65,7 +65,7 @@ SELECT plant_id, TYPEOF(height) FROM heights;`,
       title: '鉢の大きさの表',
       dialect: 'sqlite',
       statement:
-        '鉢の表 pots を作り、id が 1 で size が 12 の行と、id が 2 で size が 18 の行を入れてください。pots の列は、整数で主キーの id（INTEGER PRIMARY KEY）と、整数で NULL にできず、0 より大きい値だけを入れられる size の 2 つです。入れられる値の条件は、列の最後に CHECK (条件) と書きます。',
+        '鉢の表 pots を作り、id が 1 で size が 12 の行と、id が 2 で size が 18 の行を入れてください。pots の列は、整数で主キーの id（INTEGER PRIMARY KEY）と、型が INTEGER で NULL にできず、size > 0 という条件に合う値だけを入れられる size の 2 つです。条件は、列の最後に CHECK (条件) と書きます。',
       ...PLANTS,
       answer: `CREATE TABLE pots (id INTEGER PRIMARY KEY, size INTEGER NOT NULL CHECK (size > 0));
 INSERT INTO pots VALUES (1, 12), (2, 18);`,
