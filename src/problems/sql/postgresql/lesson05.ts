@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Problems are data of one shape, differing only in their SQL and wording.
 import type { SqlLesson } from '../lesson';
 import { MEMBERS, PRODUCTS } from './tables';
 
@@ -41,9 +40,10 @@ export const lesson05: SqlLesson = {
       title: '税込み価格',
       dialect: 'postgresql',
       statement:
-        '商品の表 products から、商品の名前 name と、価格 price に 1.1 を掛けた税込み価格を、この順に取り出してください。',
+        '商品の表 products から、商品の名前 name と、価格 price に 1.1 を掛けた税込み価格を、この順に取り出してください。税込み価格の列の名前は tax_included にします。',
       ...PRODUCTS,
       answer: 'SELECT name, price * 1.1 AS tax_included FROM products;',
+      columnNames: true,
     },
     {
       id: 'concat-honorific',
@@ -51,9 +51,10 @@ export const lesson05: SqlLesson = {
       title: '名前に「さん」を付ける',
       dialect: 'postgresql',
       statement:
-        '会員の表 members から、名前 name の後ろに「さん」を付けた文字列を取り出してください。文字列は || でつなげます。',
+        '会員の表 members から、名前 name の後ろに「さん」を付けた文字列を取り出してください。文字列は || でつなげます。つなげた列の名前は name にします。',
       ...MEMBERS,
       answer: "SELECT name || 'さん' AS name FROM members;",
+      columnNames: true,
     },
     {
       id: 'length-name',
@@ -61,9 +62,10 @@ export const lesson05: SqlLesson = {
       title: '名前の文字数',
       dialect: 'postgresql',
       statement:
-        '商品の表 products から、商品の名前 name と、その文字数を、この順に取り出してください。文字数は LENGTH 関数で求められます。',
+        '商品の表 products から、商品の名前 name と、その文字数を、この順に取り出してください。文字数は LENGTH 関数で求められます。文字数の列の名前は length にします。',
       ...PRODUCTS,
       answer: 'SELECT name, LENGTH(name) AS length FROM products;',
+      columnNames: true,
     },
   ],
 };
