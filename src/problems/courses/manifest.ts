@@ -5,6 +5,7 @@ export const languageNames = {
   java: 'Java',
   javascript: 'JavaScript',
   python: 'Python',
+  rust: 'Rust',
   typescript: 'TypeScript',
   kotlin: 'Kotlin',
   php: 'PHP',

@@ -12,6 +12,8 @@ import { bindPhpTuBeginner1 } from '../catalog/php/tuBeginner1/manifest';
 import { bindPhpTuBeginner2 } from '../catalog/php/tuBeginner2/manifest';
 import { bindPythonTuBeginner1 } from '../catalog/python/tuBeginner1/manifest';
 import { bindPythonTuBeginner2 } from '../catalog/python/tuBeginner2/manifest';
+import { bindRustTuBeginner1 } from '../catalog/rust/tuBeginner1/manifest';
+import { bindRustTuBeginner2 } from '../catalog/rust/tuBeginner2/manifest';
 import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
 import { bindTypeScriptTuBeginner2 } from '../catalog/typescript/tuBeginner2/manifest';
 import type { ConfiguredLectureIds } from './manifest';
@@ -23,6 +25,8 @@ const binders = [
   bindJavascriptBasics,
   bindPythonTuBeginner1,
   bindPythonTuBeginner2,
+  bindRustTuBeginner1,
+  bindRustTuBeginner2,
   bindTypeScriptTuBeginner1,
   bindTypeScriptTuBeginner2,
   bindKotlinTuBeginner1,

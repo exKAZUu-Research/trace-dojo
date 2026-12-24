@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { FaJava, FaJsSquare, FaPhp, FaPython } from 'react-icons/fa';
+import { FaJava, FaJsSquare, FaPhp, FaPython, FaRust } from 'react-icons/fa';
 import { SiC, SiHaskell, SiKotlin, SiTypescript } from 'react-icons/si';
 
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
@@ -13,6 +13,7 @@ const languages = {
   java: { label: 'Java', icon: FaJava },
   javascript: { label: 'JavaScript', icon: FaJsSquare },
   python: { label: 'Python', icon: FaPython },
+  rust: { label: 'Rust', icon: FaRust },
   typescript: { label: 'TypeScript', icon: SiTypescript },
   kotlin: { label: 'Kotlin', icon: SiKotlin },
   php: { label: 'PHP', icon: FaPhp },

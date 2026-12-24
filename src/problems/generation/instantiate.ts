@@ -56,6 +56,10 @@ async function loadGenerator(
     const { generatePythonExercise } = await import('./languages/python/generate');
     return generatePythonExercise;
   }
+  if (language === 'rust') {
+    const { generateRustExercise } = await import('./languages/rust/generate');
+    return generateRustExercise;
+  }
   if (language === 'typescript') {
     const { generateTypeScriptExercise } = await import('./languages/typescript/generate');
     return generateTypeScriptExercise;
