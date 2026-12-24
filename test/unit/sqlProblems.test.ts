@@ -517,6 +517,7 @@ test.each([
   // Oracle names the tables of a run in upper case, unlike the model answers.
   ['where-born-before', "SELECT * FROM ANIMALS WHERE BORN_ON < DATE '2015-01-01'", undefined],
   ['minus-west-only', 'SELECT ITEM FROM WEST_SHOP', undefined],
+  ['window-expense-total', 'SELECT * FROM expenses ORDER BY spent_on', undefined],
   ['in-kinds-and-price', "SELECT * FROM DISHES WHERE KIND NOT IN ('洋食', 'デザート') AND PRICE <= 800", 'IN'],
 ])('grades the syntax of the first step of %s: %s', async (id, query, missing) => {
   const problem = problems.find((candidate) => candidate.id === id);
@@ -533,4 +534,16 @@ test.each(['glob-capital-b', 'subquery-average-of-totals'])('offers no steps for
   const problem = problems.find((candidate) => candidate.id === id);
   if (!problem) throw new Error(`There is no problem ${id}.`);
   expect(await prepareSteps(execute, problem, await prepareDatasets(execute, problem))).toBe('unsupported');
+});
+
+// Learners cannot return to the order of `OVER` from the next step, whose SUM adds the expenses of one day together.
+test('fails an order of OVER that keeps the rows in order but splits those of one day', async () => {
+  const problem = problems.find((candidate) => candidate.id === 'window-expense-total');
+  if (problem?.kind !== 'writeSql') throw new Error('The problem asks for no SQL.');
+  const plan = await prepareSteps(execute, problem, await prepareDatasets(execute, problem));
+  if (typeof plan === 'string') throw new TypeError(`The problem has no steps: ${plan}`);
+  const query = 'SELECT * FROM expenses ORDER BY spent_on, id;';
+  expect(await gradeStep(execute, problem, query, plan.steps[0], plan.sources)).toEqual({
+    verdict: 'incorrectOnHidden',
+  });
 });
