@@ -133,7 +133,7 @@ const appendReferenceRows = (
     return;
   }
 
-  const expanded = expandedPaths[path] ?? path === (programmingLanguageId === 'python' ? 'self' : 'this');
+  const expanded = expandedPaths[path] ?? path === (['python', 'c'].includes(programmingLanguageId) ? 'self' : 'this');
   rows.push({ kind: 'reference', path, node, depth, expanded });
   if (!expanded) return;
   for (const [key, child] of Object.entries(node.entries)) {
@@ -179,6 +179,7 @@ const formatScalar = (
   typeof value === 'string' && !verbatim ? JSON.stringify(value) : formatLiteral(value, programmingLanguageId);
 
 const formatLiteral = (value: TraceScalar, programmingLanguageId: BrowserReadyLanguage): string => {
+  if (programmingLanguageId === 'c' && value === null) return 'NULL';
   if (programmingLanguageId !== 'python') return String(value);
   if (value === null) return 'None';
   if (typeof value === 'boolean') return value ? 'True' : 'False';
