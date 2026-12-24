@@ -448,7 +448,7 @@ d.mark()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3CountdownTicket: {
-    title: '番号を渡してから減らす',
+    title: '更新前の値を返すメソッド',
     program: `class Ticket:
     def __init__(self):
         self._t = Turtle(<3-6>, <3-5>)
