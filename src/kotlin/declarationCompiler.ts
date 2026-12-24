@@ -105,6 +105,7 @@ import {
   type FunctionType,
   isNonNullClass,
   isNullable,
+  isPlatform,
   type KType,
   resolved,
   substitute,
@@ -180,7 +181,6 @@ function enumEntryClassDecl(decl: ClassDecl, enumEntry: EnumEntryDecl): ClassDec
     kind: 'class',
     row,
     headerEndRow: row,
-    endRow: row,
     classKind: 'class',
     name: enumEntry.name,
     isFunInterface: false,
@@ -903,7 +903,8 @@ export abstract class DeclarationCompiler extends StatementCompiler {
   private registerTypeParameters(scope: Scope, decls: TypeParameterDecl[]): TypeParameterSymbol[] {
     this.rejectDuplicateNames(decls);
     return decls.map((decl) => {
-      const param = new TypeParameterSymbol(decl.name, decl.variance ?? 'inv', decl.isReified, decl.onlyInputTypes);
+      const onlyInputTypes = this.file.isLibrary && decl.annotations.some(({ name }) => name === 'OnlyInputTypes');
+      const param = new TypeParameterSymbol(decl.name, decl.variance ?? 'inv', decl.isReified, onlyInputTypes);
       scope.typeParameters.set(decl.name, param);
       return param;
     });
@@ -2119,6 +2120,7 @@ export abstract class DeclarationCompiler extends StatementCompiler {
     return (
       actual.kind === 'class' &&
       !actual.nullable &&
+      !actual.platform &&
       (this.core.primitives.has(actual.cls) || actual.cls === this.core.boolean || actual.cls === this.core.string)
     );
   }
@@ -2317,9 +2319,10 @@ export abstract class DeclarationCompiler extends StatementCompiler {
 
   /** The JVM's default value of a field of the type, before its initializer runs. */
   protected defaultValueOf(type: KType | undefined): Value {
-    const kind = type ? this.primitiveOf(type) : undefined;
+    if (!type || isPlatform(type)) return undefined;
+    const kind = this.primitiveOf(type);
     if (kind === undefined)
-      return type && this.isClass(type, this.core.boolean) && !resolved(type).nullable ? false : undefined;
+      return this.isClass(type, this.core.boolean) && !resolved(type).nullable ? false : undefined;
     return kind === 'Long' || kind === 'ULong' ? 0n : 0;
   }
 

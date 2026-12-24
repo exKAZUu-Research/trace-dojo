@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { problemIdToProgram } from '../../src/problems/problemData';
+import { mainEntriesById } from '../../src/problems/courses/mainEntries';
 import { instantiateProblem } from '../helpers/nodeProblems';
 
 /** Problems that show how an uncaught exception stops a program. */
@@ -13,7 +13,7 @@ const problemsEndingWithException = new Set([
   'kotlinException5',
 ]);
 
-test.each(Object.keys(problemIdToProgram))('Trace the program of %s', async (problemId) => {
+test.each([...mainEntriesById.keys()])('Trace the program of %s', async (problemId) => {
   for (let i = 0; i < 100; i++) {
     const problem = await instantiateProblem(problemId, Date.now().toString());
     expect(problem.uncaughtException !== undefined).toBe(problemsEndingWithException.has(problemId));

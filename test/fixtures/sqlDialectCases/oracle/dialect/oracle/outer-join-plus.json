@@ -1,0 +1,115 @@
+{
+  "case": "dialect/oracle/outer-join-plus.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO depts VALUES (10, 'Sales');\nINSERT INTO depts VALUES (20, 'Dev');\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER);\nINSERT INTO staff VALUES (1, 'Aoki', 10);\nINSERT INTO staff VALUES (2, 'Baba', NULL);\n",
+  "queries": [
+    {
+      "name": "左外部結合",
+      "sql": "SELECT s.name, d.name AS dept FROM staff s, depts d WHERE s.dept_id = d.id(+) ORDER BY s.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "DEPT",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Aoki"
+            },
+            {
+              "type": "text",
+              "value": "Sales"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Baba"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "右外部結合",
+      "sql": "SELECT d.name, s.name AS staff_name FROM staff s, depts d WHERE s.dept_id(+) = d.id ORDER BY d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "STAFF_NAME",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "(+) と条件",
+      "sql": "SELECT d.name, s.name AS staff_name FROM staff s, depts d WHERE s.dept_id(+) = d.id AND s.name(+) LIKE 'A%' ORDER BY d.id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "NAME",
+            "type": "VARCHAR2(20)"
+          },
+          {
+            "name": "STAFF_NAME",
+            "type": "VARCHAR2(20)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Sales"
+            },
+            {
+              "type": "text",
+              "value": "Aoki"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "Dev"
+            },
+            null
+          ]
+        ]
+      }
+    }
+  ]
+}

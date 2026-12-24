@@ -31,7 +31,7 @@ import {
 import { equalityOf } from './equality';
 import { describeMissingMethod, incomparableMessage } from './expressionCompiler';
 import { runesOf } from './literals';
-import { dynamicMethod, invokeMethod, POINTER_METHOD, receiverFor, resumeDynamicMethod, resumeMethod } from './methods';
+import { dynamicMethod, invokeMethod, receiverFor, resumeDynamicMethod, resumeMethod } from './methods';
 import { keyedFields, type Operand, type SsaConstant } from './operand';
 import { arithmetic } from './operators';
 import { RangeProtocol } from './rangeProtocol';
@@ -1873,17 +1873,6 @@ export abstract class StatementCompiler extends CallCompiler {
     };
   }
 
-  private deferredPointerReceiver(receiver: Operand, path: readonly number[]): Eval {
-    if (path.length === 0 && underlying(receiver.type).kind !== 'pointer' && receiver.addressOf)
-      return receiver.addressOf();
-    const read = receiver.eval;
-    if (path.length > 0 && underlying(receiver.type).kind !== 'pointer' && receiver.addressOf) {
-      const address = receiver.addressOf();
-      return (frame) => receiverFor(address(frame), path, POINTER_METHOD);
-    }
-    return (frame) => receiverFor(read(frame), path, POINTER_METHOD);
-  }
-
   // code-gauge-allow functionCognitiveComplexity -- Keeps statement scope, control completions and suspendable evaluation in one compiler operation.
   // code-gauge-allow functionNcss -- Keeps statement scope, control completions and suspendable evaluation in one compiler operation.
   private launchedBuiltin(
@@ -2055,7 +2044,6 @@ export abstract class StatementCompiler extends CallCompiler {
     const defaults = statement.cases.filter((selectCase) => !selectCase.comm);
     if (defaults.length > 1) this.error(defaults[1], 'select 文に default が2つあります。');
     const fn = this.fn as FunctionContext;
-    const row = this.stepRow(statement);
     const receiveTypes = new Map<Expression, Type>();
     const ops = statement.cases.map((selectCase): ((frame: Frame) => Suspending<SelectOp>) | undefined => {
       const { comm } = selectCase;
@@ -2124,7 +2112,6 @@ export abstract class StatementCompiler extends CallCompiler {
         frame.temporaries.pop();
         frame.temporaries.pop();
       }
-      void row;
       return breaks(completion, label) ? undefined : completion;
     };
   }

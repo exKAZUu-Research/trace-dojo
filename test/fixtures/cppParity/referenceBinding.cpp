@@ -24,6 +24,8 @@ void temporaries() {
   const T& t = T(1);
   const B& b = Dd();
   std::cout << i << l << r << s << m << d << t.id << " ";
+  double&& converted = v; converted += 0.5; char c = 'a'; long&& widened = c;
+  std::cout << converted << v << widened << " ";
 }
 int main() {
   get() = 5; int arr[3] = {1, 2, 3}; *ptr(arr, 1) = 9;

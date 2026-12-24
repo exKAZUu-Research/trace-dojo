@@ -187,8 +187,8 @@ addMethod(
     while (at < p.length && state.error === undefined) {
       const chunkSize = Math.min(512, p.length - at);
       const encoded = encode(byteView(state.out), p.from(at).prefix(chunkSize));
-      let written: number;
-      [written, state.error] = writeFrom(state.writer, subslice(state.out, 0, encoded));
+      const [written, error] = writeFrom(state.writer, subslice(state.out, 0, encoded));
+      state.error = error;
       n += Math.floor(written / 2);
       at += chunkSize;
     }

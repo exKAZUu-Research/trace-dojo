@@ -2,14 +2,13 @@
 
 import { useLocalStorage } from '@willbooster/shared-lib-react';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { MdCheckCircle, MdCheckCircleOutline, MdOutlineVerified, MdVerified } from 'react-icons/md';
 
 import { NextLinkWithoutPrefetch } from '@/components/atoms/NextLinkWithoutPrefetch';
 import { useAuthContextSelector } from '@/contexts/AuthContext';
 import {
   Box,
-  Button,
   Card,
   CardBody,
   CardHeader,
@@ -26,20 +25,24 @@ import {
   Th,
   Thead,
   Tr,
+  VisuallyHidden,
   VStack,
 } from '@/infrastructures/useClient/chakra';
+import { mainEntriesById, sourcesById } from '@/problems/courses/mainEntries';
+import type { ExerciseFormat } from '@/problems/courses/manifest';
+import { formatNames, type MainEntry } from '@/problems/courses/resolveCourses';
 import type { CourseId } from '@/problems/problemData';
-import {
-  courseIdToLectureIndexToProblemIds,
-  courseIdToName,
-  getLectureTitle,
-  problemIdToName,
-} from '@/problems/problemData';
+import { courseIdToLectureIndexToProblemIds, courseIdToName, getLectureTitle } from '@/problems/problemData';
 import { getLectureStorageKey } from '@/utils/lectureStorage';
 
 import type { ProblemSession, ProblemSubmission } from '../../../../../../../db/schema';
 import { ChallengeModeButton } from './ChallengeModeButton';
-import { availableFormats } from './exerciseFormats';
+import { formatIcons } from './formatIcons';
+import { PracticeModeButton } from './PracticeModeButton';
+
+const incorrectLabel = '初回の不正解';
+
+const completionLabel = '初回の完了日時';
 
 interface Props {
   learningPeriodStart?: string;
@@ -47,18 +50,16 @@ interface Props {
   problemSessions: (Pick<ProblemSession, 'problemId' | 'completedAt'> & {
     submissions: Pick<ProblemSubmission, 'isCorrect'>[];
   })[];
+  availablePracticeFormats: readonly ExerciseFormat[];
+  availableChallengeFormats: readonly ExerciseFormat[];
 }
 
 export const Lecture: React.FC<Props> = (props) => {
   const params = useParams<{ courseId: CourseId; lectureId: string }>();
-  const completedProblemIdSet = useMemo(
-    () => new Set(props.problemSessions.filter((s) => s.completedAt).map((s) => s.problemId)),
-    [props.problemSessions]
-  );
+  const { availablePracticeFormats, availableChallengeFormats } = props;
+  const completedProblemIdSet = new Set(props.problemSessions.filter((s) => s.completedAt).map((s) => s.problemId));
 
   const lectureProblemIds = courseIdToLectureIndexToProblemIds[params.courseId][props.lectureIndex];
-  const practiceFormats = availableFormats(params.courseId, params.lectureId, 'practice');
-  const challengeFormats = availableFormats(params.courseId, params.lectureId, 'challenge');
   const completedProblemCount = lectureProblemIds.filter((problemId) => completedProblemIdSet.has(problemId)).length;
   const isLessonCompleted = completedProblemCount >= lectureProblemIds.length;
 
@@ -88,9 +89,7 @@ export const Lecture: React.FC<Props> = (props) => {
               fontSize="3xl"
               mx="-0.125em"
             />
-            <Heading size="md">
-              {getLectureTitle(params.courseId, params.lectureId) ?? `第${props.lectureIndex + 1}回`}
-            </Heading>
+            <Heading size="md">{getLectureTitle(params.courseId, params.lectureId)}</Heading>
           </CardHeader>
 
           <CardBody align="stretch" as={VStack} pb={2}>
@@ -102,96 +101,128 @@ export const Lecture: React.FC<Props> = (props) => {
               value={completedProblemCount}
             />
 
-            {practiceFormats.length > 0 && (
-              <Button
-                alignSelf="start"
-                as={NextLinkWithoutPrefetch}
-                colorScheme="brand"
-                href={`/courses/${params.courseId}/lectures/${params.lectureId}/practice`}
-              >
-                練習する（成績に影響しません）
-              </Button>
-            )}
+            <PracticeModeButton
+              courseId={params.courseId}
+              lectureId={params.lectureId}
+              formats={availablePracticeFormats}
+            />
             <Table
-              mx={-5}
+              display={{ base: 'block', md: 'table' }}
+              mx={{ base: 0, md: -5 }}
               sx={{
-                'td:not(:first-of-type), th:not(:first-of-type)': { ps: 1.5 },
-                'td:not(:last-of-type), th:not(:last-of-type)': { pe: 1.5 },
+                'td:not(:first-of-type), th:not(:first-of-type)': { ps: { base: 0, md: 1.5 } },
+                'tbody td': {
+                  py: { base: 0, md: 4 },
+                  px: { base: 0, md: 6 },
+                  borderBottomWidth: { base: 0, md: '1px' },
+                },
+                'td:not(:last-of-type), th:not(:last-of-type)': { pe: { base: 0, md: 1.5 } },
               }}
               w="unset"
             >
-              <Thead>
+              <Thead display={{ base: 'none', md: 'table-header-group' }}>
                 <Tr whiteSpace="nowrap">
                   <Th w="0" />
-                  <Th w="0" />
-                  <Th isNumeric w="0">
-                    初回の不正解
+                  <Th w="auto" />
+                  <Th isNumeric minW="4.5rem" w="0">
+                    {incorrectLabel}
                   </Th>
-                  <Th isNumeric w="0">
-                    初回の完了日時
+                  <Th isNumeric minW="6rem" w="0">
+                    {completionLabel}
                   </Th>
                 </Tr>
               </Thead>
 
-              <Tbody>
-                {lectureProblemIds.map((problemId) => {
-                  const firstSession = props.problemSessions.find((s) => s.problemId === problemId);
-                  const suspendedSession = props.problemSessions.find(
-                    (s) => s.problemId === problemId && !s.completedAt
-                  );
-                  const isProblemCompleted = completedProblemIdSet.has(problemId);
-
-                  return (
-                    <Tr key={problemId}>
-                      <Td>
-                        <Icon
-                          as={isProblemCompleted ? MdCheckCircle : MdCheckCircleOutline}
-                          color={isProblemCompleted ? 'brand.500' : 'gray.200'}
-                          fontSize="lg"
-                          mx="-0.125em"
-                        />
-                      </Td>
-                      <Td textOverflow="ellipsis" whiteSpace="nowrap">
-                        <VStack align="start" spacing={2}>
-                          {suspendedSession &&
-                            (isProblemCompleted ? (
-                              <Tag colorScheme="brand" fontWeight="bold" size="sm" variant="outline">
-                                二回目以降の学習中（成績評価の対象外・不正解による減点なし）
-                              </Tag>
-                            ) : (
-                              <Tag colorScheme="brand" fontWeight="bold" size="sm" variant="solid">
-                                挑戦中
-                              </Tag>
-                            ))}
-                          <Link
-                            as={NextLinkWithoutPrefetch}
-                            href={`${encodeURIComponent(params.lectureId)}/problems/${encodeURIComponent(problemId)}`}
-                          >
-                            {problemIdToName[problemId]}
-                          </Link>
-                        </VStack>
-                      </Td>
-                      <Td isNumeric color="gray.600">
-                        {firstSession?.submissions.filter((a) => !a.isCorrect).length ?? 0}
-                        <Box as="span" fontSize="xs" ms={1}>
-                          回
-                        </Box>
-                      </Td>
-                      <Td isNumeric color="gray.600">
-                        {firstSession?.completedAt?.toLocaleString() ?? '未完了'}
-                      </Td>
-                    </Tr>
-                  );
-                })}
+              <Tbody display={{ base: 'block', md: 'table-row-group' }}>
+                {lectureProblemIds.map((id) => (
+                  <ProblemRow
+                    key={id}
+                    entry={mainEntriesById.get(id)!}
+                    lectureId={params.lectureId}
+                    isProblemCompleted={completedProblemIdSet.has(id)}
+                    sessions={props.problemSessions.filter((session) => session.problemId === id)}
+                  />
+                ))}
               </Tbody>
             </Table>
 
-            {challengeFormats.length > 0 && (
-              <ChallengeModeButton formats={challengeFormats} courseId={params.courseId} lectureId={params.lectureId} />
-            )}
+            <ChallengeModeButton
+              courseId={params.courseId}
+              lectureId={params.lectureId}
+              formats={availableChallengeFormats}
+            />
           </CardBody>
         </Card>
       </SimpleGrid>
     </VStack>
   );
 };
+
+interface ProblemRowProps {
+  entry: MainEntry;
+  lectureId: string;
+  isProblemCompleted: boolean;
+  sessions: Props['problemSessions'];
+}
+
+const ProblemRow: React.FC<ProblemRowProps> = ({ entry, lectureId, isProblemCompleted, sessions }) => {
+  const firstSession = sessions[0];
+  const hasSuspendedSession = sessions.some((session) => !session.completedAt);
+  return (
+    <Tr
+      display={{ base: 'grid', md: 'table-row' }}
+      gridTemplateColumns="auto minmax(0, 1fr)"
+      gap={2}
+      py={4}
+      borderBottomWidth={{ base: '1px', md: 0 }}
+    >
+      <Td>
+        <Icon
+          as={isProblemCompleted ? MdCheckCircle : MdCheckCircleOutline}
+          color={isProblemCompleted ? 'brand.500' : 'gray.200'}
+          fontSize="lg"
+          mx="-0.125em"
+        />
+      </Td>
+      <Td textOverflow="ellipsis">
+        <VStack align="start" spacing={2}>
+          <Link
+            overflowWrap="anywhere"
+            as={NextLinkWithoutPrefetch}
+            href={`${encodeURIComponent(lectureId)}/problems/${encodeURIComponent(entry.id)}`}
+          >
+            <Icon aria-hidden as={formatIcons[entry.format]} me={1} />
+            <VisuallyHidden>{formatNames[entry.format]} </VisuallyHidden>
+            {sourcesById.get(entry.sourceId)!.title}
+          </Link>
+          {hasSuspendedSession &&
+            (isProblemCompleted ? (
+              <Tag colorScheme="brand" fontWeight="bold" size="sm" variant="outline">
+                二回目以降の学習中（成績評価の対象外・不正解による減点なし）
+              </Tag>
+            ) : (
+              <Tag colorScheme="brand" fontWeight="bold" size="sm" variant="solid">
+                挑戦中
+              </Tag>
+            ))}
+        </VStack>
+      </Td>
+      <ProgressCell label={incorrectLabel}>
+        {firstSession?.submissions.filter((a) => !a.isCorrect).length ?? 0}
+        <Box as="span" fontSize="xs" ms={1}>
+          回
+        </Box>
+      </ProgressCell>
+      <ProgressCell label={completionLabel}>{firstSession?.completedAt?.toLocaleString() ?? '未完了'}</ProgressCell>
+    </Tr>
+  );
+};
+
+const ProgressCell: React.FC<React.PropsWithChildren<{ label: string }>> = ({ label, children }) => (
+  <Td gridColumn="1 / -1" isNumeric color="gray.600" fontSize={{ base: 'sm', md: 'md' }}>
+    <Box as="span" float="left" display={{ base: 'inline', md: 'none' }} me={2}>
+      {label}
+    </Box>
+    {children}
+  </Td>
+);

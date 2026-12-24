@@ -22,6 +22,7 @@ import {
   reprOf,
   Scope,
 } from './compilerBase';
+import { throwNoWhenBranch } from './controlEvaluation';
 import { type FunctionEntry } from './declarationCompiler';
 import { erasedArgumentAdapter, instanceOf, returnRepr } from './dispatch';
 import { forEachWithPendingWrites } from './flowWrites';
@@ -761,7 +762,7 @@ export abstract class SuspendCompiler extends LocalCompiler {
         if (expression.elseIsUnreachable) this.flow.isDead = true;
         const elseBranch = expression.elseBranch
           ? this.compileSuspendBlock(scope, context, expression.elseBranch)
-          : synchronous(() => UNIT);
+          : synchronous(expression.elseIsUnreachable ? throwNoWhenBranch : () => UNIT);
         this.flow = Flow.merge([afterThen, this.flow]);
         return {
           *gen(frame) {

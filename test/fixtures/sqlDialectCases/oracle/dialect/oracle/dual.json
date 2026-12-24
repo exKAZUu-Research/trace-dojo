@@ -1,0 +1,99 @@
+{
+  "case": "dialect/oracle/dual.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "",
+  "queries": [
+    {
+      "name": "DUAL で計算",
+      "sql": "SELECT 1 + 1 AS two FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "TWO",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DUAL の中身",
+      "sql": "SELECT * FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "DUMMY",
+            "type": "VARCHAR2(1)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "X"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DUAL の行数",
+      "sql": "SELECT COUNT(*) AS c FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "C",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "decimal",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "DUAL で関数を試す",
+      "sql": "SELECT UPPER('abc') AS u, LENGTH('abc') AS n FROM dual;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "U",
+            "type": "CHAR(3)"
+          },
+          {
+            "name": "N",
+            "type": "NUMBER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "ABC"
+            },
+            {
+              "type": "decimal",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

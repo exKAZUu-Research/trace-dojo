@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
-import { getLearningPeriodFilter } from '@/learningPeriod';
+import { isInLearningPeriod } from '@/learningPeriod';
 import { GRADING_STAGE } from '@/problems/fillInBlank/gradingStage';
 import { MAX_JAVA_PROGRAM_LENGTH } from '@/problems/fillInBlank/javaProgram';
 import { generatedProblemSchema } from '@/problems/generation/snapshot';
@@ -20,11 +20,13 @@ import {
   storedSnapshot,
   validMode,
 } from './ordinarySessions';
+import { sqlSubmissionProcedures } from './sqlSubmissions';
 
 const generatedIdentity = z.object({ problemId: z.string().min(1), problemFormat: z.enum(['fillInBlank', 'bugFix']) });
 
 export const backendRouter = router({
   ...exerciseProcedures,
+  ...sqlSubmissionProcedures,
   getSession: procedure
     .use(authorize)
     .output(z.object({ userId: z.string() }))
@@ -45,6 +47,11 @@ export const backendRouter = router({
       const updated = db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, id, ctx.session.superTokensUserId, now);
         const entry = sessionEntry(session);
+        if (session.completedAt) {
+          if (data.problemType !== undefined || data.traceItemIndex !== undefined)
+            throw new TRPCError({ code: 'CONFLICT' });
+          return session;
+        }
         const type = data.problemType ?? session.problemType;
         const index = data.traceItemIndex ?? session.traceItemIndex;
         if (type === 'step' && index === 0) throw new TRPCError({ code: 'BAD_REQUEST' });
@@ -100,12 +107,13 @@ export const backendRouter = router({
       const hadEarlierMistake = db.transaction((tx) => {
         const session = ownedOrdinarySession(tx, input.sessionId, ctx.session.superTokensUserId, receivedAt);
         const entry = sessionEntry(session);
+        if (entry.format !== 'regular') throw new TRPCError({ code: 'BAD_REQUEST' });
         if (
-          entry.format !== 'regular' ||
+          session.completedAt ||
           input.problemType !== session.problemType ||
           input.traceItemIndex !== session.traceItemIndex
         )
-          throw new TRPCError({ code: 'BAD_REQUEST' });
+          throw new TRPCError({ code: 'CONFLICT' });
 
         const mistake = tx
           .select({ id: problemSubmissions.id })
@@ -181,15 +189,12 @@ export const backendRouter = router({
       })
     )
     .query(async ({ ctx, input }) => {
-      const submissions = await db.query.problemSubmissions.findMany({
-        columns: { id: true },
-        where: {
-          sessionId: input.sessionId,
-          session: { userId: ctx.session.superTokensUserId, ...getLearningPeriodFilter() },
-          isCorrect: false,
-        },
+      const session = await db.query.problemSessions.findFirst({
+        columns: { courseId: true, createdAt: true },
+        where: { id: input.sessionId, userId: ctx.session.superTokensUserId },
+        with: { submissions: { columns: { id: true }, where: { isCorrect: false } } },
       });
-      return submissions.length;
+      return session && isInLearningPeriod(session) ? session.submissions.length : 0;
     }),
 });
 

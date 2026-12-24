@@ -1,0 +1,70 @@
+{
+  "case": "dialect/sqlite/string-functions.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(20));\nINSERT INTO texts VALUES (1, 'xxHelloxx');\nINSERT INTO texts VALUES (2, 'abc');\n",
+  "queries": [
+    {
+      "name": "trim で指定した文字を除く",
+      "sql": "SELECT id, trim(s, 'x') AS t, ltrim(s, 'x') AS l, rtrim(s, 'x') AS r FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "int4"
+          },
+          {
+            "name": "t",
+            "type": "text"
+          },
+          {
+            "name": "l",
+            "type": "text"
+          },
+          {
+            "name": "r",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            },
+            {
+              "type": "text",
+              "value": "Hello"
+            },
+            {
+              "type": "text",
+              "value": "Helloxx"
+            },
+            {
+              "type": "text",
+              "value": "xxHello"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            },
+            {
+              "type": "text",
+              "value": "abc"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}
