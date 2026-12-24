@@ -6,6 +6,7 @@ import type { ChallengeTarget } from '../generation/types';
 import type { ProblemRunner } from '../problemRunner';
 import type { JavaDiagnostic } from './javaDiagnostics';
 import { isSameTurtleState } from './javaProgram';
+import { findPhpWarning } from './phpWarning';
 
 export type FillInBlankVerdict =
   | { status: 'correct' }
@@ -61,6 +62,8 @@ export async function gradeFillInBlankCode(
     }
     case 'executed': {
       if (execution.uncaughtException) return { status: 'incorrect', detail: 'The program threw an exception.' };
+      if (language === 'php' && findPhpWarning(execution.stdout))
+        return { status: 'incorrect', detail: 'PHP printed a warning.' };
       const expected = { board: problem.finalBoard, turtles: problem.finalTurtles };
       const actual = { board: execution.finalBoard, turtles: execution.finalTurtles };
       return isSameTurtleState(expected, actual)

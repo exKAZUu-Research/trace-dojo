@@ -1,0 +1,32 @@
+// code-gauge-allow-file duplicateLines -- Each language's course lists its own lectures under the shared lecture names.
+import { type CourseManifest, defineCourse } from '../../../courses/manifest';
+import { references } from './01-references/manifest';
+import { classes } from './02-classes/manifest';
+import { encapsulation } from './03-encapsulation/manifest';
+import { staticMembers } from './04-static-members/manifest';
+import { inheritance } from './05-inheritance/manifest';
+import { overloading } from './06-overloading/manifest';
+import { exceptions } from './07-exceptions/manifest';
+import { multidimensionalArrays } from './08-multidimensional-arrays/manifest';
+
+export const bindPhpTuBeginner2 = (): CourseManifest<'phpTuBeginner2'> =>
+  defineCourse({
+    id: 'phpTuBeginner2',
+    title: '初級プログラミングⅡ',
+    language: 'php',
+    problemIdPrefix: '',
+    mainDefaults: { title: 'original', seed: 'session' },
+    linkAvailability: 'always',
+    regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
+    lectures: [
+      references,
+      classes,
+      encapsulation,
+      staticMembers,
+      inheritance,
+      overloading,
+      exceptions,
+      multidimensionalArrays,
+    ],
+  });

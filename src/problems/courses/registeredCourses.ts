@@ -6,6 +6,8 @@ import { bindTuBeginner2 } from '../catalog/java/tuBeginner2/manifest';
 import { bindJavascriptBasics } from '../catalog/javascript/basics/manifest';
 import { bindKotlinTuBeginner1 } from '../catalog/kotlin/tuBeginner1/manifest';
 import { bindKotlinTuBeginner2 } from '../catalog/kotlin/tuBeginner2/manifest';
+import { bindPhpTuBeginner1 } from '../catalog/php/tuBeginner1/manifest';
+import { bindPhpTuBeginner2 } from '../catalog/php/tuBeginner2/manifest';
 import { bindPythonTuBeginner1 } from '../catalog/python/tuBeginner1/manifest';
 import { bindPythonTuBeginner2 } from '../catalog/python/tuBeginner2/manifest';
 import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
@@ -23,6 +25,8 @@ const binders = [
   bindTypeScriptTuBeginner2,
   bindKotlinTuBeginner1,
   bindKotlinTuBeginner2,
+  bindPhpTuBeginner1,
+  bindPhpTuBeginner2,
   bindCTuBeginner1,
   bindCTuBeginner2,
 ];

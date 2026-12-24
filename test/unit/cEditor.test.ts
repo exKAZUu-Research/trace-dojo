@@ -1,4 +1,4 @@
-import { type Completion, CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
+import { completeFromList, type Completion, CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
 import { ensureSyntaxTree, getIndentation, indentString } from '@codemirror/language';
 import { EditorState, type Transaction } from '@codemirror/state';
 import { assert, expect, test } from 'vitest';
@@ -58,7 +58,7 @@ test.each([
 ])('passes the turtle held in %s to a turtle function', async (_, code, turtle) => {
   const state = EditorState.create({ doc: `${walker}\n${code}前`, extensions: cEditor.extensions });
   const completions = await completionsIn(state);
-  const forward = completions?.find(({ label }) => label === '前に進む');
+  const forward = completions.find(({ label }) => label === '前に進む');
   assert(typeof forward?.apply === 'function');
   let completed = '';
   forward.apply(
@@ -71,10 +71,10 @@ test.each([
 });
 
 test.each([
-  ['a comment', 'int main(void) {\n  // 前'],
-  ['a string', 'int main(void) {\n  char text[] = "前'],
+  ['a comment', 'int main(void) {\n  // wh'],
+  ['a string', 'int main(void) {\n  char text[] = "wh'],
 ])('completes nothing in %s', async (_, code) => {
-  expect(await completionsAfter(code)).toBeUndefined();
+  expect(await completionsAfter(code)).toEqual([]);
 });
 
 test.each(
@@ -96,16 +96,21 @@ test.each(
   }
 });
 
-async function completionsAfter(doc: string): Promise<readonly Completion[] | undefined> {
+async function completionsAfter(doc: string): Promise<readonly Completion[]> {
   return completionsIn(EditorState.create({ doc, extensions: cEditor.extensions }));
 }
 
-async function completionsIn(state: EditorState): Promise<readonly Completion[] | undefined> {
-  const [complete] = state.languageDataAt<CompletionSource>('autocomplete', state.doc.length);
-  const result = await complete?.(new CompletionContext(state, state.doc.length, false));
-  return result?.options;
+/** What CodeMirror offers at the end of the program: a language may bring word lists beside the editor's own source. */
+async function completionsIn(state: EditorState): Promise<readonly Completion[]> {
+  const position = state.doc.length;
+  const sources = state.languageDataAt<CompletionSource | string[]>('autocomplete', position);
+  const context = new CompletionContext(state, position, false);
+  const results = await Promise.all(
+    sources.map((source) => (Array.isArray(source) ? completeFromList(source) : source)(context))
+  );
+  return results.flatMap((result) => result?.options ?? []);
 }
 
-function labelsOf(completions: readonly Completion[] | undefined): string[] {
-  return (completions ?? []).map(({ label }) => label);
+function labelsOf(completions: readonly Completion[]): string[] {
+  return completions.map(({ label }) => label);
 }

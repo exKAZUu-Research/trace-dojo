@@ -9,10 +9,13 @@ import { type IndentContext, indentUnit, StreamLanguage } from '@codemirror/lang
 import { c } from '@codemirror/legacy-modes/mode/clike';
 
 import { programNames } from './cProgramNames';
-import { completionSite, hasIncompletePlaceholdersIn, turtleCreation } from './turtleEditor';
+import { placeholderCheck } from './placeholders';
+import { completionSite, turtleCreation } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
-const language = StreamLanguage.define({ ...c, indent });
+// The mode's own word list would also be offered in strings and comments.
+const { autocomplete: _, ...languageData } = c.languageData ?? {};
+const language = StreamLanguage.define({ ...c, indent, languageData });
 const keywords = [
   'int',
   'char',
@@ -49,7 +52,7 @@ const fixedLabels = new Set([
 export const cEditor = {
   // C has no official formatter; clang-format indents by two spaces unless told otherwise.
   extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('  ')],
-  hasIncompletePlaceholders: (source: string): boolean => hasIncompletePlaceholdersIn(language, source),
+  hasIncompletePlaceholders: placeholderCheck(language),
 };
 
 /** Puts `case` at the depth of its `switch` as clang-format does, one level less than the mode's own rule. */

@@ -8,6 +8,8 @@ import {
 import { indentUnit, type Language, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 
+import { placeholderCheck } from './placeholders';
+
 interface TurtleEditorOptions {
   language: Language;
   keywords: readonly string[];
@@ -38,7 +40,7 @@ export function turtleEditor(options: TurtleEditorOptions): {
     completeTurtleProgram(context, { ...options, keywords });
   return {
     extensions: [language, language.data.of({ autocomplete: complete }), indentUnit.of('    ')],
-    hasIncompletePlaceholders: (source) => hasIncompletePlaceholdersIn(language, source),
+    hasIncompletePlaceholders: placeholderCheck(language),
   };
 }
 
@@ -113,13 +115,4 @@ function programNames(
   });
   for (const { label } of [...keywords, turtle, ...methods]) names.delete(label);
   return [...names].filter((name) => /^[\p{L}_][\p{L}_\d]*$/u.test(name)).map((label) => ({ label, type: 'variable' }));
-}
-
-/** Whether a `【n】` blank remains outside strings and comments. */
-export function hasIncompletePlaceholdersIn(language: Language, source: string): boolean {
-  if (!source.includes('【')) return false;
-  const tree = language.parser.parse(source);
-  return [...source.matchAll(/【[1-9]\d*】/g)].some(
-    ({ index }) => !/string|comment/i.test(tree.resolveInner(index + 1).name)
-  );
 }
