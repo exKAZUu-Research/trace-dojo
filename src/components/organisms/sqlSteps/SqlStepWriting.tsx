@@ -113,9 +113,9 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     if (grading === 'running' || query === undefined) return;
     setGrading('running');
     try {
-      const verdict = await gradeStep(executeSqlInBrowser, problem, query, step, sources);
+      const { verdict, missing } = await gradeStep(executeSqlInBrowser, problem, query, step, sources);
       setGrading(undefined);
-      submit(MISTAKES[verdict], { answer: query, verdict });
+      submit(missing === undefined ? MISTAKES[verdict] : missingMessage(missing), { answer: query, verdict });
     } catch (error) {
       // Nothing was graded, so nothing is recorded.
       console.error(error);
@@ -169,6 +169,10 @@ export const SqlStepWriting: React.FC<Props> = ({ problem, plan, initialTables, 
     </StepFrame>
   );
 };
+
+function missingMessage(missing: string): string {
+  return `不正解です。この句の後の表は合っていますが、問題文の求める書き方（${missing}）になっていません。`;
+}
 
 /** The lines of the SQL that learners assemble, of whichever form the model answer has. */
 function assembleLines(

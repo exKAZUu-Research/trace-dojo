@@ -157,7 +157,7 @@ async function differingCheck(
       [problem.answer, query].map((sql) => execute(problem.dialect, setups, `${sql}\n;\n${check}`))
     );
     if (model.kind !== 'executed' || !model.result) throw new SqlProblemDefinitionError(problem, check, model);
-    const expected = targetOf(model);
+    const expected = targetOf(model, problem.columnNames);
     if (learner.kind !== 'executed' || !outcomesMatch(expected, outcomeLike(expected, learner))) return check;
   }
   return undefined;

@@ -1,9 +1,17 @@
 import type { SqlWritingProblem } from './types';
 
-/** The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. */
-export function missingSyntax(problem: SqlWritingProblem, query: string): string | undefined {
-  const code = codeOf(query).toUpperCase();
-  return problem.requiredSyntax?.find(({ pattern }) => !new RegExp(pattern).test(code))?.label;
+/**
+ * The label of the first of a problem's `requiredSyntax` that learners' SQL lacks. For SQL of one step, `modelPart` is
+ * the part of the model answer that the step makes, and only the syntax that this part has is required.
+ */
+export function missingSyntax(problem: SqlWritingProblem, query: string, modelPart?: string): string | undefined {
+  return problem.requiredSyntax?.find(
+    ({ pattern }) => !hasSyntax(query, pattern) && (modelPart === undefined || hasSyntax(modelPart, pattern))
+  )?.label;
+}
+
+function hasSyntax(sql: string, pattern: string): boolean {
+  return new RegExp(pattern).test(codeOf(sql).toUpperCase());
 }
 
 /**

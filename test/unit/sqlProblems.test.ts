@@ -3,15 +3,16 @@ import { describe, expect, test } from 'vitest';
 import { outcomesMatch } from '../../src/problems/sql/outcome';
 import { postgresqlProblems } from '../../src/problems/sql/postgresql/lessons';
 import { type ExecuteSql, gradeAnswer, prepareChoices, prepareDatasets } from '../../src/problems/sql/run';
+import { gradeStep, prepareSteps } from '../../src/problems/sql/steps/run';
 import { loadSqlInterpreter } from '../../src/sql/dialects';
 
 // Problem authors only see a broken definition when its page fails to prepare, so every definition is run here.
 const MIN_CHOICES = 3;
 
-const execute: ExecuteSql = async (dialect, setups, query) => {
+const execute: ExecuteSql = async (dialect, setups, query, options) => {
   const interpreter = await loadSqlInterpreter(dialect);
   const prepared = interpreter.prepare(query);
-  return setups.map((setup) => prepared.run(setup));
+  return setups.map((setup) => prepared.run(setup, options));
 };
 
 const problems = postgresqlProblems.map(({ problem }) => problem);
@@ -67,8 +68,18 @@ INSERT INTO scores SELECT id, 0 FROM students;`,
     `CREATE TABLE drinks AS SELECT name, price FROM products WHERE category = '飲み物';
 SELECT * FROM drinks WHERE price >= 150;`,
     "SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;",
+    `CREATE VIEW drinks AS SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;
+SELECT * FROM drinks WHERE price >= 150;`,
+    `CREATE VIEW drinks AS SELECT name, price FROM products WHERE category = '飲み物';
+SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;`,
   ],
   'view-category-stock': [
+    `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS stock_total FROM products GROUP BY category;
+SELECT * FROM category_stock WHERE stock_total >= 20;`,
+    `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;
+SELECT * FROM category_stock WHERE total >= 20;`,
+    `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS total FROM products GROUP BY category;
+SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;`,
     'SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;',
   ],
   'transaction-commit': [
@@ -80,6 +91,23 @@ SELECT * FROM drinks WHERE price >= 150;`,
     'SELECT name, category, price, ROW_NUMBER() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
   ],
 };
+
+test.each([
+  ['between-price', 'SELECT * FROM products WHERE price BETWEEN 100 AND 200', 'correct'],
+  ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200', 'incorrect'],
+  ['in-cities', "SELECT * FROM members WHERE city IN ('大阪', '東京')", 'correct'],
+  ['in-cities', "SELECT * FROM members WHERE city = '東京' OR city = '大阪'", 'incorrect'],
+  // The EXISTS that the statement asks for belongs to a later step.
+  ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', 'correct'],
+])('grades the first step of %s with %s as %s', async (id, query, expected) => {
+  const problem = problems.find((problem) => problem.id === id);
+  if (problem?.kind !== 'writeSql') throw new Error(`${id} is not a writing problem`);
+  const plan = await prepareSteps(execute, problem, await prepareDatasets(execute, problem));
+  if (typeof plan === 'string') throw new TypeError(plan);
+  const [step] = plan.steps;
+  const { verdict } = await gradeStep(execute, problem, query, step, step.query?.sources ?? plan.sources);
+  expect(verdict).toBe(expected);
+});
 
 test('gives every problem set problem its own URL', () => {
   const ids = postgresqlProblems.map(({ problem }) => problem.id);
