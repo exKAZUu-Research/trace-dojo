@@ -16,5 +16,7 @@ export function generateKotlinExercise(input: GenerationInput): TurtleExercise |
       ),
     // A bug that does not compile, such as a type mismatch or an assignment to a val, or that throws, is not one to fix by tracing.
     acceptsRepairFailure: () => false,
+    // `Unit` also stands for a loop variable that the body never reads, and `;` splits an assignment that changes nothing.
+    fillersWithoutEffect: ['Unit', ';'],
   });
 }

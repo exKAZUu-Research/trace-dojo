@@ -10,7 +10,7 @@ export function generateTurtleExercise(
   interpreter: Interpreter,
   syntax: Pick<
     GenerationAdapter<ChallengeTarget>,
-    'canonicalize' | 'collect' | 'acceptsRepairFailure' | 'emptyStatement'
+    'canonicalize' | 'collect' | 'acceptsRepairFailure' | 'fillersWithoutEffect'
   >
 ): TurtleExercise | undefined {
   const result = generateExercise(input, {

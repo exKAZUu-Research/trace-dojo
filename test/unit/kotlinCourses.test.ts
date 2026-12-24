@@ -173,3 +173,14 @@ test.each(
     });
   }
 });
+
+// These seeds draw a name or an operator whose text changes nothing unless blanks that code without effect solves are rejected.
+test.each([
+  { id: 'kotlinChallengeI4UpdatedCondition', seed: 'seed-52', filler: 'Unit' },
+  { id: 'kotlinChallengeI5StateCycle', seed: 'seed-30', filler: ';' },
+])('the blank of $id cannot be solved with $filler', async ({ id, seed, filler }) => {
+  const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
+  assert.isDefined(exercise);
+  const answer = exercise.displayProgram.replace('【1】', filler);
+  expect(await gradeFillInBlankCode(nodeRunner, exercise, answer, 'kotlin')).toMatchObject({ status: 'incorrect' });
+});

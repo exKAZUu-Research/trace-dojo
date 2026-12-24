@@ -74,8 +74,8 @@ export interface GenerationAdapter<T> {
   equals: (left: T, right: T) => boolean;
   /** Whether some edit of a source could change this final state, so that grading against it tests the learner. */
   isJudgeable: (target: T) => boolean;
-  /** The statement that does nothing, in a language whose blocks cannot be empty. */
-  emptyStatement?: string;
+  /** Code without effect that a blank could take where deleting its text does not compile. */
+  fillersWithoutEffect?: readonly string[];
 }
 
 export interface MainGenerationInput {

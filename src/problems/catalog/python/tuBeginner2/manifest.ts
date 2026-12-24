@@ -1,4 +1,3 @@
-// code-gauge-allow-file duplicateLines -- Each language's course binds its own lectures, which only share the order of the Java course they follow.
 import { type CourseManifest, defineCourse } from '../../../courses/manifest';
 import { references } from './01-references/manifest';
 import { classes } from './02-classes/manifest';

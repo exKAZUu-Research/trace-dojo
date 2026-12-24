@@ -69,8 +69,7 @@ type Edit = Pick<GeneratedExercise<unknown>, 'displayProgram' | 'answer'>;
 /** The blank of `candidate`, or undefined when a program without its effect already reaches the target, so any answer would pass. */
 function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | undefined {
   const { adapter, source, target } = generation;
-  for (const filler of ['', adapter.emptyStatement]) {
-    if (filler === undefined) continue;
+  for (const filler of ['', ...(adapter.fillersWithoutEffect ?? [])]) {
     const emptied = evaluateWithin(generation, replace(source, candidate, filler));
     if (emptied.kind === 'success' && adapter.equals(target, emptied.target)) return;
   }
