@@ -21,6 +21,7 @@ import {
   arithmeticResult,
   boundPointer,
   checkAddress,
+  convertedRange,
   evaluate,
   type Evaluated,
   type Evaluator,
@@ -1243,9 +1244,10 @@ export abstract class ExpressionCompiler extends CompilerBase {
         return { value };
       const size = sizeOf(type);
       const bytes = slicePointerBytes(result.bytes, 0, size);
+      const range = size >= 8 ? result.range : undefined;
       return {
         value,
-        range: size >= 8 ? result.range : undefined,
+        range: type.kind === 'pointer' ? convertedRange(frame, value as number, type.to, range) : range,
         bytes: size === 1 ? narrowByteProvenance(bytes, value, frame.runtime.budget) : bytes,
       };
     };
@@ -1286,6 +1288,10 @@ export abstract class ExpressionCompiler extends CompilerBase {
         const sourceIsFunction = source.to.kind === 'function';
         if (targetIsFunction && sourceIsFunction && !compatible(type.to, source.to))
           fail('（関数ポインタの型が合いません）');
+        if (source.to.kind === 'void' && type.to.kind === 'record') {
+          const converted = this.converted(operand, type);
+          return pointerEvaluator(resultOperand(type, (frame) => evaluate(converted, frame)));
+        }
         return pointerEvaluator(operand);
       }
       if (isInteger(source)) fail('（整数はポインタに変換できません）');
