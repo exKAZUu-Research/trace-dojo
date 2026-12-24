@@ -91,8 +91,9 @@ export function isVariableUse(node: Node): boolean {
 }
 
 /**
- * The names a reference could be confused with: the parameters of its functions and lambdas, the names that the
- * statements of its `do` blocks bind before it, and the program's top-level constants.
+ * The names a reference could be confused with: the parameters of its functions and lambdas, the names in
+ * their `where` clauses, the names that the statements of its `do` blocks bind before it, and the program's top-level
+ * constants.
  */
 export function visibleNames(node: Node, includeSelf = false): string[] {
   const names = new Set<string>();
@@ -106,8 +107,9 @@ export function visibleNames(node: Node, includeSelf = false): string[] {
 function scopeNames(scope: Node, node: Node): string[] {
   if (['function', 'lambda', 'alternative'].includes(scope.type)) {
     const patterns = scope.childForFieldName(scope.type === 'alternative' ? 'pattern' : 'patterns');
-    return patterns ? patternNames(patterns) : [];
+    return [...(patterns ? patternNames(patterns) : []), ...whereNames(scope)];
   }
+  if (scope.type === 'bind') return whereNames(scope);
   if (scope.type === 'do')
     return meaningfulChildren(scope)
       .filter((statement) => statement.startIndex < node.startIndex)
@@ -127,6 +129,11 @@ function statementNames(statement: Node): string[] {
     const pattern = bind.childForFieldName('pattern');
     return pattern ? patternNames(pattern) : [];
   });
+}
+
+function whereNames(definition: Node): string[] {
+  const bindings = definition.childForFieldName('binds')?.childForFieldName('binds');
+  return bindings ? constantNames(bindings) : [];
 }
 
 function constantNames(declarations: Node): string[] {
