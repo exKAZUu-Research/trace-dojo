@@ -3469,7 +3469,7 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
         return this.error(node.row, 'new の auto 型には、初期値を1つ書いてください。');
       baseType = this.deduceAuto(baseType, this.compileExpression(argsNode.children[0]), node.row);
     }
-    const array = this.allocatedArray(baseType, declarator, node.row);
+    const array = this.allocatedArray(baseType, declarator, argsNode, node.row);
     if (array) {
       if (placement) return this.unsupported(node.row, '配列の配置 new（new (場所) 型[要素の数]）');
       return this.newArray(array.elementType, array.length, argsNode, node.row);
@@ -3519,11 +3519,14 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
   private allocatedArray(
     type: Type,
     declarator: Syntax | undefined,
+    initializer: Syntax | undefined,
     row: number
   ): { elementType: Type; length: Expr } | undefined {
     if (!declarator) {
-      if (type.kind !== 'array' || type.length === undefined) return undefined;
-      return { elementType: type.of, length: constantExpr(SIZE_T, BigInt(type.length), row) };
+      if (type.kind !== 'array') return undefined;
+      const length = type.length ?? initializer?.children.length;
+      if (length === undefined) return this.error(row, 'new で作る配列の要素の数を書いてください。');
+      return { elementType: type.of, length: constantExpr(SIZE_T, BigInt(length), row) };
     }
     const lengths: Syntax[] = [];
     for (

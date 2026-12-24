@@ -17,22 +17,41 @@ interface ParameterList {
 
 const STATEMENT_FUNCTIONS = new Set(['print', 'exec']);
 /** The tokens that start an expression and cannot follow a name, so that `print` before one is a Python 2 statement. */
-const OPERAND_STARTS = new Set(['identifier', 'string_start', 'integer', 'float', 'true', 'false', 'none', 'lambda']);
+const OPERAND_STARTS = new Set([
+  'identifier',
+  'string_start',
+  'integer',
+  'float',
+  'true',
+  'false',
+  'none',
+  'lambda',
+  'await',
+  '{',
+  '~',
+]);
 const RESERVED_NAMES = new Set(['async', 'await']);
 const NAME_PREDECESSORS = new Set(['.', 'def', 'class', 'import', 'as', 'for']);
+/** The tokens that cannot start the operand that `await` needs. */
+const AWAIT_NAME_FOLLOWERS = new Set(['=', ',', ':', ';', '.', ')', ']', '}']);
 const ASYNC_FOLLOWERS = new Set(['def', 'for', 'with']);
 const OPENERS = new Set(['(', '[', '{']);
 const CLOSERS = new Set([')', ']', '}']);
 
 /** The first Python 2 construct, or keyword used as a name, in a program that has a syntax error. */
-export function python2SyntaxError(root: Node): LegacySyntaxError | undefined {
+export function python2SyntaxError(root: Node, futureFeatures: readonly string[]): LegacySyntaxError | undefined {
   const tokens = leafTokens(root);
+  // Under this feature `!=` is an error, so replacing `<>` with it would not help.
+  const isFlufl = futureFeatures.includes('barry_as_FLUFL') || tokens.some((token) => token.text === 'barry_as_FLUFL');
   let depth = 0;
   let parameters: ParameterList | undefined;
   for (const [index, token] of tokens.entries()) {
     const previous = index > 0 ? tokens[index - 1] : undefined;
-    const message = tokenError(token, previous, tokens.at(index + 1), depth);
-    if (message) return { startIndex: constructStart(tokens, index), row: token.startPosition.row, message };
+    const message = tokenError(tokens, index, depth, isFlufl);
+    if (message) {
+      const start = parameters?.depth === depth ? parameters.start.startIndex : constructStart(tokens, index);
+      return { startIndex: start, row: token.startPosition.row, message };
+    }
     if (token.type === '(' && parameters?.depth === depth && previous && [',', '(', 'lambda'].includes(previous.type)) {
       return {
         startIndex: parameters.start.startIndex,
@@ -65,25 +84,25 @@ function parameterListAfter(token: Node, depth: number, current: ParameterList |
   return isLambdaEnd || isClosed ? undefined : current;
 }
 
-function tokenError(
-  token: Node,
-  previous: Node | undefined,
-  next: Node | undefined,
-  depth: number
-): string | undefined {
+function tokenError(tokens: readonly Node[], index: number, depth: number, isFlufl: boolean): string | undefined {
+  const token = tokens[index];
+  const previous = index > 0 ? tokens[index - 1] : undefined;
+  const next = tokens.at(index + 1);
   const { text } = token;
   if (
     STATEMENT_FUNCTIONS.has(text) &&
     startsStatement(token, previous, depth) &&
     next?.startPosition.row === token.startPosition.row &&
-    OPERAND_STARTS.has(next.type)
+    (OPERAND_STARTS.has(next.type) || (next.type === 'not' && tokens.at(index + 2)?.type !== 'in'))
   )
     return `${text} は関数なので、${text}(...) のように ( ) を付けて呼び出してください。`;
   if (RESERVED_NAMES.has(text) && isUsedAsName(text, previous, next))
     return `${text} はキーワードなので、名前には使えません。`;
   if (text === '`') return 'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。';
   if (text === '<' && next?.text === '>' && next.startIndex === token.endIndex)
-    return '演算子 <> は Python 3 では使えません。!= を使ってください。';
+    return isFlufl
+      ? 'from __future__ import barry_as_FLUFL は、この採点環境では使えません。'
+      : '演算子 <> は Python 3 では使えません。!= を使ってください。';
   if (token.type === 'integer' && next && next.startIndex === token.endIndex && /^[lL]$/.test(next.text))
     return numberSyntaxError(text + next.text);
   return undefined;
@@ -95,8 +114,8 @@ function startsStatement(token: Node, previous: Node | undefined, depth: number)
 }
 
 function isUsedAsName(keyword: string, previous: Node | undefined, next: Node | undefined): boolean {
-  if (next?.type === '=' || (previous && NAME_PREDECESSORS.has(previous.type))) return true;
-  return keyword === 'async' && !(next && ASYNC_FOLLOWERS.has(next.type));
+  if (!next || (previous && NAME_PREDECESSORS.has(previous.type))) return true;
+  return keyword === 'async' ? !ASYNC_FOLLOWERS.has(next.type) : AWAIT_NAME_FOLLOWERS.has(next.type);
 }
 
 /** The tokens in source order, without comments, the insides of strings, and what error recovery inserts. */

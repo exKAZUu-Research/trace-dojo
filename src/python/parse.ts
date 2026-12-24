@@ -150,7 +150,9 @@ function parseSourceModule(
     // converting would only take long before the host's stack ran out.
     {
       locateErrors: (root, errors) =>
-        errors.length === 0 ? errors : earlierGrammarError(root, locateStarredTargetError(root, errors)),
+        errors.length === 0
+          ? errors
+          : earlierGrammarError(root, locateStarredTargetError(root, errors), futureFeatures),
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
       tooDeepMessage: deepNestingError().message,
     }
@@ -248,17 +250,26 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
     const errors = locateStarredTargetError(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
     const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
     if (converted) return converted;
-    return earlierGrammarError(root, errors);
+    return earlierGrammarError(root, errors, futureFeatures);
   });
 }
 
-function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const legacy = errors.length > 0 ? python2SyntaxError(root) : undefined;
-  if (legacy && legacy.startIndex <= Math.max(diagnosticIndex(errors[0]) ?? 0, firstErrorIndex(root) ?? 0))
+function earlierGrammarError(
+  root: Node,
+  errors: SourceDiagnostic[],
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] {
+  const errorIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
+  const grammar = firstGrammarSyntaxError(root);
+  const legacy = errors.length > 0 ? python2SyntaxError(root, futureFeatures) : undefined;
+  if (
+    legacy &&
+    legacy.startIndex <= Math.max(errorIndex, firstErrorIndex(root) ?? 0) &&
+    !(grammar && grammar.node.startIndex < legacy.startIndex)
+  )
     return [{ row: legacy.row, message: legacy.message }];
-  const first = firstGrammarSyntaxError(root);
-  if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
-    return [{ row: first.node.startPosition.row, message: first.message }];
+  if (grammar && grammar.node.startIndex < errorIndex)
+    return [{ row: grammar.node.startPosition.row, message: grammar.message }];
   return errors;
 }
 
