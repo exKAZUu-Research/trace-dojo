@@ -3,13 +3,14 @@ import type { Node } from '@willbooster/web-tree-sitter';
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
 import { trimmedRange } from '../../candidates';
+import { keywords, meaningfulChildren, operandStatement, type RangeEmitter } from '../../syntaxRanges';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
-import { callArguments, isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
+import { callArguments, isConstruction, isVariableUse } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
 
-type Emit = (node: Node | null | undefined, role?: Role, start?: number, end?: number) => void;
+type Emit = RangeEmitter<Role>;
 interface Rule extends NodeRule<Emit> {
   selector: Selector;
 }
@@ -209,15 +210,6 @@ function inFunction(node: Node): boolean {
 function initializer(node: Node): Node | undefined {
   const equals = node.children.findIndex((child) => child?.type === '=');
   return equals === -1 ? undefined : (node.children.slice(equals + 1).find((child) => child?.isNamed) ?? undefined);
-}
-
-function keywords(node: Node, emit: Emit, words: string[]): void {
-  for (const child of node.children) if (child && !child.isNamed && words.includes(child.text)) emit(child, 'keyword');
-}
-
-function operandStatement(node: Node, emit: Emit): void {
-  emit(node, 'statement');
-  for (const child of meaningfulChildren(node)) emit(child);
 }
 
 /** Every method of the courses names its receiver `self`, so a blank on it would test nothing. */

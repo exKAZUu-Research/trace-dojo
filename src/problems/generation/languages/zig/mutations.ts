@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentListChanges } from '../../argumentListChanges';
+import { everyNode, integerChanges, meaningfulChildren } from '../../syntaxRanges';
 import type { Selector } from '../../types';
 import {
   callArguments,
@@ -8,7 +9,6 @@ import {
   isConstruction,
   isInLoop,
   isVariableUse,
-  meaningfulChildren,
   typeNames,
   visibleNames,
 } from './sourceFacts';
@@ -91,10 +91,7 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'boolean') return [node.text === 'true' ? 'false' : 'true'];
-  if (node.type !== 'integer' || !/^\d+$/.test(node.text)) return [];
-  const n = Number(node.text);
-  if (!Number.isSafeInteger(n)) return [];
-  return [n + 1, n - 1, 0, 1, 2].filter((value) => value >= 0 || learned.includes('arithmeticOperator')).map(String);
+  return node.type === 'integer' ? integerChanges(node.text, learned) : [];
 }
 
 /** Dropping one side of `and`/`or`, or a `!`, tests Boolean reasoning. */
@@ -160,13 +157,11 @@ function argumentChanges(call: Node, text: string): string[] {
 
 /** Parent-range edits cannot bypass operator permissions by removing or rewriting an unlearned child. */
 function operatorsLearned(node: Node, learned: readonly Selector[]): boolean {
-  const stack = [node];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (!nodeOperatorsLearned(current, learned)) return false;
-    if (current.type !== 'string') for (const child of current.namedChildren) if (child) stack.push(child);
-  }
-  return true;
+  return everyNode(
+    node,
+    (current) => nodeOperatorsLearned(current, learned),
+    (current) => current.type === 'string'
+  );
 }
 
 function nodeOperatorsLearned(node: Node, learned: readonly Selector[]): boolean {

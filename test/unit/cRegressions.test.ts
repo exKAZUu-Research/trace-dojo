@@ -287,10 +287,12 @@ int main(void) {
 }`;
   const result = traceProgram('c', program, program);
   expect(result.traceItems.find((item) => item.line === 4)?.vars.x).toBe(2);
-  expect(result.finalVars).toMatchObject({
-    x: 4,
-    end: expect.stringMatching(/^0x[0-9a-f]+$/),
-    q: expect.stringMatching(/^0x[0-9a-f]+$/),
+  // Learners answer the strings among the variables, so an address appears only among the references.
+  expect(result.finalVars).toEqual({ x: 4, a: [1, 2] });
+  const address = { kind: 'value', value: expect.stringMatching(/^0x[0-9a-f]+$/) };
+  expect(result.traceItems.find((item) => item.line === 11)?.referenceVars).toMatchObject({
+    end: address,
+    q: address,
   });
 });
 
@@ -470,8 +472,7 @@ int main(void){
     kind: 'object',
     entries: [
       ['x', { kind: 'value', value: 1 }],
-      // oxlint-disable-next-line unicorn/no-null -- The trace protocol represents uninitialized fields as null.
-      ['y', { kind: 'value', value: null }],
+      ['y', { kind: 'value', value: '未初期化', verbatim: true }],
     ],
   });
 });
@@ -516,7 +517,8 @@ int main(void){
   const trace = traceProgram('c', source, source);
   const step = trace.traceItems.find((item) => item.line === 6);
   expect(step?.referenceVars.op).toEqual({ kind: 'value', value: 'dbl' });
-  expect(step?.vars.p).toEqual(expect.stringMatching(/^0x[\da-f]+$/));
+  expect(step?.vars).not.toHaveProperty('p');
+  expect(step?.referenceVars.p).toEqual({ kind: 'value', value: expect.stringMatching(/^0x[\da-f]+$/) });
   expect(step?.referenceVars.ops).toEqual({ kind: 'array', entries: [['0', { kind: 'value', value: 'dbl' }]] });
 });
 
@@ -1748,4 +1750,22 @@ test.each([
   '_Alignas(64) int f(void);',
 ])('invalid alignment declarations are compile errors: %s', (source) => {
   expect(executeProgram('c', `${source}\nint main(void) {}`)).toMatchObject({ kind: 'compileError' });
+});
+
+// C17 6.7.2.1p15: a pointer to a struct's first member, converted, points to the struct.
+test('a pointer to the first member of a struct, cast to the struct, reaches the whole struct', () => {
+  const program = `#include <stdio.h>
+typedef struct { int kind; } Base;
+typedef struct { Base base; int power; } Derived;
+int main(void) {
+  Derived items[2] = {{{1}, 3}, {{2}, 4}};
+  Derived *p = (Derived *)&items[1].base;
+  printf("%d", p->power);
+  int *kind = &items[1].base.kind;
+  return kind[1];
+}`;
+  expect(executeProgram('c', program)).toMatchObject({
+    stdout: '4',
+    uncaughtException: '配列や確保した領域の範囲の外を読み書きしました。',
+  });
 });

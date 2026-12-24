@@ -1,8 +1,8 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { argumentListChanges } from '../../argumentListChanges';
+import { argumentChanges, callArgumentChanges, everyNode, integerChanges } from '../../syntaxRanges';
 import type { Selector } from '../../types';
-import { classNames, isConstruction, isInLoop, isVariableUse, meaningfulChildren, visibleNames } from './sourceFacts';
+import { classNames, isConstruction, isInLoop, isVariableUse, visibleNames } from './sourceFacts';
 
 const TURTLE_METHODS = [
   ['forward', 'backward', 'turnLeft', 'turnRight'],
@@ -85,7 +85,7 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
   if (learned.includes('variableReference') && node.type === 'identifier' && isVariableUse(node))
     results.push(...visibleNames(node));
   if (learned.includes('logicalOperator')) results.push(...logicalChanges(node));
-  if (invocationLearned(node, learned)) results.push(...invocationChanges(node));
+  if (invocationLearned(node, learned)) results.push(...callArgumentChanges(node));
   if (learned.includes('array') && node.type === 'subscript') results.push(...swappedIndices(node));
   return results;
 }
@@ -93,10 +93,7 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'False' : 'True'];
-  if (node.type !== 'integer' || !/^\d+$/.test(node.text)) return [];
-  const n = Number(node.text);
-  if (!Number.isSafeInteger(n)) return [];
-  return [n + 1, n - 1, 0, 1, 2].filter((value) => value >= 0 || learned.includes('arithmeticOperator')).map(String);
+  return node.type === 'integer' ? integerChanges(node.text, learned) : [];
 }
 
 /** Dropping one side of `and`/`or`, or a `not`, tests Boolean reasoning. */
@@ -136,33 +133,13 @@ function invocationLearned(node: Node | null | undefined, learned: readonly Sele
   return !!node && node.type === 'call' && learned.includes(isConstruction(node) ? 'construction' : 'call');
 }
 
-function invocationChanges(node: Node): string[] {
-  const args = node.childForFieldName('arguments');
-  if (!args) return [];
-  return argumentChanges(args, args.text.slice(1, -1)).map(
-    (value) =>
-      node.text.slice(0, args.startIndex + 1 - node.startIndex) +
-      value +
-      node.text.slice(args.endIndex - 1 - node.startIndex)
-  );
-}
-
-function argumentChanges(node: Node, text: string): string[] {
-  return argumentListChanges(
-    meaningfulChildren(node).map((child) => child.text),
-    text
-  );
-}
-
 /** Parent-range edits cannot bypass operator permissions by removing or rewriting an unlearned child. */
 function operatorsLearned(node: Node, learned: readonly Selector[]): boolean {
-  const stack = [node];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (!nodeOperatorsLearned(current, learned)) return false;
-    if (current.type !== 'string') for (const child of current.namedChildren) if (child) stack.push(child);
-  }
-  return true;
+  return everyNode(
+    node,
+    (current) => nodeOperatorsLearned(current, learned),
+    (current) => current.type === 'string'
+  );
 }
 
 function nodeOperatorsLearned(node: Node, learned: readonly Selector[]): boolean {

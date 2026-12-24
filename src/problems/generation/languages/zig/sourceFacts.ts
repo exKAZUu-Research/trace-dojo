@@ -1,11 +1,9 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { meaningfulChildren } from '../../syntaxRanges';
+
 const BUILTIN_TYPES = ['Turtle'];
 const SCOPES = new Set(['function_declaration', 'source_file']);
-
-export function meaningfulChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child): child is Node => !!child && child.type !== 'comment');
-}
 
 /** The types whose `init` constructs a value: the turtle type and the structs the program declares. */
 export function typeNames(node: Node): string[] {

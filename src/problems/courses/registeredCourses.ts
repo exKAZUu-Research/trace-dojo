@@ -1,5 +1,7 @@
 import { bindBashTuBeginner1 } from '../catalog/bash/tuBeginner1/manifest';
 import { bindBashTuBeginner2 } from '../catalog/bash/tuBeginner2/manifest';
+import { bindCTuBeginner1 } from '../catalog/c/tuBeginner1/manifest';
+import { bindCTuBeginner2 } from '../catalog/c/tuBeginner2/manifest';
 import { bindHaskellTuBeginner1 } from '../catalog/haskell/tuBeginner1/manifest';
 import { bindHaskellTuBeginner2 } from '../catalog/haskell/tuBeginner2/manifest';
 import { bindTest } from '../catalog/java/test/manifest';
@@ -12,6 +14,8 @@ import { bindPhpTuBeginner1 } from '../catalog/php/tuBeginner1/manifest';
 import { bindPhpTuBeginner2 } from '../catalog/php/tuBeginner2/manifest';
 import { bindPythonTuBeginner1 } from '../catalog/python/tuBeginner1/manifest';
 import { bindPythonTuBeginner2 } from '../catalog/python/tuBeginner2/manifest';
+import { bindRubyTuBeginner1 } from '../catalog/ruby/tuBeginner1/manifest';
+import { bindRubyTuBeginner2 } from '../catalog/ruby/tuBeginner2/manifest';
 import { bindRustTuBeginner1 } from '../catalog/rust/tuBeginner1/manifest';
 import { bindRustTuBeginner2 } from '../catalog/rust/tuBeginner2/manifest';
 import { bindTypeScriptTuBeginner1 } from '../catalog/typescript/tuBeginner1/manifest';
@@ -39,6 +43,10 @@ const binders = [
   bindHaskellTuBeginner2,
   bindBashTuBeginner1,
   bindBashTuBeginner2,
+  bindCTuBeginner1,
+  bindCTuBeginner2,
+  bindRubyTuBeginner1,
+  bindRubyTuBeginner2,
   bindZigTuBeginner1,
   bindZigTuBeginner2,
 ];
