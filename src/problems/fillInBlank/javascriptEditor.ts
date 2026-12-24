@@ -90,6 +90,7 @@ const declarations = [
   }),
 ];
 
+const turtleType: Completion = { label: 'Turtle', detail: '亀の型', type: 'class' };
 let checkerFilesDownloaded = false;
 
 export const javascriptEditor = scriptEditor({
@@ -220,7 +221,7 @@ function nameOptions(
 ): Completion[] {
   const { bindings, words } = sourceNames(state, from, pos);
   const options = [...languageKeywords, ...statements];
-  if (!bindings.has('Turtle')) options.push(...declarations);
+  if (!bindings.has('Turtle')) options.push(...(isInTypeAnnotation(state, pos) ? [turtleType] : declarations));
   for (const [label, { binding }] of bindings) {
     if (binding.parent?.name === 'FunctionDeclaration') {
       options.push({ label, type: 'function', detail: 'コード内の関数' });
@@ -231,6 +232,12 @@ function nameOptions(
   for (const option of options) words.delete(option.label);
   for (const label of words) options.push({ label, type: 'text', detail: 'コード内の単語' });
   return options;
+}
+
+function isInTypeAnnotation(state: EditorState, pos: number): boolean {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, -1);
+  while (node && node.name !== 'TypeAnnotation') node = node.parent;
+  return node !== null;
 }
 
 function callOptions(options: Completion[], from: number, call = true): CompletionResult {
