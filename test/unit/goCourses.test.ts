@@ -52,10 +52,19 @@ function topicsOf(ids: readonly string[]): Map<string, number[]> {
   return topics;
 }
 
-test.each(lectures)('$lecture has no two programs that differ only in their numbers', ({ go }) => {
-  const ids = [...go.main, ...go.challenge.regular];
-  const shapes = ids.map((id) => sourcesById.get(id)!.program.replaceAll(/<\d+-\d+>|\d+/g, '#'));
-  expect(new Set(shapes).size).toBe(ids.length);
+test.each(lectures)('$lecture has no two programs that differ only in numbers, order or turning side', ({ go }) => {
+  const shapes = [...go.main, ...go.challenge.regular].map((id) =>
+    sourcesById
+      .get(id)!
+      .program.replaceAll(/<\d+-\d+>/g, 'N')
+      .replaceAll(/(?<![\p{L}_\d])\d+(?![\p{L}_\d])/gu, 'N')
+      .replaceAll(/右を向く|左を向く/g, '向きを変える')
+      .split('\n')
+      .map((line) => line.trim())
+      .toSorted()
+      .join('\n')
+  );
+  expect(new Set(shapes).size).toBe(shapes.length);
 });
 
 test.each(

@@ -107,6 +107,7 @@ function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   return node.type === 'int_literal' ? integerChanges(node.text, learned) : [];
 }
 
+// code-gauge-allow duplicateLines -- Each language reads the operators and operands of its own grammar.
 /** Dropping one side of `&&`/`||`, or a `!`, tests Boolean reasoning. */
 function logicalChanges(node: Node): string[] {
   const operator = node.childForFieldName('operator')?.text;

@@ -316,7 +316,7 @@ func main() {
 	t := NewTurtle(<2-5>, 2)
 	text := "oxo"
 	for i := len(text) - 1; i >= 0; i-- {
-		if text[i : i+1] == "x" {
+		if text[i:i+1] == "x" {
 			t.左を向く()
 		} else {
 			t.前に進む()
@@ -370,7 +370,7 @@ func main() {
 	text := "ab|c"
 	count := 0
 	for i := 0; i < len(text); i++ {
-		if text[i : i+1] == "|" {
+		if text[i:i+1] == "|" {
 			break
 		}
 		count++

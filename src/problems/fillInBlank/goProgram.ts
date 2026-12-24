@@ -114,22 +114,25 @@ function declaredResults(declaration: Node): Types {
 
 /** The type that the innermost declaration before a variable gives it. */
 function variableType(variable: Node): string | undefined {
-  for (let scope: Node | null = variable; scope?.parent; scope = scope.parent) {
+  for (let scope: Node = variable; scope.parent; scope = scope.parent) {
     // A variable of a type switch has the type of a case that lists a single one.
-    const aliases = scope.type === 'type_case' ? scope.parent.childForFieldName('alias')?.text : undefined;
-    const caseTypes = scope.childrenForFieldName('type');
-    if (aliases === variable.text) return caseTypes.length === 1 ? plainType(caseTypes[0]) : undefined;
-    // A function sees the package's variables wherever they are declared.
-    const siblings =
-      scope.parent.type === 'source_file' && scope.type !== 'var_declaration'
-        ? scope.parent.namedChildren.filter(({ type }) => type === 'var_declaration')
-        : scope.parent.namedChildren.filter(({ endIndex }) => endIndex <= scope!.startIndex);
-    for (const sibling of siblings.toReversed()) {
-      const declaration = declarationIn(sibling, variable.text);
+    if (scope.type === 'type_case' && scope.parent.childForFieldName('alias')?.text === variable.text) {
+      const types = scope.childrenForFieldName('type');
+      return types.length === 1 ? plainType(types[0]) : undefined;
+    }
+    for (const node of nodesInScope(scope, scope.parent).toReversed()) {
+      const declaration = declarationIn(node, variable.text);
       if (declaration) return declaration.type;
     }
   }
   return;
+}
+
+/** The siblings of a node whose declarations it sees: those before it, and in a function every package variable. */
+function nodesInScope(node: Node, parent: Node): Node[] {
+  return parent.type === 'source_file' && node.type !== 'var_declaration'
+    ? parent.namedChildren.filter(({ type }) => type === 'var_declaration')
+    : parent.namedChildren.filter(({ endIndex }) => endIndex <= node.startIndex);
 }
 
 /** What a statement, a header clause or a parameter list declares a name as, if it does. */
@@ -175,23 +178,30 @@ function valueTypes(values: Node | null): Types {
 
 /** The fields and methods of a declared type and of those it embeds, with the types of their values or results. */
 function membersOf(type: string | undefined, root: Node, visited: readonly string[] = []): Map<string, Types> {
-  const members = new Map<string, Types>();
-  if (!type || visited.includes(type)) return members;
-  if (type === 'error') return members.set('Error', ['string']);
+  if (!type || visited.includes(type)) return new Map();
+  if (type === 'error') return new Map([['Error', ['string']]]);
   const fields = fieldsOf(type, root);
-  for (const { names, type: fieldType } of fields) for (const name of names) members.set(name, [fieldType]);
-  const methods = [
-    ...(declaredType(type, root)?.namedChildren.filter((child) => child.type === 'method_elem') ?? []),
-    ...root
-      .descendantsOfType('method_declaration')
-      .filter((method) => plainType(method.childForFieldName('receiver')?.namedChildren[0]) === type),
+  const own: [string, Types][] = [
+    ...fields.flatMap(({ names, type: fieldType }) => names.map((name): [string, Types] => [name, [fieldType]])),
+    ...methodsOf(type, root).map((method): [string, Types] => [
+      method.childForFieldName('name')?.text ?? '',
+      declaredResults(method),
+    ]),
   ];
-  for (const method of methods) members.set(method.childForFieldName('name')?.text ?? '', declaredResults(method));
-  for (const { type: embedded, isEmbedded } of fields)
-    if (isEmbedded)
-      for (const [name, types] of membersOf(embedded, root, [...visited, type]))
-        if (!members.has(name)) members.set(name, types);
-  return members;
+  const promoted = fields
+    .filter(({ isEmbedded }) => isEmbedded)
+    .flatMap((field) => [...membersOf(field.type, root, [...visited, type])]);
+  const hidden = new Set(own.map(([name]) => name));
+  return new Map([...own, ...promoted.filter(([name]) => !hidden.has(name))]);
+}
+
+/** The methods that an interface lists or that the program declares on a type. */
+function methodsOf(type: string, root: Node): Node[] {
+  const listed = declaredType(type, root)?.namedChildren.filter((child) => child.type === 'method_elem') ?? [];
+  const declared = root
+    .descendantsOfType('method_declaration')
+    .filter((method) => plainType(method.childForFieldName('receiver')?.namedChildren[0]) === type);
+  return [...listed, ...declared];
 }
 
 function fieldsOf(type: string, root: Node): { names: string[]; type: string | undefined; isEmbedded: boolean }[] {
