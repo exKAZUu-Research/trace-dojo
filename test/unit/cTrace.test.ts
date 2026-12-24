@@ -71,6 +71,24 @@ int main(void) {
   });
 });
 
+test('a pointer into a row of an array shows only the rest of that row', () => {
+  const program = `int main(void) {
+  int grid[2][2] = {{1, 2}, {3, 4}};
+  int *row = grid[0];
+  int *second = &grid[0][1];
+  return *row + *second;
+}`;
+  const { vars, referenceVars } = traceProgram('c', program, program).traceItems.at(-1)!;
+  expect(vars).toMatchObject({ row: [1, 2], second: [2] });
+  expect(referenceVars.row).toEqual({
+    kind: 'array',
+    entries: [
+      ['0', { kind: 'value', value: 1 }],
+      ['1', { kind: 'value', value: 2 }],
+    ],
+  });
+});
+
 test('a pointer to rows of a variable-length array shows the rows it reaches', () => {
   const program = `void fill(int rows, int cols, int m[rows][cols]) {
   m[1][0] = 7;

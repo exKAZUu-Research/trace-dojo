@@ -9,6 +9,7 @@ import { CRuntimeError } from './errors';
 import { compileC, runProgram } from './execute';
 import { readBits, readScalar } from './expressionCompiler';
 import type { Allocation } from './memory';
+import { reachableEnd } from './pointerBounds';
 import { type Frame, type FunctionInfo, Runtime } from './runtime';
 import { type CType, hasVla, isCharType, sizeIn, sizeOf } from './types';
 
@@ -177,7 +178,7 @@ class Snapshotter {
     return NOT_SCALAR;
   }
 
-  /** The elements a pointer into a block of scalars reaches, from the pointer to the block's end. */
+  /** The elements a pointer into an array of scalars reaches, from the pointer to the array's end. */
   private elementsFrom(type: CType, address: number): Scalarish | typeof NOT_SCALAR {
     if (!isScalarElement(type)) return NOT_SCALAR;
     const block = this.runtime.memory.find(address);
@@ -185,7 +186,8 @@ class Snapshotter {
     const size = sizeIn(type, this.vla);
     if (size === 0) return NOT_SCALAR;
     const items: Scalarish[] = [];
-    for (let at = address; at + size <= block.end; at += size) {
+    const end = reachableEnd(block, address, type);
+    for (let at = address; at + size <= end; at += size) {
       const item = this.scalarOf(type, { address: at });
       // oxlint-disable-next-line unicorn/no-null -- The trace format shows values never written as null.
       items.push(item === NOT_SCALAR || item === undefined ? null : item);
@@ -292,7 +294,7 @@ class Snapshotter {
     }
   }
 
-  /** What a pointer points to: a turtle, a struct, the elements from it to its block's end, or a single value. */
+  /** What a pointer points to: a turtle, a struct, the elements from it to its array's end, or a single value. */
   private pointeeNode(type: CType, address: number, seen: Set<number>): DisplayNode | undefined {
     // A struct that points back to one being shown, as in a cyclic list, shows as nothing there.
     if (seen.has(address)) return undefined;
@@ -324,7 +326,8 @@ class Snapshotter {
     if (size > 0 && blockIsArray(block, type) && type.kind !== 'record') {
       const entries: DisplayEntry[] = [];
       let index = 0;
-      for (let at = address; at + size <= block.end; at += size)
+      const end = reachableEnd(block, address, type);
+      for (let at = address; at + size <= end; at += size)
         entries.push([String(index++), this.nodeOf(type, { address: at }, seen) ?? UNWRITTEN_NODE]);
       return { kind: 'array', entries };
     }

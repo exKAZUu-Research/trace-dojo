@@ -3,7 +3,7 @@ import type { Scalar, Value } from './arith';
 import type { BinaryOperator } from './ast';
 import type { Operand } from './compilerBase';
 import { CRuntimeError } from './errors';
-import { MIN_ADDRESS } from './memory';
+import { type Allocation, MIN_ADDRESS } from './memory';
 import { type ProvenanceAlgebra, provenanceAlgebra, type ProvenanceExpression } from './provenanceExpressions';
 import type { Frame } from './runtime';
 import { compatible, type CType, sizeOf } from './types';
@@ -117,6 +117,12 @@ export function boundPointer(frame: Frame, address: number, element: CType): Add
   if (!block) return address;
   const range = block.type ? subobjectRange(block.type, block.base, address, element) : undefined;
   return { address, ...(range ?? { start: block.base, end: block.end }) };
+}
+
+/** The end of the array around `address` that a pointer to `element` can walk, such as one row of a two-dimensional array. */
+export function reachableEnd(block: Allocation, address: number, element: CType): number {
+  const range = block.type && subobjectRange(block.type, block.base, address, element);
+  return range && range.end > address ? range.end : block.end;
 }
 
 /**
