@@ -42,7 +42,7 @@ export const lesson03: SqlLesson = {
         "社員の表 employees から、部署 department が '営業' でも '総務' でもない社員の名前 name と部署 department を、NOT IN を使って取り出してください。",
       ...EMPLOYEES,
       answer: "SELECT name, department FROM employees WHERE department NOT IN ('営業', '総務');",
-      requiredSyntax: [{ pattern: String.raw`\bNOT\s*(?:\(\s*)?(?:[\w.]+\s+)?IN\s*\(`, label: 'NOT IN' }],
+      requiredSyntax: [{ pattern: String.raw`\bNOT\b[\s(]*(?:[\w.]+[\s)]+)?IN\s*\(`, label: 'NOT IN' }],
     },
     {
       id: 'between-hired-dates',

@@ -55,7 +55,7 @@ WHERE department = (SELECT department FROM employees WHERE name = '青木');`,
         '客の表 guests から、宿泊の表 stays に宿泊が 1 つもない客の名前 name と都道府県 prefecture を、NOT EXISTS を使って取り出してください。',
       ...HOTEL,
       answer: 'SELECT name, prefecture FROM guests g WHERE NOT EXISTS (SELECT * FROM stays s WHERE s.guest_id = g.id);',
-      requiredSyntax: [{ pattern: String.raw`\bNOT\s*\(?\s*EXISTS\s*\(`, label: 'NOT EXISTS' }],
+      requiredSyntax: [{ pattern: String.raw`\bNOT\b[\s(]*EXISTS\s*\(`, label: 'NOT EXISTS' }],
     },
     {
       id: 'subquery-most-nights',
