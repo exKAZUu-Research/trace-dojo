@@ -10,6 +10,7 @@ interface PublicProblemSet {
 export const publicProblemSets: readonly PublicProblemSet[] = [
   { id: 'python', title: 'Pythonの問題集', courseIds: ['pythonTuBeginner1', 'pythonTuBeginner2'] },
   { id: 'typescript', title: 'TypeScriptの問題集', courseIds: ['typescriptTuBeginner1', 'typescriptTuBeginner2'] },
+  { id: 'kotlin', title: 'Kotlinの問題集', courseIds: ['kotlinTuBeginner1', 'kotlinTuBeginner2'] },
   { id: 'c', title: 'Cの問題集', courseIds: ['cTuBeginner1', 'cTuBeginner2'] },
 ];
 

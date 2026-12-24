@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import { FaJava, FaJsSquare, FaPython } from 'react-icons/fa';
-import { SiC, SiTypescript } from 'react-icons/si';
+import { SiC, SiKotlin, SiTypescript } from 'react-icons/si';
 
 import { CourseCardGrid } from '@/components/course/CourseCardGrid';
 import { Flex, HStack, Icon, VisuallyHiddenInput } from '@/infrastructures/useClient/chakra';
@@ -14,6 +14,7 @@ const languages = {
   javascript: { label: 'JavaScript', icon: FaJsSquare },
   python: { label: 'Python', icon: FaPython },
   typescript: { label: 'TypeScript', icon: SiTypescript },
+  kotlin: { label: 'Kotlin', icon: SiKotlin },
   c: { label: 'C', icon: SiC },
 } satisfies Record<Language, { label: string; icon: typeof FaJava }>;
 

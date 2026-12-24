@@ -77,7 +77,7 @@ function complete(context: CompletionContext): CompletionResult | null {
     };
     return call ? snippetCompletion(`${label}(\${${nearestTurtle}})`, completion) : completion;
   });
-  const construction = turtleCreation(site, turtle, 'Turtle *${亀} = #;');
+  const construction = turtleCreation(site, turtle, (call) => `Turtle *\${亀} = ${call};`);
   const names = completionsOf(
     all.filter((name) => !fixedLabels.has(name)),
     'variable'
