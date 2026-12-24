@@ -658,12 +658,7 @@ const after = 2;`;
       ...vars,
       ...referenceVars,
     }))
-  ).toEqual([
-    {},
-    { before: 1 },
-    // oxlint-disable-next-line unicorn/no-null -- The trace format shows undefined as null.
-    { before: 1, later: { kind: 'value', value: null }, after: 2 },
-  ]);
+  ).toEqual([{}, { before: 1 }, { before: 1, later: { kind: 'value', value: 'undefined', verbatim: true }, after: 2 }]);
 });
 
 test('variables appear in the order the program declares them', () => {

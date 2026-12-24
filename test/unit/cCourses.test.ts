@@ -4,8 +4,9 @@ import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEn
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { instantiateGeneratedChallenge } from '../../src/problems/generation/instantiate';
 import { collectCCandidates } from '../../src/problems/generation/languages/c/collectCandidates';
-import { instantiateNumbers, instantiateTemplate } from '../../src/problems/instantiateTemplate';
+import { instantiateTemplate } from '../../src/problems/instantiateTemplate';
 import { nodeRunner } from '../helpers/nodeProblems';
+import { programChoices } from '../helpers/programChoices';
 
 const cCourses = [
   { courseId: 'cTuBeginner1', javaCourseId: 'tuBeginner1' },
@@ -88,16 +89,6 @@ test.each(cSources.map(({ sourceId, program }) => ({ sourceId, program })))(
   }
 );
 
-/** Every program a template can become, one for each choice of its random numbers. */
-function programChoices(template: string): string[] {
-  const programs: string[] = [];
-  for (let draw = 0; ; draw++) {
-    const program = instantiateNumbers(template, '', draw);
-    if (program === undefined) return programs;
-    programs.push(program);
-  }
-}
-
 test.each(lectures.flatMap(({ c }) => c.challenge.regular.map((id) => ({ id }))))(
   '$id generates playable blank and repair exercises',
   async ({ id }) => {
@@ -148,8 +139,8 @@ int main(void) {
     const start = text.indexOf(before) + before.length;
     return candidates.find((c) => c.start === start && /^\w+$/.test(text.slice(c.start, c.end)))?.replacements;
   };
-  expect(replacements('(*chosen)(Turtle *) = ')).toEqual(['callback']);
-  expect(replacements('= saved;\n  ')).toEqual(['saved', 'chosen']);
-  expect(replacements('callback(t);\n  ')).toEqual(['counted']);
+  expect(replacements('(*chosen)(Turtle *) = ')).toEqual(['corner', 'callback']);
+  expect(replacements('= saved;\n  ')).toEqual(['corner', 'saved', 'chosen']);
+  expect(replacements('callback(t);\n  ')).toEqual(['walk', 'counted']);
   expect(replacements('run(t, ')).toEqual(['step']);
 });

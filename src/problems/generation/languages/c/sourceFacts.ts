@@ -40,10 +40,13 @@ function declaratorChain(declarator: Node | null): Node[] {
   return chain;
 }
 
-/** The type a declarator gives its name, written alike for `int *` and `int[]`, which C passes alike. */
+/**
+ * The type a declarator gives its name, written alike for `int *` and `int[]`, and for a function and a pointer to it,
+ * since C converts one to the other.
+ */
 function declaredType(declaration: Node, declarator: Node | null): string {
   const base = declaration.childForFieldName('type')?.text ?? '';
-  return base + declaratorChain(declarator).map(typeSuffix).join('');
+  return base + declaratorChain(declarator).map(typeSuffix).join('').replace(/\)\*$/, ')');
 }
 
 function typeSuffix(declarator: Node): string {
@@ -86,25 +89,6 @@ function constructorNames(node: Node): Set<string> {
     .filter((definition) => structs.has(definition.childForFieldName('type')?.text ?? ''))
     .flatMap((definition) => declaredName(definition.childForFieldName('declarator')) ?? []);
   return new Set(['new_turtle', ...names]);
-}
-
-/**
- * The other functions the program defines that `name` could be confused with: those of the same signature, since C
- * passes a pointer to another struct with no more than a warning.
- */
-function interchangeableFunctions(name: Node): string[] {
-  const constructors = constructorNames(name);
-  const functions = descendants(rootOf(name), 'function_definition').flatMap((definition) => {
-    const defined = declaredName(definition.childForFieldName('declarator'));
-    return defined ? [{ name: defined, type: signatureOf(definition) }] : [];
-  });
-  return othersOfSameType(functions, name.text).filter(
-    (candidate) => candidate !== 'main' && !constructors.has(candidate)
-  );
-}
-
-function signatureOf(definition: Node): string {
-  return declaredType(definition, definition.childForFieldName('declarator'));
 }
 
 /** Whether a node is the `return 0;` that ends `main`, which tells the system a status and changes no trace. */
@@ -159,30 +143,32 @@ interface Variable {
 }
 
 /**
- * The names a reference or the callee of a call could be confused with: other variables when it names a variable,
- * which hides a function of the same name, and other functions otherwise. Only those of the same type count, since C
- * compiles a pointer in place of an integer with no more than a warning.
+ * The names a reference or the callee of a call could be confused with. Only those of the same type count, since C
+ * compiles a pointer in place of an integer, or to another struct, with no more than a warning.
  */
 export function interchangeableNames(node: Node): string[] {
-  const variables = visibleVariables(node);
-  return variables.some(({ name }) => name === node.text)
-    ? othersOfSameType(variables, node.text)
-    : interchangeableFunctions(node);
+  const types = visibleTypes(node);
+  const type = types.get(node.text);
+  const excluded = new Set([node.text, 'main', ...constructorNames(node)]);
+  return [...types].flatMap(([name, candidate]) => (candidate === type && !excluded.has(name) ? [name] : []));
 }
 
-function othersOfSameType(declared: Variable[], name: string): string[] {
-  const type = declared.findLast((candidate) => candidate.name === name)?.type;
-  const names = new Set(declared.filter((candidate) => candidate.type === type).map((candidate) => candidate.name));
-  names.delete(name);
-  return [...names];
-}
-
-/** The parameters of the function around a reference, the variables declared in it before, and those of the file. */
-function visibleVariables(node: Node): Variable[] {
+/** The type of each function and variable visible at a node, where a name of an inner scope hides those outside. */
+function visibleTypes(node: Node): Map<string, string> {
   let definition = node.parent;
   while (definition && definition.type !== 'function_definition') definition = definition.parent;
-  if (!definition) return [];
-  return [...fileScopeVariables(node), ...parametersOf(definition), ...variablesDeclaredBefore(definition, node)];
+  const declared = [
+    ...descendants(rootOf(node), 'function_definition').flatMap(functionOf),
+    ...fileScopeVariables(node),
+    ...(definition ? [...parametersOf(definition), ...variablesDeclaredBefore(definition, node)] : []),
+  ];
+  return new Map(declared.map(({ name, type }) => [name, type]));
+}
+
+function functionOf(definition: Node): Variable[] {
+  const declarator = definition.childForFieldName('declarator');
+  const name = declaredName(declarator);
+  return name ? [{ name, type: declaredType(definition, declarator) }] : [];
 }
 
 function fileScopeVariables(node: Node): Variable[] {
