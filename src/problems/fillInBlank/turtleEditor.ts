@@ -50,23 +50,59 @@ export function completingEditor(language: Language, complete: CompletionSource)
 }
 
 function completeTurtleProgram(context: CompletionContext, options: CompletionOptions): CompletionResult | null {
-  const { state, pos } = context;
-  const prefix = context.matchBefore(/[\p{L}\d_]*/u);
-  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
-  const { from } = prefix;
-  const before = state.sliceDoc(0, from);
-  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
-  const call = /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()';
+  const site = completionSite(context);
+  if (!site) return null;
+  const { state } = context;
+  const { from, to, before, call } = site;
   if (!before.endsWith('.')) {
-    if (!prefix.text && !context.explicit) return null;
-    const startsStatement = /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from));
-    const construction = startsStatement
-      ? snippetCompletion(options.declaration(`Turtle${call}`), turtle)
-      : { ...turtle, apply: `Turtle${call}` };
+    if (!site.typed && !context.explicit) return null;
+    const construction = turtleCreation(site, turtle, options.declaration);
     return { from, to, options: [...options.keywords, construction, ...programNames(state, from, to, options)] };
   }
   if (!options.isTurtle(before.slice(0, -1), state.sliceDoc())) return null;
   return { from, to, options: options.methods.map((method) => ({ ...method, apply: method.label + call })) };
+}
+
+/** Where a completion applies: the word around the cursor. */
+interface CompletionSite {
+  from: number;
+  to: number;
+  /** The document before the word. */
+  before: string;
+  /** Whether the learner typed part of the word. */
+  typed: boolean;
+  /** `()` when no argument list follows the word, so that a completed call gets one. */
+  call: string;
+  startsStatement: boolean;
+}
+
+/** The site at the cursor, unless it is in a string or a comment. */
+export function completionSite(context: CompletionContext): CompletionSite | undefined {
+  const { state, pos } = context;
+  const prefix = context.matchBefore(/[\p{L}\d_]*/u);
+  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return;
+  const { from } = prefix;
+  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
+  return {
+    from,
+    to,
+    before: state.sliceDoc(0, from),
+    typed: !!prefix.text,
+    call: /^\s*\(/.test(state.sliceDoc(to)) ? '' : '()',
+    startsStatement: /^\s*$/.test(state.sliceDoc(state.doc.lineAt(from).from, from)),
+  };
+}
+
+/** The completion that creates a turtle: a whole declaration at the start of a line, and the call alone elsewhere. */
+export function turtleCreation(
+  site: CompletionSite,
+  completion: Completion,
+  declaration: (construction: string) => string
+): Completion {
+  const construction = completion.label + site.call;
+  return site.startsStatement
+    ? snippetCompletion(declaration(construction), completion)
+    : { ...completion, apply: construction };
 }
 
 // An exact name outranks the keywords it prefixes (e.g. `i` and `if`), so Enter keeps what the learner typed.

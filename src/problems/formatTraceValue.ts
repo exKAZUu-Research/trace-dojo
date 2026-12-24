@@ -5,6 +5,7 @@ export function formatTraceValue(
   value: TraceItemVariable[string] | TraceScalar,
   programmingLanguageId: BrowserReadyLanguage
 ): string {
+  if (programmingLanguageId === 'c' && value === null) return 'NULL';
   if (programmingLanguageId === 'ruby' && value === null) return 'nil';
   if (programmingLanguageId !== 'python' && programmingLanguageId !== 'haskell') return String(value);
   // The Haskell interpreter records `Nothing` in a trace as null.

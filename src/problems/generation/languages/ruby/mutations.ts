@@ -1,16 +1,9 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { argumentListChanges } from '../../argumentListChanges';
+import { everyNode, integerChanges, meaningfulChildren } from '../../syntaxRanges';
 import type { Selector } from '../../types';
-import {
-  classNames,
-  isConstruction,
-  isInLoop,
-  isVariableUse,
-  meaningfulChildren,
-  sameKindMembers,
-  visibleNames,
-} from './sourceFacts';
+import { classNames, isConstruction, isInLoop, isVariableUse, sameKindMembers, visibleNames } from './sourceFacts';
 
 /** Names a learner could mix up, each with the selector a lecture must have taught before a bug swaps them. */
 const NAME_GROUPS: readonly (readonly [Selector, readonly string[]])[] = [
@@ -107,10 +100,7 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'false' : 'true'];
-  if (node.type !== 'integer' || !/^\d+$/.test(node.text)) return [];
-  const n = Number(node.text);
-  if (!Number.isSafeInteger(n)) return [];
-  return [n + 1, n - 1, 0, 1, 2].filter((value) => value >= 0 || learned.includes('arithmeticOperator')).map(String);
+  return node.type === 'integer' ? integerChanges(node.text, learned) : [];
 }
 
 /** Dropping one side of `&&`/`||`, or a `!`, tests Boolean reasoning. */
@@ -185,13 +175,11 @@ function argumentChanges(node: Node, text: string): string[] {
 
 /** Parent-range edits cannot bypass operator permissions by removing or rewriting an unlearned child. */
 function operatorsLearned(node: Node, learned: readonly Selector[]): boolean {
-  const stack = [node];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (!nodeOperatorsLearned(current, learned)) return false;
-    if (current.type !== 'string') for (const child of current.namedChildren) if (child) stack.push(child);
-  }
-  return true;
+  return everyNode(
+    node,
+    (current) => nodeOperatorsLearned(current, learned),
+    ({ type }) => type === 'string'
+  );
 }
 
 function nodeOperatorsLearned(node: Node, learned: readonly Selector[]): boolean {

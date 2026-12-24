@@ -1,6 +1,8 @@
 // code-gauge-allow-file duplicateLines -- Each grammar names its class definitions and child nodes in its own way, so each language reads them itself.
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { meaningfulChildren } from '../../syntaxRanges';
+
 const BUILTIN_CLASSES = ['Turtle'];
 /** The nodes that start a new set of local variables; a block sees the variables of the scope around it. */
 const SCOPES = new Set(['program', 'method', 'singleton_method', 'class', 'module', 'singleton_class']);
@@ -22,10 +24,6 @@ const NON_READING_PARENTS = new Set([
   'class',
   'module',
 ]);
-
-export function meaningfulChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child): child is Node => !!child && child.type !== 'comment');
-}
 
 /** The classes a `new` call can construct: the turtle class and the classes the program defines. */
 export function classNames(node: Node): string[] {

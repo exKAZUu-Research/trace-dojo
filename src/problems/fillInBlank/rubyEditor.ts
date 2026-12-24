@@ -10,7 +10,7 @@ import { ruby } from '@codemirror/legacy-modes/mode/ruby';
 import type { EditorState } from '@codemirror/state';
 
 import { isRubyTurtle } from './rubyTurtleReceiver';
-import { completingEditor } from './turtleEditor';
+import { completingEditor, completionSite } from './turtleEditor';
 import { turtleMethodHints } from './turtleMethodHints';
 
 // The mode's own word list would also complete inside strings and comments, which `complete` leaves alone.
@@ -98,12 +98,12 @@ export const rubyEditor = {
 };
 
 function complete(context: CompletionContext): CompletionResult | null {
-  const { state, pos } = context;
-  const prefix = context.matchBefore(/@{0,2}[\p{L}\d_]*/u);
-  if (!prefix || /string|comment/i.test(syntaxTree(state).resolveInner(pos, -1).name)) return null;
-  const { from } = prefix;
-  const to = pos + (/^[\p{L}_\d]*/u.exec(state.sliceDoc(pos))?.[0].length ?? 0);
-  const code = codeOf(state);
+  const site = completionSite(context);
+  if (!site) return null;
+  const { to } = site;
+  const sigil = /@{0,2}$/.exec(site.before)![0];
+  const from = site.from - sigil.length;
+  const code = codeOf(context.state);
   const before = code.slice(0, from);
   // Two dots make a range, whose end is an ordinary expression.
   if (/(?<!\.)\.$/.test(before)) {
@@ -111,12 +111,12 @@ function complete(context: CompletionContext): CompletionResult | null {
     if (isRubyTurtle(receiver, code)) return { from, to, options: turtleMethods };
     return { from, to, options: [...libraryMethods, ...programMethods(code, from, to)] };
   }
-  if (!prefix.text && !context.explicit) return null;
+  if (!site.typed && !sigil && !context.explicit) return null;
   const names = programNames(code, from, to);
-  if (prefix.text.startsWith('@')) return { from, to, options: names.filter(({ label }) => label.startsWith('@')) };
+  if (sigil) return { from, to, options: names.filter(({ label }) => label.startsWith('@')) };
   const construction = code.startsWith('.', to)
     ? turtle
-    : /(?:^|\n)[ \t]*$/.test(before)
+    : site.startsStatement
       ? snippetCompletion('${亀} = Turtle.new(${})', turtle)
       : { ...turtle, apply: 'Turtle.new' };
   return { from, to, options: [...keywords, ...errorClasses, construction, ...names] };
