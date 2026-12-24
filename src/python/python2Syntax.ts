@@ -9,8 +9,8 @@ export interface Python2Candidate {
   message: string;
   /** The syntax node that must hold the repaired construct directly, when a repair elsewhere would mean another error. */
   parent?: RegExp;
-  /** The source with this construct replaced by valid code of the same length. */
-  repaired: string;
+  /** What makes this construct valid code of the same length. */
+  replacements: Replacement[];
 }
 
 interface Replacement {
@@ -18,23 +18,41 @@ interface Replacement {
   text: string;
 }
 
-/** The candidates in adjacent statements, in source order. Only parsing `repaired` tells whether one is an error, as `print` can be a name. */
-export function* python2Candidates(statements: readonly Node[], source: string): Generator<Python2Candidate> {
+/**
+ * The candidates in adjacent statements, in source order. Only parsing the repaired source tells whether one is an
+ * error, as `print` can be a name.
+ */
+export function python2Candidates(statements: readonly Node[]): Python2Candidate[] {
   const tokens = statements.flatMap(leafTokens);
-  for (const [index, token] of tokens.entries()) {
+  return tokens.flatMap((token, index) => {
     const candidate = candidateAt(tokens, index);
-    if (!candidate) continue;
-    const { message, parent, replacements } = candidate;
-    yield { token, next: tokens.at(index + 1), message, parent, repaired: replaced(source, replacements) };
-  }
+    return candidate ? [{ token, next: tokens.at(index + 1), ...candidate }] : [];
+  });
 }
 
+/** The source with some candidates, given in source order, replaced by valid code of the same length. */
+export function repairedSource(source: string, candidates: readonly Python2Candidate[]): string {
+  const replacements = candidates
+    .flatMap((candidate) => candidate.replacements)
+    .toSorted((a, b) => a.token.startIndex - b.token.startIndex);
+  let result = '';
+  let copied = 0;
+  for (const { token, text } of replacements) {
+    // The parentheses of nested tuples are in the replacements of each.
+    if (token.startIndex < copied) continue;
+    result += source.slice(copied, token.startIndex) + text;
+    copied = token.endIndex;
+  }
+  return result + source.slice(copied);
+}
+
+export const TUPLE_PARAMETER_ERROR = 'Python 3 では、引数を ( ) で分解して受け取ることはできません。';
 export const INEQUALITY_ERROR = '演算子 <> は Python 3 では使えません。!= を使ってください。';
 
 function candidateAt(
   tokens: readonly Node[],
   index: number
-): { message: string; parent?: RegExp; replacements: Replacement[] } | undefined {
+): Pick<Python2Candidate, 'message' | 'parent' | 'replacements'> | undefined {
   const token = tokens[index];
   const next = tokens.at(index + 1);
   const { text } = token;
@@ -55,8 +73,9 @@ function candidateAt(
       };
     }
     case '`': {
+      const isClosing = tokens.slice(0, index).filter((other) => other.text === '`').length % 2 === 1;
       const closing = tokens.slice(index + 1).find((other) => other.text === '`');
-      if (!closing) return undefined;
+      if (isClosing || !closing) return undefined;
       return {
         message: 'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。',
         replacements: [
@@ -68,7 +87,7 @@ function candidateAt(
     case '(': {
       if (index === 0 || !['(', ',', 'lambda'].includes(tokens[index - 1].type)) return undefined;
       return {
-        message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
+        message: TUPLE_PARAMETER_ERROR,
         parent: /parameters$/,
         replacements: groupParentheses(tokens, index).map((parenthesis) => ({ token: parenthesis, text: ' ' })),
       };
@@ -105,16 +124,6 @@ function groupParentheses(tokens: readonly Node[], start: number): Node[] {
     if (depth === 0) break;
   }
   return parentheses;
-}
-
-function replaced(source: string, replacements: readonly Replacement[]): string {
-  let result = '';
-  let copied = 0;
-  for (const { token, text } of replacements) {
-    result += source.slice(copied, token.startIndex) + text;
-    copied = token.endIndex;
-  }
-  return result + source.slice(copied);
 }
 
 /** The tokens in source order, without comments, the insides of strings, and what error recovery inserts. */

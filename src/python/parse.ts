@@ -16,15 +16,21 @@ import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './litera
 import { numberSyntaxError } from './numberLiterals';
 import { parameterSyntaxError } from './parameterSyntax';
 import { leadingFutureFeatures, ProgramConverter } from './programConverter';
-import { INEQUALITY_ERROR, type Python2Candidate, python2Candidates } from './python2Syntax';
+import {
+  INEQUALITY_ERROR,
+  type Python2Candidate,
+  python2Candidates,
+  repairedSource,
+  TUPLE_PARAMETER_ERROR,
+} from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
 import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
 
-/** Each attempt parses the whole program. */
-const MAX_REPAIR_ATTEMPTS = 50;
+/** The characters to parse in search of a construct that causes an error, each attempt parsing the whole program. */
+const REPAIR_BUDGET = 2_000_000;
 
 const FLUFL_ERROR = 'from __future__ import barry_as_FLUFL は、この採点環境では使えません。';
 
@@ -265,19 +271,44 @@ function earlierGrammarError(
   errors: SourceDiagnostic[],
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  if (errors.length === 0) return withGrammarError(root, errors);
-  const errorIndex = firstProblemIndex(root);
-  let attempts = 0;
-  for (const candidate of python2Candidates(statementsAt(root, errorIndex), source)) {
-    if (++attempts > MAX_REPAIR_ATTEMPTS) break;
+  const errorIndex = firstErrorIndex(root);
+  const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
+  return cause ?? withGrammarError(root, errors);
+}
+
+/** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */
+function python2Cause(
+  root: Node,
+  source: string,
+  errorIndex: number,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  let budget = REPAIR_BUDGET;
+  for (const repairs of repairAttempts(python2Candidates(statementsAt(root, errorIndex)))) {
+    budget -= source.length;
+    if (budget < 0) return undefined;
+    const [candidate] = repairs;
+    const repaired = repairedSource(source, repairs);
     // The repaired code must also parse past the construct: `async f()` does not use `async` as a name.
     const reached = Math.max(errorIndex, candidate.next?.startIndex ?? 0);
-    const cause = withPythonTree(candidate.repaired, (repairedRoot) =>
-      firstProblemIndex(repairedRoot) > reached ? python2Error(candidate, repairedRoot, futureFeatures) : undefined
+    const cause = withPythonTree(repaired, (repairedRoot) =>
+      (firstErrorIndex(repairedRoot) ?? Number.POSITIVE_INFINITY) > reached
+        ? python2Error(candidate, repaired, repairedRoot, futureFeatures)
+        : undefined
     );
     if (cause) return cause;
   }
-  return withGrammarError(root, errors);
+  return undefined;
+}
+
+/** The candidates to repair together in each attempt, whose first one is at fault when the attempt succeeds. */
+function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
+  // Tuples are common in valid code, so the other candidates come first.
+  for (const candidate of candidates) if (candidate.message !== TUPLE_PARAMETER_ERROR) yield [candidate];
+  for (const candidate of candidates) if (candidate.message === TUPLE_PARAMETER_ERROR) yield [candidate];
+  // Recovery can blame the header of a function for several constructs, which only repairing all of them shows. The
+  // last candidate from which that works is the first one at fault.
+  for (let start = candidates.length - 1; start >= 0; start--) yield candidates.slice(start);
 }
 
 /** The statement, or error node, around an index, with the neighbors that recovery may have split from it. */
@@ -289,22 +320,18 @@ function statementsAt(root: Node, index: number): Node[] {
   return [...(isSplit ? [previousSibling] : []), node, ...(nextSibling ? [nextSibling] : [])];
 }
 
-function firstProblemIndex(root: Node): number {
-  return Math.min(
-    firstErrorIndex(root) ?? Number.POSITIVE_INFINITY,
-    firstGrammarSyntaxError(root)?.node.startIndex ?? Number.POSITIVE_INFINITY
-  );
-}
-
-/** The error of a construct whose repair gave `repairedRoot`, or an earlier one that only converting finds. */
+/** The error of a construct whose repair gave `repairedRoot`, or an earlier one that is not in the tree. */
 function python2Error(
-  { token, message, parent, repaired }: Python2Candidate,
+  { token, message, parent }: Python2Candidate,
+  repaired: string,
   repairedRoot: Node,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
   const index = token.startIndex + repaired.slice(token.startIndex).search(/\S/);
   if (parent && !parent.test(repairedRoot.descendantForIndex(index)?.parent?.type ?? '')) return undefined;
   const { row } = token.startPosition;
+  const grammar = firstGrammarSyntaxError(repairedRoot);
+  if (grammar && grammar.node.startIndex < token.startIndex) return withGrammarError(repairedRoot, []);
   const before = repaired.slice(0, token.startIndex);
   const earlier = withPythonTree(before, (prefixRoot) => convertedGrammarError(prefixRoot, before, futureFeatures));
   if (earlier) return earlier;
