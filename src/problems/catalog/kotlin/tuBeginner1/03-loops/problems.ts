@@ -13,19 +13,8 @@ export const problems = {
     }
 }`,
   },
-  kotlinWhile2: {
-    title: 'while文を使おう(2)',
-    program: `fun main() {
-    val 亀 = Turtle(<0-3>, <0-3>)
-    var i = <1-3>
-    while (i < <4-6>) {
-        亀.前に進む()
-        i++
-    }
-}`,
-  },
   kotlinWhile3: {
-    title: 'while文を使おう(3)',
+    title: 'while文を使おう(2)',
     program: `fun main() {
     val 亀 = Turtle()
     var i = 0
@@ -37,7 +26,7 @@ export const problems = {
 }`,
   },
   kotlinWhile4: {
-    title: 'while文を使おう(4)',
+    title: 'while文を使おう(3)',
     program: `fun main() {
     val 亀 = Turtle(<0-3>, <0-3>)
     亀.右を向く()
@@ -51,7 +40,7 @@ export const problems = {
 }`,
   },
   kotlinWhile5: {
-    title: 'while文を使おう(5)',
+    title: 'while文を使おう(4)',
     program: `fun main() {
     val 亀 = Turtle()
     var i = <1-3>
@@ -73,17 +62,8 @@ export const problems = {
     }
 }`,
   },
-  kotlinFor2: {
-    title: 'for文を使おう(2)',
-    program: `fun main() {
-    val 亀 = Turtle(<0-3>, <0-3>)
-    for (i in <1-3> until <4-6>) {
-        亀.前に進む()
-    }
-}`,
-  },
   kotlinFor4: {
-    title: 'for文を使おう(3)',
+    title: 'for文を使おう(2)',
     program: `fun main() {
     val 亀 = Turtle(<1-5>, <1-5>)
     for (i in 1 until <2-6>) {
@@ -94,7 +74,7 @@ export const problems = {
 }`,
   },
   kotlinFor5: {
-    title: 'for文を使おう(4)',
+    title: 'for文を使おう(3)',
     program: `fun main() {
     var x = 0
     for (i in <1-3>..<4-6>) {
@@ -106,7 +86,7 @@ export const problems = {
 }`,
   },
   kotlinFor6: {
-    title: 'for文を使おう(5)',
+    title: 'for文を使おう(4)',
     program: `fun main() {
     var a = 0
     var b = 100
@@ -121,7 +101,7 @@ export const problems = {
 }`,
   },
   kotlinFor7: {
-    title: 'for文を使おう(6)',
+    title: 'for文を使おう(5)',
     program: `fun main() {
     val 亀 = Turtle(<2-5>, <0-4>)
     var sum = 0
