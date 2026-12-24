@@ -133,10 +133,10 @@ test.each(challengeIds.flatMap((id) => (['fillInBlank', 'bugFix'] as const).map(
     for (const seed of seeds) {
       const exercise = await instantiateGeneratedChallenge(id, seed, format);
       assert.isDefined(exercise, `${id} ${seed}`);
-      expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.correctProgram, 'zig')).toEqual({
-        status: 'correct',
-      });
-      expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'zig')).toMatchObject({
+      const filledWith = (answer: string): string => exercise.displayProgram.replace('【1】', () => answer);
+      const solved = format === 'fillInBlank' ? filledWith(exercise.answer!) : exercise.correctProgram;
+      expect(await gradeFillInBlankCode(nodeRunner, exercise, solved, 'zig')).toEqual({ status: 'correct' });
+      expect(await gradeFillInBlankCode(nodeRunner, exercise, filledWith(''), 'zig')).toMatchObject({
         status: 'incorrect',
         // A bug has to leave a program that runs, so that the learner can trace it.
         ...(format === 'bugFix' && { detail: 'The final state differs from the expected one.' }),
