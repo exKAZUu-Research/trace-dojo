@@ -66,12 +66,12 @@ interface Generation<T> {
 }
 type Edit = Pick<GeneratedExercise<unknown>, 'displayProgram' | 'answer'>;
 
-/** The blank of `candidate`, or undefined when a program without its effect already reaches the target, so any answer would pass. */
+/** The blank of `candidate`, or undefined when a program without its text or effect reaches the target, so any answer would pass. */
 function blankEdit<T>(generation: Generation<T>, candidate: Candidate): Edit | undefined {
   const { adapter, source, target } = generation;
-  for (const filler of ['', ...(adapter.fillersWithoutEffect ?? [])]) {
-    const emptied = evaluateWithin(generation, replace(source, candidate, filler));
-    if (emptied.kind === 'success' && adapter.equals(target, emptied.target)) return;
+  for (const probe of [replace(source, candidate, ''), ...(adapter.neutralize?.(source, candidate) ?? [])]) {
+    const result = evaluateWithin(generation, probe);
+    if (result.kind === 'success' && adapter.equals(target, result.target)) return;
   }
   return { displayProgram: replace(source, candidate, '【1】'), answer: source.slice(candidate.start, candidate.end) };
 }

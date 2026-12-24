@@ -5,6 +5,9 @@ import { supportsRule } from '../../rules';
 import type { GenerationInput } from '../../types';
 import { collectKotlinCandidates } from './collectCandidates';
 
+// `Unit` also stands for a loop variable that the body never reads, and `;` splits an assignment that changes nothing.
+const FILLERS_WITHOUT_EFFECT = ['Unit', ';'];
+
 export function generateKotlinExercise(input: GenerationInput): TurtleExercise | undefined {
   if (!input.selectors.every((rule) => supportsRule('kotlin', rule))) return;
   return generateTurtleExercise(input, interpreter, {
@@ -16,7 +19,7 @@ export function generateKotlinExercise(input: GenerationInput): TurtleExercise |
       ),
     // A bug that does not compile, such as a type mismatch or an assignment to a val, or that throws, is not one to fix by tracing.
     acceptsRepairFailure: () => false,
-    // `Unit` also stands for a loop variable that the body never reads, and `;` splits an assignment that changes nothing.
-    fillersWithoutEffect: ['Unit', ';'],
+    neutralize: (source, { start, end }) =>
+      FILLERS_WITHOUT_EFFECT.map((filler) => source.slice(0, start) + filler + source.slice(end)),
   });
 }

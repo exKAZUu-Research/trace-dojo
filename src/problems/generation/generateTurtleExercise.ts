@@ -8,10 +8,7 @@ export type TurtleExercise = GeneratedExercise<ChallengeTarget> & ChallengeTarge
 export function generateTurtleExercise(
   input: GenerationInput,
   interpreter: Interpreter,
-  syntax: Pick<
-    GenerationAdapter<ChallengeTarget>,
-    'canonicalize' | 'collect' | 'acceptsRepairFailure' | 'fillersWithoutEffect'
-  >
+  syntax: Pick<GenerationAdapter<ChallengeTarget>, 'canonicalize' | 'collect' | 'acceptsRepairFailure' | 'neutralize'>
 ): TurtleExercise | undefined {
   const result = generateExercise(input, {
     ...syntax,
