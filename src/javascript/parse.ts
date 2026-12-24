@@ -22,7 +22,7 @@ export function parseJavaScript(source: string, trace?: TraceOptions): Program {
 /** The tree is alive only during the callback. */
 export function withJavaScriptSyntaxTree<T>(source: string, convert: (root: Node) => T): T {
   return parseSource(parser, source, { identifier: '名前' }, convert, {
-    locateErrors: scriptSyntaxErrors,
+    locateErrors: (root, errors) => scriptSyntaxErrors(root, source, errors),
   });
 }
 
@@ -31,7 +31,7 @@ export function findJavaScriptTraceAnnotations(source: string): TraceAnnotation[
   return traceAnnotationsIn(commentTokens(parser, source).filter((comment) => comment.text.startsWith('//')));
 }
 
-function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+function scriptSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
@@ -39,21 +39,21 @@ function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   if (node && (keyword === 'import' || keyword === 'export') && isStatementPosition(node)) {
     return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];
   }
-  const target = assignedCallAtFault(root);
+  const target = assignedCallAtFault(root, source);
   return target ? [{ row: target.startPosition.row, message: INVALID_TARGET_ERROR }] : errors;
 }
 
 /** The first call that is assigned to, if the script would parse with names in place of such calls. */
-function assignedCallAtFault(root: Node): Node | undefined {
+function assignedCallAtFault(root: Node, source: string): Node | undefined {
   const calls = root.descendantsOfType('ERROR').flatMap((error) => assignedCall(error) ?? []);
-  if (calls.length === 0) return undefined;
+  if (calls.length === 0 || calls.some((call) => call.hasError)) return undefined;
   let repaired = '';
   let copied = 0;
   for (const call of calls) {
-    repaired += `${root.text.slice(copied, call.startIndex)}_`;
+    repaired += `${source.slice(copied, call.startIndex)}_`;
     copied = call.endIndex;
   }
-  const tree = parseTree(parser, repaired + root.text.slice(copied));
+  const tree = parseTree(parser, repaired + source.slice(copied));
   try {
     return tree.rootNode.hasError ? undefined : calls[0];
   } finally {
