@@ -361,6 +361,7 @@ test.each([
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
   ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],
   ['an incomplete line before a Python 2 statement', 'x = math.\nprint "a"', '1: '],
+  ['a Python 2 raise before a print statement', 'raise E, "x"; print "a"', 'raise 例外, 値'],
   ['a continued Python 2 print statement', 'print \\\n  12', 'print は関数なので'],
   ['a keyword as a parameter', 'def f(x, await): pass', 'await はキーワードなので'],
 ])('a model program with %s is rejected', (_, program, message) => {

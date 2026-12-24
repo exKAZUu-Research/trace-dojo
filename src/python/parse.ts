@@ -308,8 +308,9 @@ function python2Error(
     if (!parameter?.parent?.type.endsWith('parameters')) return undefined;
   }
   const { row } = token.startPosition;
-  const converted = convertedGrammarError(repairedRoot, repaired, futureFeatures);
-  if (converted && converted[0].row < row) return converted;
+  const before = repaired.slice(0, token.startIndex);
+  const earlier = withPythonTree(before, (prefixRoot) => convertedGrammarError(prefixRoot, before, futureFeatures));
+  if (earlier) return earlier;
   // `!=` is an error under this feature, so replacing `<>` with it would not help.
   const isFlufl =
     message === INEQUALITY_ERROR &&
