@@ -648,7 +648,6 @@ export abstract class ExpressionCompiler extends CompilerBase {
   private pointerComparison(operator: BinaryOperator, left: Operand, right: Operand, row: number): Operand {
     const lt = left.type;
     const rt = right.type;
-    const isEquality = operator === '==' || operator === '!=';
     const nullComparison =
       (lt.kind === 'pointer' && isNullConstant(right)) || (rt.kind === 'pointer' && isNullConstant(left));
     if (!nullComparison) {
@@ -660,7 +659,6 @@ export abstract class ExpressionCompiler extends CompilerBase {
         this.error(row, `「${operator}」の左右の型（${typeName(lt)} と ${typeName(rt)}）では比べられません。`);
       }
     }
-    void isEquality;
     const a = this.pointerValue(left);
     const b = this.pointerValue(right);
     const compare = binaryOperation(operator, { kind: 'int', name: 'ulong' });

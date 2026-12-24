@@ -2751,9 +2751,7 @@ export abstract class StatementCompiler extends CallCompiler {
   private withCapture<T>(capture: { binding: LocalBinding } | undefined, run: () => T): T {
     if (!capture) return run();
     const locals = new Map([[capture.binding.name, capture.binding]]);
-    const slot = capture.binding.slot;
     const result = this.withScope({ locals, parent: this.scope }, run);
-    void slot;
     return result;
   }
 

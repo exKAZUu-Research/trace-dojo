@@ -525,7 +525,9 @@ export class OrderedValue extends MapValue {
 
   swap(other: OrderedValue): void {
     this.nodes.swap(other.nodes);
-    [this.tree, other.tree] = [other.tree, this.tree];
+    const tree = this.tree;
+    this.tree = other.tree;
+    other.tree = tree;
     swapFunctionObjects(this, other);
   }
 

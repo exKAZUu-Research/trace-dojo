@@ -177,7 +177,7 @@ export abstract class ExpatProlog extends ExpatBase {
   /** `processEntity` of an internal parameter entity: its text as declarations, which must be complete. */
   protected processParamEntity(entity: Entity): void {
     const text = entity.text as number[];
-    const saved = [this.prologTz, this.prologInternal] as const;
+    const { prologTz, prologInternal } = this;
     entity.open = true;
     this.openParamEntities++;
     this.prologTz = new Tokenizer(text, this.namespaces);
@@ -186,7 +186,8 @@ export abstract class ExpatProlog extends ExpatBase {
       const [tok, next] = this.prologTz.prologTok(0, text.length);
       this.doProlog(0, text.length, tok, next, true);
     } finally {
-      [this.prologTz, this.prologInternal] = saved;
+      this.prologTz = prologTz;
+      this.prologInternal = prologInternal;
       this.openParamEntities--;
       entity.open = false;
     }

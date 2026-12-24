@@ -356,7 +356,7 @@ export class Evaluator extends PointerEvaluator {
     callRow: number | undefined
   ): Value {
     if (!(target instanceof CsDelegate)) throw NULL_REFERENCE();
-    let result: Value = undefined;
+    let result: Value;
     for (const entry of target.entries) result = this.invokeEntry(caller, entry, args, callRow);
     return result;
   }

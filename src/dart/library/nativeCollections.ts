@@ -755,7 +755,7 @@ function sortList(runtime: Runtime, receiver: Value, [compare]: readonly Value[]
   } finally {
     runtime.roots.delete(roots);
   }
-  return undefined;
+  return;
 }
 define('List.shuffle', (runtime, receiver, [random]) => {
   const target = list(receiver);

@@ -2055,7 +2055,6 @@ export abstract class StatementCompiler extends CallCompiler {
     const defaults = statement.cases.filter((selectCase) => !selectCase.comm);
     if (defaults.length > 1) this.error(defaults[1], 'select 文に default が2つあります。');
     const fn = this.fn as FunctionContext;
-    const row = this.stepRow(statement);
     const receiveTypes = new Map<Expression, Type>();
     const ops = statement.cases.map((selectCase): ((frame: Frame) => Suspending<SelectOp>) | undefined => {
       const { comm } = selectCase;
@@ -2124,7 +2123,6 @@ export abstract class StatementCompiler extends CallCompiler {
         frame.temporaries.pop();
         frame.temporaries.pop();
       }
-      void row;
       return breaks(completion, label) ? undefined : completion;
     };
   }
