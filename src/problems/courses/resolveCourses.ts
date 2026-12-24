@@ -33,7 +33,7 @@ export interface ResolvedLecture {
   challenge: Candidates;
 }
 
-interface Catalog {
+export interface Catalog {
   sourcesById: Map<string, Source>;
   mainEntriesById: Map<string, MainEntry>;
   coursesById: Map<string, CourseManifest>;
