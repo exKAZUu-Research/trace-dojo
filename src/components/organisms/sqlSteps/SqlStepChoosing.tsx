@@ -24,6 +24,7 @@ export const SqlStepChoosing: React.FC<Props> = ({ problem, plan, initialTables,
   const progress = useStepProgress(plan, onSubmitted);
   return (
     <StepFrame
+      dialect={problem.dialect}
       instruction="choosing"
       plan={plan}
       progress={progress}
