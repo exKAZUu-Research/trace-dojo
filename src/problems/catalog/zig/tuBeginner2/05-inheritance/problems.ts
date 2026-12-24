@@ -376,7 +376,7 @@ const Reverse = struct {
     generation: generation.modifiers,
   },
   zigChallengeII5AppendedBack: {
-    title: '中の動作の後で一歩戻る',
+    title: '中の動作に足す動作',
     program: `pub fn main() void {
     var a = Returner.init(<1-5>, <0-5>);
     a.act();

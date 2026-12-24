@@ -16,7 +16,7 @@ export const bindZigTuBeginner1 = (): CourseManifest<'zigTuBeginner1'> =>
     problemIdPrefix: '',
     mainDefaults: { title: 'original', seed: 'session' },
     linkAvailability: 'always',
-    challengeAccess: 'currentList',
     regularChallengeResume: 'currentList',
+    resetsEachTerm: true,
     lectures: [movement, variables, loops, branches, selection, jumps, methods, arrays],
   });

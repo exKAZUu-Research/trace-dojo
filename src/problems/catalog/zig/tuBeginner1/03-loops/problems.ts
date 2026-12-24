@@ -115,7 +115,7 @@ export const problems = {
 }`,
   },
   zigChallengeI3StrideCounter: {
-    title: '二つずつ数える',
+    title: 'とびとびに数える',
     program: `pub fn main() void {
     const t = Turtle.init(<0-5>, <0-5>);
     var i: i32 = 0;
@@ -128,7 +128,7 @@ export const problems = {
     generation: generation.loops,
   },
   zigChallengeI3ConsumedBudget: {
-    title: '二つずつ使う残り',
+    title: 'まとめて使う残り',
     program: `pub fn main() void {
     const t = Turtle.init(<0-5>, 0);
     var budget: i32 = <3-8>;
@@ -142,7 +142,7 @@ export const problems = {
     generation: generation.loops,
   },
   zigChallengeI3MultiplicativeStop: {
-    title: '倍になるカウンター',
+    title: '掛け算で増えるカウンター',
     program: `pub fn main() void {
     const t = Turtle.init(<0-6>, 0);
     var n: i32 = <1-4>;
@@ -177,7 +177,7 @@ export const problems = {
     program: `pub fn main() void {
     const t = Turtle.init(<1-7>, 0);
     var i: i32 = 0;
-    var limit: i32 = <2-9>;
+    var limit: i32 = <3-9>;
     while (i < limit) {
         t.@"前に進む"();
         i += 1;
@@ -189,7 +189,7 @@ export const problems = {
     generation: generation.loops,
   },
   zigChallengeI3PreupdatedBudget: {
-    title: '先に減らして進む',
+    title: '先に減らしてから使う',
     program: `pub fn main() void {
     const t = Turtle.init(<2-5>, <2-5>);
     var remaining: i32 = <1-4>;
@@ -204,7 +204,7 @@ export const problems = {
     generation: generation.loops,
   },
   zigChallengeI3ZeroPassSection: {
-    title: '実行されない区間',
+    title: '繰り返しの始まりと終わり',
     program: `pub fn main() void {
     const t = Turtle.init(<0-4>, <0-5>);
     t.@"前に進む"();

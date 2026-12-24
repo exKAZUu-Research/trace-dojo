@@ -158,7 +158,7 @@ export const problems = {
     generation: generation.jumps,
   },
   zigChallengeI6BreakBeforeAction: {
-    title: '進む前に終了',
+    title: '動く前の break',
     program: `pub fn main() void {
     const t = Turtle.init(<0-6>, <0-4>);
     for (0..4) |i| {
@@ -230,7 +230,7 @@ export const problems = {
     generation: generation.jumps,
   },
   zigChallengeI6GuardedExit: {
-    title: '壁で向きを変えて終了',
+    title: '進めるかを確かめて抜ける',
     program: `pub fn main() void {
     const t = Turtle.init(<0-6>, 4);
     for (0..4) |_| {

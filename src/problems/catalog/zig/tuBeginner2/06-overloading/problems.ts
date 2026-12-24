@@ -345,7 +345,7 @@ pub fn main() void {
     generation: generation.modifiers,
   },
   zigChallengeII6ClampedRequest: {
-    title: '範囲に収めてから進む',
+    title: '範囲に収めた値を使う',
     program: `const std = @import("std");
 
 const Mover = struct {
@@ -369,7 +369,7 @@ pub fn main() void {
     generation: generation.modifiers,
   },
   zigChallengeII6OptionalTotal: {
-    title: 'null を飛ばして足す合計',
+    title: 'null を含む合計',
     program: `fn total(values: [3]?i32) i32 {
     var sum: i32 = 0;
     for (values) |value| {

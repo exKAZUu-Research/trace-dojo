@@ -227,7 +227,7 @@ pub fn main() void {
 }`,
   },
   zigChallengeII7ValidateBeforeMove: {
-    title: '進む前に引数を確かめる',
+    title: '引数を先に調べるエラー',
     program: `fn advance(t: Turtle, steps: i32) !void {
     if (steps < 0) {
         return error.Negative;
@@ -271,7 +271,7 @@ pub fn main() void {
     generation: generation.exceptions,
   },
   zigChallengeII7SkippedSuffix: {
-    title: 'try の後ろで飛ばされる命令',
+    title: '続けて並べた try',
     program: `fn check(n: i32) !void {
     if (n > 2) {
         return error.TooFar;
@@ -341,7 +341,7 @@ pub fn main() void {
     generation: generation.exceptions,
   },
   zigChallengeII7SecondRequest: {
-    title: '二度目の依頼で返るエラー',
+    title: '使ったかどうかを調べるエラー',
     program: `const Gate = struct {
     t: Turtle,
     used: bool = false,

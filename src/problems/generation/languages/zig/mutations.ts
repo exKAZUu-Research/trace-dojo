@@ -13,10 +13,7 @@ import {
   visibleNames,
 } from './sourceFacts';
 
-const TURTLE_METHODS = [
-  ['forward', 'backward', 'turnLeft', 'turnRight'],
-  ['@"前に進む"', '@"後に戻る"', '@"左を向く"', '@"右を向く"'],
-];
+const TURTLE_MOVES = ['@"前に進む"', '@"後に戻る"', '@"左を向く"', '@"右を向く"'];
 export type Role = 'expression' | 'operator' | 'keyword' | 'type' | 'name' | 'arguments' | 'statement';
 
 export const operatorFamilies = {
@@ -131,7 +128,7 @@ function errorChanges(node: Node): string[] {
 
 function methodChanges(text: string, learned: readonly Selector[]): string[] {
   if (!learned.includes('call')) return [];
-  return (TURTLE_METHODS.find((group) => group.includes(text)) ?? []).filter((value) => value !== text);
+  return TURTLE_MOVES.includes(text) ? TURTLE_MOVES.filter((value) => value !== text) : [];
 }
 
 function jumpChanges(node: Node, learned: readonly Selector[]): string[] {

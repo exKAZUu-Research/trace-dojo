@@ -100,7 +100,7 @@ export const problems = {
 }`,
   },
   zigChallengeI4EmptyInnerPass: {
-    title: '空の内側ループ',
+    title: '外側の番号で決まる内側の回数',
     program: `pub fn main() void {
     const t = Turtle.init(<0-5>, <2-6>);
     for (0..<2-4>) |i| {

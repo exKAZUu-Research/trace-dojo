@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
 import { applyRules, type NodeRule } from '../../applyRules';
-import { uniqueCandidates } from '../../candidates';
+import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
 import { callArguments, isConstruction, isVariableUse, meaningfulChildren } from './sourceFacts';
@@ -15,44 +15,31 @@ interface Rule extends NodeRule<Emit> {
 }
 
 /**
- * The Zig counterpart of the Java rules: headers expose their keywords and parts but never their bodies, calls expose
- * the call, receiver, name and arguments, and operators and literals expose themselves. `variableDeclaration` exposes
- * a `const` or `var` declaration, `assignment` an assignment statement, and `throw` Zig's error handling: `try`,
- * `catch` and the `error.Name` values.
+ * The Zig counterpart of the Java rules: headers expose their parts but neither their keywords nor their bodies, calls
+ * expose the call, receiver, name and arguments, and operators and literals expose themselves. `variableDeclaration`
+ * exposes a `const` or `var` declaration, `assignment` an assignment statement, and `throw` the value after `catch` and
+ * the `error.Name` values.
  */
 const rules: Rule[] = [
   {
     selector: 'for',
     nodeTypes: ['for_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['for']);
-      for (const child of headerParts(node)) emit(child);
-    },
+    collect: headerParts,
   },
   {
     selector: 'while',
     nodeTypes: ['while_statement'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['while']);
-      for (const child of headerParts(node)) emit(child);
-    },
+    collect: headerParts,
   },
   {
     selector: 'if',
     nodeTypes: ['if_statement', 'if_expression'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['if']);
-      emit(node.childForFieldName('condition'));
-    },
+    collect: (node, emit) => emit(node.childForFieldName('condition')),
   },
-  { selector: 'if', nodeTypes: ['else_clause'], collect: (node, emit) => keywords(node, emit, ['else']) },
   {
     selector: 'switch',
     nodeTypes: ['switch_expression'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['switch']);
-      emit(meaningfulChildren(node).find((child) => child.type !== 'switch_case'));
-    },
+    collect: (node, emit) => emit(meaningfulChildren(node).find((child) => child.type !== 'switch_case')),
   },
   {
     selector: 'switch',
@@ -90,7 +77,6 @@ const rules: Rule[] = [
     collect: (node, emit) => {
       if (!isDeclaration(node) || !inFunction(node)) return;
       emit(node, 'statement');
-      keywords(node, emit, ['const', 'var']);
       emit(initializer(node));
     },
   },
@@ -158,11 +144,8 @@ const rules: Rule[] = [
   { selector: 'return', nodeTypes: ['return_expression'], collect: operandStatement },
   {
     selector: 'throw',
-    nodeTypes: ['try_expression', 'catch_expression'],
-    collect: (node, emit) => {
-      keywords(node, emit, ['try', 'catch']);
-      if (node.type === 'catch_expression') emit(meaningfulChildren(node).at(-1));
-    },
+    nodeTypes: ['catch_expression'],
+    collect: (node, emit) => emit(meaningfulChildren(node).at(-1)),
   },
   { selector: 'throw', nodeTypes: ['error_type'], collect: (node, emit) => emit(node) },
   { selector: 'break', nodeTypes: ['break_expression'], collect: (node, emit) => keywords(node, emit, ['break']) },
@@ -174,6 +157,7 @@ const rules: Rule[] = [
 ];
 
 /** Parser nodes never escape the lifetime of parseSource. */
+// code-gauge-allow duplicateLines -- Each language's adapter reads its own grammar and mirrors the others by design.
 export function collectZigCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
@@ -181,7 +165,7 @@ export function collectZigCandidates(source: string, selectors: readonly Selecto
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) =>
       ['comment', 'string', 'builtin_function'].includes(node.type)
     );
-    return uniqueCandidates(candidates);
+    return candidates;
   });
 }
 
@@ -189,24 +173,20 @@ export function collectZigCandidates(source: string, selectors: readonly Selecto
 function emitter(source: string, candidates: Candidate[], selectors: readonly Selector[]): Emit {
   return (node, role = 'expression', start = node?.startIndex, end = node?.endIndex) => {
     if (!node || start === undefined || end === undefined) return;
-    while (start < end && /\s/.test(source[start])) start++;
-    while (end > start && /\s/.test(source[end - 1])) end--;
-    if (start >= end) return;
-    candidates.push({ start, end, replacements: replacementsFor(node, role, source.slice(start, end), selectors) });
+    const range = trimmedRange(source, start, end);
+    const text = source.slice(range.start, range.end);
+    candidates.push({ ...range, replacements: replacementsFor(node, role, text, selectors) });
   };
 }
 
 /** The parts of a loop header between its parentheses: the condition or iterables, and a `while`'s continuation. */
-function headerParts(node: Node): Node[] {
-  const parts: Node[] = [];
+function headerParts(node: Node, emit: Emit): void {
   let depth = 0;
   for (const child of node.children) {
-    if (!child) continue;
-    if (child.type === '(') depth++;
-    else if (child.type === ')') depth--;
-    else if (depth > 0 && child.isNamed && child.type !== 'comment') parts.push(child);
+    if (child?.type === '(') depth++;
+    else if (child?.type === ')') depth--;
+    else if (depth > 0 && child?.isNamed && child.type !== 'comment') emit(child);
   }
-  return parts;
 }
 
 function isDeclaration(node: Node): boolean {

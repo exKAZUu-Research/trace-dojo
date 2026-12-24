@@ -37,6 +37,7 @@ const Walker = struct {
     var w = Walker.init(<0-4>, 0, 1);
     w.forward();
     w.forward();
+    // どの変数からも届かなくなった亀は、盤面から消えることとする。
     w = Walker.init(<4-7>, 2, w.getSpeed() * 2);
     w.forward();
 }
@@ -224,6 +225,7 @@ const Walker = struct {
     }
 
     fn teleport(self: *Walker, x: i32, y: i32) void {
+        // どの変数からも届かなくなった亀は、盤面から消えることとする。
         self.t = Turtle.init(x, y);
     }
 };`,
