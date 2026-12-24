@@ -48,7 +48,9 @@ export const lesson11: SqlLesson = {
 INSERT INTO products VALUES (9, 'マンゴー', '果物', 800, 4);`,
       ],
       answer: 'SELECT name, price FROM products WHERE price = (SELECT MAX(price) FROM products);',
-      requiredSyntax: [{ pattern: String.raw`\(\s*SELECT\s+MAX\s*\(`, label: '価格の最大値を求める副問い合わせ' }],
+      requiredSyntax: [
+        { pattern: String.raw`\(\s*SELECT\b[^;]*\bMAX\s*\(`, label: '価格の最大値を求める副問い合わせ' },
+      ],
     },
     {
       id: 'subquery-exists',
@@ -72,7 +74,8 @@ INSERT INTO products VALUES (9, 'マンゴー', '果物', 800, 4);`,
       ...PRODUCTS,
       answer:
         'SELECT category, total FROM (SELECT category, SUM(stock) AS total FROM products GROUP BY category) AS t WHERE total >= 20;',
-      requiredSyntax: [{ pattern: String.raw`\bFROM\s*\(\s*SELECT\b`, label: 'FROM に書いた副問い合わせ' }],
+      columnNames: true,
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s*\([\s(]*(?:SELECT|WITH)\b`, label: 'FROM に書いた副問い合わせ' }],
     },
   ],
 };

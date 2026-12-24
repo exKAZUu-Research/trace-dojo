@@ -80,7 +80,10 @@ export async function runAnswer(
   return attemptOf(datasets[0], execution);
 }
 
-/** Runs a learner's SQL on every dataset, which passes when its outcome equals the target on all of them. */
+/**
+ * Runs a learner's SQL on every dataset. It passes when its outcome equals the target on all of them and it also meets
+ * the problem's `requiredSyntax`, `refusedStatements`, and `checks`.
+ */
 export async function gradeAnswer(
   execute: ExecuteSql,
   problem: SqlWritingProblem,
@@ -157,7 +160,7 @@ async function differingCheck(
       [problem.answer, query].map((sql) => execute(problem.dialect, setups, `${sql}\n;\n${check}`))
     );
     if (model.kind !== 'executed' || !model.result) throw new SqlProblemDefinitionError(problem, check, model);
-    const expected = targetOf(model);
+    const expected = targetOf(model, problem.columnNames);
     if (learner.kind !== 'executed' || !outcomesMatch(expected, outcomeLike(expected, learner))) return check;
   }
   return undefined;
@@ -187,7 +190,9 @@ function shuffled<T>(items: T[], seed: string): T[] {
   const result = [...items];
   for (let index = result.length - 1; index > 0; index--) {
     const other = Math.floor(random() * (index + 1));
-    [result[index], result[other]] = [result[other], result[index]];
+    const item = result[index];
+    result[index] = result[other];
+    result[other] = item;
   }
   return result;
 }

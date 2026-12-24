@@ -111,7 +111,7 @@ export const SqlWritingProblemBody: React.FC<Props> = ({ problem, onSubmitted })
           </HStack>
           <Text color="gray.600" fontSize="sm">
             「実行」（Ctrl+Enter、Mac では ⌘+Enter）は上の表で SQL
-            を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になれば合格です。
+            を試します。「提出」は数値を変えたほかの表でも試して、すべてで目標と同じ結果になり、問題文の求める書き方や制約も満たしていれば合格です。
           </Text>
         </VStack>
 

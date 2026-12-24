@@ -28,6 +28,23 @@ const RIGHT_ANSWERS: Record<string, string[]> = {
   'left-join-no-orders': [
     'SELECT c.name FROM customers c LEFT OUTER JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL;',
   ],
+  'subquery-max-price': [
+    'SELECT name, price FROM products WHERE price = (SELECT COALESCE(MAX(price), 0) FROM products);',
+  ],
+  'subquery-from': [
+    'SELECT category, total FROM ((SELECT category, SUM(stock) AS total FROM products GROUP BY category)) AS t WHERE total >= 20;',
+    'SELECT category, total FROM (WITH stocks AS (SELECT category, stock FROM products) SELECT category, SUM(stock) AS total FROM stocks GROUP BY category) AS t WHERE total >= 20;',
+  ],
+  'view-drinks': [
+    `CREATE VIEW "drinks" AS SELECT name, price FROM products WHERE category = '飲み物';
+SELECT * FROM "drinks" WHERE price >= 150;`,
+  ],
+  'create-table-references': [
+    `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
+INSERT INTO scores SELECT id FROM students;`,
+    `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
+INSERT INTO scores SELECT id FROM students ORDER BY COALESCE(grade, 0);`,
+  ],
 };
 
 // SQL that a problem statement rules out but that gives the target on the dataset that learners see, so that only the
@@ -56,16 +73,39 @@ FROM products;`,
   'create-table-references': [
     `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER);
 INSERT INTO scores SELECT id, 0 FROM students;`,
+    `CREATE TABLE scores (student_id INTEGER PRIMARY KEY REFERENCES students (id), score INTEGER DEFAULT 0);
+INSERT INTO scores SELECT id, 0 FROM students;`,
+  ],
+  'subquery-from': [
+    'SELECT category, sum FROM (SELECT category, SUM(stock) FROM products GROUP BY category) AS t WHERE sum >= 20;',
   ],
   'view-drinks': [
     `CREATE TABLE drinks AS SELECT name, price FROM products WHERE category = '飲み物';
 SELECT * FROM drinks WHERE price >= 150;`,
     "SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;",
+    `CREATE VIEW drinks AS SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;
+SELECT * FROM drinks WHERE price >= 150;`,
+    `CREATE VIEW drinks AS SELECT name, price FROM products WHERE category = '飲み物';
+SELECT name, price FROM products WHERE category = '飲み物' AND price >= 150;`,
   ],
   'view-category-stock': [
+    `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS stock_total FROM products GROUP BY category;
+SELECT * FROM category_stock WHERE stock_total >= 20;`,
+    `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;
+SELECT * FROM category_stock WHERE total >= 20;`,
+    `CREATE VIEW category_stock AS SELECT category, SUM(stock) AS total FROM products GROUP BY category;
+SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;`,
     'SELECT category, SUM(stock) AS total FROM products GROUP BY category HAVING SUM(stock) >= 20;',
   ],
-  'transaction-commit': ['BEGIN;\nUPDATE products SET price = price - 20 WHERE stock >= 20;'],
+  'transaction-commit': [
+    'BEGIN;\nUPDATE products SET price = price - 20 WHERE stock >= 20;',
+    'UPDATE products SET price = price - 20 WHERE stock >= 20;\nBEGIN;\nCOMMIT;',
+    `BEGIN;
+UPDATE products SET price = price - 20 WHERE stock >= 20;
+ROLLBACK;
+UPDATE products SET price = price - 20 WHERE stock >= 20;
+COMMIT;`,
+  ],
   'window-row-number': ['SELECT name, price, ROW_NUMBER() OVER (ORDER BY price) AS no FROM products;'],
   'window-rank-partition': [
     'SELECT name, category, price, ROW_NUMBER() OVER (PARTITION BY category ORDER BY price DESC) AS price_rank FROM products;',
@@ -147,9 +187,12 @@ test.each(problemsForOtherDialects.map((problem) => [problem.id, problem] as con
 
 // Step mode grades the SQL up to a step, whose table can be right although the SQL lacks the required syntax.
 test.each([
-  ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200;', 'BETWEEN'],
+  ['between-price', 'SELECT * FROM products WHERE price BETWEEN 100 AND 200', undefined],
+  ['between-price', 'SELECT * FROM products WHERE price >= 100 AND price <= 200', 'BETWEEN'],
+  ['in-cities', "SELECT * FROM members WHERE city IN ('大阪', '東京')", undefined],
+  ['in-cities', "SELECT * FROM members WHERE city = '東京' OR city = '大阪'", 'IN'],
   // The first step makes the query of `EXISTS`, which the next step puts into it.
-  ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2;', undefined],
+  ['subquery-exists', 'SELECT * FROM orders WHERE quantity >= 2', undefined],
 ])('grades the syntax of the first step of %s: %s', async (id, query, missing) => {
   const problem = problems.find((candidate) => candidate.id === id);
   if (problem?.kind !== 'writeSql') throw new Error(`${id} asks for no SQL.`);

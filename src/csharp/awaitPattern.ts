@@ -63,7 +63,7 @@ function bindGetAwaiter(
       'CS1986',
       `'await' では、型 ${displayType(operandType)} に適切な GetAwaiter メソッドがあることが必要です`
     );
-    return undefined;
+    return;
   };
   const group = binder.bindInstanceMember(operand, 'GetAwaiter', undefined, node, context, true);
   if (group.kind !== 'methodGroup') {

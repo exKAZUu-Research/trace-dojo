@@ -174,7 +174,7 @@ function consoleEncoding(call: NativeCall): CsObject {
 
 const setConsoleEncoding = (_call: NativeCall, _receiver: Value, [value]: unknown[]): undefined => {
   if (value === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'value');
-  return undefined;
+  return;
 };
 
 defineNatives({
