@@ -59,26 +59,24 @@ const distance = jump.steps();
 const 亀 = new Turtle(1, distance);`,
   },
   inheritPolymorphism: {
-    title: '同じ呼び出しで処理が変わる仕組みを知ろう',
+    title: '同じ呼び出しで進み方を変えよう',
     program: `class Move {
-  steps() {
-    return 1;
+  run(turtle) {
+    turtle.前に進む();
   }
 }
 class Jump extends Move {
-  steps() {
-    return 3;
+  run(turtle) {
+    super.run(turtle);
+    turtle.前に進む();
   }
 }
-function distance(move) {
-  const count = move.steps();
-  return count;
+const 亀 = new Turtle(2, 1);
+function execute(move) {
+  move.run(亀);
 }
-const move = new Move();
-const jump = new Jump();
-const x = distance(move);
-const y = distance(jump);
-const 亀 = new Turtle(x, y);`,
+execute(new Move());
+execute(new Jump());`,
   },
   inheritPrototype: {
     title: 'プロトタイプの値と自分の値を比べよう',
@@ -104,8 +102,8 @@ const flag = new Flag();
 const 亀 = new Turtle(flag.x, flag.y);`,
   },
   inheritParent: {
-    generation: { fillInBlank: members },
-    title: '親のコンストラクタに値を渡そう',
+    generation: { fillInBlank: [{ selector: 'member', context: 'super' }] },
+    title: '往復の歩数を求めよう',
     program: `class Trip {
   constructor(steps) {
     this.steps = steps;
@@ -121,19 +119,22 @@ const 亀 = new Turtle(trip.steps, 2);`,
   },
   inheritStep: {
     generation: { fillInBlank: members },
-    title: '上書きしたメソッドから元の処理を呼ぼう',
+    title: '曲がり角のある道を進もう',
     program: `class Move {
-  length() {
-    return 3;
+  run(turtle) {
+    turtle.前に進む();
   }
 }
-class ShortMove extends Move {
-  length() {
-    return super.length() - 1;
+class CornerMove extends Move {
+  run(turtle) {
+    super.run(turtle);
+    turtle.右を向く();
+    turtle.前に進む();
   }
 }
-const move = new ShortMove();
-const 亀 = new Turtle(move.length(), 3);`,
+const 亀 = new Turtle(2, 2);
+const move = new CornerMove();
+move.run(亀);`,
   },
   inheritChoice: {
     generation: { fillInBlank: calls },
@@ -179,20 +180,23 @@ const 亀 = new Turtle(pin.x, pin.y);`,
   },
   inheritDimensions: {
     generation: { bugFix: construction },
-    title: '親と子に渡す値を確かめよう',
-    program: `class Sign {
-  constructor(width) {
-    this.width = width;
+    title: '親と子に渡す位置を確かめよう',
+    program: `class Walker {
+  constructor(x, y) {
+    this.turtle = new Turtle(x, y);
+  }
+  step() {
+    this.turtle.前に進む();
   }
 }
-class Billboard extends Sign {
-  constructor(width, height) {
-    super(width);
-    this.height = height;
+class EastWalker extends Walker {
+  constructor(x, y) {
+    super(x, y);
+    this.turtle.右を向く();
   }
 }
-const sign = new Billboard(2, 5);
-const 亀 = new Turtle(sign.width, sign.height);`,
+const walker = new EastWalker(2, 4);
+walker.step();`,
   },
   inheritCalculation: {
     generation: { bugFix: arithmetic },
@@ -306,25 +310,26 @@ const ruler = new FoldingRuler(3, 2);
 const 亀 = new Turtle(ruler.unit, ruler.length);`,
   },
   inheritRace: {
-    generation: receivers,
+    generation: { fillInBlank: members, bugFix: construction },
     title: '二人の進み方を比べよう',
     program: `class Runner {
-  x = 0;
+  constructor(x, y) {
+    this.turtle = new Turtle(x, y);
+  }
   run() {
-    this.x++;
+    this.turtle.前に進む();
   }
 }
 class Sprinter extends Runner {
   run() {
-    this.x += 2;
+    super.run();
+    this.turtle.前に進む();
   }
 }
-const runner = new Runner();
-const sprinter = new Sprinter();
+const runner = new Runner(1, 2);
+const sprinter = new Sprinter(4, 2);
 runner.run();
-sprinter.run();
-runner.run();
-const 亀 = new Turtle(runner.x, sprinter.x);`,
+sprinter.run();`,
   },
   inheritDefaults: {
     generation: { fillInBlank: [{ selector: 'assignmentOperator' }], bugFix: arithmetic },
@@ -356,26 +361,34 @@ const double = new DoubleScore();
 const 亀 = new Turtle(single.read(), double.read());`,
   },
   inheritPair: {
-    generation: receivers,
-    title: '二種類の移動を関数に渡そう',
+    generation: { fillInBlank: members, bugFix: construction },
+    title: '二種類の動きを順番に試そう',
     program: `class Move {
-  steps() {
-    return 1;
+  run(turtle) {
+    turtle.前に進む();
   }
 }
-class Slide extends Move {
-  steps() {
-    return 3;
+class TurnMove extends Move {
+  run(turtle) {
+    turtle.右を向く();
+    super.run(turtle);
   }
 }
-function place(horizontal, vertical) {
-  const x = horizontal.steps();
-  const y = vertical.steps();
-  return new Turtle(x, y);
+class Route {
+  constructor(first, second) {
+    this.first = first;
+    this.second = second;
+  }
+  draw(turtle) {
+    this.first.run(turtle);
+    this.second.run(turtle);
+  }
 }
 const move = new Move();
-const slide = new Slide();
-const 亀 = place(move, slide);`,
+const turn = new TurnMove();
+const route = new Route(move, turn);
+const 亀 = new Turtle(2, 2);
+route.draw(亀);`,
   },
   inheritChain: {
     generation: calculations,

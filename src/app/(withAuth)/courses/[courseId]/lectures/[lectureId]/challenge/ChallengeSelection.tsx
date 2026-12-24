@@ -4,55 +4,45 @@ import type { Ref } from 'react';
 import type { IconType } from 'react-icons';
 
 import { Button, Heading, Icon, SimpleGrid, Text, VStack } from '@/infrastructures/useClient/chakra';
-import { MdCode, MdEditNote } from '@/infrastructures/useClient/icons';
+import { type ExerciseFormat, exerciseFormats } from '@/problems/courses/manifest';
 
-export type ChallengeProblemFormat = 'regular' | 'fillInBlank' | 'bugFix';
+import { formatIcons } from '../formatIcons';
+
+const choices: Record<ExerciseFormat, { title: string; description: string }> = {
+  regular: { title: '通常問題', description: '盤面や変数の実行結果を作る問題です。' },
+  fillInBlank: { title: '穴埋め問題', description: 'プログラムの空欄を埋める問題です。' },
+  bugFix: { title: 'バグ修正', description: 'プログラムの誤りを見つけて直す問題です。' },
+};
+
 interface Props {
-  formats?: ChallengeProblemFormat[];
+  formats: readonly ExerciseFormat[];
   isPending: boolean;
-  onSelect: (format: ChallengeProblemFormat) => void | Promise<void>;
-  regularButtonRef?: Ref<HTMLButtonElement>;
+  onSelect: (format: ExerciseFormat) => void | Promise<void>;
+  firstChoiceRef?: Ref<HTMLButtonElement>;
 }
 
-export const ChallengeSelection: React.FC<Props> = ({
-  formats = ['regular', 'fillInBlank', 'bugFix'],
-  isPending,
-  onSelect,
-  regularButtonRef,
-}) => (
-  <SimpleGrid columns={{ base: 1, md: 3 }} gap={5}>
-    {formats.includes('regular') && (
-      <Choice
-        disabled={isPending}
-        title="通常問題"
-        description="盤面や変数の実行結果を作る問題です。"
-        icon={MdCode}
-        onClick={() => onSelect('regular')}
-        buttonRef={regularButtonRef}
-      />
-    )}
-    {formats.includes('fillInBlank') && (
-      <Choice
-        buttonRef={formats[0] === 'fillInBlank' ? regularButtonRef : undefined}
-        disabled={isPending}
-        title="穴埋め問題"
-        description="プログラムの空欄を埋める問題です。"
-        icon={MdEditNote}
-        onClick={() => onSelect('fillInBlank')}
-      />
-    )}
-    {formats.includes('bugFix') && (
-      <Choice
-        buttonRef={formats[0] === 'bugFix' ? regularButtonRef : undefined}
-        disabled={isPending}
-        title="バグ修正"
-        description="プログラムの誤りを見つけて直す問題です。"
-        icon={MdCode}
-        onClick={() => onSelect('bugFix')}
-      />
-    )}
-  </SimpleGrid>
-);
+export const ChallengeSelection: React.FC<Props> = ({ formats, isPending, onSelect, firstChoiceRef }) => {
+  const visible = visibleExerciseFormats(formats);
+  return (
+    <SimpleGrid columns={{ base: 1, md: Math.max(1, visible.length) }} gap={5}>
+      {visible.map((format, index) => (
+        <Choice
+          key={format}
+          disabled={isPending}
+          title={choices[format].title}
+          description={choices[format].description}
+          icon={formatIcons[format]}
+          onClick={() => onSelect(format)}
+          buttonRef={index === 0 ? firstChoiceRef : undefined}
+        />
+      ))}
+    </SimpleGrid>
+  );
+};
+
+export function visibleExerciseFormats(formats: readonly ExerciseFormat[]): ExerciseFormat[] {
+  return exerciseFormats.filter((format) => formats.includes(format));
+}
 
 const Choice: React.FC<{
   disabled: boolean;

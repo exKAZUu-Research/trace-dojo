@@ -103,8 +103,8 @@ test('Struct, Data and value objects remain visible in the variable trace', () =
     'S=Struct.new(:a)\nD=Data.define(:x)\ns=S.new(1)\nd=D.new(2)\nr=1/3r\nt=Time.utc(2024)\nre=/a/\nm=/a(b)/.match("ab")\np s.a\n';
   const last = rubyTrace(program).at(-1);
   expect(last?.referenceVars).toMatchObject({
-    s: { kind: 'object', entries: { a: { kind: 'value', value: 1 } } },
-    d: { kind: 'object', entries: { x: { kind: 'value', value: 2 } } },
+    s: { kind: 'object', entries: [['a', { kind: 'value', value: 1 }]] },
+    d: { kind: 'object', entries: [['x', { kind: 'value', value: 2 }]] },
     r: { kind: 'value', value: '(1/3)' },
     t: { kind: 'value', value: '2024-01-01 00:00:00 UTC' },
     re: { kind: 'value', value: '/a/' },
@@ -132,7 +132,7 @@ test('allocated Float values remain visible in traces', () => {
   expect(trace.finalVars.b).toEqual([Number.POSITIVE_INFINITY]);
   expect(trace.traceItems.at(-1)?.referenceVars.b).toMatchObject({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: Number.POSITIVE_INFINITY } },
+    entries: [['0', { kind: 'value', value: Number.POSITIVE_INFINITY }]],
   });
 });
 
@@ -355,7 +355,7 @@ test('Hash trace retains a __proto__ key', () => {
   const item = traceProgram('ruby', program, program).traceItems.find((trace) => 'h' in trace.referenceVars);
   const node = item?.referenceVars.h;
   expect(node?.kind).toBe('object');
-  if (node?.kind === 'object') expect(Object.hasOwn(node.entries, '__proto__')).toBe(true);
+  if (node?.kind === 'object') expect(node.entries.some(([key]) => key === '__proto__')).toBe(true);
 });
 
 test('Turtles accumulated by map stay visible through later block steps', () => {
@@ -716,7 +716,10 @@ test('large flat Arrays remain visible in final trace variables', () => {
   expect((values as unknown[]).length).toBe(2001);
   expect((values as unknown[]).at(-1)).toBe(1);
   const display = traceProgram('ruby', program, program).traceItems.at(-1)?.referenceVars.a;
-  expect(display).toMatchObject({ kind: 'array', entries: { '1999': { kind: 'value', value: '…' } } });
+  expect(display).toMatchObject({
+    kind: 'array',
+    entries: expect.arrayContaining([['1999', { kind: 'value', value: '…' }]]),
+  });
 });
 
 test('rescue selection keeps the active exception and its Turtle reachable', () => {
@@ -849,7 +852,13 @@ test('Struct trace nodes include instance variables beside members', () => {
   const program =
     'class Point < Struct.new(:x)\n def initialize(x); super(x); @label="origin"; end\nend\np=Point.new(1)\nputs p.x';
   expect(rubyTrace(program).at(-1)?.referenceVars).toMatchObject({
-    p: { kind: 'object', entries: { x: { kind: 'value', value: 1 }, '@label': { kind: 'value', value: 'origin' } } },
+    p: {
+      kind: 'object',
+      entries: [
+        ['x', { kind: 'value', value: 1 }],
+        ['@label', { kind: 'value', value: 'origin' }],
+      ],
+    },
   });
 });
 
@@ -979,7 +988,7 @@ test('Struct trace entries retain prototype-named members', () => {
   const final = traceProgram('ruby', program, program).traceItems.at(-1);
   const node = final?.referenceVars?.s;
   expect(node?.kind).toBe('object');
-  if (node?.kind === 'object') expect(Object.hasOwn(node.entries, '__proto__')).toBe(true);
+  if (node?.kind === 'object') expect(node.entries.some(([key]) => key === '__proto__')).toBe(true);
 });
 
 test('MatchData roots its retained regexp', () => {

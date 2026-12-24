@@ -1,0 +1,142 @@
+{
+  "case": "dialect/postgresql/string-agg.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE members (id INTEGER PRIMARY KEY, team VARCHAR(5), name VARCHAR(10));\nINSERT INTO members VALUES (1, 'A', 'Chiba');\nINSERT INTO members VALUES (2, 'A', 'Aoki');\nINSERT INTO members VALUES (3, 'B', 'Baba');\nINSERT INTO members VALUES (4, 'B', NULL);\nINSERT INTO members VALUES (5, 'A', 'Aoki');\n",
+  "queries": [
+    {
+      "name": "STRING_AGG（ORDER BY つき）",
+      "sql": "SELECT team, STRING_AGG(name, ',' ORDER BY name) AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "varchar"
+          },
+          {
+            "name": "names",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki,Aoki,Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "STRING_AGG と DISTINCT",
+      "sql": "SELECT team, STRING_AGG(DISTINCT name, ',' ORDER BY name) AS names FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "varchar"
+          },
+          {
+            "name": "names",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "text",
+              "value": "Aoki,Chiba"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "text",
+              "value": "Baba"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "すべて NULL の STRING_AGG",
+      "sql": "SELECT STRING_AGG(name, ',') AS names FROM members WHERE name IS NULL;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "names",
+            "type": "text"
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "ARRAY_AGG",
+      "sql": "SELECT team, ARRAY_AGG(id ORDER BY id) AS ids FROM members GROUP BY team ORDER BY team;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "team",
+            "type": "varchar"
+          },
+          {
+            "name": "ids",
+            "type": "_int4"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "A"
+            },
+            {
+              "type": "other",
+              "value": "{1,2,5}"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "B"
+            },
+            {
+              "type": "other",
+              "value": "{3,4}"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

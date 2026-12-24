@@ -390,20 +390,47 @@ pub fn main(init: std.process.Init) !void {
 test('optional and error union wrappers preserve aggregate and pointer trace children', () => {
   const source = `const Node=struct{v:u8,next:?*Node=null};pub fn main()void{var a=Node{.v=1};var b=Node{.v=2,.next=&a};const o:?*Node=&a;const s:?Node=.{.v=3,.next=&b};const e:error{Oops}!Node=.{.v=4,.next=&a};_=.{&b,o,s,e};}`;
   const result = traceProgram('zig', source, source);
-  // oxlint-disable-next-line unicorn/no-null -- Trace nodes represent Zig null with JSON null.
-  const leaf = { kind: 'object', entries: { v: { kind: 'value', value: 1 }, next: { kind: 'value', value: null } } };
+  const leaf = {
+    kind: 'object',
+    entries: [
+      ['v', { kind: 'value', value: 1 }],
+      // oxlint-disable-next-line unicorn/no-null -- Trace nodes represent Zig null with JSON null.
+      ['next', { kind: 'value', value: null }],
+    ],
+  };
   expect(result.uncaughtException).toBeUndefined();
   expect(result.traceItems.at(-1)?.referenceVars).toMatchObject({
-    b: { kind: 'object', entries: { v: { kind: 'value', value: 2 }, next: leaf } },
+    b: {
+      kind: 'object',
+      entries: [
+        ['v', { kind: 'value', value: 2 }],
+        ['next', leaf],
+      ],
+    },
     o: leaf,
     s: {
       kind: 'object',
-      entries: {
-        v: { kind: 'value', value: 3 },
-        next: { kind: 'object', entries: { v: { kind: 'value', value: 2 }, next: leaf } },
-      },
+      entries: [
+        ['v', { kind: 'value', value: 3 }],
+        [
+          'next',
+          {
+            kind: 'object',
+            entries: [
+              ['v', { kind: 'value', value: 2 }],
+              ['next', leaf],
+            ],
+          },
+        ],
+      ],
     },
-    e: { kind: 'object', entries: { v: { kind: 'value', value: 4 }, next: leaf } },
+    e: {
+      kind: 'object',
+      entries: [
+        ['v', { kind: 'value', value: 4 }],
+        ['next', leaf],
+      ],
+    },
   });
 });
 
@@ -421,11 +448,11 @@ _=.{__proto__,valueOf,constructor,s};
   expect(result.finalVars).toMatchObject({ ['__proto__']: 2, valueOf: 2, constructor: 3 });
   expect(result.traceItems.at(-1)?.referenceVars.s).toMatchObject({
     kind: 'object',
-    entries: {
-      ['__proto__']: { kind: 'value', value: 4 },
-      valueOf: { kind: 'value', value: 5 },
-      constructor: { kind: 'value', value: 6 },
-    },
+    entries: [
+      ['__proto__', { kind: 'value', value: 4 }],
+      ['valueOf', { kind: 'value', value: 5 }],
+      ['constructor', { kind: 'value', value: 6 }],
+    ],
   });
 });
 
@@ -470,8 +497,8 @@ test.each([
   const preview = result.traceItems.at(-1)?.referenceVars.s;
   expect(preview?.kind).toBe('array');
   if (preview?.kind === 'array') {
-    expect(Object.keys(preview.entries).length).toBeLessThanOrEqual(2000);
-    expect(preview.entries['…']).toMatchObject({ kind: 'value', verbatim: true });
+    expect(preview.entries.length).toBeLessThanOrEqual(2000);
+    expect(preview.entries.find(([key]) => key === '…')?.[1]).toMatchObject({ kind: 'value', verbatim: true });
   }
   expect(result.finalVars).not.toHaveProperty('s');
 });
@@ -483,7 +510,7 @@ test.each(['f80', 'f128'])('extended %s trace values retain integral changes and
   expect(result.finalVars).toMatchObject({ x: 9_007_199_254_740_993n, a: [9_007_199_254_740_993n] });
   expect(result.traceItems.at(-1)?.referenceVars.a).toMatchObject({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: 9_007_199_254_740_993n } },
+    entries: [['0', { kind: 'value', value: 9_007_199_254_740_993n }]],
   });
 });
 
@@ -509,7 +536,7 @@ test.each([
   expect(grade('1').status).toBe('incorrect');
   expect(result.traceItems.at(-1)?.referenceVars.a).toMatchObject({
     kind: 'array',
-    entries: { 0: { kind: 'value', value: expected, verbatim: true } },
+    entries: [['0', { kind: 'value', value: expected, verbatim: true }]],
   });
 });
 
@@ -522,7 +549,10 @@ test('large byte strings and nested numeric arrays use bounded reference preview
   const previews = result.traceItems.at(-1)?.referenceVars;
   expect(previews?.s).toMatchObject({ kind: 'value' });
   if (previews?.s.kind === 'value') expect(String(previews.s.value)).toContain('… (20000 bytes)');
-  expect(previews?.a).toMatchObject({ kind: 'array', entries: { '…': { kind: 'value', value: '… (20000 items)' } } });
+  expect(previews?.a).toMatchObject({
+    kind: 'array',
+    entries: expect.arrayContaining([['…', { kind: 'value', value: '… (20000 items)', verbatim: true }]]),
+  });
 });
 
 test.each(['u8', 'u16'])('repeated %s array views report an exhausted trace allowance', (type) => {
@@ -657,7 +687,10 @@ test('compile-time block traces refresh aggregate-held aliases through calls and
     [122, 98],
     [122, 120],
   ]);
-  const holders = ['ab', 'zb', 'zx'].map((value) => ({ kind: 'object', entries: { view: { kind: 'value', value } } }));
+  const holders = ['ab', 'zb', 'zx'].map((value) => ({
+    kind: 'object',
+    entries: [['view', { kind: 'value', value }]],
+  }));
   expect(steps.map((item) => item.referenceVars.holder)).toMatchObject(holders);
   expect(steps.map((item) => item.referenceVars.pointer)).toMatchObject(holders);
   expect(result.finalVars).toMatchObject({ bytes: [122, 120], result: 7 });

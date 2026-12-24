@@ -1,0 +1,222 @@
+{
+  "case": "stage1/between.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE scores (id INTEGER PRIMARY KEY, name VARCHAR(20), score INTEGER, taken DATE);\nINSERT INTO scores VALUES (1, 'Aoki', 59, '2024-03-31');\nINSERT INTO scores VALUES (2, 'Baba', 60, '2024-04-01');\nINSERT INTO scores VALUES (3, 'chiba', 75, '2024-04-15');\nINSERT INTO scores VALUES (4, 'Doi', 80, '2024-04-30');\nINSERT INTO scores VALUES (5, 'Endo', 81, '2024-05-01');\nINSERT INTO scores VALUES (6, 'Fujii', NULL, NULL);\n",
+  "queries": [
+    {
+      "name": "両端を含む",
+      "sql": "SELECT id FROM scores WHERE score BETWEEN 60 AND 80 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "NOT BETWEEN",
+      "sql": "SELECT id FROM scores WHERE score NOT BETWEEN 60 AND 80 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "5"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "下限と上限が逆",
+      "sql": "SELECT id FROM scores WHERE score BETWEEN 80 AND 60;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "name": "下限と上限が同じ",
+      "sql": "SELECT id FROM scores WHERE score BETWEEN 75 AND 75;",
+      "ordered": false,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "文字列の範囲（大文字と小文字）",
+      "sql": "SELECT id FROM scores WHERE name BETWEEN 'B' AND 'D' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "日付の範囲",
+      "sql": "SELECT id FROM scores WHERE taken BETWEEN '2024-04-01' AND '2024-04-30' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "式の範囲",
+      "sql": "SELECT id FROM scores WHERE score * 2 BETWEEN 120 AND 160 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "小数の範囲",
+      "sql": "SELECT id FROM scores WHERE score BETWEEN 59.5 AND 80.5 ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "ID",
+            "type": "NUMBER(38,0)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "4"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

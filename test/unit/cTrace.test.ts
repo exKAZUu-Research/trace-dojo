@@ -55,10 +55,19 @@ int main(void) {
   expect(trace.traceItems.find((item) => item.line === 4)?.vars).toEqual({ 'm->speed': 2 });
   expect(trace.traceItems.find((item) => item.line === 9)?.referenceVars.m1).toEqual({
     kind: 'object',
-    entries: {
-      t: { kind: 'object', entries: { x: { kind: 'value', value: 0 }, y: { kind: 'value', value: 0 } } },
-      speed: { kind: 'value', value: 1 },
-    },
+    entries: [
+      [
+        't',
+        {
+          kind: 'object',
+          entries: [
+            ['x', { kind: 'value', value: 0 }],
+            ['y', { kind: 'value', value: 0 }],
+          ],
+        },
+      ],
+      ['speed', { kind: 'value', value: 1 }],
+    ],
   });
 });
 
@@ -77,10 +86,28 @@ int main(void) {
   const unset = { kind: 'value', value: null };
   expect(trace.traceItems.find((item) => item.line === 2)?.referenceVars.m).toEqual({
     kind: 'array',
-    entries: {
-      0: { kind: 'array', entries: { 0: unset, 1: unset } },
-      1: { kind: 'array', entries: { 0: { kind: 'value', value: 7 }, 1: unset } },
-    },
+    entries: [
+      [
+        '0',
+        {
+          kind: 'array',
+          entries: [
+            ['0', unset],
+            ['1', unset],
+          ],
+        },
+      ],
+      [
+        '1',
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: 7 }],
+            ['1', unset],
+          ],
+        },
+      ],
+    ],
   });
 });
 
@@ -113,17 +140,26 @@ int main(void) {
   const atList = trace.traceItems.find((item) => item.line === 19);
   expect(atList?.referenceVars.d).toEqual({
     kind: 'object',
-    entries: {
-      base: { kind: 'object', entries: { name: { kind: 'value', value: 'Pochi' } } },
-      speak: { kind: 'value', value: 'twice' },
-    },
+    entries: [
+      ['base', { kind: 'object', entries: [['name', { kind: 'value', value: 'Pochi' }]] }],
+      ['speak', { kind: 'value', value: 'twice' }],
+    ],
   });
   expect(atList?.referenceVars.l).toEqual({
     kind: 'object',
-    entries: {
-      count: { kind: 'value', value: 2 },
-      items: { kind: 'array', entries: { 0: { kind: 'value', value: 5 }, 1: unset } },
-    },
+    entries: [
+      ['count', { kind: 'value', value: 2 }],
+      [
+        'items',
+        {
+          kind: 'array',
+          entries: [
+            ['0', { kind: 'value', value: 5 }],
+            ['1', unset],
+          ],
+        },
+      ],
+    ],
   });
   const inSum = trace.traceItems.filter((item) => item.callLines.length === 1);
   expect(inSum.length).toBeGreaterThan(0);
