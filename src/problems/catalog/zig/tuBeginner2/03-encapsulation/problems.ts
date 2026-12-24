@@ -331,7 +331,7 @@ const Vault = struct {
     generation: generation.modifiers,
   },
   zigChallengeII3ToggleMode: {
-    title: 'メソッドで向きの設定を切り替える',
+    title: 'メソッドで設定を切り替える',
     program: `pub fn main() void {
     var v = Vault.init(<1-6>, <0-5>);
     v.move();

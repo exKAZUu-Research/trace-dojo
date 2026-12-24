@@ -5,7 +5,7 @@ import { meaningfulChildren } from '../../syntaxRanges';
 const BUILTIN_TYPES = ['Turtle'];
 const SCOPES = new Set(['function_declaration', 'source_file']);
 
-/** The types whose `init` constructs a value: the turtle type and the structs the program declares. */
+/** The types whose `init` constructs a value: the turtle type and the structs and unions the program declares. */
 export function typeNames(node: Node): string[] {
   const names = new Set(BUILTIN_TYPES);
   walk(root(node), (current) => {

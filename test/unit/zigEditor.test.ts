@@ -10,7 +10,7 @@ import { expect, test } from 'vitest';
 import { lecturesByCourse, sourcesById } from '../../src/problems/courses/mainEntries';
 import { zigEditor } from '../../src/problems/fillInBlank/zigEditor';
 
-const turtleMethods = [
+const quotedMethods = [
   '@"前に進む"',
   '@"後に戻る"',
   '@"右を向く"',
@@ -18,11 +18,12 @@ const turtleMethods = [
   '@"前に進めるか"',
   '@"前のマスが塗られているか"',
 ];
+const turtleMethods = [...quotedMethods, 'remove'];
 const walker = 'const Walker = struct {\n    t: Turtle,\n    speed: i32,\n';
 
 test.each([
   ['a turtle', 'pub fn main() void {\n    const t = Turtle.init(1, 2);\n    t.', turtleMethods],
-  ['a turtle whose quoted method is begun', 'fn walk(t: Turtle) void {\n    t.@"前', turtleMethods],
+  ['a turtle whose quoted method is begun', 'fn walk(t: Turtle) void {\n    t.@"前', quotedMethods],
   [
     'a turtle after an optional was unwrapped',
     'pub fn main() void {\n    const o: ?i32 = 1;\n    const n = o.?;\n    const t = Turtle.init(n, 2);\n    t.',

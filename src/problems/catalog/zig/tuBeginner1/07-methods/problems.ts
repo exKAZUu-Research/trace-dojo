@@ -178,7 +178,7 @@ fn advance(t: Turtle, n: usize) void {
     generation: generation.methods,
   },
   zigChallengeI7ObjectMutation: {
-    title: '渡した亀の向き',
+    title: '関数に渡した亀',
     program: `pub fn main() void {
     const t = Turtle.init(<0-4>, <0-4>);
     corner(t);

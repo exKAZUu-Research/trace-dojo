@@ -246,7 +246,7 @@ const Budget = struct {
     generation: generation.objects,
   },
   zigChallengeII2OrientedStart: {
-    title: 'init関数が決める向き',
+    title: 'init関数の中で動く亀',
     program: `pub fn main() void {
     const c = Compass.init(<0-5>, <1-5>);
     c.advance();
@@ -363,7 +363,7 @@ const Delayed = struct {
     generation: generation.objects,
   },
   zigChallengeII2PairedFields: {
-    title: '進む回数と曲がる条件',
+    title: '外から変えるフィールドで動きが変わる',
     program: `pub fn main() void {
     var s = Signal.init();
     s.act();
@@ -377,10 +377,9 @@ const Delayed = struct {
 const Signal = struct {
     t: Turtle,
     turn: bool,
-    count: i32,
 
     fn init() Signal {
-        return .{ .t = Turtle.init(<0-5>, <0-6>), .turn = false, .count = 0 };
+        return .{ .t = Turtle.init(<0-5>, <0-6>), .turn = false };
     }
 
     fn act(self: *Signal) void {
@@ -388,7 +387,6 @@ const Signal = struct {
             self.t.@"右を向く"();
         }
         self.t.@"前に進む"();
-        self.count += 1;
     }
 };`,
     generation: generation.objects,

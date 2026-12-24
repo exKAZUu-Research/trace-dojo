@@ -58,6 +58,7 @@ const methods = turtleMethodHints.map(([label, result, info]) => ({
   detail: `fn ${quoted(label)}() ${result === 'boolean' ? 'bool' : 'void'}`,
   info,
 }));
+const removal = { label: 'remove', type: 'method', detail: 'fn remove() void', info: '亀を盤面から消す' };
 const keywords: Completion[] = [...blockWords, ...otherWords, ...typeWords, ...literalWords, 'self'].map((label) => ({
   label,
   type: 'keyword',
@@ -96,13 +97,14 @@ function complete(context: CompletionContext): CompletionResult | null {
 function memberOptions(members: ReturnType<typeof receiverMembers>, isQuoted: boolean, call: string): Completion[] {
   if (members === 'TurtleType') return [{ ...turtle, label: 'init', apply: `init${call}` }];
   if (members !== 'Turtle') return members.map((label) => ({ label, type: 'property' }));
-  return methods.map((method) => ({
+  const quotedMethods = methods.map((method) => ({
     ...method,
     // A learner who has typed `@"` filters by the quoted form, and one who has not by the bare name.
     label: isQuoted ? quoted(method.label) : method.label,
     displayLabel: quoted(method.label),
     apply: quoted(method.label) + call,
   }));
+  return isQuoted ? quotedMethods : [...quotedMethods, { ...removal, apply: `remove${call}` }];
 }
 
 /** A whole declaration at the start of a line, the bare name in a type, and a call elsewhere. */
