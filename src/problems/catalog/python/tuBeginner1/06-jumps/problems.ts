@@ -117,7 +117,7 @@ for i in range(3):
             t.前に進む()`,
   },
   pythonChallengeI6DropBelow: {
-    title: '三以下になったら終了',
+    title: '残りの数を調べる break',
     program: `total = 6
 for i in range(1, 6):
     total -= i

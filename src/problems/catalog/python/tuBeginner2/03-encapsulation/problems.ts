@@ -215,7 +215,7 @@ kame.set_operation("XBL")
 kame.operate()`,
   },
   pythonChallengeII3OnlyOneToThree: {
-    title: '一から三だけ受け付ける',
+    title: '範囲を確かめるメソッド',
     program: `class Gate:
     def __init__(self):
         self._t = Turtle(<3-6>, <3-5>)
@@ -396,7 +396,7 @@ f.mark()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3EveryThird: {
-    title: '三回たまると動く',
+    title: '回数がたまるのを待つ亀',
     program: `class Collector:
     def __init__(self):
         self._t = Turtle(<2-5>, <2-4>)
