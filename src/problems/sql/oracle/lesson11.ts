@@ -51,7 +51,7 @@ FROM dual;`,
         '自転車の表 bikes から、貸し出しの表 rentals に 3 時間以上（hours が 3 以上）の貸し出しがある自転車の、名前 name と 1 時間の料金 fee を、IN と副問い合わせを使って取り出してください。',
       ...RENTALS,
       answer: 'SELECT name, fee FROM bikes WHERE id IN (SELECT bike_id FROM rentals WHERE hours >= 3);',
-      requiredSyntax: [{ pattern: String.raw`\bIN\s*\(\s*SELECT\b`, label: 'IN と副問い合わせ' }],
+      requiredSyntax: [{ pattern: String.raw`(?<!\bNOT\s+)\bIN\s*\(\s*SELECT\b`, label: 'IN と副問い合わせ' }],
     },
     {
       id: 'subquery-top-of-kind',

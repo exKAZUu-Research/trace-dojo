@@ -44,7 +44,7 @@ export const lesson03: SqlLesson = {
         "食堂の料理の表 dishes から、種類 kind が '和食' か '中華' で、価格 price が 800 円以下の料理の名前 name、種類 kind、価格 price を、この順に取り出してください。種類の条件には IN を使ってください。",
       ...DISHES,
       answer: "SELECT name, kind, price FROM dishes WHERE kind IN ('和食', '中華') AND price <= 800;",
-      requiredSyntax: [{ pattern: String.raw`\bIN\s*\(`, label: 'IN' }],
+      requiredSyntax: [{ pattern: String.raw`(?<!\bNOT\s+)\bIN\s*\(`, label: 'IN' }],
     },
     {
       id: 'like-contains-curry',

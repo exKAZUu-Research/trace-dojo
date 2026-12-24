@@ -74,6 +74,7 @@ SELECT * FROM light_dishes;`,
 SELECT * FROM unsponsored WHERE weight < 50;`,
       // A table made from the same SELECT keeps the old rows, where a view shows the new ones.
       checks: ['UPDATE animals SET sponsor = NULL;\nSELECT * FROM unsponsored;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+UNSPONSORED\b`, label: 'FROM unsponsored' }],
     },
     {
       id: 'view-rental-charges',
@@ -88,7 +89,9 @@ SELECT t.id, b.name, b.fee * t.hours AS charge
 FROM rentals t JOIN bikes b ON t.bike_id = b.id;
 SELECT * FROM rental_charges WHERE charge >= 1000;`,
       columnNames: true,
-      checks: ['UPDATE bikes SET fee = fee + 1000;\nSELECT * FROM rental_charges;'],
+      // A view that takes only charges of 1000 or more, which the statement asks of the SELECT from the view, shows no rows.
+      checks: ['UPDATE bikes SET fee = 1;\nSELECT * FROM rental_charges;'],
+      requiredSyntax: [{ pattern: String.raw`\bFROM\s+RENTAL_CHARGES\b`, label: 'FROM rental_charges' }],
     },
     {
       id: 'transaction-delete-rider',

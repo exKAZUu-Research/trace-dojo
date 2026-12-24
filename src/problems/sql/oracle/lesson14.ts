@@ -67,6 +67,9 @@ INSERT INTO stations (name) VALUES ('大橋');`,
         "INSERT INTO stations (name) VALUES ('あいうえおかきくけこさ');",
       ],
       checks: ["INSERT INTO stations (name) VALUES ('新駅');\nSELECT * FROM stations;"],
+      requiredSyntax: [
+        { pattern: String.raw`\bGENERATED\s+ALWAYS\s+AS\s+IDENTITY\b`, label: 'GENERATED ALWAYS AS IDENTITY' },
+      ],
     },
     {
       id: 'create-table-check',
@@ -93,6 +96,13 @@ INSERT INTO fares (line_id) SELECT id FROM lines;`,
         'UPDATE fares SET price = DEFAULT;\nSELECT * FROM fares;',
         'UPDATE fares SET price = 100;\nSELECT * FROM fares;',
         'UPDATE fares SET price = 1000;\nSELECT * FROM fares;',
+      ],
+      requiredSyntax: [
+        {
+          // No INSERT may write a 200 as a value, which comes before any FROM, while a 200 in a later clause is fine.
+          pattern: String.raw`^(?![\s\S]*\bINSERT\b(?:(?!\bFROM\b)[^;])*(?:[,(]|\bSELECT)\s*200\b)`,
+          label: '運賃の 200 を書かない INSERT',
+        },
       ],
     },
     {
