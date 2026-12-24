@@ -12,19 +12,20 @@ type Kind = 'turtle' | 'collection';
 /** Whether the receiver that ends `before` names a turtle, or indexes a collection of turtles, that `source` declares anywhere. */
 export function isKotlinTurtle(before: string, source: string): boolean {
   const receiver = RECEIVER.exec(before);
-  if (!receiver || isOfAnotherClass(before, receiver)) return false;
-  return kindOfReference(receiver, turtleNames(source)) === 'turtle';
-}
-
-/** Whether the last declaration of a plain name binds another class, as `val t = MyTurtle()` does beside a property `t`. */
-function isOfAnotherClass(before: string, { 1: name, 2: index, index: start }: RegExpExecArray): boolean {
-  if (index || before[start - 1] === '.') return false;
-  const declaration = new RegExp(
-    String.raw`(?<![\p{L}_\d.])${name}\s*(?:[:=]\s*(\p{Lu}[\p{L}_\d]*)|=(?!=)|\bin\b)`,
-    'gu'
-  );
-  const className = [...before.matchAll(declaration)].at(-1)?.[1];
-  return className !== undefined && className !== 'Turtle';
+  if (!receiver) return false;
+  const names = turtleNames(source);
+  const { 1: name, 2: index, index: start } = receiver;
+  // A plain name can be a local beside a property of the same name, as `val t = MyTurtle()` is, so its last declaration decides.
+  if (!index && before[start - 1] !== '.') {
+    const declaration = new RegExp(
+      String.raw`(?<![\p{L}_\d.])${name}\s*(?:[:=]\s*(\p{Lu}[\p{L}_\d]*)|=(?!=)|\bin\s+([^\n]*))`,
+      'gu'
+    );
+    const [, className, iterable] = [...before.matchAll(declaration)].at(-1) ?? [];
+    if (iterable) return kindOfValue(iterable, names) === 'collection';
+    if (className && className !== 'Turtle') return false;
+  }
+  return kindOfReference(receiver, names) === 'turtle';
 }
 
 /** The names bound to turtles or to collections of them, found by following each binding to the names it copies. */
@@ -52,7 +53,7 @@ function turtleNames(source: string): Map<string, Set<Kind>> {
 
 function kindOfValue(value: string, names: Map<string, Set<Kind>>): Kind | undefined {
   if (/^Turtle\s*\(/.test(value)) return 'turtle';
-  if (/^arrayOfNulls<Turtle>|^Array\s*\(.*\bTurtle\s*\(/.test(value)) return 'collection';
+  if (/^[a-z]\w*<Turtle>|^Array\s*\(.*\bTurtle\s*\(/.test(value)) return 'collection';
   const elements = /^(?:arrayOf|listOf|mutableListOf)\s*\((.*)/.exec(value)?.[1];
   if (elements !== undefined) return kindOfValue(elements, names) === 'turtle' ? 'collection' : undefined;
   const reference = REFERENCE_VALUE.exec(value);
