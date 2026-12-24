@@ -45,6 +45,11 @@ export interface SqlStepPlan {
   steps: SqlStep[];
   /** The columns that the model answer's `SELECT` takes. */
   selected: SelectItem[];
+  /**
+   * For each column of the result, the name that it gets with `AS`, when the statement asks for names and the model
+   * answer's column does not have its name already.
+   */
+  aliases?: (string | undefined)[];
   /** The columns that `ORDER BY` orders rows by although `SELECT` does not take them. */
   hiddenSortKeys: ColumnId[];
   /** The columns that the model answer's `SET` changes. */
@@ -99,7 +104,13 @@ export function planSteps(
       },
     ];
   });
-  return { sources, steps, selected, hiddenSortKeys, assigned: [] };
+  const aliases =
+    problem.columnNames &&
+    selected.map((item, index) => {
+      const name = select.columns[index];
+      return item.kind === 'column' && item.column.split('.')[1] === name ? undefined : name;
+    });
+  return { sources, steps, selected, aliases, hiddenSortKeys, assigned: [] };
 }
 
 /** Reads the parts of the model answer that learners make, or returns `undefined` when the parts offered cannot make one. */
@@ -169,9 +180,7 @@ function parseHiddenSortKeys(
   return columns.every((column) => column !== undefined) ? columns : undefined;
 }
 
-/** Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries, aliases or `DISTINCT`. */
-function canAssemble({ answer, columnNames }: SqlProblem, clauses: readonly SqlClauseTable[]): boolean {
-  return (
-    !columnNames && answer.match(/\bSELECT\b/gi)?.length === 1 && clauses.every(({ clause }) => clause !== 'distinct')
-  );
+/** Whether learners can write the answer with the parts of `assembly.ts`, which have no subqueries or `DISTINCT`. */
+function canAssemble({ answer }: SqlProblem, clauses: readonly SqlClauseTable[]): boolean {
+  return answer.match(/\bSELECT\b/gi)?.length === 1 && clauses.every(({ clause }) => clause !== 'distinct');
 }
