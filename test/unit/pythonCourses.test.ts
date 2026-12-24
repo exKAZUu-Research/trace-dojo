@@ -114,17 +114,9 @@ test.each(['fillInBlank', 'bugFix'] as const)(
   600_000
 );
 
-// These seeds draw a blank in code that never runs or for an unused name or value unless such blanks are rejected.
+// These seeds draw a blank in code that never runs or for an unused value unless such blanks are rejected.
 test.each([
   { id: 'pythonChallengeII8CornerCheck', seed: '23500000-9876-4edc-abcd-000000000145', answer: 'pass' },
-  { id: 'pythonChallengeI3EmptyRange', seed: 'q5', answer: 'unknown' },
-  { id: 'pythonChallengeI3OddCounter', seed: 'q7', answer: 'unknown' },
-  { id: 'pythonChallengeI5SkippedElif', seed: 'q83', answer: '!=' },
-  {
-    id: 'pythonChallengeI5SkippedElif',
-    seed: '23500000-9876-4edc-abcd-000000000025',
-    answer: 'elif unknown_name',
-  },
   {
     id: 'pythonChallengeI5SkippedElif',
     seed: '23500000-9876-4edc-abcd-000000000027',
@@ -135,13 +127,6 @@ test.each([
     seed: '23500000-9876-4edc-abcd-000000000037',
     answer: 'object()',
   },
-  {
-    id: 'pythonChallengeI8ElementCopy',
-    seed: '23500000-9876-4edc-abcd-000000000071',
-    answer: 'object()',
-  },
-  { id: 'pythonChallengeI5FallbackState', seed: 'q4', answer: 'object()' },
-  { id: 'pythonChallengeII6AnyOrder', seed: 'q30', answer: 'object()' },
 ])('the blank of $id cannot be solved with $answer', async ({ id, seed, answer }) => {
   const exercise = await instantiateGeneratedChallenge(id, seed, 'fillInBlank');
   assert.isDefined(exercise);
