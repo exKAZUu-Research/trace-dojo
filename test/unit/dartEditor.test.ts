@@ -28,6 +28,11 @@ test.each([
     'class Mover {\n  Turtle t;\n\n  Mover(this.t);\n\n  void go() {\n    t.',
     turtleMethods,
   ],
+  [
+    'a turtle that a block comment mentions',
+    'void main() {\n  final t = Turtle(1, 2);\n  /* move t */\n  t.',
+    turtleMethods,
+  ],
   ['an object holding a turtle', 'void main() {\n  final t = MyTurtle(1, 2);\n  t.', undefined],
   [
     'a loop variable of another type',
