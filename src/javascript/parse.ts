@@ -4,6 +4,7 @@ import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
+import { INVALID_TARGET_ERROR } from './expressionConverter';
 import { ProgramConverter } from './programConverter';
 
 // The Script goal matches how learners' files run: no `import`, and `await` is an ordinary name.
@@ -20,7 +21,9 @@ export function parseJavaScript(source: string, trace?: TraceOptions): Program {
 
 /** The tree is alive only during the callback. */
 export function withJavaScriptSyntaxTree<T>(source: string, convert: (root: Node) => T): T {
-  return parseSource(parser, source, { identifier: '名前' }, convert, { locateErrors: scriptSyntaxErrors });
+  return parseSource(parser, source, { identifier: '名前' }, convert, {
+    locateErrors: scriptSyntaxErrors,
+  });
 }
 
 /** The `// atomic` annotations of a script, read from its comment tokens. */
@@ -36,7 +39,19 @@ function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   if (node && (keyword === 'import' || keyword === 'export') && isStatementPosition(node)) {
     return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];
   }
-  return errors;
+  const target = node && assignedCall(node);
+  return target ? [{ row: target.startPosition.row, message: INVALID_TARGET_ERROR }] : errors;
+}
+
+/** The call that an assignment operator in an error node would assign to. */
+function assignedCall(error: Node): Node | undefined {
+  const [first, second] = error.children;
+  if (first?.type === 'call_expression') return second?.type === '=' ? first : undefined;
+  if (first?.type !== '=') return undefined;
+  let target = error.previousSibling;
+  // Only the `=` of `f() += 1` is in the error node.
+  if (target && !target.isNamed && target.endIndex === first.startIndex) target = target.previousSibling;
+  return target?.type === 'call_expression' ? target : undefined;
 }
 
 function isStatementPosition(node: Node): boolean {

@@ -32,10 +32,11 @@ export function python2Candidates(root: Node, start: number, end: number): Pytho
     .filter((token) => token.type === ';')
     .map((token) => token.startIndex);
   const quotes = tokens.filter((token) => token.text === '`');
+  const parameterTuples = findParameterTuples(tokens);
   const closingQuotes = new Map<Node, Node | undefined>();
   for (let index = 0; index < quotes.length; index += 2) closingQuotes.set(quotes[index], quotes.at(index + 1));
   return tokens.flatMap((token, index) => {
-    const candidate = candidateAt(tokens, index, closingQuotes);
+    const candidate = candidateAt(tokens, index, closingQuotes, parameterTuples);
     if (!candidate) return [];
     return [
       {
@@ -69,7 +70,8 @@ export const INEQUALITY_ERROR = '演算子 <> は Python 3 では使えません
 function candidateAt(
   tokens: readonly Node[],
   index: number,
-  closingQuotes: ReadonlyMap<Node, Node | undefined>
+  closingQuotes: ReadonlyMap<Node, Node | undefined>,
+  parameterTuples: ReadonlySet<Node>
 ): UnplacedCandidate | undefined {
   const token = tokens[index];
   const next = tokens.at(index + 1);
@@ -104,7 +106,7 @@ function candidateAt(
       };
     }
     case '(': {
-      return tupleParameterAt(tokens, index);
+      return parameterTuples.has(token) ? tupleParameterAt(tokens, index) : undefined;
     }
   }
   if (next?.startIndex !== token.endIndex) return undefined;
@@ -127,16 +129,41 @@ function candidateAt(
   };
 }
 
+type BracketContext = 'lambda' | 'parameters' | 'other';
+
+/** The opening parentheses of the tuples, also nested ones, that are parameters of a `def` or `lambda`. */
+function findParameterTuples(tokens: readonly Node[]): Set<Node> {
+  const tuples = new Set<Node>();
+  const open: BracketContext[] = [];
+  for (const [index, token] of tokens.entries()) {
+    const context = contextOpenedAt(tokens, index, open.at(-1) ?? 'other');
+    if (context === 'parameters' && tokens[index - 1].type !== 'identifier') tuples.add(token);
+    if (context) open.push(context);
+    else if (token.type === ':' && open.at(-1) === 'lambda') open.pop();
+    else if (/^[)\]}]$/.test(token.type))
+      open.length = Math.max(
+        open.findLastIndex((other) => other !== 'lambda'),
+        0
+      );
+  }
+  return tuples;
+}
+
+function contextOpenedAt(tokens: readonly Node[], index: number, outer: BracketContext): BracketContext | undefined {
+  const { type } = tokens[index];
+  if (type === 'lambda') return 'lambda';
+  if (type === '[' || type === '{') return 'other';
+  if (type !== '(') return undefined;
+  const isTuple = outer !== 'other' && index > 0 && ['(', ',', 'lambda'].includes(tokens[index - 1].type);
+  return isTuple || (index > 1 && tokens[index - 2].text === 'def') ? 'parameters' : 'other';
+}
+
 function tupleParameterAt(tokens: readonly Node[], index: number): UnplacedCandidate | undefined {
   const token = tokens[index];
-  if (index === 0 || !['(', ',', 'lambda'].includes(tokens[index - 1].type)) return undefined;
-  // A tuple in code that parses is no parameter, and programs can have thousands of them.
-  if (!(token.parent?.parent ?? token.parent)?.hasError) return undefined;
   const endIndex = parameterTupleEnd(tokens, index);
   if (endIndex === undefined) return undefined;
   return {
     message: 'Python 3 では、引数を ( ) で分解して受け取ることはできません。',
-    isInPlace: ({ parent }) => /parameters?$/.test(parent?.type ?? ''),
     // One name for the whole tuple also removes its line breaks, which only its parentheses allow.
     replacements: [
       {
@@ -147,6 +174,9 @@ function tupleParameterAt(tokens: readonly Node[], index: number): UnplacedCandi
   };
 }
 
+/** Python 2 also allows the later keywords as names. */
+const PARAMETER_TUPLE_TOKENS = new Set(['identifier', 'async', 'await', ',']);
+
 /** The end of the tuple that opens at a token, if it holds only names and tuples of names. */
 function parameterTupleEnd(tokens: readonly Node[], start: number): number | undefined {
   let depth = 0;
@@ -154,7 +184,7 @@ function parameterTupleEnd(tokens: readonly Node[], start: number): number | und
     const { type, endIndex } = tokens[index];
     if (type === '(') depth++;
     else if (type === ')') depth--;
-    else if (type !== 'identifier' && type !== ',') return undefined;
+    else if (!PARAMETER_TUPLE_TOKENS.has(type)) return undefined;
     if (depth === 0) return endIndex;
   }
   return undefined;

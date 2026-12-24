@@ -211,6 +211,8 @@ test.each([
   ],
   ['a syntax error', 'const t = new Turtle(;', 0, '「)」が足りません。'],
   ['try without catch or finally', 'try {\n  console.log(1);\n}', 0, '書き方に誤りがあります。'],
+  ['an assignment to a call', 'let s = "";\nif (s.trim() = "a") {}', 1, 'この式には代入できません。'],
+  ['a compound assignment to a call', 'f() += 1;', 0, 'この式には代入できません。'],
   ['a stray comma in arguments', 'function f(a, b) {}\nf(1,, 2);', 1, '書き方に誤りがあります。'],
   ['a stray comma in an object literal', 'const o = { a: 1,, b: 2 };', 0, '書き方に誤りがあります。'],
   ['a stray comma in an object pattern', 'const { a,, b } = { a: 1, b: 2 };', 0, '書き方に誤りがあります。'],
