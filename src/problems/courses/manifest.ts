@@ -42,6 +42,7 @@ export interface CourseManifest<Id extends string = string> {
   mainDefaults: { title: 'original' | 'withFormat'; seed: 'session' | 'exerciseId' };
   linkAvailability: 'always' | 'afterFirstVisit';
   regularChallengeResume: 'availableProgram' | 'currentList';
+  resetsEachTerm?: true;
   lectures: readonly LectureManifest[];
 }
 

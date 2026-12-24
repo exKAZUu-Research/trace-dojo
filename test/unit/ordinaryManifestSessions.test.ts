@@ -267,6 +267,26 @@ test('admission and grading cannot change a session from a previous learning per
   expect(history(page)).toEqual(before);
 });
 
+test('a self-study challenge resumes and accepts answers after a university term starts', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-02T23:59:59.999+09:00'));
+  const course = { ...location, courseId: javascriptSessionCourse.id };
+  const input = { ...course, problemFormat: 'regular', tracesInBrowser: true } as const;
+  const exercise = await caller.startExercise(input);
+  if (!('sessionId' in exercise)) throw new Error('Expected a challenge session');
+  vi.setSystemTime(new Date('2026-07-03T00:00:00+09:00'));
+  expect(await caller.startExercise(input)).toEqual(exercise);
+  await caller.submitRegularExercise({
+    ...course,
+    sessionId: exercise.sessionId,
+    requestId: 'after-term-start',
+    context: { problemType: 'executionResult', traceItemIndex: 0 },
+    isCorrect: true,
+    isLastStep: false,
+  });
+  expect(await caller.startExercise(input)).toMatchObject({ sessionId: exercise.sessionId, completed: true });
+});
+
 test('the default lecture allocates no practice or challenge sessions', async () => {
   await open('regular');
   await expect(

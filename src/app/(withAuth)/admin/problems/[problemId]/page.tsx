@@ -1,6 +1,6 @@
 import type { MyAuthorizedNextPageOrLayout } from '@/app/utils/withAuth';
 import { withAuthorizationOnServer } from '@/app/utils/withAuth';
-import { getLearningPeriodFilter } from '@/learningPeriod';
+import { isInLearningPeriod } from '@/learningPeriod';
 
 import { db } from '../../../../../infrastructures/database';
 import { logger } from '../../../../../infrastructures/pino';
@@ -61,9 +61,8 @@ const StatisticsPage: MyAuthorizedNextPageOrLayout<{ problemId: ProblemId }> = a
 
 async function fetchUserProblemInfo(problemId: ProblemId): Promise<UserProblemInfo[]> {
   try {
-    const sessions = await db.query.problemSessions.findMany({
+    const allSessions = await db.query.problemSessions.findMany({
       where: {
-        ...getLearningPeriodFilter(),
         problemId,
         completedAt: { isNotNull: true },
         submissions: { isCorrect: true },
@@ -75,6 +74,7 @@ async function fetchUserProblemInfo(problemId: ProblemId): Promise<UserProblemIn
         submissions: { where: { isCorrect: false }, columns: { id: true } },
       },
     });
+    const sessions = allSessions.filter((session) => isInLearningPeriod(session));
 
     return await Promise.all(
       sessions
