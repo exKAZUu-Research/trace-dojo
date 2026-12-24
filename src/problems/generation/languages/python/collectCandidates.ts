@@ -187,25 +187,43 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
 }
 
 /**
- * The programs with an unknown name in place of the range, of an expression or the statement around it, or in the
- * header of the clause it introduces, which fail wherever Python evaluates that name, and the one without the simple
- * statement around the range, which also finds a statement that runs without mattering.
+ * The programs that lose the meaning of the range: with an unknown name in place of it, of an expression or the
+ * statement around it, or in the header of the clause it introduces, which fail wherever Python evaluates that name;
+ * with an arbitrary value in place of a value around it, which find one that nothing uses; and without the simple
+ * statement around it, which also finds a statement that runs without mattering.
  */
 export function neutralizedPrograms(source: string, { start, end }: Candidate): string[] {
-  const replaced = (from: number, to: number, text: string): string => source.slice(0, from) + text + source.slice(to);
+  const text = source.slice(start, end);
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
-    const programs = new Set([replaced(start, end, 'unknown_name')]);
-    const clauseProbe = CLAUSE_PROBES.get(source.slice(start, end));
-    if (clauseProbe) programs.add(replaced(start, end, clauseProbe));
+    const programs = new Set<string>();
+    const replaceWith = (from: number, to: number, replacements: string[]): void => {
+      for (const replacement of replacements) programs.add(source.slice(0, from) + replacement + source.slice(to));
+    };
+    const clauseProbe = CLAUSE_PROBES.get(text);
+    replaceWith(start, end, clauseProbe ? ['unknown_name', clauseProbe] : ['unknown_name']);
     let node = root.descendantForIndex(start, end - 1);
     for (; node && !isStatement(node); node = node.parent)
-      programs.add(replaced(node.startIndex, node.endIndex, 'unknown_name'));
-    if (node) {
-      programs.add(replaced(node.startIndex, node.endIndex, 'unknown_name'));
-      if (!COMPOUND_STATEMENTS.has(node.type)) programs.add(replaced(node.startIndex, node.endIndex, 'pass'));
-    }
+      replaceWith(node.startIndex, node.endIndex, ['unknown_name', ...arbitraryValues(node)]);
+    if (node)
+      replaceWith(
+        node.startIndex,
+        node.endIndex,
+        COMPOUND_STATEMENTS.has(node.type) ? ['unknown_name'] : ['unknown_name', 'pass']
+      );
     return [...programs];
   });
+}
+
+/** `object()` is as truthy as `True`, so only a falsy value shows whether a `True` is read. */
+function arbitraryValues(node: Node): string[] {
+  const parent = node.parent;
+  const isStoredOrPassed =
+    parent &&
+    (['list', 'argument_list'].includes(parent.type) ||
+      (parent.type === 'assignment' && parent.childForFieldName('right')?.id === node.id) ||
+      (parent.type === 'default_parameter' && parent.childForFieldName('value')?.id === node.id));
+  if (!isStoredOrPassed) return [];
+  return [node.type === 'true' ? 'None' : 'object()'];
 }
 
 function isStatement(node: Node): boolean {
