@@ -10,6 +10,10 @@ import { supportsRule } from '../../rules';
 import type { GenerationInput } from '../../types';
 import { collectHaskellCandidates } from './collectCandidates';
 
+// The first run compiles Haskell's standard library, which takes a large part of the time limit that generation starts to
+// count later. Every generation in a browser is a first run, since it has a worker of its own.
+interpreter.execute('main :: IO ()\nmain = return ()');
+
 /**
  * The operations an edit may run. Every challenge source runs in under a thousand, while an edit that recurses forever
  * through `前に進めるか` takes this interpreter about two seconds to stop: each call collects garbage over the whole
