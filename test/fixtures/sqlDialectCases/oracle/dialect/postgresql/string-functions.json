@@ -1,0 +1,34 @@
+{
+  "case": "dialect/postgresql/string-functions.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE texts (id INTEGER PRIMARY KEY, s VARCHAR(30));\nINSERT INTO texts VALUES (1, 'hello world');\nINSERT INTO texts VALUES (2, 'a,b,c');\n",
+  "queries": [
+    {
+      "name": "INITCAP",
+      "sql": "SELECT INITCAP(s) AS s FROM texts ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "S",
+            "type": "VARCHAR2(30)"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "text",
+              "value": "Hello World"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "value": "A,B,C"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

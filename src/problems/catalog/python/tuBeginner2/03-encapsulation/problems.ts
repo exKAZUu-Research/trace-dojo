@@ -215,7 +215,7 @@ kame.set_operation("XBL")
 kame.operate()`,
   },
   pythonChallengeII3OnlyOneToThree: {
-    title: '一から三だけ受け付ける',
+    title: '範囲を確かめるメソッド',
     program: `class Gate:
     def __init__(self):
         self._t = Turtle(<3-6>, <3-5>)
@@ -261,7 +261,7 @@ w.spend(1)`,
     generation: generation.modifiers,
   },
   pythonChallengeII3FlipDirection: {
-    title: '設定を反転させるメソッド',
+    title: '設定を切り替えるメソッド',
     program: `class Switch:
     def __init__(self):
         self._t = Turtle(<2-5>, <2-4>)
@@ -396,7 +396,7 @@ f.mark()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3EveryThird: {
-    title: '三回たまると動く',
+    title: '回数がたまるのを待つ亀',
     program: `class Collector:
     def __init__(self):
         self._t = Turtle(<2-5>, <2-4>)
@@ -418,7 +418,7 @@ c.request()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3LowestLevel: {
-    title: '一番下の目盛りで曲がる',
+    title: '下限と上限のある目盛り',
     program: `class Dial:
     def __init__(self):
         self._t = Turtle(<3-6>, <1-3>)
@@ -448,7 +448,7 @@ d.mark()`,
     generation: generation.modifiers,
   },
   pythonChallengeII3CountdownTicket: {
-    title: '番号を渡してから減らす',
+    title: '更新前の値を返すメソッド',
     program: `class Ticket:
     def __init__(self):
         self._t = Turtle(<3-6>, <3-5>)

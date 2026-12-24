@@ -297,7 +297,10 @@ test('comprehension-created turtle actions display their generator values as the
   for (const [index, x] of [0, 1, 2, 3].entries())
     expect(variables[index]).toEqual({
       kind: 'object',
-      entries: { x: { kind: 'value', value: x }, y: { kind: 'value', value: 0 } },
+      entries: [
+        ['x', { kind: 'value', value: x }],
+        ['y', { kind: 'value', value: 0 }],
+      ],
     });
   expect(result.finalTurtles).toEqual([
     { x: 1, y: 0, color: '#', dir: 'E' },

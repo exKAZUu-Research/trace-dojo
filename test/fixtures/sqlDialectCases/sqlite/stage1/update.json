@@ -1,0 +1,1240 @@
+{
+  "case": "stage1/update.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE items (id INTEGER PRIMARY KEY, name VARCHAR(10) NOT NULL, price INTEGER, stock INTEGER);\nINSERT INTO items VALUES (1, 'pen', 100, 10);\nINSERT INTO items VALUES (2, 'note', 250, 0);\nINSERT INTO items VALUES (3, 'cup', 300, NULL);\n",
+  "queries": [
+    {
+      "name": "WHERE で1行",
+      "sql": "UPDATE items SET price = 120 WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "120"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "複数の列",
+      "sql": "UPDATE items SET price = 0, stock = 0 WHERE id = 3;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "式で更新",
+      "sql": "UPDATE items SET price = price * 2 WHERE price < 300;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "200"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "500"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NULL を含む式",
+      "sql": "UPDATE items SET stock = stock + 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "11"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "1"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NULL にする",
+      "sql": "UPDATE items SET stock = NULL WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "WHERE がなく全行",
+      "sql": "UPDATE items SET stock = 5;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              {
+                "type": "integer",
+                "value": "5"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "当てはまる行がない",
+      "sql": "UPDATE items SET stock = 5 WHERE id = 99;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "列を入れ替える",
+      "sql": "UPDATE items SET price = stock, stock = price WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "更新した列を同じ文で使う",
+      "sql": "UPDATE items SET price = price + 1, stock = price WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "101"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "NOT NULL の列を NULL に",
+      "sql": "UPDATE items SET name = NULL WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_CONSTRAINT_NOTNULL",
+        "message": "NOT NULL constraint failed: items.name"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "主キーを重複させる",
+      "sql": "UPDATE items SET id = 2 WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_CONSTRAINT_PRIMARYKEY",
+        "message": "UNIQUE constraint failed: items.id"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "主キーをずらす",
+      "sql": "UPDATE items SET id = id + 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "SQLITE_CONSTRAINT_PRIMARYKEY",
+        "message": "UNIQUE constraint failed: items.id"
+      },
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "長すぎる文字列",
+      "sql": "UPDATE items SET name = 'a long name!' WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "a long name!"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "文字列の連結で更新",
+      "sql": "UPDATE items SET name = name || '!' WHERE id = 2;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "100"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note!"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "整数の列を割り算で更新",
+      "sql": "UPDATE items SET price = price / 3 WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "INTEGER"
+            },
+            {
+              "name": "name",
+              "type": "VARCHAR(10)"
+            },
+            {
+              "name": "price",
+              "type": "INTEGER"
+            },
+            {
+              "name": "stock",
+              "type": "INTEGER"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "pen"
+              },
+              {
+                "type": "integer",
+                "value": "33"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "note"
+              },
+              {
+                "type": "integer",
+                "value": "250"
+              },
+              {
+                "type": "integer",
+                "value": "0"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "cup"
+              },
+              {
+                "type": "integer",
+                "value": "300"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

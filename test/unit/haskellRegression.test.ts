@@ -265,12 +265,36 @@ main = do
   expect(last?.referenceVars).toMatchObject({
     m: {
       kind: 'array',
-      entries: {
-        0: { kind: 'array', entries: { 0: { kind: 'value', value: 'apple' }, 1: { kind: 'value', value: 3 } } },
-        1: { kind: 'array', entries: { 0: { kind: 'value', value: 'banana' }, 1: { kind: 'value', value: 5 } } },
-      },
+      entries: [
+        [
+          '0',
+          {
+            kind: 'array',
+            entries: [
+              ['0', { kind: 'value', value: 'apple' }],
+              ['1', { kind: 'value', value: 3 }],
+            ],
+          },
+        ],
+        [
+          '1',
+          {
+            kind: 'array',
+            entries: [
+              ['0', { kind: 'value', value: 'banana' }],
+              ['1', { kind: 'value', value: 5 }],
+            ],
+          },
+        ],
+      ],
     },
-    s: { kind: 'array', entries: { 0: { kind: 'value', value: 'h' }, 1: { kind: 'value', value: 'i' } } },
+    s: {
+      kind: 'array',
+      entries: [
+        ['0', { kind: 'value', value: 'h' }],
+        ['1', { kind: 'value', value: 'i' }],
+      ],
+    },
   });
 });
 

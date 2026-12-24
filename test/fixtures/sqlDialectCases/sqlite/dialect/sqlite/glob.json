@@ -1,0 +1,97 @@
+{
+  "case": "dialect/sqlite/glob.sql",
+  "db": "SQLite 3.54.0（bun:sqlite、bun 1.4.5）",
+  "setup": "CREATE TABLE files (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO files VALUES (1, 'report.txt');\nINSERT INTO files VALUES (2, 'Report.TXT');\nINSERT INTO files VALUES (3, 'data1.csv');\nINSERT INTO files VALUES (4, 'data12.csv');\n",
+  "queries": [
+    {
+      "name": "GLOB の *",
+      "sql": "SELECT id FROM files WHERE name GLOB '*.txt' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GLOB の ?",
+      "sql": "SELECT id FROM files WHERE name GLOB 'data?.csv' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "3"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GLOB の文字の集まり",
+      "sql": "SELECT id FROM files WHERE name GLOB '[rR]*' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ],
+          [
+            {
+              "type": "integer",
+              "value": "2"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "name": "GLOB は大文字と小文字を区別する",
+      "sql": "SELECT id FROM files WHERE name GLOB 'report*' ORDER BY id;",
+      "ordered": true,
+      "result": {
+        "columns": [
+          {
+            "name": "id",
+            "type": "INTEGER"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "integer",
+              "value": "1"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

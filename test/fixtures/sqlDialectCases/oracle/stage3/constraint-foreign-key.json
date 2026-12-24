@@ -1,0 +1,909 @@
+{
+  "case": "stage3/constraint-foreign-key.sql",
+  "db": "Oracle Database 23ai Free Release 23.0.0.0.0 - Develop, Learn, and Run for Free Version 23.9.0.25.07（gvenzl/oracle-free:23.9-slim-faststart）",
+  "setup": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO depts VALUES (10, 'Sales');\nINSERT INTO depts VALUES (20, 'Dev');\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER REFERENCES depts (id));\nINSERT INTO staff VALUES (1, 'Aoki', 10);\nINSERT INTO staff VALUES (2, 'Baba', NULL);\n",
+  "queries": [
+    {
+      "name": "ある親を参照",
+      "sql": "INSERT INTO staff VALUES (3, 'Chiba', 20);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "Chiba"
+              },
+              {
+                "type": "integer",
+                "value": "20"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ない親を参照",
+      "sql": "INSERT INTO staff VALUES (3, 'Chiba', 99);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-02291",
+        "message": "ORA-02291: integrity constraint (SQLREF.SYS_C0012852) violated - parent key not found\nHelp: https://docs.oracle.com/error-help/db/ora-02291/"
+      },
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照を NULL に",
+      "sql": "UPDATE staff SET dept_id = NULL WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されている親を消す",
+      "sql": "DELETE FROM depts WHERE id = 10;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-02292",
+        "message": "ORA-02292: integrity constraint (SQLREF.SYS_C0012858) violated - child record found\nHelp: https://docs.oracle.com/error-help/db/ora-02292/"
+      },
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されていない親を消す",
+      "sql": "DELETE FROM depts WHERE id = 20;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されている親のキーを変える",
+      "sql": "UPDATE depts SET id = 11 WHERE id = 10;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-02292",
+        "message": "ORA-02292: integrity constraint (SQLREF.SYS_C0012864) violated - child record found\nHelp: https://docs.oracle.com/error-help/db/ora-02292/"
+      },
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "子の参照をない親に変える",
+      "sql": "UPDATE staff SET dept_id = 30 WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-02291",
+        "message": "ORA-02291: integrity constraint (SQLREF.SYS_C0012867) violated - parent key not found\nHelp: https://docs.oracle.com/error-help/db/ora-02291/"
+      },
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ON DELETE CASCADE",
+      "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, dept_id INTEGER, CONSTRAINT fk_items FOREIGN KEY (dept_id) REFERENCES depts (id) ON DELETE CASCADE);\nINSERT INTO items VALUES (1, 20);\nINSERT INTO items VALUES (2, 20);\nDELETE FROM depts WHERE id = 20;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "ITEMS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ON DELETE SET NULL",
+      "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, dept_id INTEGER, CONSTRAINT fk_items FOREIGN KEY (dept_id) REFERENCES depts (id) ON DELETE SET NULL);\nINSERT INTO items VALUES (1, 20);\nDELETE FROM depts WHERE id = 20;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "ITEMS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              null
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されている表を DROP",
+      "sql": "DROP TABLE depts;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "ORA-02449",
+        "message": "ORA-02449: unique/primary keys in table referenced by foreign keys\nHelp: https://docs.oracle.com/error-help/db/ora-02449/"
+      },
+      "tables": [
+        {
+          "name": "DEPTS",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "STAFF",
+          "columns": [
+            {
+              "name": "ID",
+              "type": "NUMBER(38,0)"
+            },
+            {
+              "name": "NAME",
+              "type": "VARCHAR2(20)"
+            },
+            {
+              "name": "DEPT_ID",
+              "type": "NUMBER(38,0)"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

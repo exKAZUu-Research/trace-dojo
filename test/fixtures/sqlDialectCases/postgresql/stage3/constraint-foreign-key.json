@@ -1,0 +1,909 @@
+{
+  "case": "stage3/constraint-foreign-key.sql",
+  "db": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)（postgres:18.7）",
+  "setup": "CREATE TABLE depts (id INTEGER PRIMARY KEY, name VARCHAR(20));\nINSERT INTO depts VALUES (10, 'Sales');\nINSERT INTO depts VALUES (20, 'Dev');\nCREATE TABLE staff (id INTEGER PRIMARY KEY, name VARCHAR(20), dept_id INTEGER REFERENCES depts (id));\nINSERT INTO staff VALUES (1, 'Aoki', 10);\nINSERT INTO staff VALUES (2, 'Baba', NULL);\n",
+  "queries": [
+    {
+      "name": "ある親を参照",
+      "sql": "INSERT INTO staff VALUES (3, 'Chiba', 20);",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "3"
+              },
+              {
+                "type": "text",
+                "value": "Chiba"
+              },
+              {
+                "type": "integer",
+                "value": "20"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ない親を参照",
+      "sql": "INSERT INTO staff VALUES (3, 'Chiba', 99);",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23503",
+        "message": "insert or update on table \"staff\" violates foreign key constraint \"staff_dept_id_fkey\""
+      },
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照を NULL に",
+      "sql": "UPDATE staff SET dept_id = NULL WHERE id = 1;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              null
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されている親を消す",
+      "sql": "DELETE FROM depts WHERE id = 10;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23503",
+        "message": "update or delete on table \"depts\" violates foreign key constraint \"staff_dept_id_fkey\" on table \"staff\""
+      },
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されていない親を消す",
+      "sql": "DELETE FROM depts WHERE id = 20;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されている親のキーを変える",
+      "sql": "UPDATE depts SET id = 11 WHERE id = 10;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23503",
+        "message": "update or delete on table \"depts\" violates foreign key constraint \"staff_dept_id_fkey\" on table \"staff\""
+      },
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "子の参照をない親に変える",
+      "sql": "UPDATE staff SET dept_id = 30 WHERE id = 1;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "23503",
+        "message": "insert or update on table \"staff\" violates foreign key constraint \"staff_dept_id_fkey\""
+      },
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ON DELETE CASCADE",
+      "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, dept_id INTEGER, CONSTRAINT fk_items FOREIGN KEY (dept_id) REFERENCES depts (id) ON DELETE CASCADE);\nINSERT INTO items VALUES (1, 20);\nINSERT INTO items VALUES (2, 20);\nDELETE FROM depts WHERE id = 20;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": []
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ON DELETE SET NULL",
+      "sql": "CREATE TABLE items (id INTEGER PRIMARY KEY, dept_id INTEGER, CONSTRAINT fk_items FOREIGN KEY (dept_id) REFERENCES depts (id) ON DELETE SET NULL);\nINSERT INTO items VALUES (1, 20);\nDELETE FROM depts WHERE id = 20;",
+      "ordered": false,
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "items",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              null
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "参照されている表を DROP",
+      "sql": "DROP TABLE depts;",
+      "ordered": false,
+      "error": {
+        "statement": 1,
+        "code": "2BP01",
+        "message": "cannot drop table depts because other objects depend on it"
+      },
+      "tables": [
+        {
+          "name": "depts",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "10"
+              },
+              {
+                "type": "text",
+                "value": "Sales"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "20"
+              },
+              {
+                "type": "text",
+                "value": "Dev"
+              }
+            ]
+          ]
+        },
+        {
+          "name": "staff",
+          "columns": [
+            {
+              "name": "id",
+              "type": "int4"
+            },
+            {
+              "name": "name",
+              "type": "varchar"
+            },
+            {
+              "name": "dept_id",
+              "type": "int4"
+            }
+          ],
+          "rows": [
+            [
+              {
+                "type": "integer",
+                "value": "1"
+              },
+              {
+                "type": "text",
+                "value": "Aoki"
+              },
+              {
+                "type": "integer",
+                "value": "10"
+              }
+            ],
+            [
+              {
+                "type": "integer",
+                "value": "2"
+              },
+              {
+                "type": "text",
+                "value": "Baba"
+              },
+              null
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

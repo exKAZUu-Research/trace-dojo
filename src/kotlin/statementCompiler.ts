@@ -18,6 +18,7 @@ import { isNullLiteral } from './ast';
 import type { ArgumentSyntax } from './callCompiler';
 import {
   checkedBoolean,
+  checkPlatformNotNull,
   type Compiled,
   convertRepr,
   type Eval,
@@ -34,7 +35,7 @@ import {
   typeMismatchMessage,
 } from './compilerBase';
 import type { ClassBinding } from './compilerCore';
-import { discardResult, ifEval, tryEval, whenEval } from './controlEvaluation';
+import { discardResult, ifEval, throwNoWhenBranch, tryEval, whenEval } from './controlEvaluation';
 import { getPropertyValue, setPropertyValue } from './dispatch';
 import { type BoundPlace, type Place, type PlaceUse } from './expressionCompiler';
 import { applyFinallyJumpFields, finallyEffect, keepAssignedBefore, throughFinally } from './finallyFlow';
@@ -52,7 +53,10 @@ import {
   type ClassType,
   hasOpenVariables,
   isNonNullClass,
+  isNullable,
+  isPlatform,
   type KType,
+  mayBeNull,
   nonNull,
   resolved,
   substitute,
@@ -113,7 +117,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
   compileBlockValue(
     scope: Scope,
     context: FunctionContext,
-    block: Block,
+    block: Pick<Block, 'statements'>,
     expected: KType | undefined,
     use: ExpressionUse
   ): Compiled {
@@ -650,7 +654,11 @@ export abstract class StatementCompiler extends OperatorCompiler {
     const valueType = value.type;
     const declared = variable.type;
     this.flow.forget(key);
-    if (isSubtype(valueType, declared) && !isSubtype(declared, valueType) && resolved(valueType).kind !== 'nothing')
+    const strictlyNarrower =
+      !isSubtype(declared, valueType) ||
+      (isPlatform(declared) && !mayBeNull(valueType)) ||
+      (isNullable(declared) && !isNullable(valueType));
+    if (isSubtype(valueType, declared) && strictlyNarrower && resolved(valueType).kind !== 'nothing')
       this.flow.narrowed.set(key, valueType);
     this.narrowToCase(key, value);
   }
@@ -1319,7 +1327,13 @@ export abstract class StatementCompiler extends OperatorCompiler {
       const type = declared ?? elementType;
       const write = this.bindLoopLocal(scope, context, variable.name, type, variable.row);
       const element = new Handoff<Value>();
-      const convert = convertRepr(() => element.get(), elementRepr, reprOf(this.core, type));
+      const targetRepr = reprOf(this.core, type);
+      const convert = checkPlatformNotNull(
+        convertRepr(() => element.get(), elementRepr, targetRepr),
+        elementType,
+        type,
+        targetRepr
+      );
       const isAnswered = this.isAnswered(type);
       return (frame, value) => {
         element.run(frame, value, () => write(frame, convert(frame)));
@@ -1425,7 +1439,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
       type,
       repr,
       inferredUnit: inferredUnit || undefined,
-      eval: ifEval(condition.compiled.eval, thenEval, elseEval),
+      eval: ifEval(condition.compiled.eval, thenEval, elseEval, expression.elseIsUnreachable),
     };
   }
 
@@ -1468,10 +1482,6 @@ export abstract class StatementCompiler extends OperatorCompiler {
       return type ? [type] : [];
     });
     return siblingResultType(types, expected);
-  }
-
-  private isConstantTrue(compiled: Compiled): boolean {
-    return compiled.constant === true;
   }
 
   /** The common type of the branches of an `if`, `when`, or `try` used as an expression. */
@@ -1556,6 +1566,7 @@ export abstract class StatementCompiler extends OperatorCompiler {
         ? discardResult(entry.body.eval)
         : convertRepr(this.convertTo(entry.body, type, row), reprOf(this.core, type), repr),
     }));
+    if (isExhaustive && !hasElse) compiledEntries.push({ tests: [], body: throwNoWhenBranch });
     return {
       type,
       repr,

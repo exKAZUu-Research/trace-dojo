@@ -2,6 +2,7 @@
 
 import { ChakraProvider } from '@chakra-ui/react';
 import { completionStatus } from '@codemirror/autocomplete';
+import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -60,7 +61,18 @@ vi.mock('../../../src/infrastructures/trpcBackend/client', () => ({
     countIncorrectSubmissions: { useQuery: () => ({ refetch: vi.fn() }) },
     admitGeneratedProblem: { useMutation: () => ({ mutateAsync: infrastructure.admit }) },
     createProblemSubmission: { useMutation: () => ({ mutateAsync: vi.fn() }) },
-    createFillInBlankSubmission: { useMutation: () => ({ mutateAsync: infrastructure.save }) },
+    createFillInBlankSubmission: {
+      useMutation: ({ onError }: { onError: (error: unknown) => void }) => ({
+        mutateAsync: async (input: unknown) => {
+          try {
+            return await infrastructure.save(input);
+          } catch (error) {
+            onError(error);
+            throw error;
+          }
+        },
+      }),
+    },
     updateProblemSession: {
       useMutation: () => ({ mutate: vi.fn(), mutateAsync: vi.fn().mockResolvedValue({ elapsedMilliseconds: 10 }) }),
     },
@@ -228,7 +240,7 @@ test.each(['main', 'challenge'])('traces a JavaScript regular %s exercise withou
       {mode === 'main' ? (
         <ProblemPageOnClient initialProblemSession={session as never} mainEntry={entry} userId="user-1" />
       ) : (
-        <ChallengePageOnClient initialFormat="regular" />
+        <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="regular" />
       )}
     </ChakraProvider>
   );
@@ -279,7 +291,7 @@ test('a resumed JavaScript challenge reports both verdicts for the same repair s
   });
   render(
     <ChakraProvider>
-      <ChallengePageOnClient initialFormat="bugFix" />
+      <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="bugFix" />
     </ChakraProvider>
   );
   const editor = await screen.findByRole('textbox', { name: 'JavaScriptコード' });
@@ -495,6 +507,25 @@ test('a resumed repair restores submitted code and grades against the admitted t
   expect(generateMainInBrowser).not.toHaveBeenCalled();
 });
 
+test('a repair completed in another tab prompts a reload', async () => {
+  await renderCodeExercise(incorrectRepair);
+  await screen.findByRole('textbox', { name: 'Javaコード' });
+  infrastructure.save.mockRejectedValueOnce({ data: { code: 'CONFLICT' } });
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('button', { name: 'ページを再読み込み' })).toBeVisible();
+});
+
+test('a submitted repair does not mask a newer submission from another device', async () => {
+  const { view } = await renderCodeExercise();
+  await replaceJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), incorrectRepair);
+  await userEvent.setup().click(screen.getByRole('button', { name: '提出' }));
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('不正解');
+  view.unmount();
+  const newer = incorrectRepair + ' // revised';
+  await renderCodeExercise(newer);
+  expectJavaSource(await screen.findByRole('textbox', { name: 'Javaコード' }), newer);
+});
+
 test('reset after an incorrect repair survives reopening the session with the submitted code', async () => {
   const user = userEvent.setup();
   const { view } = await renderCodeExercise();
@@ -574,7 +605,7 @@ const renderBlankChallenge = async (
   });
   return render(
     <ChakraProvider>
-      <ChallengePageOnClient initialFormat="fillInBlank" />
+      <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat="fillInBlank" />
     </ChakraProvider>
   );
 };
@@ -967,21 +998,191 @@ test('compiler feedback becomes historical on edit and undo never restores compi
   expect(infrastructure.save).toHaveBeenCalledTimes(1);
 });
 
-test('Japanese Turtle completion inserts literal source, supports undo, and never grades', async () => {
-  const user = userEvent.setup();
+test.each([
+  { input: '亀.前|', option: /前に進む/, expected: '亀.前に進む()' },
+  { input: 'if (亀.前|) {}', option: /前に進めるか/, expected: 'if (亀.前に進めるか()) {}' },
+  { input: '亀.前|\n亀.右を向く();', option: /前に進む/, expected: '亀.前に進む()\n亀.右を向く();' },
+  { input: '亀.前|();', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.|();', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.前|に進む();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
+  { input: 'Turtle[] ts = new Tu|[3];', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
+  { input: 'new Tu|;', option: /^Turtle亀を作る$/, expected: 'new Turtle();' },
+  { input: 'new Tu|(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
+  { input: 'new /* start */ Tu| (2, 3);', option: /^Turtle亀を作る$/, expected: 'new /* start */ Turtle (2, 3);' },
+])(
+  'Turtle call completion inserts exact source and undoes in one step for $input',
+  async ({ input, option, expected }) => {
+    const user = userEvent.setup();
+    await renderBlankChallenge();
+    const editor = await screen.findByRole('textbox', { name: /Java/ });
+    const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); ';
+    const original = prefix + input.replace('|', '');
+    await replaceJavaSource(editor, original);
+    const after = input.length - input.indexOf('|') - 1;
+    if (after) await user.keyboard(`{ArrowLeft>${after}}`);
+    await user.keyboard('{Control>} {/Control}');
+    await user.click(await screen.findByRole('option', { name: option }));
+    expect(readRenderedJavaSource(editor)).toBe(prefix + expected);
+    await user.click(screen.getByRole('button', { name: '元に戻す' }));
+    expect(readRenderedJavaSource(editor)).toBe(original);
+    expect(grade).not.toHaveBeenCalled();
+  }
+);
+
+test.each([
+  { input: '亀.\n«  前»();', option: /前に進む/, expected: '亀.\n  前に進む();' },
+  { input: 'new\n«  Tu»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new\n  Turtle(2, 3);' },
+  { input: 'new«\n  Tu»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new\n  Turtle(2, 3);' },
+  { input: '亀.«前()»;', option: /前に進む/, expected: '亀.前に進む();' },
+  { input: '亀.«右を向く»();', option: /左を向く/, expected: '亀.左を向く();' },
+  { input: 'new «Foo»(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
+  { input: 'int[] a = new« Foo»[3];', option: /^Turtle亀を作る$/, expected: 'int[] a = new Turtle[3];' },
+  {
+    input: 'int[] a = new «Foo»[3];\nString s = "«F»ooCount";',
+    option: /^intJavaキーワード$/,
+    expected: 'int[] a = new int[3];\nString s = "intooCount";',
+  },
+  { input: 'new «Tu(2, 3)»;', option: /^Turtle亀を作る$/, expected: 'new Turtle(2, 3);' },
+  { input: 'Turtle[] ts = new «Tu[3]»;', option: /^Turtle亀を作る$/, expected: 'Turtle[] ts = new Turtle[3];' },
+  { input: '亀.前«に進む»();', option: /前に進めるか/, expected: '亀.前に進めるか();' },
+  { input: '亀.\n«  【1】»();', option: /前に進む/, expected: '亀.\n  前に進む();' },
+  { input: '亀.前|();\n亀.前|;', option: /前に進む/, expected: '亀.前に進む();\n亀.前に進む();' },
+  { input: '亀.前|\n亀.前|()', option: /前に進む/, expected: '亀.前に進む()\n亀.前に進む()' },
+  {
+    input: '亀.前|\n/* 2 */ 亀.前|',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n/* 2 */ 亀.前に進む()',
+  },
+  {
+    input: 'Turtle a = new Tu|(2, 3);\nTurtle b = new Tu|;',
+    option: /^Turtle亀を作る$/,
+    expected: 'Turtle a = new Turtle(2, 3);\nTurtle b = new Turtle();',
+  },
+  {
+    input: 'Turtle[] a = new Tu|[3];\nTurtle b = new Tu|;',
+    option: /^Turtle亀を作る$/,
+    expected: 'Turtle[] a = new Turtle[3];\nTurtle b = new Turtle();',
+  },
+  {
+    input: '亀.\n«  前»();\n亀.\n«    前»;',
+    option: /前に進む/,
+    expected: '亀.\n  前に進む();\n亀.\n    前に進む();',
+  },
+  { input: '亀.前に進む|();\n亀.前に進む|;', option: /前に進む/, expected: '亀.前に進む();\n亀.前に進む();' },
+  { input: '亀.前|\n();', option: /前に進む/, expected: '亀.前に進む\n();' },
+  { input: '亀.前| /* move */\n();', option: /前に進む/, expected: '亀.前に進む /* move */\n();' },
+  { input: '亀.前| // move\n();', option: /前に進む/, expected: '亀.前に進む // move\n();' },
+  { input: 'new Tu|\n(2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle\n(2, 3);' },
+  { input: 'new Tu| /* coords */ (2, 3);', option: /^Turtle亀を作る$/, expected: 'new Turtle /* coords */ (2, 3);' },
+  { input: 'new Tu| /* size */\n[3];', option: /^Turtle亀を作る$/, expected: 'new Turtle /* size */\n[3];' },
+  { input: '亀.\n  前|();', option: /前に進む/, expected: '亀.\n  前に進む();' },
+  {
+    input: '亀.|\n  for (int i = 0; i < 4; i++) {}',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n  for (int i = 0; i < 4; i++) {}',
+  },
+  { input: '亀.|\n亀.右を向く();', option: /前に進む/, expected: '亀.前に進む()\n亀.右を向く();' },
+  {
+    input: 'Turtle a = new |\nTurtle b = new Turtle();',
+    option: /^Turtle亀を作る$/,
+    expected: 'Turtle a = new Turtle()\nTurtle b = new Turtle();',
+  },
+  { input: '亀.前|\n(亀).右を向く();', option: /前に進む/, expected: '亀.前に進む()\n(亀).右を向く();' },
+  { input: '亀.前|\n(x)++;', option: /前に進む/, expected: '亀.前に進む()\n(x)++;' },
+  { input: 'new Tu|\n(x)++;', option: /^Turtle亀を作る$/, expected: 'new Turtle()\n(x)++;' },
+  {
+    input: '亀.前| /* note */\n((Turtle) 亀).右を向く();',
+    option: /前に進む/,
+    expected: '亀.前に進む() /* note */\n((Turtle) 亀).右を向く();',
+  },
+  {
+    input: '亀.前|\n(new java.util.TreeMap<String, Turtle>(turtles)).firstEntry().getValue().右を向く();',
+    option: /前に進む/,
+    expected: '亀.前に進む()\n(new java.util.TreeMap<String, Turtle>(turtles)).firstEntry().getValue().右を向く();',
+  },
+  { input: 'new Tu|\n(2, 3).右を向く();', option: /^Turtle亀を作る$/, expected: 'new Turtle\n(2, 3).右を向く();' },
+  {
+    input: 'new |\n  for (int i = 0; i < 4; i++) {}',
+    option: /^Turtle亀を作る$/,
+    expected: 'new Turtle()\n  for (int i = 0; i < 4; i++) {}',
+  },
+])(
+  'Turtle call completion supports selections, multiple cursors, comments and multiline edits for $input',
+  async ({ input, option, expected }) => {
+    const user = userEvent.setup();
+    await renderBlankChallenge();
+    const editor = await screen.findByRole('textbox', { name: /Java/ });
+    const prefix = 'class Main { void draw() { int x = 0; Turtle 亀 = new Turtle(); ';
+    const { text, selection } = parseEditorSelection(prefix + input);
+    await replaceJavaSource(editor, text);
+    const view = EditorView.findFromDOM(editor)!;
+    view.dispatch({ selection });
+    fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
+    await user.click(await screen.findByRole('option', { name: option }));
+    expect(readRenderedJavaSource(editor)).toBe(prefix + expected);
+    await user.click(screen.getByRole('button', { name: '元に戻す' }));
+    expect(readRenderedJavaSource(editor)).toBe(text);
+    expect(grade).not.toHaveBeenCalled();
+  }
+);
+
+test.each([
+  { input: '亀.| 前に進む();', option: /前に進む/ },
+  { input: '亀.|\n  前に進む();', option: /前に進む/ },
+  { input: '亀.|\n  draw();', option: /前に進む/ },
+  { input: '亀.\n  |draw();', option: /前に進む/ },
+  { input: '亀.«\n  »draw();', option: /前に進む/ },
+  { input: 'new«\n  »draw();', option: /^Turtle亀を作る$/ },
+  { input: '亀. // note\n  |draw();', option: /前に進む/ },
+  { input: 'Turtle[] ts = new\n  |Tu[3];', option: /^Turtle亀を作る$/ },
+  { input: 'String value = new |\n  String("x");', option: /^Turtle亀を作る$/ },
+  { input: 'int[] values = new |\n  int[3];', option: /^Turtle亀を作る$/ },
+  { input: 'int 亀.前|', option: /前に進む/ },
+  { input: 'Robot 案内＿亀 = null; 亀.«前»(); 案内＿亀.\n  «前»();', option: /前に進む/ },
+  { input: '亀.«前(); 亀.右を向く();»', option: /前に進む/ },
+  { input: 'if (亀.«前()) {}»', option: /前に進む/ },
+  { input: '亀.«前\n(亀).右を向く();»', option: /前に進む/ },
+  { input: '亀.前| /* unclosed\n();', option: /前に進む/ },
+  { input: '亀.前|\n(亀', option: /前に進む/ },
+  { input: 'new Tu|\n(亀).右を向く();', option: /^Turtle亀を作る$/ },
+  { input: '亀.前|();\n亀.右|;', option: /前に進む/ },
+  { input: '亀.前|();\n{ int 亀 = 1; 亀.前|; }', option: /前に進む/ },
+  { input: 'String s = new «Str»ing("x");', option: /^Turtle亀を作る$/ },
+  { input: 'int[] a = new«      »[3];\n// x|', option: /^intJavaキーワード$/ },
+  { input: '亀.【|1|2】();', option: /前に進む/ },
+])('Turtle completion withholds suggestions when boundaries are unclear for $input', async ({ input, option }) => {
   await renderBlankChallenge();
   const editor = await screen.findByRole('textbox', { name: /Java/ });
-  const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); 亀.前';
-  await replaceJavaSource(editor, prefix);
-  await user.keyboard('{Control>} {/Control}');
-  const option = await screen.findByRole('option', { name: /前に進む/ });
-  await user.click(option);
-  expect(readRenderedJavaSource(editor)).toContain('亀.前に進む(');
-  expect(readRenderedJavaSource(editor)).not.toMatch(/&|<span/);
-  await user.click(screen.getByRole('button', { name: '元に戻す' }));
-  expect(readRenderedJavaSource(editor)).toBe(prefix);
+  const prefix = 'class Main { void draw() { Turtle 亀 = new Turtle(); ';
+  const { text, selection } = parseEditorSelection(prefix + input);
+  await replaceJavaSource(editor, text);
+  const view = EditorView.findFromDOM(editor)!;
+  view.dispatch({ selection });
+  fireEvent.keyDown(editor, { key: ' ', code: 'Space', ctrlKey: true });
+  expect(completionStatus(view.state)).toBe('pending');
+  await waitFor(() => expect(completionStatus(view.state)).not.toBe('pending'));
+  expect(screen.queryByRole('option', { name: option })).not.toBeInTheDocument();
   expect(grade).not.toHaveBeenCalled();
 });
+
+function parseEditorSelection(marked: string): { text: string; selection: EditorSelection } {
+  let text = '';
+  const ranges: ReturnType<typeof EditorSelection.range>[] = [];
+  let anchor: number | undefined;
+  for (const ch of marked) {
+    if (ch === '|') {
+      ranges.push(EditorSelection.cursor(text.length));
+    } else if (ch === '«') {
+      anchor = text.length;
+    } else if (ch === '»') {
+      ranges.push(EditorSelection.range(anchor!, text.length));
+      anchor = undefined;
+    } else {
+      text += ch;
+    }
+  }
+  return { text, selection: EditorSelection.create(ranges) };
+}
 
 test('Turtle member completion follows a return keyword', async () => {
   const user = userEvent.setup();
@@ -1559,7 +1760,7 @@ test.each(['fillInBlank', 'bugFix'] as const)(
     const renderChallenge = (): ReturnType<typeof render> =>
       render(
         <ChakraProvider>
-          <ChallengePageOnClient initialFormat={format} />
+          <ChallengePageOnClient availableFormats={['regular', 'fillInBlank', 'bugFix']} initialFormat={format} />
         </ChakraProvider>
       );
     let rendered = renderChallenge();

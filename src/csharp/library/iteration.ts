@@ -1,11 +1,10 @@
 // oxlint-disable unicorn/prefer-code-point -- C# characters are UTF-16 code units, which code points would merge.
 import type { NativeCall } from '../natives';
 import { PendingException } from '../numeric';
-import { environmentOf } from '../objects';
-import type { NativeState } from '../runtime';
-import { type MethodSymbol, substitute, substitutionOf, type Type } from '../types';
+import type { NativeState, Resolved } from '../runtime';
+import { type MethodSymbol, type NamedType, namedType, substitute, substitutionOf, type Type } from '../types';
 import { copyValue, CsArray, CsObject, CsStruct, isString, stringText, type Value } from '../values';
-import { evaluatorOf, fail, failNull } from './support';
+import { evaluatorOf, fail, failNull, parameterFace } from './support';
 
 /** The state of a library collection, which natives enumerate without calling the program back. */
 export interface EnumerableState extends NativeState {
@@ -36,9 +35,9 @@ export const collectionModifiedAfterStart = (): PendingException =>
  * through `GetEnumerator`, `MoveNext`, and `Current`, as `foreach` does. Every 16 elements cost an operation, since a
  * library sequence such as `Enumerable.Range` yields its elements without running the program.
  */
-export function* iterate(call: NativeCall, value: Value, parameterName = 'source'): Generator<Value> {
+export function* iterate(call: NativeCall, value: Value, parameterName = 'source', face?: NamedType): Generator<Value> {
   let count = 0;
-  for (const element of elementsOf(call, value, parameterName)) {
+  for (const element of elementsOf(call, value, parameterName, face)) {
     if (++count % ELEMENTS_PER_OPERATION === 0) call.frame.runtime.spend();
     // An element leaves its collection's storage as a copy, as reading a struct does in .NET.
     yield copyValue(element);
@@ -47,7 +46,12 @@ export function* iterate(call: NativeCall, value: Value, parameterName = 'source
 
 const ELEMENTS_PER_OPERATION = 16;
 
-function* elementsOf(call: NativeCall, value: Value, parameterName: string): Generator<Value> {
+function* elementsOf(
+  call: NativeCall,
+  value: Value,
+  parameterName: string,
+  face: NamedType | undefined
+): Generator<Value> {
   if (value === undefined) failNull(parameterName);
   if (value instanceof CsArray) {
     yield* value.values;
@@ -62,11 +66,16 @@ function* elementsOf(call: NativeCall, value: Value, parameterName: string): Gen
     yield* value.native.enumerate();
     return;
   }
-  yield* enumerateThroughInterface(call, value);
+  yield* enumerateThroughInterface(call, value, parameterName, face);
 }
 
 // code-gauge-allow functionNcss -- One case per kind of syntax or value that the function handles.
-function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<Value> {
+function* enumerateThroughInterface(
+  call: NativeCall,
+  value: Value,
+  parameterName: string,
+  given: NamedType | undefined
+): Generator<Value> {
   const evaluator = evaluatorOf(call);
   const runtime = evaluator.runtime;
   const library = runtime.library;
@@ -74,21 +83,16 @@ function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<V
   const nonGeneric = library.typeNamed('System.Collections.IEnumerable');
   const getEnumerator = (generic.methods.find((method) => method.name === 'GetEnumerator') ??
     nonGeneric.methods.find((method) => method.name === 'GetEnumerator')) as MethodSymbol;
-  let implementation = runtime.dispatch(getEnumerator, value);
-  if (implementation === getEnumerator)
-    implementation = runtime.dispatch(
+  // The parameter's `IEnumerable<T>` picks among the constructions a type implements several times, as a cast does.
+  const face = given ?? parameterFace(call, parameterName, generic);
+  let resolved = runtime.resolve(getEnumerator, value, undefined, face);
+  if (resolved.implementation === getEnumerator)
+    resolved = runtime.resolve(
       nonGeneric.methods.find((method) => method.name === 'GetEnumerator') as MethodSymbol,
       value
     );
-  if (implementation.isAbstract) fail('System.InvalidCastException', 'Specified cast is not valid.');
-  const enumerator = evaluator.invoke(
-    call.frame,
-    implementation,
-    value,
-    [],
-    undefined,
-    environmentOf(evaluator, implementation, value)
-  );
+  if (resolved.implementation.isAbstract) fail('System.InvalidCastException', 'Specified cast is not valid.');
+  const enumerator = evaluator.invoke(call.frame, resolved.implementation, value, [], undefined, resolved.environment);
   if (enumerator === undefined)
     fail('System.NullReferenceException', 'Object reference not set to an instance of an object.');
   if (
@@ -106,37 +110,36 @@ function* enumerateThroughInterface(call: NativeCall, value: Value): Generator<V
     enumeratorInterface.properties.find((property) => property.name === 'Current')?.getter) as MethodSymbol;
   call.frame.temporaries.push(enumerator);
   try {
-    const moveNextImplementation = runtime.dispatch(moveNext, enumerator);
-    let currentImplementation = runtime.dispatch(current, enumerator);
-    if (currentImplementation === current)
-      currentImplementation = runtime.dispatch(
+    const moveNextResolved = runtime.resolve(moveNext, enumerator);
+    // The enumerator of the enumerated `IEnumerable<T>` is an `IEnumerator<T>` of its element type.
+    const enumeratorFace = face && namedType(genericEnumerator, face.args);
+    let currentResolved = runtime.resolve(current, enumerator, undefined, enumeratorFace);
+    if (currentResolved.implementation === current)
+      currentResolved = runtime.resolve(
         enumeratorInterface.properties.find((property) => property.name === 'Current')?.getter as MethodSymbol,
         enumerator
       );
+    const step = (resolved: Resolved): Value =>
+      evaluator.invoke(call.frame, resolved.implementation, enumerator, [], undefined, resolved.environment);
     for (;;) {
-      if (
-        !(evaluator.invoke(
-          call.frame,
-          moveNextImplementation,
-          enumerator,
-          [],
-          undefined,
-          environmentOf(evaluator, moveNextImplementation, enumerator)
-        ) as boolean)
-      )
-        return;
-      yield evaluator.invoke(
-        call.frame,
-        currentImplementation,
-        enumerator,
-        [],
-        undefined,
-        environmentOf(evaluator, currentImplementation, enumerator)
-      );
+      if (!(step(moveNextResolved) as boolean)) return;
+      yield step(currentResolved);
     }
   } finally {
     call.frame.temporaries.pop();
+    disposeEnumerator(call, enumerator);
   }
+}
+
+/** Disposes an enumerator that implements IDisposable, as the `foreach` that a LINQ method runs in .NET does. */
+function disposeEnumerator(call: NativeCall, enumerator: Value): void {
+  const evaluator = evaluatorOf(call);
+  if (evaluator.runtime.isExiting) return;
+  const disposable = evaluator.runtime.library.typeNamed('System.IDisposable');
+  if (!evaluator.isInstanceOf(enumerator, namedType(disposable))) return;
+  const dispose = disposable.methods.find((method) => method.name === 'Dispose') as MethodSymbol;
+  const { implementation, environment } = evaluator.runtime.resolve(dispose, enumerator);
+  evaluator.invoke(call.frame, implementation, enumerator, [], undefined, environment);
 }
 
 /** An enumerator of a library collection or a LINQ query, which keeps the iteration of its source. */
@@ -178,8 +181,24 @@ export class LibraryEnumerator implements NativeState {
     return evaluatorOf(call).defaultOf(call.frame.resolve(type));
   }
 
+  /** The elements left, after which, or once the caller stops early, the enumerator is disposed. */
   *remaining(): Generator<Value> {
-    while (this.next()) yield this.current;
+    try {
+      while (this.next()) yield this.current;
+    } finally {
+      this.dispose();
+    }
+  }
+
+  /**
+   * `Dispose`: ends the enumeration, which leaves the iteration it keeps, so that an enumerator of a program's iterator
+   * that a query reads runs its finally blocks, as .NET's disposes it.
+   */
+  dispose(): void {
+    if (this.state === 'after') return;
+    this.state = 'after';
+    this.current = undefined;
+    this.iterator.return?.();
   }
 
   references(): Value[] {

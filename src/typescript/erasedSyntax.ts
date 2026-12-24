@@ -18,7 +18,7 @@ export const erasedTypeNodes = new Set([
   'type_query',
 ]);
 
-export const erasedClassMembers = new Set(['method_signature', 'abstract_method_signature', 'index_signature']);
+export const erasedClassMembers = new Set(['method_signature', 'index_signature']);
 
 export const assertionTypes = new Set([
   'as_expression',

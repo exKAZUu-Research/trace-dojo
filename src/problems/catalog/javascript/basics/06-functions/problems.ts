@@ -1,8 +1,9 @@
 const calls = [{ selector: 'call' }] as const;
+const argumentPairs = [{ selector: 'call', context: 'argumentList' }] as const;
 const returns = [{ selector: 'return' }] as const;
 const arithmetic = [{ selector: 'arithmeticOperator' }] as const;
 const logical = [{ selector: 'logicalOperator' }] as const;
-const comparisons = [{ selector: 'comparisonOperator' }] as const;
+const branchComparisons = [{ selector: 'comparisonOperator', context: 'branchCondition' }] as const;
 const assignments = [{ selector: 'assignmentOperator' }] as const;
 
 const callChallenge = { fillInBlank: calls, bugFix: calls };
@@ -69,8 +70,12 @@ function endpoint(start, step) {
   const distance = double(step);
   return start + distance;
 }
-const x = endpoint(1, 2);
-const 亀 = new Turtle(x, 2);`,
+const end = endpoint(1, 2);
+const 亀 = new Turtle(1, 2);
+亀.右を向く();
+for (let x = 1; x < end; x++) {
+  亀.前に進む();
+}`,
   },
   checkEven: {
     title: '短絡評価と関数の呼び出しを追おう',
@@ -98,7 +103,7 @@ drawCorner();
 drawCorner();`,
   },
   passLengths: {
-    generation: { fillInBlank: calls },
+    generation: { fillInBlank: argumentPairs },
     title: '引数と動きを追おう',
     program: `const 亀 = new Turtle(3, 1);
 function moveAndTurn(steps, turnAt) {
@@ -118,8 +123,11 @@ moveAndTurn(3, 2);`,
   const steps = end - start;
   return steps;
 }
-const y = distance(1, 5);
-const 亀 = new Turtle(2, y);`,
+const steps = distance(1, 4);
+const 亀 = new Turtle(2, 1);
+for (let i = 0; i < steps; i++) {
+  亀.前に進む();
+}`,
   },
   localDistance: {
     generation: { fillInBlank: arithmetic },
@@ -129,8 +137,14 @@ function advance(start) {
   const end = start + step;
   return end;
 }
-const x = advance(3);
-const 亀 = new Turtle(x, step);`,
+const corner = advance(1);
+const 亀 = new Turtle();
+for (let i = 0; i < 4; i++) {
+  if (i === corner) {
+    亀.右を向く();
+  }
+  亀.前に進む();
+}`,
   },
   checkSteps: {
     generation: { fillInBlank: logical },
@@ -165,8 +179,11 @@ const 亀 = new Turtle(x, 3);`,
   const left = total - used;
   return left;
 }
-const y = remaining(5, 2);
-const 亀 = new Turtle(1, y);`,
+const steps = remaining(4, 1);
+const 亀 = new Turtle(3, 5);
+for (let i = 0; i < steps; i++) {
+  亀.後に戻る();
+}`,
   },
   localOffset: {
     generation: { bugFix: arithmetic },
@@ -205,8 +222,14 @@ function advance(start) {
   const end = next(middle);
   return end;
 }
-const x = advance(2);
-const 亀 = new Turtle(x, 1);`,
+const corner = advance(0);
+const 亀 = new Turtle(1, 1);
+for (let i = 0; i < 3; i++) {
+  if (i === corner) {
+    亀.右を向く();
+  }
+  亀.前に進む();
+}`,
   },
   drawSegment: {
     generation: callChallenge,
@@ -237,11 +260,14 @@ const 亀 = new Turtle(3, y);`,
   result--;
   return result;
 }
-const y = previous(4);
-const 亀 = new Turtle(2, y);`,
+const steps = previous(3);
+const 亀 = new Turtle(2, 1);
+for (let i = 0; i < steps; i++) {
+  亀.前に進む();
+}`,
   },
   drawSides: {
-    generation: callChallenge,
+    generation: { fillInBlank: argumentPairs, bugFix: argumentPairs },
     title: '引数と繰り返しを追おう',
     program: `const 亀 = new Turtle();
 function drawSides(height, width) {
@@ -256,17 +282,21 @@ function drawSides(height, width) {
 drawSides(1, 2);`,
   },
   chooseAmount: {
-    generation: { fillInBlank: comparisons, bugFix: comparisons },
+    generation: { fillInBlank: branchComparisons, bugFix: branchComparisons },
     title: '関数内の条件を追おう',
     program: `function bonus(value) {
   let result = value;
-  if (value >= 3) {
+  if (value >= 2) {
     result++;
   }
   return result;
 }
-const x = bonus(3);
-const 亀 = new Turtle(x, 2);`,
+const steps = bonus(2);
+const 亀 = new Turtle(1, 1);
+亀.右を向く();
+for (let i = 0; i < steps; i++) {
+  亀.前に進む();
+}`,
   },
   skipCheck: {
     generation: { fillInBlank: logical, bugFix: logical },
@@ -292,8 +322,14 @@ function adjust(start) {
   x -= 2;
   return x;
 }
-const y = adjust(x);
-const 亀 = new Turtle(x, y);`,
+const turnAt = adjust(x);
+const 亀 = new Turtle(x, 2);
+for (let i = 0; i < 3; i++) {
+  if (i === turnAt) {
+    亀.左を向く();
+  }
+  亀.前に進む();
+}`,
   },
   chainCalls: {
     generation: resultChallenge,
@@ -310,8 +346,11 @@ function endpoint(start, count) {
   const distance = span(count);
   return start + distance;
 }
-const y = endpoint(1, 2);
-const 亀 = new Turtle(1, y);`,
+const end = endpoint(1, 1);
+const 亀 = new Turtle(2, 1);
+for (let y = 1; y < end; y++) {
+  亀.前に進む();
+}`,
   },
   combineResults: {
     generation: { fillInBlank: arithmetic, bugFix: returns },

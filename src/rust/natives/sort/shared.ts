@@ -174,7 +174,9 @@ export function bidirectionalMerge(
 }
 
 export function swap(v: Value[], a: number, b: number): void {
-  [v[a], v[b]] = [v[b], v[a]];
+  const element = v[a];
+  v[a] = v[b];
+  v[b] = element;
 }
 
 export function ilog2(n: number): number {

@@ -5,7 +5,12 @@ import { argumentPair } from './functions';
 import { topLevelCalls } from './higherOrder';
 import { topLevelConstants } from './references';
 
-export function classCandidates(root: Node, selectors: ReadonlySet<Selector>, blank: boolean): Candidate[] {
+export function classCandidates(
+  root: Node,
+  selectors: ReadonlySet<Selector>,
+  blank: boolean,
+  includeSuper: boolean
+): Candidate[] {
   const classes = root.namedChildren.filter((node): node is Node => node?.type === 'class_declaration');
   if (classes.length === 0) return [];
   const names = new Set(classes.map((node) => node.childForFieldName('name')!.text));
@@ -16,6 +21,8 @@ export function classCandidates(root: Node, selectors: ReadonlySet<Selector>, bl
   if (blank && selectors.has('member')) {
     candidates.push(...classes.flatMap((node) => node.descendantsOfType(['this', 'super']).map(keyword)));
     candidates.push(...root.descendantsOfType('member_expression').flatMap((node) => prototypeAccess(node, names)));
+  } else if (blank && includeSuper) {
+    candidates.push(...classes.flatMap((node) => node.descendantsOfType('super').map(keyword)));
   }
   if (selectors.has('call')) candidates.push(...receivers(root, names));
   return candidates;
