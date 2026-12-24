@@ -64,6 +64,10 @@ async function loadGenerator(
     const { generatePhpExercise } = await import('./languages/php/generate');
     return generatePhpExercise;
   }
+  if (language === 'haskell') {
+    const { generateHaskellExercise } = await import('./languages/haskell/generate');
+    return generateHaskellExercise;
+  }
   const { generateJavaExercise } = await import('./languages/java/generate');
   return generateJavaExercise;
 }
