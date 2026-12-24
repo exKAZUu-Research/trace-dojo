@@ -220,7 +220,7 @@ function operandStatement(node: Node, emit: Emit): void {
   for (const child of meaningfulChildren(node)) emit(child);
 }
 
-/** `self` is the only name a method's receiver can have, so a blank on it would test nothing. */
+/** Every method of the courses names its receiver `self`, so a blank on it would test nothing. */
 function emitReceiver(node: Node | null, emit: Emit): void {
   if (node?.text !== 'self') emit(node);
 }
