@@ -122,8 +122,8 @@ function resumeMethodCompletion(view: EditorView): void {
     if (!canComplete(state, view)) return;
     const pos = selection.main.head;
     if (!hasArgumentList(syntaxTree(state).resolveInner(pos, -1))) return;
-    const path = completionPath(new CompletionContext(state, pos, true, view));
-    if (path?.path.length === 1 && isTurtleBinding(state, path.path[0], pos)) startCompletion(view);
+    const path = receiverPath(new CompletionContext(state, pos, true, view));
+    if (path && isTurtleReceiver(state, path, pos)) startCompletion(view);
   });
 }
 
@@ -143,17 +143,16 @@ function scriptCompletion(
 ): CompletionResult | null {
   const { state, pos } = context;
   if (!canComplete(state, context.view)) return null;
-  const path = completionPath(context);
+  const path = receiverPath(context);
   if (!path) return null;
   const tree = syntaxTree(state);
   const from = context.matchBefore(/[\p{ID_Continue}$]*/u)?.from ?? pos;
-  if (path.path.length === 1) {
-    if (!isTurtleBinding(state, path.path[0], from)) return null;
+  if (path.length > 0) {
+    if (!isTurtleReceiver(state, path, from)) return null;
     const result = callOptions(methods, from);
     if (!hasArgumentList(tree.resolveInner(pos, -1))) return result;
     return repairOptions(result, from, state.sliceDoc(from, pos));
   }
-  if (path.path.length > 0) return null;
   const keyword = /\bnew\s*$/.exec(state.sliceDoc(0, from));
   if (keyword && tree.resolveInner(keyword.index + 1).name === 'new') {
     if (sourceNames(state, from).bindings.has('Turtle')) return null;
@@ -243,23 +242,58 @@ function hasArgumentList(node: SyntaxNode): boolean {
   return (parent?.name === 'NewExpression' || parent?.name === 'CallExpression') && !!parent.getChild('ArgList');
 }
 
+/** `completionPath` finds no path that starts at `this`. */
+function receiverPath(context: CompletionContext): readonly string[] | undefined {
+  const path = completionPath(context)?.path;
+  if (path) return path;
+  const field = context.matchBefore(/\bthis\.[\p{ID_Continue}$]+\.[\p{ID_Continue}$]*/u);
+  if (!field || syntaxTree(context.state).resolveInner(field.from, 1).name !== 'this') return undefined;
+  return field.text.split('.').slice(0, 2);
+}
+
+function isTurtleReceiver(state: EditorState, path: readonly string[], pos: number): boolean {
+  if (path.length === 1) return isTurtleBinding(state, path[0], pos);
+  return path.length === 2 && isTurtleField(state, path[1]);
+}
+
 function isTurtleBinding(state: EditorState, name: string, pos: number): boolean {
   const binding = sourceNames(state, pos).bindings.get(name)?.binding;
   let next = nextCodeNode(binding);
   if (next?.name === 'TypeAnnotation') {
-    const type = next.getChild('TypeName');
-    if (
-      type &&
-      namesTurtle(state, type) &&
-      !sourceNames(state, type.from, type.from, 'TypeDefinition').bindings.has('Turtle')
-    )
-      return true;
+    if (annotatesTurtle(state, next)) return true;
     next = nextCodeNode(next);
   }
   if (next?.name !== 'Equals') return false;
   const initializer = nextCodeNode(next);
   if (initializer?.name !== 'NewExpression' || initializer.to > pos) return false;
   return namesTurtle(state, initializer.getChild('VariableName'));
+}
+
+/** The receiver's class is not resolved, so every class that declares the field has to annotate it as a turtle. */
+function isTurtleField(state: EditorState, name: string): boolean {
+  const declarations: SyntaxNode[] = [];
+  syntaxTree(state).iterate({
+    enter({ name: type, node }) {
+      const field = type === 'PropertyDeclaration' && node.getChild('PropertyDefinition');
+      if (field && state.sliceDoc(field.from, field.to) === name) declarations.push(node);
+    },
+  });
+  return (
+    declarations.length > 0 &&
+    declarations.every((declaration) => {
+      const annotation = declaration.getChild('TypeAnnotation');
+      return !!annotation && annotatesTurtle(state, annotation);
+    })
+  );
+}
+
+function annotatesTurtle(state: EditorState, annotation: SyntaxNode): boolean {
+  const type = annotation.getChild('TypeName');
+  return (
+    !!type &&
+    namesTurtle(state, type) &&
+    !sourceNames(state, type.from, type.from, 'TypeDefinition').bindings.has('Turtle')
+  );
 }
 
 function namesTurtle(state: EditorState, type: SyntaxNode | null): boolean {
