@@ -636,7 +636,7 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
   }
 
   /** `@min` and `@max`, whose integer result type Zig narrows to the range the result can take. */
-  private minMax(name: string, expression: ExpressionOf<'builtinCall'>, resultType: Type | undefined): TExpr {
+  private minMax(name: string, expression: ExpressionOf<'builtinCall'>, _resultType: Type | undefined): TExpr {
     const { args } = expression;
     if (args.length < 2) this.error(expression, `${name} には2つ以上の引数が要ります。`);
     const operands = this.compileOperands(args, expression, (arg) => this.compile(arg));
@@ -644,7 +644,6 @@ export abstract class BuiltinCompiler extends ExpressionCompiler {
     const runtimeType = operands.find((operand) => !operand.type.kind.startsWith('comptime'))?.type;
     // Integers of any types combine by their ranges, so only other operands need a common type.
     const integers = operands.every((operand) => operand.type.kind === 'int' || operand.type.kind === 'comptime_int');
-    void resultType;
     const peer = integers && runtimeType ? runtimeType : this.peerType(operands, expression);
     if (
       peer.kind !== 'int' &&

@@ -1021,10 +1021,9 @@ defineNatives({
     (value as CsDecimal).round(0, MIDPOINT_MODES[mode as number]),
 });
 
-function compareNumbers(call: NativeCall, a: Value, b: Value): number {
+function compareNumbers(_call: NativeCall, a: Value, b: Value): number {
   if (a instanceof CsDecimal) return a.compare(b as CsDecimal);
   if (typeof a === 'bigint') return a < (b as bigint) ? -1 : a > (b as bigint) ? 1 : 0;
-  void call;
   return (a as number) < (b as number) ? -1 : (a as number) > (b as number) ? 1 : 0;
 }
 

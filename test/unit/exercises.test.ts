@@ -460,10 +460,9 @@ test('deduplicates concurrent start, correct replay, and Next while isolating or
 
 test('stores distinct concurrent incorrect submissions', async () => {
   const exercise = await start();
-  const results = await Promise.all([
-    caller.submitExercise(await submission(exercise.sessionId, ['x'])),
-    caller.submitExercise(await submission(exercise.sessionId, ['x + 2'])),
-  ]);
+  const first = await submission(exercise.sessionId, ['x']);
+  const second = await submission(exercise.sessionId, ['x + 2']);
+  const results = await Promise.all([caller.submitExercise(first), caller.submitExercise(second)]);
   expect(results.map(({ status }) => status)).toEqual(['incorrect', 'incorrect']);
   expect(sqlite.prepare('SELECT code, status FROM ExerciseSubmission ORDER BY id').all()).toEqual([
     { code: await source(exercise.sessionId, ['x']), status: 'incorrect' },
@@ -1670,8 +1669,9 @@ test.each([
   'explicit End sent right after a submission waits for its $verdict verdict',
   async ({ verdict, answers }) => {
     const first = await start();
+    const submitted = await submission(first.sessionId, [...answers]);
     const [, outcome] = await Promise.all([
-      caller.submitExercise({ ...(await submission(first.sessionId, [...answers])), status: verdict }),
+      caller.submitExercise({ ...submitted, status: verdict }),
       endExercise(first.sessionId, 'fillInBlank').then(
         (value) => ({ value }),
         (error: unknown) => ({ error })

@@ -743,8 +743,12 @@ export class VirtualFileSystem {
     if (content.cachedText !== undefined) return content.cachedText[pos];
     if (pos < 0 || pos >= content.storedLength) return undefined;
     const { chunks } = content;
-    if (cur[0] !== content || cur[1] !== content.version)
-      [cur[0], cur[1], cur[2], cur[3]] = [content, content.version, 0, 0];
+    if (cur[0] !== content || cur[1] !== content.version) {
+      cur[0] = content;
+      cur[1] = content.version;
+      cur[2] = 0;
+      cur[3] = 0;
+    }
     while (cur[2] > 0 && pos < cur[3]) cur[3] -= chunks[--cur[2]].text.length;
     while (cur[2] < chunks.length && pos >= cur[3] + chunks[cur[2]].text.length) cur[3] += chunks[cur[2]++].text.length;
     return chunks[cur[2]]?.text[pos - cur[3]];

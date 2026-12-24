@@ -1292,8 +1292,7 @@ export class ClassChecker {
   // Flow ---------------------------------------------------------------------------------------------------------
 
   /** The flow state at the start of a function's body: a constructor starts with its fields unassigned. */
-  initialFlow(node: TreeNode): State {
-    void node;
+  initialFlow(_node: TreeNode): State {
     return new FlowState();
   }
 }

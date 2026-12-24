@@ -40,7 +40,7 @@ import { PyComplex, PyInstance, type PyValue } from './values';
 
 // int ---------------------------------------------------------------------------------------------------------------
 
-intClass.construct = (cls, args, kwargs) => {
+intClass.construct = (_cls, args, kwargs) => {
   // Called with keywords, int parses its arguments as a keyword parser does.
   const style = kwargs && kwargs.size > 0 ? 'takes' : 'expected';
   checkArgs({ qualified: 'int', min: 0, max: 2, style, keywords: ['base'], named: 1 }, args, kwargs);
@@ -59,7 +59,6 @@ intClass.construct = (cls, args, kwargs) => {
     if (data === undefined) throw typeError("int() can't convert non-string with explicit base");
     return parseIntOrThrow(latin1Text(data), radix, pyRepr(value));
   }
-  void cls;
   return toInt(value);
 };
 

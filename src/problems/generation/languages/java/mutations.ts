@@ -177,7 +177,8 @@ function argumentChanges(node: Node, text: string): string[] {
     results.push(values.filter((_, index) => index !== i).join(', '));
     for (let j = i + 1; j < values.length; j++) {
       const swapped = [...values];
-      [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
+      swapped[i] = values[j];
+      swapped[j] = values[i];
       results.push(swapped.join(', '));
     }
   }
