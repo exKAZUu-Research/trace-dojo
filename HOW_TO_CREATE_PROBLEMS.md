@@ -29,6 +29,16 @@ The Python courses in `src/problems/catalog/python/` give the Java university co
 - Avoid values of type `float`: learners would have to enter `2.0` as `2`.
 - Vary the final board of every ordinary and challenge problem with `<min-max>` placeholders, so that an answer copied from another learner rarely fits. The most common board may take at most 1/3 of the choices in lectures 2 to 8 of `pythonTuBeginner1`, and at most 1/2 in its movement lecture and in `pythonTuBeginner2`, whose programs have fewer values to vary; `test/unit/pythonCourses.test.ts` checks this over every choice. Turn existing literals such as start positions, counts and arguments into placeholders rather than adding statements, so the lecture keeps the Java counterpart's content and difficulty, and make every choice run the same lines, so that no draw skips what the problem teaches.
 
+## Kotlin problems
+
+The Kotlin courses in `src/problems/catalog/kotlin/` give the Java university courses' lectures Kotlin counterparts, listed under 「公開問題」 through `src/problems/publicProblemSets.ts` like the Python courses. Prefix every key with `kotlin` and keep the rest of the Java key (`while1` becomes `kotlinWhile1`), so that each problem names its Java original. Port the Java program with the same content and a similar number of trace steps, as a complete program with `fun main()`. Kotlin has the Java constructs these lectures teach, so translate them directly and replace only what Kotlin lacks: `switch` with `when`, static members with `companion object` and top-level declarations, getters and setters with properties, and Java's multi-file packages with one file that starts with a `package` header. Each challenge source takes the Java lecture's cumulative set from `src/problems/catalog/java/selectors.ts`; the Kotlin generator reads `switch` as `when` and `array` as indexing and the calls that build arrays and lists, and drops a bug that does not compile or that throws, so a repair is always found by tracing.
+
+- Give a lecture at most as many ordinary problems and challenge sources as its Java counterpart, but never pad it: at least two ordinary problems for every Java topic, and at least five challenge sources, since a challenge draws from them.
+- Never put two problems in one lecture whose programs are equal once their numbers are masked, or that differ only in the order of their statements or in the turtle's direction. Each problem must practise something no other problem of its lecture does; drop a Java problem that would only repeat another.
+- Title an ordinary problem with its Java topic and its number in the lecture (e.g. `for文を使おう(1)`); `switch文を使おう` becomes `when式を使おう`, `メソッドを使おう` becomes `関数を使おう`, `静的メソッド` becomes `companion objectの関数`, and `静的フィールド` becomes `companion objectのプロパティ`. Title a challenge source with the concept it exercises; the movement lecture's are `道順をたどろう(n)`. A title never states the turtle's steps, turns, the shape it draws, or where it stops.
+- Use only black turtles and never put two turtles on one cell. Use `Int` rather than `Double` or `Float`, and leave no code the Kotlin compiler warns about, such as a variable never read or a `var` never reassigned. Use lambdas, higher-order functions, extension and scope functions, `!!`, coroutines and generics only where a lecture teaches them, and nullable types only in the references lecture. Never store a range or a `Char` in a variable, since the variable table shows a range as an object and a `Char` like a `String`.
+- Vary the final board of every problem with `<min-max>` placeholders as the Python courses do: the most common board may take at most 1/3 of the choices in lectures 2 to 8 of `kotlinTuBeginner1`, and at most 1/2 in its movement lecture and in `kotlinTuBeginner2`. Replace existing numbers rather than adding statements, and make every choice run the same lines without failing to compile, throwing, or leaving the board. `test/unit/kotlinCourses.test.ts` checks these rules over every choice, the problem counts, and masked duplicates.
+
 ## Generated exercises
 
 In `problems.ts`, add `generation` to each source published as a blank or a repair. Give every generated format you offer a nonempty list of rules. A regular-only source may omit `generation`. For example, this source asks the learner to fill in an arithmetic operator or repair a logical operator.
@@ -106,6 +116,8 @@ void turnTwice() { // atomic
 }
 ```
 
+In Kotlin, add `// atomic` at the end of a line of a `fun` or `constructor` header, from the keyword to the line with the body's `{`, or of a class header to hide the steps of its primary constructor and `init` blocks; an expression-bodied function takes it on its line.
+
 The interpreter records traces using these rules:
 
 - Expression statements and initialized local variables and fields record the resulting state. Constant static field initializers do not record a step because their values are already available before class initialization.
@@ -118,5 +130,7 @@ The interpreter records traces using these rules:
 ## Validation
 
 Run `bun run verify` and the relevant tests. `test/unit/problemData.test.ts` checks ordinary templates; intentional uncaught-exception examples are listed in its `problemsEndingWithException` set. `test/unit/pythonCourses.test.ts` checks the Python courses, `test/unit/javaChallengeCatalog.test.ts` checks generated exercises from the independent bank, and `test/unit/generatedChallenges.test.ts` checks generation behavior.
+
+`test/unit/kotlinCourses.test.ts` checks the Kotlin courses.
 
 Open the applicable lecture and check both tracing and challenge displays. Verify the drawing, visible variables, stopping points, and whether the generated edit matches the lecture's learning objectives. Generation establishes executable behavior, not educational difficulty.
