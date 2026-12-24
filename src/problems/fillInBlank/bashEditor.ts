@@ -79,6 +79,9 @@ function complete(context: CompletionContext): CompletionResult | null {
   const token = syntaxTree(state).resolveInner(pos, -1).name;
   if (token === 'comment') return null;
   if (/\$\{?#?$/.test(before)) return { from, to, options: names.variables };
+  // A turtle stored in an array is named in quotes, as in `turtle_new 'robot[t]' 1 2`.
+  if (/\bturtle_new[ \t]+['"](?:\w+\[)?$/.test(before))
+    return { from, to, options: [...names.variables, ...names.keys] };
   if (token === 'string' || (!prefix.text && !context.explicit)) return null;
   const startsCommand = /(?:^|[;&|!(]|\b(?:if|elif|while|then|else|do))\s*$/.test(before);
   const hasArguments = /^[ \t]*[^\s;)]/.test(state.sliceDoc(to, line.to));
