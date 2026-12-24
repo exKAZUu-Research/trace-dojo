@@ -39,7 +39,6 @@ const OPAQUE_NODES = new Set([
   'newtype',
   'type_synonym',
   'type_params',
-  'type_patterns',
   'deriving',
   'pragma',
 ]);

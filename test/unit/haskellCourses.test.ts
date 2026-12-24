@@ -121,6 +121,8 @@ test.each(
       });
       expect(await gradeFillInBlankCode(nodeRunner, exercise, exercise.displayProgram, 'haskell')).toMatchObject({
         status: 'incorrect',
+        // A repair must run, so that learners can find the bug by tracing.
+        ...(format === 'bugFix' && { detail: 'The final state differs from the expected one.' }),
       });
     }
   },
