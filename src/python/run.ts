@@ -1,4 +1,5 @@
 import { executeCompiled, type ProgramExecution, type ProgramRun, programRunOf } from '../interpreter/interpreter';
+import type { ExecutionBudget } from '../interpreter/limits';
 import type { ProgramInput } from '../interpreter/programIo';
 import type { Module } from './ast';
 import { describeException } from './describe';
@@ -17,10 +18,10 @@ import { NamespaceMap, PyError, type PyValue } from './values';
 
 import './library';
 
-export function executePythonProgram(source: string, input?: ProgramInput): ProgramExecution {
+export function executePythonProgram(source: string, input?: ProgramInput, budget?: ExecutionBudget): ProgramExecution {
   return executeCompiled(
     () => parsePython(source),
-    (module) => runModule(new Runtime(input), module)
+    (module) => runModule(new Runtime(input, budget), module)
   );
 }
 

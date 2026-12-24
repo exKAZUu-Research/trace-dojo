@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
+import { createRelativeTimeLimit } from '../helpers/executionClock';
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
 beforeEach(() => {
@@ -2521,6 +2522,16 @@ int main() {
   ]);
 });
 
+const limitTimeByReference = createRelativeTimeLimit(() => {
+  const program = `#include <iostream>
+int main() {
+  long long sum = 0;
+  for (int i = 0; i < 200000; ++i) sum += i;
+  std::cout << sum;
+}`;
+  expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout: '19999900000' });
+});
+
 test.each([
   [
     '50k list with tail iterator and 80k front push/pop pairs',
@@ -2663,8 +2674,10 @@ int main() {
 }`,
     '19999 -1 20001',
   ],
-])('scales container edits under the default limits for %s', (_label, program, stdout) => {
-  vi.restoreAllMocks();
+])('scales container edits for %s', (_label, program, stdout) => {
+  // The programs take up to 2.5 times as long as the reference, and the list programs over 10 times as long when each
+  // edit walks the whole list.
+  limitTimeByReference(6);
   expect(executeProgram('cpp', program)).toMatchObject({ kind: 'executed', stdout, uncaughtException: undefined });
 });
 
