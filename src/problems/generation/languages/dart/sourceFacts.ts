@@ -1,5 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { meaningfulChildren } from '../../syntaxRanges';
+
 const FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'function_expression']);
 /** The parents whose identifier child declares, assigns or matches a name instead of reading a variable. */
 const NAMING_PARENTS = new Set([
@@ -18,10 +20,6 @@ const ENCLOSING = new Set([
   'switch_statement_default',
   'function_expression',
 ]);
-
-export function meaningfulChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child): child is Node => !!child && child.type !== 'comment');
-}
 
 function rootOf(node: Node): Node {
   let root = node;

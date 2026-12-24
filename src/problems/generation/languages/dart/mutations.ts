@@ -1,6 +1,12 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { argumentListChanges } from '../../argumentListChanges';
+import {
+  argumentChanges,
+  callArgumentChanges,
+  everyNode,
+  integerChanges,
+  meaningfulChildren,
+} from '../../syntaxRanges';
 import type { Selector } from '../../types';
 import {
   constructorNames,
@@ -8,7 +14,6 @@ import {
   isConstruction,
   isInLoop,
   isVariableUse,
-  meaningfulChildren,
   visibleNames,
 } from './sourceFacts';
 
@@ -113,13 +118,8 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
   if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'false' : 'true'];
   if (node.type !== 'decimal_integer_literal') return [];
-  const n = Number(node.text);
-  if (!Number.isSafeInteger(n)) return [];
   const taken = otherCaseLabels(node);
-  return [n + 1, n - 1, 0, 1, 2]
-    .filter((value) => value >= 0 || learned.includes('arithmeticOperator'))
-    .map(String)
-    .filter((value) => !taken.includes(value));
+  return integerChanges(node.text, learned).filter((value) => !taken.includes(value));
 }
 
 /** The labels of the other cases when `node` is a case label. Dart accepts a repeated label, but its case never runs. */
@@ -138,25 +138,6 @@ function logicalChanges(node: Node): string[] {
   const parts = meaningfulChildren(node);
   if (LOGICAL_NODES.has(node.type) && parts.length === 2) return parts.map((part) => part.text);
   return node.type === 'unary_expression' && parts[0].type === 'negate_operator' ? [parts[1].text] : [];
-}
-
-/** The whole call with one argument missing or two swapped. */
-function callArgumentChanges(call: Node): string[] {
-  const args = call.childForFieldName('arguments');
-  if (!args) return [];
-  return argumentChanges(args, args.text.slice(1, -1)).map(
-    (value) =>
-      call.text.slice(0, args.startIndex + 1 - call.startIndex) +
-      value +
-      call.text.slice(args.endIndex - 1 - call.startIndex)
-  );
-}
-
-function argumentChanges(args: Node, text: string): string[] {
-  return argumentListChanges(
-    meaningfulChildren(args).map((child) => child.text),
-    text
-  );
 }
 
 function swappedIndices(node: Node): string[] {
@@ -194,13 +175,11 @@ function invocationLearned(node: Node | null | undefined, learned: readonly Sele
 
 /** Parent-range edits cannot bypass operator permissions by removing or rewriting an unlearned child. */
 function operatorsLearned(node: Node, learned: readonly Selector[]): boolean {
-  const stack = [node];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (!nodeOperatorsLearned(current, learned)) return false;
-    for (const child of current.namedChildren) if (child) stack.push(child);
-  }
-  return true;
+  return everyNode(
+    node,
+    (current) => nodeOperatorsLearned(current, learned),
+    () => false
+  );
 }
 
 function nodeOperatorsLearned(node: Node, learned: readonly Selector[]): boolean {

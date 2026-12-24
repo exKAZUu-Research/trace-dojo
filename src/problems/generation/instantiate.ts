@@ -41,6 +41,7 @@ async function generateTemplate(
   return undefined;
 }
 
+// code-gauge-allow functionNcss -- Each language loads its own generator so that no other language is bundled with it; a table would list the same imports.
 async function loadGenerator(
   language: MainGenerationInput['language']
 ): Promise<(input: GenerationInput) => TurtleExercise | undefined> {
