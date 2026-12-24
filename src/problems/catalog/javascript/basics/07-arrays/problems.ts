@@ -1,7 +1,7 @@
 const indices = [{ selector: 'array' }] as const;
 const lengths = [{ selector: 'member' }] as const;
 const calls = [{ selector: 'call' }] as const;
-const comparisons = [{ selector: 'comparisonOperator' }] as const;
+const comparisons = [{ selector: 'comparisonOperator', context: 'branchCondition' }] as const;
 const arithmetic = [{ selector: 'arithmeticOperator' }] as const;
 const assignments = [{ selector: 'assignmentOperator' }] as const;
 
