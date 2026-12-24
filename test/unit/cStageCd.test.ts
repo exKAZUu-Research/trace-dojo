@@ -168,6 +168,7 @@ int main(void) {
         'next',
         {
           kind: 'object',
+          isPointer: true,
           entries: [
             ['v', { kind: 'value', value: 2 }],
             ['next', { kind: 'value', value: expect.stringMatching(/^0x[\da-f]+$/) }],

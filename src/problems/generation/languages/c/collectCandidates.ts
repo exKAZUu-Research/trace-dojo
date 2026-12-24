@@ -173,6 +173,7 @@ const rules: Rule[] = [
 ];
 
 /** Parser nodes never escape the lifetime of parseSource. */
+// code-gauge-allow duplicateLines -- Each language adapter walks its own grammar through this entry point and skips other nodes.
 export function collectCCandidates(source: string, selectors: readonly Selector[]): Candidate[] {
   const enabled = rules.filter((rule) => selectors.includes(rule.selector));
   return parseSource(parser, source, { identifier: '名前' }, (root) => {

@@ -205,3 +205,35 @@ toString = {"inserted": {"v": 0}, "first": {"v": 1}}
   expect(buttonWithLabel('toString.first')).toHaveAttribute('aria-expanded', 'true');
   expect(scalarRows()).toContainEqual(['toString.first.v', '1']);
 });
+
+test('names the members of a C struct as the program does, through a pointer or not', async () => {
+  const user = userEvent.setup();
+  const program = `typedef struct { int steps; } Walker;
+typedef struct { Walker *first; Walker second; } Pair;
+void walk(Walker *self) {
+  self->steps++;
+}
+int main(void) {
+  Walker w = {1};
+  Pair pair = {&w, {2}};
+  Pair *p = &pair;
+  walk(&w);
+  return 0;
+}`;
+  const { traceItems } = traceProgram('c', program, program);
+  const table = (line: number): React.ReactElement => {
+    const { vars, referenceVars } = traceItems.find((item) => item.line === line)!;
+    return <Variables programmingLanguageId="c" referenceVars={referenceVars} traceItemVars={vars} />;
+  };
+  const { rerender } = render(table(9), { wrapper: Providers });
+  for (const label of ['w', 'pair', 'p', 'p->first', 'p->second']) await user.click(buttonWithLabel(label));
+  buttonWithLabel('pair.first');
+  expect(scalarRows()).toEqual([
+    ['w.steps', '1'],
+    ['p->first->steps', '1'],
+    ['p->second.steps', '2'],
+  ]);
+
+  rerender(table(4));
+  expect(scalarRows()).toEqual([['self->steps', '2']]);
+});

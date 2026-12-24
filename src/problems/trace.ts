@@ -16,7 +16,9 @@ export type DisplayEntry = [string, DisplayNode];
 
 export type DisplayNode =
   /** A value; `verbatim` text, such as a symbol's description, is shown without quotes. */
-  { kind: 'value'; value: TraceScalar; verbatim?: true } | { kind: 'object' | 'array'; entries: DisplayEntry[] };
+  | { kind: 'value'; value: TraceScalar; verbatim?: true }
+  /** `isPointer` marks a struct that C reaches through a pointer, whose members it writes with `->`. */
+  | { kind: 'object' | 'array'; entries: DisplayEntry[]; isPointer?: true };
 
 export interface TraceItem {
   /** The 1-based line of the statement that has just run, or 0 for the state before the program runs. */

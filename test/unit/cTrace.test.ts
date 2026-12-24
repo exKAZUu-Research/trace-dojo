@@ -55,11 +55,13 @@ int main(void) {
   expect(trace.traceItems.find((item) => item.line === 4)?.vars).toEqual({ 'm->speed': 2 });
   expect(trace.traceItems.find((item) => item.line === 9)?.referenceVars.m1).toEqual({
     kind: 'object',
+    isPointer: true,
     entries: [
       [
         't',
         {
           kind: 'object',
+          isPointer: true,
           entries: [
             ['x', { kind: 'value', value: 0 }],
             ['y', { kind: 'value', value: 0 }],
@@ -163,6 +165,7 @@ int main(void) {
   });
   expect(atList?.referenceVars.l).toEqual({
     kind: 'object',
+    isPointer: true,
     entries: [
       ['count', { kind: 'value', value: 2 }],
       [

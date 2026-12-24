@@ -221,12 +221,9 @@ class Snapshotter {
         const value = this.read(type, where);
         if (value === undefined || this.isVaList(value as number)) return undefined;
         if (value === 0) return NULL_NODE;
-        return (
-          this.pointeeNode(type.to, value as number, seen) ?? {
-            kind: 'value',
-            value: `0x${Number(value).toString(16)}`,
-          }
-        );
+        const pointee = this.pointeeNode(type.to, value as number, seen);
+        if (pointee?.kind === 'object') return { ...pointee, isPointer: true };
+        return pointee ?? { kind: 'value', value: `0x${Number(value).toString(16)}` };
       }
       case 'array': {
         return 'address' in where ? this.arrayNode(type, where.address, seen) : undefined;
