@@ -1291,3 +1291,25 @@ value usage
 `,
   });
 });
+
+test('a chain of contexts deeper than the host stack answers its lookups', () => {
+  const program = `package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func main() {
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), 0, "root"))
+	for i := 1; i <= 25000; i++ {
+		ctx = context.WithValue(ctx, i, "child")
+	}
+	fmt.Println(ctx.Value(0), ctx.Err())
+	cancel()
+	<-ctx.Done()
+	fmt.Println(ctx.Err())
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'root <nil>\ncontext canceled\n' });
+});

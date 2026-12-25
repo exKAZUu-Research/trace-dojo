@@ -18,7 +18,7 @@ import { Cell, type Channel, GoStruct, Iface, Pointer, type Value } from '../val
 import * as goTime from './goTime';
 import { timeString } from './goTimeFormat';
 import { implementsInterface, libraryVariable } from './io';
-import { BOOL, callMethod, goString, receiverStruct, resumeFunction, STRING, stringPanic } from './support';
+import { BOOL, callMethod, goString, receiverStruct, resumeFunction, spendFor, STRING, stringPanic } from './support';
 import { DURATION, now, TIME, timeOf, timeValue, until, ZERO_TIME } from './time';
 
 const EMPTY_STRUCT: StructType = { kind: 'struct', fields: [] };
@@ -202,12 +202,12 @@ function contextType(name: string, pointer = false): NamedType {
     addMethod(type, method, signature, (receiver, args) => impl(nodeOf(receiver), args), pointer);
   };
   define('Deadline', fn([], [TIME, BOOL]), (node) => {
-    if (node.deadline) return [timeValue(node.deadline), true];
-    const source = cancellingParent(node);
-    return source === undefined ? [timeValue(ZERO_TIME), false] : callMethod(source, 'Deadline');
+    const [found, foreign] = findContext(node, ({ deadline }) => deadline !== undefined, cancellingParent);
+    if (found?.deadline) return [timeValue(found.deadline), true];
+    return foreign === undefined ? [timeValue(ZERO_TIME), false] : callMethod(foreign, 'Deadline');
   });
-  define('Done', fn([], [DONE]), (node) => (node.cancellation ? node.cancellation.done : askParent(node, 'Done')));
-  define('Err', fn([], [ERROR_TYPE]), (node) => (node.cancellation ? node.cancellation.error : askParent(node, 'Err')));
+  define('Done', fn([], [DONE]), (node) => fromCancellation(node, 'Done', ({ done }) => done));
+  define('Err', fn([], [ERROR_TYPE]), (node) => fromCancellation(node, 'Err', ({ error }) => error));
   define('Value', fn([ANY], [ANY]), (node, [key]) => valueFor(node, key));
   define('String', fn([], [STRING]), (node) => (node.parent ? contextName(node.parent) : '') + node.name());
   return type;
@@ -218,18 +218,44 @@ function cancellingParent(node: ContextNode): Value {
   return node.detached ? undefined : node.parent;
 }
 
-function askParent(node: ContextNode, method: 'Done' | 'Err'): Value {
-  const source = cancellingParent(node);
-  return source && (callMethod(source, method) as Value);
+function fromCancellation(node: ContextNode, method: 'Done' | 'Err', read: (from: Cancellation) => Value): Value {
+  const [found, foreign] = findContext(node, ({ cancellation }) => cancellation !== undefined, cancellingParent);
+  if (found?.cancellation) return read(found.cancellation);
+  return foreign && (callMethod(foreign, method) as Value);
 }
 
 function valueFor(node: ContextNode, key: Value): Value {
-  if (key === CANCEL_KEY) {
-    if (node.cancellation) return new Iface(pointerTo(CANCEL_CONTEXT), contextPointer(node));
-    if (node.detached) return;
+  const isCancelKey = key === CANCEL_KEY;
+  const equals = equalityOf(ANY);
+  const [found, foreign] = findContext(
+    node,
+    ({ cancellation, entry }) =>
+      isCancelKey ? cancellation !== undefined : entry !== undefined && equals(entry.key, key),
+    isCancelKey ? cancellingParent : ({ parent }) => parent
+  );
+  if (found) return isCancelKey ? new Iface(pointerTo(CANCEL_CONTEXT), contextPointer(found)) : found.entry?.value;
+  return foreign && (callMethod(foreign, 'Value', [key]) as Value);
+}
+
+/**
+ * The nearest context from `node` upwards that `answers`, or else the first ancestor whose type the program defines,
+ * which only its methods can ask. A loop, since a chain of contexts can be deeper than the host's stack.
+ */
+function findContext(
+  node: ContextNode,
+  answers: (node: ContextNode) => boolean,
+  parentOf: (node: ContextNode) => Value
+): [found: ContextNode | undefined, foreign: Value] {
+  let current = node;
+  while (!answers(current)) {
+    spendFor(1);
+    const parent = parentOf(current) as Iface | undefined;
+    const struct = parent?.value instanceof Pointer ? parent.value.load() : parent?.value;
+    const next = struct instanceof GoStruct ? (struct.native?.context as ContextNode | undefined) : undefined;
+    if (!next) return [undefined, parent];
+    current = next;
   }
-  if (node.entry && equalityOf(ANY)(node.entry.key, key)) return node.entry.value;
-  return node.parent && (callMethod(node.parent, 'Value', [key]) as Value);
+  return [current, undefined];
 }
 
 function nodeOf(receiver: Value): ContextNode {
