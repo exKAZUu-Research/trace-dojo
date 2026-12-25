@@ -1,4 +1,4 @@
-import type { Expression, Position } from './ast';
+import type { Argument, Expression, Position } from './ast';
 import type { BoundExpression } from './bound';
 import type { ArgumentInfo } from './callBinder';
 import type { BindContext } from './convertBinder';
@@ -65,13 +65,39 @@ export function sliceArray(
   return { ...call, typeArgs: [element], type: array.type } as BoundExpression;
 }
 
+/** `target[^n]` or `target[a..b]` as written, placed by the target's length; undefined for any other access. */
+export function bindWrittenAccess(
+  binder: MemberBinder,
+  target: BoundExpression,
+  argNodes: Argument[],
+  position: Position,
+  context: BindContext
+): BoundExpression | undefined {
+  const [{ name, value }] = argNodes;
+  if (argNodes.length !== 1 || name || (value.kind !== 'fromEnd' && value.kind !== 'range')) return undefined;
+  return bindImplicitAccess(binder, target, value, position, context);
+}
+
+/** `target[index]` or `target[range]` of an `Index` or `Range` value, as {@link bindWrittenAccess} of a written one. */
+export function bindValueAccess(
+  binder: MemberBinder,
+  target: BoundExpression,
+  args: ArgumentInfo[],
+  position: Position,
+  context: BindContext
+): BoundExpression | undefined {
+  const [{ expression }] = args;
+  if (args.length !== 1 || !(isIndexType(expression.type) || isRangeType(expression.type))) return undefined;
+  return bindImplicitAccess(binder, target, expression, position, context);
+}
+
 /**
  * `target[index]` or `target[range]` where the target's type has no indexer that takes the `Index` or `Range` itself
  * (C# spec §11.2.7.4): its `Length` or `Count` places the index for its `int` indexer, or the range for its
  * `Slice(int, int)`, or `Substring` of a string. The index or range is one as written, or a bound value of the type;
  * undefined where the type lacks the members, which leaves the access to its own indexers.
  */
-export function bindImplicitAccess(
+function bindImplicitAccess(
   binder: MemberBinder,
   target: BoundExpression,
   index: FromEnd | Range | BoundExpression,
@@ -152,28 +178,37 @@ function bindSlice(
   const group = binder.bindInstanceMember(sliced, method, undefined, position, context, true);
   if (group.kind !== 'methodGroup') return undefined;
   const length = memberValue(binder, sliced, countName, position, context);
-  const offsetOf = (index: BoundExpression): BoundExpression =>
-    libraryCall(binder, INDEX, 'GetOffset', [length], position, index);
-  /** The place of a written end, which reads `^n` as `length - n` and an int as it is, without making an `Index`. */
-  const placeOf = (end: Expression): BoundExpression => {
-    if (end.kind === 'fromEnd') return minus(binder, length, bindInt(binder, end.operand, context), row);
-    const value = binder.bindValue(end, context);
-    return isIndexType(value.type) ? offsetOf(value) : binder.convert(value, intTypeOf(binder), end);
-  };
+  const place = (end: Expression): BoundExpression => bindPlace(binder, end, length, context);
   let start: BoundExpression;
   let stop: BoundExpression;
-  if (range.kind !== 'range') {
-    const held = hold('range', range);
-    start = hold('start', offsetOf(memberValue(binder, held, 'Start', position, context)));
-    stop = hold('end', offsetOf(memberValue(binder, held, 'End', position, context)));
-  } else {
+  if (range.kind === 'range') {
     const zero: BoundExpression = { kind: 'constant', value: 0, type: intTypeOf(binder), row };
-    start = hold('start', range.start ? placeOf(range.start) : zero);
-    stop = hold('end', range.end ? placeOf(range.end) : length);
+    start = hold('start', range.start ? place(range.start) : zero);
+    stop = hold('end', range.end ? place(range.end) : length);
+  } else {
+    const held = hold('range', range);
+    start = hold('start', offsetOf(binder, memberValue(binder, held, 'Start', position, context), length));
+    stop = hold('end', offsetOf(binder, memberValue(binder, held, 'End', position, context), length));
   }
   const args = [start, minus(binder, stop, start, row)].map((expression) => plainArgument(expression));
   const value = binder.invokeMethodGroup(group, args, position, context);
   return { kind: 'sequence', locals, sideEffects, value, type: value.type, row };
+}
+
+/** A written end as an offset, which reads `^n` as `length - n` and an int as it is, without making an `Index`. */
+function bindPlace(
+  binder: MemberBinder,
+  end: Expression,
+  length: BoundExpression,
+  context: BindContext
+): BoundExpression {
+  if (end.kind === 'fromEnd') return minus(binder, length, bindInt(binder, end.operand, context), end.row);
+  const value = binder.bindValue(end, context);
+  return isIndexType(value.type) ? offsetOf(binder, value, length) : binder.convert(value, intTypeOf(binder), end);
+}
+
+function offsetOf(binder: MemberBinder, index: BoundExpression, length: BoundExpression): BoundExpression {
+  return libraryCall(binder, INDEX, 'GetOffset', [length], index, index);
 }
 
 function plainArgument(expression: BoundExpression): ArgumentInfo {
@@ -228,7 +263,7 @@ function libraryCall(
   typeName: string,
   name: string,
   args: BoundExpression[],
-  { row }: Position,
+  { row }: Pick<Position, 'row'>,
   receiver?: BoundExpression
 ): BoundExpression {
   const owner = libraryTypeOf(binder, typeName);

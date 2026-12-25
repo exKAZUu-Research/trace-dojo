@@ -12,7 +12,14 @@ import {
 import { type ArgumentInfo, CallBinder, type CallDescription, type ResolvedCall } from './callBinder';
 import type { BindContext } from './convertBinder';
 import { displayMethodIn } from './declarations';
-import { bindImplicitAccess, bindIndexValue, isIndexType, isRangeType, sliceArray } from './indexAccess';
+import {
+  bindIndexValue,
+  bindValueAccess,
+  bindWrittenAccess,
+  isIndexType,
+  isRangeType,
+  sliceArray,
+} from './indexAccess';
 import { isConstrained, type MethodCandidate } from './lookup';
 import { withBoundTypeArguments } from './nameofArguments';
 import type { NamespaceSymbol } from './namespaces';
@@ -1987,19 +1994,12 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
-    const written = argNodes.length === 1 && !argNodes[0].name ? argNodes[0].value : undefined;
-    if (written?.kind === 'fromEnd' || written?.kind === 'range') {
-      const access = bindImplicitAccess(this, target, written, node, context);
-      if (access) return access;
-    }
+    const written = bindWrittenAccess(this, target, argNodes, node, context);
+    if (written) return written;
     const args = this.bindArguments(argNodes, context);
     if (!this.isLateBinding && args.some((arg) => isDynamicType(arg.expression.type)))
       this.unsupported(node, DYNAMIC_INDEX);
-    if (args.length === 1 && (isIndexType(args[0].expression.type) || isRangeType(args[0].expression.type))) {
-      const access = bindImplicitAccess(this, target, args[0].expression, node, context);
-      if (access) return access;
-    }
-    return this.bindIndexer(target, args, node, context);
+    return bindValueAccess(this, target, args, node, context) ?? this.bindIndexer(target, args, node, context);
   }
 
   /** The indexer of a type that has one, chosen by arguments that are bound already. */
