@@ -5,10 +5,12 @@ let readAt = Number.NEGATIVE_INFINITY;
 let cpuMilliseconds = 0;
 
 /**
- * Makes `performance.now` count the CPU time of this thread, so that the time limits of the interpreters still catch
- * slow algorithms but do not stop programs that wait for a CPU on a busy machine.
+ * As `performance.now`, the time limits of the interpreters still catch slow algorithms but do not stop programs that
+ * wait for a CPU on a busy machine.
  */
-performance.now = () => {
+performance.now = threadCpuMilliseconds;
+
+export function threadCpuMilliseconds(): number {
   const wall = wallMilliseconds();
   // Reading the CPU time is slow enough to dominate a run that checks its limit often.
   if (wall - readAt >= 1) {
@@ -17,4 +19,4 @@ performance.now = () => {
     readAt = wall;
   }
   return cpuMilliseconds;
-};
+}

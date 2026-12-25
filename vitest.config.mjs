@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
-import { SlowFirstSequencer } from './test/helpers/slowFirstSequencer';
+import { SlowFirstSequencer } from './test/helpers/slowFirstSequencer.mts';
 
 export default defineConfig({
   test: {
