@@ -1,6 +1,6 @@
 import type { FileHandle, OpenMode } from '../interpreter/programIo';
 import { defineAttribute } from './attributeDescriptors';
-import { bytesLikeData, requireBytesLike } from './bytesValues';
+import { requireBytesLike } from './bytesValues';
 import { pyRepr } from './conversions';
 import { method } from './define';
 import { builtinClassesWithDict, ownDict } from './descriptors';
@@ -109,10 +109,9 @@ export function createFileIOClass(runtime: Runtime, rawBase: PyClass): PyClass {
 // code-gauge-allow functionNcss -- Registers four short, independent methods.
 function defineFileMethods(rawClass: PyClass): void {
   method(rawClass, 'write', 'one', 1, 1, (self, [data]) => {
-    requireBytesLike(data);
+    const bytes = requireBytesLike(data);
     const stream = openStreamOf(self);
     if (!stream.writable || !stream.file) return refuse('writing');
-    const bytes = Uint8Array.from(bytesLikeData(data) as Uint8Array);
     const { file } = stream;
     if (file.appending) file.position = file.handle.byteLength;
     file.handle.seekBytes(file.position);
