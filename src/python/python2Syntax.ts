@@ -41,7 +41,7 @@ export function python2Candidates(
   const closingQuotes = new Map<Node, Node | undefined>();
   for (let index = 0; index < quotes.length; index += 2) closingQuotes.set(quotes[index], quotes.at(index + 1));
   return tokens.flatMap((token, index) => {
-    if (isKeywordUse(tokens, index, lineStarts)) return [];
+    if (isKeywordUse(tokens, index, lineStarts, closingQuotes)) return [];
     const candidate = candidateAt(tokens, index, closingQuotes, parameterTuples);
     if (!candidate) return [];
     return [
@@ -138,10 +138,16 @@ function candidateAt(
 const OPERAND_START = /^(?!(?:and|as|else|for|if|import|in|is|not|or)$)[\p{L}\p{N}_"'([{`]/u;
 
 /** Whether a token is an `async` or `await` that is used as the keyword it is, not as a name. */
-function isKeywordUse(tokens: readonly Node[], index: number, lineStarts: ReadonlySet<number>): boolean {
+function isKeywordUse(
+  tokens: readonly Node[],
+  index: number,
+  lineStarts: ReadonlySet<number>,
+  closingQuotes: ReadonlyMap<Node, Node | undefined>
+): boolean {
   const { text } = tokens[index];
   const next = tokens.at(index + 1);
   if (!next || lineStarts.has(next.startIndex)) return false;
+  if (next.text === '`' && !closingQuotes.has(next)) return false;
   if (text === 'async') return ['def', 'for', 'with'].includes(next.text);
   const isNamePosition = index > 0 && ['.', 'class', 'def'].includes(tokens[index - 1].text);
   return text === 'await' && !isNamePosition && OPERAND_START.test(next.text);

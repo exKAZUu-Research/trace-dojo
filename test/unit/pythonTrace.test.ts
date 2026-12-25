@@ -383,6 +383,7 @@ test.each([
     'match await f():\n  case A(x, x, y=1, 2):\n    pass\nprint "a"',
     '2: クラスのパターンで、位置で',
   ],
+  ['await as a name in backquotes', 'x = `await`', 'バッククォート'],
   ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
   ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],
