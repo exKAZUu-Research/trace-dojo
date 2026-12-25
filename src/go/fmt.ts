@@ -88,6 +88,8 @@ function noFlags(): Flags {
 export class Printer {
   /** Calls the Format method of a value that implements fmt.Formatter, with this printer as its fmt.State. */
   static formatter: ((printer: Printer, iface: Iface, verb: string) => boolean) | undefined;
+  /** What a `reflect.Value` struct holds, which prints in its place; undefined for the zero Value. */
+  static reflected: ((struct: Value) => { type: Type; value: Value; canInterface: boolean } | undefined) | undefined;
   /** The errors that %w verbs referred to, which only Errorf, constructed with `wrapErrors`, accepts. */
   readonly wrapped: Value[] = [];
   private text = '';
@@ -337,8 +339,26 @@ export class Printer {
       else this.badVerb('p', iface.value, iface.type);
       return;
     }
+    if (iface.type.kind === 'named' && iface.type.pkg === 'reflect' && iface.type.name === 'Value') {
+      this.printReflected(iface.value, verb);
+      return;
+    }
     if (this.handleMethods(iface, verb)) return;
     this.printValue(iface.value, iface.type, verb, 0);
+  }
+
+  /** A `reflect.Value` argument prints as the value it holds. */
+  private printReflected(struct: Value, verb: string): void {
+    const reflected = Printer.reflected?.(struct);
+    if (!reflected) {
+      this.buffer += '<invalid reflect.Value>';
+      return;
+    }
+    const { type, value, canInterface } = reflected;
+    const isInterface = isInterfaceType(type);
+    const isPrintable = canInterface && (!isInterface || value !== undefined);
+    if (isPrintable && this.handleMethods(isInterface ? (value as Iface) : new Iface(type, value), verb)) return;
+    this.withInterface(canInterface, () => this.printValue(value, type, verb, 0));
   }
 
   // fmt.State ----------------------------------------------------------------------------------------------------

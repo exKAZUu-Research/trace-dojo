@@ -1333,7 +1333,7 @@ function containsTypeParams(type: Type): boolean {
  * Packages whose functions block, which only programs run by the scheduler can call; iter's Pull suspends the
  * iterator it runs, which needs the statements that can wait too.
  */
-const BLOCKING_PACKAGES = new Set(['sync', 'time', 'iter', 'runtime']);
+const BLOCKING_PACKAGES = new Set(['context', 'sync', 'time', 'iter', 'runtime']);
 
 /**
  * Whether a program uses goroutines, channels, or packages that block, which compiles its statements so that they can

@@ -186,20 +186,26 @@ export function genericNamedType(
   pkg: string,
   name: string,
   typeParams: TypeParamType[],
-  underlyingOf: (args: Type[]) => Type
+  underlyingOf: (args: Type[]) => Type,
+  /** Adds the methods of an instance. */
+  addMethods?: (type: NamedType, args: Type[]) => void
 ): { entity: Entity; instance: (args: Type[]) => NamedType } {
   const shell: NamedType = { kind: 'named', name, pkg, underlying: underlyingOf(typeParams), methods: [], typeParams };
   const cache = new Map<string, NamedType>();
   const instance = (args: Type[]): NamedType => {
-    const make = (): NamedType => ({
-      kind: 'named',
-      name,
-      pkg,
-      underlying: underlyingOf(args),
-      methods: [],
-      typeArgs: args,
-      origin: shell,
-    });
+    const make = (): NamedType => {
+      const type: NamedType = {
+        kind: 'named',
+        name,
+        pkg,
+        underlying: underlyingOf(args),
+        methods: [],
+        typeArgs: args,
+        origin: shell,
+      };
+      addMethods?.(type, args);
+      return type;
+    };
     // Instances over type parameters stay apart, as parameters of the same name may differ.
     if (args.some((arg) => containsTypeParam(arg))) return make();
     const key = args.map((arg) => typeIdentityKey(arg)).join(',');

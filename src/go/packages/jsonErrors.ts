@@ -1,5 +1,5 @@
 import { newError } from '../errorValues';
-import { addMethod, fn, namedType, opaqueType } from '../native';
+import { addMethod, fn, namedType } from '../native';
 import { quote } from '../quote';
 import {
   BASIC,
@@ -32,6 +32,7 @@ import {
   unquote,
 } from './jsonWire';
 import { typeName } from './reflection';
+import { REFLECT_TYPE, REFLECT_VALUE, reflectType, STRUCT_FIELD } from './reflectTypes';
 import { STRCONV_PACKAGE } from './strconv';
 import { errorText, receiverStruct, STRING } from './support';
 import { typeKind } from './templateReflect';
@@ -39,37 +40,6 @@ import { typeKind } from './templateReflect';
 const INT64 = BASIC.int64;
 
 // reflect -------------------------------------------------------------------------------------------------------------
-
-/** `reflect.Type`, of which error types hold values; the library implements `String`. */
-export const REFLECT_TYPE = namedType('reflect', 'Type', {
-  kind: 'interface',
-  methods: [{ name: 'String', type: fn([], [STRING]) }],
-});
-const RTYPE = opaqueType(namedType('reflect', 'rtype', { kind: 'struct', fields: [] }));
-addMethod(
-  RTYPE,
-  'String',
-  fn([], [STRING]),
-  (receiver) => typeString((receiverStruct(receiver).native as { type: Type }).type),
-  true
-);
-addMethod(
-  RTYPE,
-  'Name',
-  fn([], [STRING]),
-  (receiver) => typeName((receiverStruct(receiver).native as { type: Type }).type),
-  true
-);
-/** `reflect.Value`, which `UnsupportedValueError` holds. */
-export const REFLECT_VALUE = opaqueType(namedType('reflect', 'Value', { kind: 'struct', fields: [] }));
-/** `reflect.StructField`, which `UnmarshalFieldError` holds. */
-const REFLECT_STRUCT_FIELD = opaqueType(namedType('reflect', 'StructField', { kind: 'struct', fields: [] }));
-
-/** A `reflect.Type` value for a type, or nil. */
-export function reflectType(type: Type | undefined): Value {
-  if (type === undefined) return undefined;
-  return new Iface(pointerTo(RTYPE), new Pointer(new Cell(new GoStruct([], { type })), 'v'));
-}
 
 function reflectTypeString(value: Value): string {
   return value === undefined ? '<nil>' : errorTextOf(value, 'String');
@@ -188,7 +158,7 @@ export const UNMARSHAL_FIELD_ERROR = errorType(
   [
     ['Key', STRING],
     ['Type', REFLECT_TYPE],
-    ['Field', REFLECT_STRUCT_FIELD],
+    ['Field', STRUCT_FIELD],
   ],
   ([key, type]) =>
     `json: cannot unmarshal object key ${quote(key as string)} into unexported field of type ${reflectTypeString(type)}`

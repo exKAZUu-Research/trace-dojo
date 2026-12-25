@@ -1,4 +1,5 @@
 import type { GoPackage } from '../entities';
+import { ATOMIC_PACKAGE } from './atomic';
 import { BASE64_PACKAGE } from './base64';
 import { BIG_PACKAGE } from './big';
 import { BINARY_PACKAGE } from './binary';
@@ -8,7 +9,9 @@ import { BYTES_PACKAGE } from './bytes';
 import { CMPLX_PACKAGE } from './cmplx';
 import { CMP_PACKAGE, MAPS_PACKAGE, SLICES_PACKAGE, SORT_PACKAGE } from './collections';
 import { HEAP_PACKAGE, LIST_PACKAGE, RING_PACKAGE } from './containers';
+import { CONTEXT_PACKAGE } from './context';
 import { ERRORS_PACKAGE } from './errors';
+import { FLAG_PACKAGE } from './flag';
 import { FMT_PACKAGE } from './fmt';
 import {
   CRC32_PACKAGE,
@@ -32,6 +35,7 @@ import { NET_PACKAGE } from './net';
 import { OS_PACKAGE } from './os';
 import { FILEPATH_PACKAGE, PATH_PACKAGE } from './paths';
 import { RAND_PACKAGE, RAND_V2_PACKAGE } from './rand';
+import { REFLECT_PACKAGE } from './reflect';
 import { REGEXP_PACKAGE } from './regexp';
 import { SLOG_PACKAGE } from './slog';
 import { STRCONV_PACKAGE } from './strconv';
@@ -51,6 +55,7 @@ const PACKAGES = new Map<string, GoPackage>(
     RING_PACKAGE,
     ITER_PACKAGE,
     SYNC_PACKAGE,
+    ATOMIC_PACKAGE,
     BUFIO_PACKAGE,
     BYTES_PACKAGE,
     CMP_PACKAGE,
@@ -65,11 +70,14 @@ const PACKAGES = new Map<string, GoPackage>(
     RUNTIME_PACKAGE,
     TEXT_TEMPLATE_PACKAGE,
     TIME_PACKAGE,
+    CONTEXT_PACKAGE,
     ERRORS_PACKAGE,
+    FLAG_PACKAGE,
     FMT_PACKAGE,
     IO_PACKAGE,
     JSON_PACKAGE,
     LOG_PACKAGE,
+    REFLECT_PACKAGE,
     SLOG_PACKAGE,
     MAPS_PACKAGE,
     MATH_PACKAGE,

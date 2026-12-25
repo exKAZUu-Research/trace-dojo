@@ -1,4 +1,5 @@
 import type { Entity, VarEntity } from '../entities';
+import { newError } from '../errorValues';
 import {
   addMethod,
   currentRuntime,
@@ -13,19 +14,19 @@ import {
 import { ProgramExit } from '../runtime';
 import { nilPointerPanic } from '../runtimeErrors';
 import { BASIC, ERROR_TYPE, pointerTo, sliceOf } from '../types';
-import { Cell, GoStruct, Pointer, Slice, type Value } from '../values';
-import { EOF, IO_READER, sameError } from './io';
-import { ERR_INVALID, OS_ERROR_MEMBERS } from './osErrors';
+import { Cell, GoStruct, Iface, Pointer, Slice, type Value } from '../values';
+import { EOF, IO_READER, libraryVariable, sameError } from './io';
+import { ERR_CLOSED, ERR_INVALID, OS_ERROR_MEMBERS, pathError } from './osErrors';
 import { bytesOf, callMethod, STRING, writeStderr, writeStdout } from './support';
 
-/** `*os.File`, of which this environment has standard output and standard error. */
+const ERR_BAD_DESCRIPTOR = newError('bad file descriptor');
+
+/** `*os.File`, of which this environment has the standard streams. */
 const FILE = namedType('os', 'File', { kind: 'struct', fields: [] });
 FILE.unsupported = new Set([
   'Chdir',
   'Chmod',
   'Chown',
-  'Close',
-  'Read',
   'ReadAt',
   'Readdir',
   'ReadDir',
@@ -42,15 +43,63 @@ FILE.unsupported = new Set([
   'WriteTo',
 ]);
 
+/** The state of a standard stream, whose descriptor its position in {@link STREAM_NAMES} gives. */
+interface Stream {
+  descriptor: number;
+  closed: boolean;
+}
+
+const STREAM_NAMES = ['/dev/stdin', '/dev/stdout', '/dev/stderr'];
+
+const streamOf = (receiver: Value): Stream | undefined =>
+  receiver instanceof Pointer ? ((receiver.load() as GoStruct).native?.stream as Stream | undefined) : undefined;
+
 /** `(*os.File).Write`, which writes to standard output or standard error. */
 export function writeFile(receiver: Value, bytes: string): Value[] {
-  if (!(receiver instanceof Pointer)) return [0n, ERR_INVALID];
-  const descriptor = (receiver.load() as GoStruct).native?.descriptor;
-  if (descriptor === 1) writeStdout(bytes);
-  else if (descriptor === 2) writeStderr(bytes);
-  else return [0n, ERR_INVALID];
+  const stream = streamOf(receiver);
+  if (!stream) return [0n, ERR_INVALID];
+  const path = STREAM_NAMES[stream.descriptor];
+  if (stream.closed) return [0n, pathError('write', path, ERR_CLOSED)];
+  if (stream.descriptor === 0) return [0n, pathError('write', path, ERR_BAD_DESCRIPTOR)];
+  if (stream.descriptor === 1) writeStdout(bytes);
+  else writeStderr(bytes);
   return [BigInt(bytes.length), undefined];
 }
+
+/** `(*os.File).Read`, which fills the buffer with what remains of standard input. */
+function readFile(receiver: Value, buffer: Slice | undefined): Value[] {
+  const stream = streamOf(receiver);
+  if (!stream) return [0n, ERR_INVALID];
+  const path = STREAM_NAMES[stream.descriptor];
+  if (stream.closed) return [0n, pathError('read', path, ERR_CLOSED)];
+  if (stream.descriptor !== 0) return [0n, pathError('read', path, ERR_BAD_DESCRIPTOR)];
+  if (!buffer || buffer.length === 0) return [0n, undefined];
+  const bytes = currentRuntime().io.stdin.readBytes(buffer.length);
+  if (bytes.length === 0) return [0n, EOF];
+  for (const [index, byte] of bytes.entries()) buffer.set(index, BigInt(byte));
+  return [BigInt(bytes.length), undefined];
+}
+
+addMethod(
+  FILE,
+  'Read',
+  fn([sliceOf(BASIC.uint8)], [BASIC.int, ERROR_TYPE]),
+  (receiver, [buffer]) => readFile(receiver, buffer as Slice | undefined),
+  true
+);
+addMethod(
+  FILE,
+  'Close',
+  fn([], [ERROR_TYPE]),
+  (receiver) => {
+    const stream = streamOf(receiver);
+    if (!stream) return ERR_INVALID;
+    if (stream.closed) return pathError('close', STREAM_NAMES[stream.descriptor], ERR_CLOSED);
+    stream.closed = true;
+    return;
+  },
+  true
+);
 
 addMethod(
   FILE,
@@ -96,16 +145,14 @@ addMethod(
   true
 );
 
-const descriptorOf = (receiver: Value): number | undefined =>
-  receiver instanceof Pointer ? ((receiver.load() as GoStruct).native?.descriptor as number) : undefined;
 addMethod(
   FILE,
   'Name',
   fn([], [STRING]),
   (receiver) => {
-    const descriptor = descriptorOf(receiver);
-    if (descriptor === undefined) nilPointerPanic();
-    return descriptor === 1 ? '/dev/stdout' : '/dev/stderr';
+    const stream = streamOf(receiver);
+    if (!stream) nilPointerPanic();
+    return STREAM_NAMES[stream.descriptor];
   },
   true
 );
@@ -114,11 +161,15 @@ addMethod(
   'Fd',
   fn([], [BASIC.uintptr]),
   (receiver) => {
-    const descriptor = descriptorOf(receiver);
-    return descriptor === undefined ? (1n << 64n) - 1n : BigInt(descriptor);
+    const stream = streamOf(receiver);
+    return !stream || stream.closed ? (1n << 64n) - 1n : BigInt(stream.descriptor);
   },
   true
 );
+
+export function currentStderr(): Value {
+  return new Iface(pointerTo(FILE), libraryCell(STDERR).v);
+}
 
 function fileVariable(name: string, descriptor: number): VarEntity {
   return {
@@ -130,30 +181,45 @@ function fileVariable(name: string, descriptor: number): VarEntity {
     boxed: false,
     owner: undefined,
     slot: -1,
-    library: perRun(() => new Pointer(new Cell(new GoStruct([], { descriptor })), 'v')),
+    library: perRun(() => new Pointer(new Cell(new GoStruct([], { stream: { descriptor, closed: false } })), 'v')),
   };
 }
 
+const STDIN = fileVariable('Stdin', 0);
 const STDOUT = fileVariable('Stdout', 1);
+const STDERR = fileVariable('Stderr', 2);
+
+/** The current value of `os.Stdin`, which fmt's Scan functions read from, as an `io.Reader`. */
+export function currentStdin(): Value {
+  return new Iface(pointerTo(FILE), libraryCell(STDIN).v);
+}
 
 /** The current value of `os.Stdout`, which fmt's Print functions write to, as a program may assign it. */
 export function currentStdout(): Value {
   return libraryCell(STDOUT).v;
 }
 
+/** The program runs without arguments, under the name that `go build` gives the binary of `main.go`. */
+const ARGS = libraryVariable('Args', sliceOf(STRING), () => new Slice(['main'], 0, 1, 1)) as VarEntity;
+
+/** The current `os.Args`, which flag parses, as a program may assign it. */
+export function currentArgs(): Slice | undefined {
+  return libraryCell(ARGS).v as Slice | undefined;
+}
+
 const members: Record<string, Entity> = {
   ...OS_ERROR_MEMBERS,
   File: typeEntity(FILE),
+  Stdin: STDIN,
   Stdout: STDOUT,
-  Stderr: fileVariable('Stderr', 2),
+  Stderr: STDERR,
+  Args: ARGS,
   Exit: nativeFunction('Exit', fn([BASIC.int], []), ([code]) => {
     throw new ProgramExit(Number(code as bigint));
   }),
 };
 
 export const OS_PACKAGE = definePackage('os', members, [
-  'Stdin',
-  'Args',
   'Open',
   'OpenFile',
   'Create',

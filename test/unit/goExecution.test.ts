@@ -228,13 +228,10 @@ test('a wrong verb prints its value with the width and precision written', () =>
 });
 
 test('packages that learners do not meet are rejected as unavailable', () => {
-  const execution = executeProgram(
-    'go',
-    'package main\n\nimport "reflect"\n\nfunc main() {\n\t_ = reflect.TypeOf(1)\n}'
-  );
+  const execution = executeProgram('go', 'package main\n\nimport "unsafe"\n\nfunc main() {\n\t_ = unsafe.Sizeof(1)\n}');
   expect(execution).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: 'パッケージ reflectは、この採点環境では使えません。' }],
+    diagnostics: [{ message: 'パッケージ unsafeは、この採点環境では使えません。' }],
   });
 });
 

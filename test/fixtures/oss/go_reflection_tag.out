@@ -1,0 +1,2 @@
+{Field:Name Type:string Value:Henry Ford Test:exists Result:true}
+{Field:Email Type:string Value:henry@ford.com Test:regexp Result:true}

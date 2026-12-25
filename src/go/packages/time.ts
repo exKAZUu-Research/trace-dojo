@@ -158,7 +158,7 @@ timeMethod('AppendFormat', [BYTES, STRING], [BYTES], (t, [bytes, layout]) =>
 timeMethod('String', [], [STRING], timeFormat.timeString);
 timeMethod('GoString', [], [STRING], timeFormat.goString);
 
-const ZERO_TIME: goTime.Time = { wall: 0n, ext: 0n, loc: undefined };
+export const ZERO_TIME: goTime.Time = { wall: 0n, ext: 0n, loc: undefined };
 
 // Encodings ------------------------------------------------------------------------------------------------------
 
@@ -376,6 +376,11 @@ function monotonic(): bigint {
 
 export function now(): goTime.Time {
   return timeAt(currentRuntime().scheduler?.now ?? 0n);
+}
+
+export function until(t: goTime.Time): bigint {
+  if (goTime.hasMonotonic(t)) return goTime.subMono(t.ext, monotonic());
+  return goTime.sub(t, now());
 }
 
 function timeAt(elapsed: bigint): goTime.Time {
@@ -602,11 +607,7 @@ const members: Record<string, Entity> = {
     if (goTime.hasMonotonic(t)) return goTime.subMono(monotonic(), t.ext);
     return goTime.sub(now(), t);
   }),
-  Until: nativeFunction('Until', fn([TIME], [DURATION]), ([value]) => {
-    const t = timeOf(value);
-    if (goTime.hasMonotonic(t)) return goTime.subMono(t.ext, monotonic());
-    return goTime.sub(t, now());
-  }),
+  Until: nativeFunction('Until', fn([TIME], [DURATION]), ([value]) => until(timeOf(value))),
   Sleep: blockingFunction('Sleep', fn([DURATION], []), function* ([duration]) {
     yield* scheduler().sleep(duration as bigint);
     return;

@@ -54,5 +54,61 @@
     "commit": "0b0ef2a464671d258a020c7a15c467deddfe682e",
     "path": "src/desing_patterns/Bridge.cpp",
     "license": "MIT"
+  },
+  {
+    "name": "go_bufio_stdin",
+    "repository": "https://github.com/shapeshed/golang-book-examples",
+    "commit": "d2421999e73701994706d35e1a117526b103a619",
+    "path": "hour16/example06.go",
+    "license": "MIT"
+  },
+  {
+    "name": "go_scanln_inputs",
+    "repository": "https://github.com/SimonWaldherr/golang-examples",
+    "commit": "fae517d4b60e4ac016b539ec01f926c8d2e6b3b5",
+    "path": "beginner/inputs.go",
+    "license": "MIT"
+  },
+  {
+    "name": "go_reflection_tag",
+    "repository": "https://github.com/ardanlabs/gotraining",
+    "commit": "b906d60a4f9174d4953f258c849fa8e881a142e6",
+    "path": "topics/go/packages/reflection/tag/tag.go",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "go_print_rwmutex_dictionary",
+    "repository": "https://github.com/PacktPublishing/Learn-Data-Structures-and-Algorithms-with-Golang",
+    "commit": "6e17b5ed4a23fd88097a32872091eabfc2052e59",
+    "path": "Chapter07/dictionary.go",
+    "license": "MIT"
+  },
+  {
+    "name": "go_min_max_arguments",
+    "repository": "https://github.com/PacktPublishing/Mastering-Go-Second-Edition",
+    "commit": "6172a3a831ded7709d7d77e523f9ad41583080ca",
+    "path": "ch01/cla.go",
+    "license": "MIT"
+  },
+  {
+    "name": "go_flag_defaults",
+    "repository": "https://github.com/SimonWaldherr/golang-examples",
+    "commit": "fae517d4b60e4ac016b539ec01f926c8d2e6b3b5",
+    "path": "beginner/flag.go",
+    "license": "MIT"
+  },
+  {
+    "name": "go_atomic_counter",
+    "repository": "https://github.com/ardanlabs/gotraining",
+    "commit": "b906d60a4f9174d4953f258c849fa8e881a142e6",
+    "path": "topics/go/concurrency/data_race/example2/example2.go",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "go_context_value_cancel",
+    "repository": "https://github.com/Zhouchaowen/golang-tutorial",
+    "commit": "29debfbd6954a0efbb133290649d5c0776be4811",
+    "path": "12-library/3-context/ch_4/main.go",
+    "license": "MIT"
   }
 ]

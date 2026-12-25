@@ -1,0 +1,322 @@
+import type { Entity } from '../entities';
+import { equalityOf } from '../equality';
+import { newError } from '../errorValues';
+import { addMethod, definePackage, fn, namedType, nativeFunc, nativeFunction, opaqueType, typeEntity } from '../native';
+import { closeChannel, goroutineFunction, makeChannel, scheduler, select } from '../scheduler';
+import {
+  ANY,
+  type ChanType,
+  ERROR_TYPE,
+  identical,
+  isComparable,
+  type NamedType,
+  pointerTo,
+  type StructType,
+  typeString,
+} from '../types';
+import { Cell, type Channel, GoStruct, Iface, Pointer, type Value } from '../values';
+import * as goTime from './goTime';
+import { timeString } from './goTimeFormat';
+import { implementsInterface, libraryVariable } from './io';
+import { BOOL, callMethod, goString, receiverStruct, resumeFunction, STRING, stringPanic } from './support';
+import { DURATION, now, TIME, timeOf, timeValue, until, ZERO_TIME } from './time';
+
+const EMPTY_STRUCT: StructType = { kind: 'struct', fields: [] };
+const DONE: ChanType = { kind: 'chan', dir: 'receive', element: EMPTY_STRUCT };
+const NO_ARGS = fn([], []);
+const STRINGER = { kind: 'interface' as const, methods: [{ name: 'String', type: fn([], [STRING]) }] };
+
+const CONTEXT = namedType('context', 'Context', {
+  kind: 'interface',
+  methods: [
+    { name: 'Deadline', type: fn([], [TIME, BOOL]) },
+    { name: 'Done', type: fn([], [DONE]) },
+    { name: 'Err', type: fn([], [ERROR_TYPE]) },
+    { name: 'Value', type: fn([ANY], [ANY]) },
+  ],
+});
+const CANCEL_FUNC = namedType('context', 'CancelFunc', NO_ARGS);
+const CANCEL_CAUSE_FUNC = namedType('context', 'CancelCauseFunc', fn([ERROR_TYPE], []));
+
+const DEADLINE_ERROR = namedType('context', 'deadlineExceededError', EMPTY_STRUCT);
+addMethod(DEADLINE_ERROR, 'Error', fn([], [STRING]), () => 'context deadline exceeded');
+addMethod(DEADLINE_ERROR, 'Timeout', fn([], [BOOL]), () => true);
+addMethod(DEADLINE_ERROR, 'Temporary', fn([], [BOOL]), () => true);
+const CANCELED = newError('context canceled');
+const DEADLINE_EXCEEDED = new Iface(DEADLINE_ERROR, new GoStruct([]));
+
+/** The key that a context answers with the nearest context that can be cancelled, as Go's `&cancelCtxKey`. */
+const CANCEL_KEY = new Iface(
+  pointerTo(namedType('context', 'cancelCtxKey', EMPTY_STRUCT)),
+  new Pointer(new Cell(0n), 'v')
+);
+
+interface ContextNode {
+  /** What `String` adds to the name of the parent, or the whole name of a context without one. */
+  name: () => string;
+  parent?: Value;
+  deadline?: goTime.Time;
+  entry?: { key: Value; value: Value };
+  cancellation?: Cancellation;
+  /** Whether the parent's cancellation and deadline do not reach this context. */
+  detached?: boolean;
+}
+
+class Cancellation {
+  readonly done: Channel = makeChannel(0, () => new GoStruct([]));
+  readonly children = new Set<Cancellation>();
+  error: Value;
+  cause: Value;
+  private parent: Cancellation | undefined;
+
+  constructor(private readonly onCancel?: () => void) {}
+
+  cancel(error: Value, cause: Value = error): void {
+    if (this.error !== undefined) return;
+    this.error = error;
+    this.cause = cause;
+    closeChannel(this.done);
+    for (const child of this.children) child.cancel(error, cause);
+    this.children.clear();
+    this.parent?.children.delete(this);
+    this.onCancel?.();
+  }
+
+  /** Cancels this context when `parent` is cancelled. */
+  follow(parent: Value): void {
+    const done = callMethod(parent, 'Done') as Channel | undefined;
+    if (!done) return;
+    if (done.closed) {
+      this.cancel(callMethod(parent, 'Err') as Value, causeOf(parent));
+      return;
+    }
+    const nearest = cancellationOf(parent);
+    if (nearest?.done === done) {
+      this.parent = nearest;
+      nearest.children.add(this);
+      return;
+    }
+    // A context type of the program has a Done channel of its own, which only a goroutine can wait for.
+    const cancel = (): void => this.cancel(callMethod(parent, 'Err') as Value, causeOf(parent));
+    const channels = [done, this.done];
+    scheduler().spawn(
+      function* () {
+        const { index } = yield* select(
+          channels.map((channel) => ({ kind: 'receive', channel })),
+          false
+        );
+        if (index === 0) cancel();
+      },
+      [parent, ...channels]
+    );
+  }
+}
+
+const BACKGROUND = contextType('backgroundCtx');
+const TODO = contextType('todoCtx');
+const CANCEL_CONTEXT = contextType('cancelCtx', true);
+const TIMER_CONTEXT = contextType('timerCtx', true);
+const VALUE_CONTEXT = contextType('valueCtx', true);
+const WITHOUT_CANCEL_CONTEXT = contextType('withoutCancelCtx');
+
+const members: Record<string, Entity> = {
+  Context: typeEntity(CONTEXT),
+  CancelFunc: typeEntity(CANCEL_FUNC),
+  CancelCauseFunc: typeEntity(CANCEL_CAUSE_FUNC),
+  Canceled: libraryVariable('Canceled', ERROR_TYPE, CANCELED),
+  DeadlineExceeded: libraryVariable('DeadlineExceeded', ERROR_TYPE, DEADLINE_EXCEEDED),
+  Background: nativeFunction('Background', fn([], [CONTEXT]), () =>
+    newContext(BACKGROUND, { name: () => 'context.Background' })
+  ),
+  TODO: nativeFunction('TODO', fn([], [CONTEXT]), () => newContext(TODO, { name: () => 'context.TODO' })),
+  WithCancel: nativeFunction('WithCancel', fn([CONTEXT], [CONTEXT, CANCEL_FUNC]), ([parent]) => {
+    const [context, cancellation] = cancelContext(parent);
+    return [context, cancelFunction(cancellation)];
+  }),
+  WithCancelCause: nativeFunction('WithCancelCause', fn([CONTEXT], [CONTEXT, CANCEL_CAUSE_FUNC]), ([parent]) => {
+    const [context, cancellation] = cancelContext(parent);
+    const cancel = nativeFunc(
+      ([cause]) => {
+        cancellation.cancel(CANCELED, cause);
+        return [];
+      },
+      [context]
+    );
+    return [context, cancel];
+  }),
+  WithDeadline: nativeFunction('WithDeadline', fn([CONTEXT, TIME], [CONTEXT, CANCEL_FUNC]), ([parent, deadline]) =>
+    deadlineContext(parent, timeOf(deadline))
+  ),
+  WithDeadlineCause: nativeFunction(
+    'WithDeadlineCause',
+    fn([CONTEXT, TIME, ERROR_TYPE], [CONTEXT, CANCEL_FUNC]),
+    ([parent, deadline, cause]) => deadlineContext(parent, timeOf(deadline), cause)
+  ),
+  WithTimeout: nativeFunction('WithTimeout', fn([CONTEXT, DURATION], [CONTEXT, CANCEL_FUNC]), ([parent, timeout]) =>
+    deadlineContext(parent, goTime.add(now(), timeout as bigint))
+  ),
+  WithTimeoutCause: nativeFunction(
+    'WithTimeoutCause',
+    fn([CONTEXT, DURATION, ERROR_TYPE], [CONTEXT, CANCEL_FUNC]),
+    ([parent, timeout, cause]) => deadlineContext(parent, goTime.add(now(), timeout as bigint), cause)
+  ),
+  WithValue: nativeFunction('WithValue', fn([CONTEXT, ANY, ANY], [CONTEXT]), ([parent, key, value]) => {
+    requireParent(parent);
+    if (key === undefined) stringPanic('nil key');
+    if (!isComparable((key as Iface).type)) stringPanic('key is not comparable');
+    const name = (): string => `.WithValue(${stringify(key)}, ${stringify(value)})`;
+    return newContext(VALUE_CONTEXT, { name, parent, entry: { key, value } });
+  }),
+  WithoutCancel: nativeFunction('WithoutCancel', fn([CONTEXT], [CONTEXT]), ([parent]) => {
+    requireParent(parent);
+    return newContext(WITHOUT_CANCEL_CONTEXT, { name: () => '.WithoutCancel', parent, detached: true });
+  }),
+  Cause: nativeFunction('Cause', fn([CONTEXT], [ERROR_TYPE]), ([context]) => causeOf(context)),
+  AfterFunc: nativeFunction('AfterFunc', fn([CONTEXT, NO_ARGS], [fn([], [BOOL])]), ([context, task]) => {
+    let settled = false;
+    const cancellation = new Cancellation(() => {
+      if (settled) return;
+      settled = true;
+      const callback = goroutineFunction(task);
+      scheduler().spawn(() => resumeFunction(callback, []), [callback]);
+    });
+    cancellation.follow(context);
+    return nativeFunc(() => {
+      if (settled) return false;
+      settled = true;
+      cancellation.cancel(CANCELED);
+      return true;
+    }, [context, task]);
+  }),
+};
+
+export const CONTEXT_PACKAGE = definePackage('context', members);
+
+function contextType(name: string, pointer = false): NamedType {
+  const type = opaqueType(namedType('context', name, EMPTY_STRUCT));
+  const define = (
+    method: string,
+    signature: ReturnType<typeof fn>,
+    impl: (node: ContextNode, args: Value[]) => Value | Value[]
+  ): void => {
+    addMethod(type, method, signature, (receiver, args) => impl(nodeOf(receiver), args), pointer);
+  };
+  define('Deadline', fn([], [TIME, BOOL]), (node) => {
+    if (node.deadline) return [timeValue(node.deadline), true];
+    const source = cancellingParent(node);
+    return source === undefined ? [timeValue(ZERO_TIME), false] : callMethod(source, 'Deadline');
+  });
+  define('Done', fn([], [DONE]), (node) => (node.cancellation ? node.cancellation.done : askParent(node, 'Done')));
+  define('Err', fn([], [ERROR_TYPE]), (node) => (node.cancellation ? node.cancellation.error : askParent(node, 'Err')));
+  define('Value', fn([ANY], [ANY]), (node, [key]) => valueFor(node, key));
+  define('String', fn([], [STRING]), (node) => (node.parent ? contextName(node.parent) : '') + node.name());
+  return type;
+}
+
+/** The parent whose cancellation and deadline reach the context. */
+function cancellingParent(node: ContextNode): Value {
+  return node.detached ? undefined : node.parent;
+}
+
+function askParent(node: ContextNode, method: 'Done' | 'Err'): Value {
+  const source = cancellingParent(node);
+  return source && (callMethod(source, method) as Value);
+}
+
+function valueFor(node: ContextNode, key: Value): Value {
+  if (key === CANCEL_KEY) {
+    if (node.cancellation) return new Iface(pointerTo(CANCEL_CONTEXT), contextPointer(node));
+    if (node.detached) return;
+  }
+  if (node.entry && equalityOf(ANY)(node.entry.key, key)) return node.entry.value;
+  return node.parent && (callMethod(node.parent, 'Value', [key]) as Value);
+}
+
+function nodeOf(receiver: Value): ContextNode {
+  const struct = receiver instanceof Pointer ? receiverStruct(receiver) : (receiver as GoStruct);
+  return struct.native?.context as ContextNode;
+}
+
+function contextStruct(context: ContextNode): GoStruct {
+  const { parent, entry, cancellation } = context;
+  return new GoStruct([], { context, roots: () => [parent, entry?.key, entry?.value, cancellation?.done] });
+}
+
+function contextPointer(context: ContextNode): Pointer {
+  return new Pointer(new Cell(contextStruct(context)), 'v');
+}
+
+function newContext(type: NamedType, node: ContextNode): Value {
+  if (type === BACKGROUND || type === TODO || type === WITHOUT_CANCEL_CONTEXT) {
+    return new Iface(type, contextStruct(node));
+  }
+  return new Iface(pointerTo(type), contextPointer(node));
+}
+
+function requireParent(parent: Value): void {
+  if (parent === undefined) stringPanic('cannot create context from nil parent');
+}
+
+function cancelContext(parent: Value): [Value, Cancellation] {
+  requireParent(parent);
+  const cancellation = new Cancellation();
+  const context = newContext(CANCEL_CONTEXT, { name: () => '.WithCancel', parent, cancellation });
+  cancellation.follow(parent);
+  return [context, cancellation];
+}
+
+function deadlineContext(parent: Value, deadline: goTime.Time, cause?: Value): Value[] {
+  requireParent(parent);
+  const [current, hasDeadline] = callMethod(parent, 'Deadline') as [Value, boolean];
+  if (hasDeadline && goTime.compare(timeOf(current), deadline) < 0) {
+    const [context, cancellation] = cancelContext(parent);
+    return [context, cancelFunction(cancellation)];
+  }
+  const running = scheduler();
+  let timer: ReturnType<typeof running.addTimer> | undefined;
+  const cancellation = new Cancellation(() => {
+    if (timer) running.removeTimer(timer);
+  });
+  const name = (): string => {
+    const left = goTime.durationString(until(deadline));
+    return `.WithDeadline(${timeString(deadline)} [${left}])`;
+  };
+  const context = newContext(TIMER_CONTEXT, { name, parent, deadline, cancellation });
+  cancellation.follow(parent);
+  const delay = until(deadline);
+  if (delay <= 0n) cancellation.cancel(DEADLINE_EXCEEDED, cause);
+  else if (cancellation.error === undefined) {
+    timer = running.addTimer(delay, () => cancellation.cancel(DEADLINE_EXCEEDED, cause));
+  }
+  return [context, cancelFunction(cancellation)];
+}
+
+function cancelFunction(cancellation: Cancellation): Value {
+  return nativeFunc(() => {
+    cancellation.cancel(CANCELED);
+    return [];
+  });
+}
+
+function cancellationOf(context: Value): Cancellation | undefined {
+  const found = callMethod(context, 'Value', [CANCEL_KEY]) as Iface | undefined;
+  return found && identical(found.type, pointerTo(CANCEL_CONTEXT)) ? nodeOf(found.value).cancellation : undefined;
+}
+
+function causeOf(context: Value): Value {
+  const error = callMethod(context, 'Err') as Value;
+  if (error === undefined) return undefined;
+  return cancellationOf(context)?.cause ?? error;
+}
+
+function contextName(context: Value): string {
+  if (implementsInterface(context, STRINGER)) return callMethod(context, 'String') as string;
+  return goString(typeString((context as Iface).type));
+}
+
+function stringify(value: Value): string {
+  if (value === undefined) return '<nil>';
+  if (implementsInterface(value, STRINGER)) return callMethod(value, 'String') as string;
+  const { type, value: inner } = value as Iface;
+  return type.kind === 'basic' && type.basic === 'string' ? (inner as string) : goString(typeString(type));
+}
