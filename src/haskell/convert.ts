@@ -67,6 +67,7 @@ export const UNSUPPORTED_NODES: Record<string, string> = {
   safety: '外部の関数の宣言（foreign）',
   foreign_import: '外部の関数の宣言（foreign import）',
   foreign_export: '外部の関数の宣言（foreign export）',
+  proc: 'アロー記法（Arrows）',
 };
 
 /**

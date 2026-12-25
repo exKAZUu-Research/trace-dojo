@@ -73,12 +73,6 @@ export class ScopeBuilder {
   }
 }
 
-export class GrammarError extends CompileError {
-  static at(row: number, message: string): never {
-    throw new GrammarError([{ row, message }]);
-  }
-}
-
 export function fail(row: number, message: string): never {
   throw new CompileError([{ row, message }]);
 }

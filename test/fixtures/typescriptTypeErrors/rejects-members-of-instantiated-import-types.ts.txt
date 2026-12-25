@@ -1,0 +1,10 @@
+declare module 'n' {
+  export class C<T> {
+    v: T;
+  }
+  export const c: number;
+}
+let a: import('n')<number>.C<string>;
+let b: typeof import('n')<number>
+  .c;
+let ok: import('n').C<string>;

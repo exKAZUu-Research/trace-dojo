@@ -19,8 +19,6 @@ import type {
 } from './ast';
 import { comprehensionsByScope } from './codeNames';
 import {
-  argumentContainerError,
-  ArgumentOrder,
   children,
   decodeBytesEscapes,
   decodeEscapes,
@@ -30,11 +28,10 @@ import {
   rowOf,
   unsupported,
 } from './convertNodes';
-import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
-import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
+import { stringPrefix, stringSpans } from './literalSyntax';
 import { parseNumber } from './numberLiterals';
 import { convertParameters } from './parameterSyntax';
-import { fail, GrammarError, ScopeBuilder } from './scopes';
+import { fail, ScopeBuilder } from './scopes';
 import { markSuspendingExpression } from './suspension';
 import type { SyntaxStorage } from './syntaxStorage';
 import { unparseAnnotation } from './unparse';
@@ -276,17 +273,9 @@ export abstract class ExpressionConverter {
   }
 
   private comparison(node: Node): Expression {
-    let operators = node.childrenForFieldName('operators').map((operator) => operator.type);
-    if (this.futureFeatures.has('barry_as_FLUFL')) {
-      if (operators.includes('!='))
-        GrammarError.at(
-          rowOf(node),
-          'from __future__ import barry_as_FLUFL の後では、!= の代わりに <> を使ってください。'
-        );
-      operators = operators.map((operator) => (operator === '<>' ? '!=' : operator));
-    }
-    if (operators.includes('<>'))
-      GrammarError.at(rowOf(node), '演算子 <> は Python 3 では使えません。!= を使ってください。');
+    const operators = node.childrenForFieldName('operators').map((operator) => operator.type);
+    if (this.futureFeatures.has('barry_as_FLUFL') && operators.includes('!='))
+      unsupported(node, 'from __future__ import barry_as_FLUFL');
     return {
       kind: 'compare',
       operands: node.childrenForFieldName('operands').map((operand) => this.expression(operand)),
@@ -332,8 +321,6 @@ export abstract class ExpressionConverter {
   private call(node: Node): Expression {
     const callee = this.expression(field(node, 'function'));
     const argumentsNode = field(node, 'arguments');
-    const message = argumentContainerError(argumentsNode);
-    if (message) fail(rowOf(argumentsNode), message);
     if (argumentsNode.type === 'generator_expression') {
       return {
         kind: 'call',
@@ -350,11 +337,8 @@ export abstract class ExpressionConverter {
     const positionals: Argument[] = [];
     const named: Argument[] = [];
     const keywords = new Set<string>();
-    const order = new ArgumentOrder();
     for (const argument of nodes) {
       const row = rowOf(argument);
-      const orderError = order.accept(argument, nodes.length);
-      if (orderError) fail(row, orderError);
       if (argument.type === 'keyword_argument') {
         const name = field(argument, 'name').text;
         if (keywords.has(name)) fail(row, `キーワード引数 ${name} を2回書いています。`);
@@ -373,14 +357,10 @@ export abstract class ExpressionConverter {
   }
 
   private lambdaExpression(node: Node, row: number): Expression {
-    const error = lambdaOperandError(node);
-    if (error) fail(row, error);
     return { kind: 'lambda', fn: this.lambda(node), row };
   }
 
   private dictionary(node: Node, row: number): Expression {
-    const error = dictionarySyntaxError(node);
-    if (error) fail(row, error);
     return { kind: 'dict', items: namedChildren(node).map((child) => this.dictItem(child)), row };
   }
 
@@ -462,14 +442,6 @@ export abstract class ExpressionConverter {
 
   private stringLiteral(node: Node): Expression {
     const strings = node.type === 'concatenated_string' ? namedChildren(node) : [node];
-    for (const string of strings) {
-      if (children(string)[0].text.endsWith('`')) {
-        GrammarError.at(
-          rowOf(string),
-          'バッククォート（`...`）は Python 3 では使えません。repr(...) を使ってください。'
-        );
-      }
-    }
     const prefixes = strings.map(stringPrefix);
     if (prefixes.some((prefix) => prefix.includes('b'))) return this.bytesLiteral(node, strings, prefixes);
     const parts: (string | FormattedValue)[] = [];
@@ -477,11 +449,6 @@ export abstract class ExpressionConverter {
     const isTemplate = prefixes.some((prefix) => prefix.includes('t'));
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
-      const error = stringPrefixError(prefix);
-      if (error) GrammarError.at(rowOf(string), error);
-      if (prefix.includes('t') !== isTemplate) {
-        GrammarError.at(rowOf(string), "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
-      }
       const isRaw = prefix.includes('r');
       if (prefix.includes('f')) isFormatted = true;
       this.stringParts(string, isRaw, parts);
@@ -497,24 +464,9 @@ export abstract class ExpressionConverter {
 
   /** A bytes literal, or adjacent ones, which a str literal must not join. */
   private bytesLiteral(node: Node, strings: Node[], prefixes: string[]): Expression {
-    const isBytes = prefixes.map((prefix) => prefix.includes('b'));
-    const mixed = strings.find((_, index) => isBytes[index] !== isBytes[0]);
-    if (mixed) GrammarError.at(rowOf(mixed), 'bytes のリテラルと str のリテラルは、続けて書けません。');
-    const incompatible = strings.find((_, index) => /[fut]/.test(prefixes[index]));
-    if (incompatible)
-      GrammarError.at(rowOf(incompatible), 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
-    for (const [index, string] of strings.entries()) {
-      const prefix = prefixes[index];
-      const error = stringPrefixError(prefix);
-      if (error) GrammarError.at(rowOf(string), error);
-    }
     const parts: Uint8Array[] = [];
     for (const [index, string] of strings.entries()) {
-      const nodes = children(string);
-      const text = this.source.slice(nodes[0].endIndex, (nodes.at(-1) as Node).startIndex);
-      // oxlint-disable-next-line eslint/no-control-regex -- Bytes literals may contain any ASCII character.
-      if (!/^[\u0000-\u007F]*$/.test(text))
-        GrammarError.at(rowOf(string), 'bytes のリテラルには、ASCII の文字しか書けません。');
+      const text = stringSpans(string).join('');
       parts.push(decodeBytesEscapes(text, rowOf(string), prefixes[index].includes('r')));
     }
     const value = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
@@ -528,32 +480,15 @@ export abstract class ExpressionConverter {
 
   /** Appends the text and the interpolations of one string literal, between its quotes. */
   private stringParts(string: Node, isRaw: boolean, parts: (string | FormattedValue)[]): void {
-    const nodes = children(string);
-    const startNode = nodes[0];
-    const endNode = nodes.at(-1) as Node;
-    let position = startNode.endIndex;
-    const row = rowOf(string);
-    const pushText = (end: number): void => {
-      if (end <= position) return;
-      const raw = this.source.slice(position, end);
-      const text = /[ft]/.test(startNode.text.toLowerCase()) ? raw.replaceAll('{{', '{').replaceAll('}}', '}') : raw;
-      parts.push(isRaw ? text : decodeEscapes(text, row));
-    };
-    for (const child of nodes.slice(1, -1)) {
-      if (child.type !== 'interpolation') continue;
-      pushText(child.startIndex);
-      parts.push(this.interpolation(child));
-      position = child.endIndex;
+    for (const span of stringSpans(string)) {
+      if (typeof span !== 'string') parts.push(this.interpolation(span));
+      else parts.push(isRaw ? span : decodeEscapes(span, rowOf(string)));
     }
-    // The grammar's string_end of a raw string such as r"\\" also covers the text, so the quote alone is measured.
-    pushText(endNode.endIndex - startNode.text.replace(/^[a-zA-Z]+/, '').length);
   }
 
   private interpolation(node: Node): FormattedValue {
     const expressionNode = field(node, 'expression');
     const row = rowOf(node);
-    if (hasUnbracketedLambda(expressionNode))
-      GrammarError.at(row, 'f-string の { } の中の lambda は、( ) で囲んでください。');
     const expression =
       expressionNode.type === 'expression_list' || expressionNode.type === 'pattern_list'
         ? { kind: 'tuple' as const, elements: namedChildren(expressionNode).map((child) => this.element(child)), row }
@@ -562,9 +497,6 @@ export abstract class ExpressionConverter {
     const specNode = node.childForFieldName('format_specifier');
     const equals = children(node).find((child) => child.type === '=');
     const conversionText = conversionNode?.text.slice(1);
-    if (conversionText !== undefined && !['r', 's', 'a'].includes(conversionText)) {
-      GrammarError.at(row, `f-string の変換 !${conversionText} は使えません。!r・!s・!a のどれかを書いてください。`);
-    }
     const expressionEnd = (equals ?? conversionNode ?? specNode ?? (children(node).at(-1) as Node)).startIndex;
     const value: FormattedValue = {
       expression,
@@ -628,9 +560,6 @@ export abstract class ExpressionConverter {
         this.enterAsync(rowOf(clause), 'async for を使う内包表記は、async def の関数の中にしか書けません。');
       }
       const rights = clause.childrenForFieldName('right');
-      if (rights.length > 1 || hasToken(clause, ',')) {
-        GrammarError.at(rowOf(clause), '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。');
-      }
       // The first iterable is evaluated in the enclosing scope, before the comprehension starts.
       this.context = index === 0 ? outer : inner;
       const iterable = this.expression(rights[0]);

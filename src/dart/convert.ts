@@ -532,9 +532,6 @@ export class Converter extends ExpressionConverter {
     return namedOf(node)
       .filter((child) => child.type === 'type_parameter')
       .map((child) => {
-        if (fieldOf(child, 'variance')) {
-          return syntaxError(child, '型引数の in・out・inout は、実験中の機能（variance）なので使えません。');
-        }
         const bound = fieldOf(child, 'bound');
         return {
           annotations: this.annotationsOf(child),

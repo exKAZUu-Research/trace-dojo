@@ -1602,9 +1602,6 @@ export abstract class ExpressionCompiler extends SemaBase {
       case '++': {
         return this.concatenate(expression);
       }
-      case '**': {
-        return this.repeat(expression);
-      }
       case '||': {
         const left = this.compileType(expression.left);
         const right = this.compileType(expression.right);
@@ -2275,27 +2272,6 @@ export abstract class ExpressionCompiler extends SemaBase {
     };
   }
 
-  /** `a ** n`: repeats an array a number of times known at compile time. */
-  private repeat(expression: ExpressionOf<'binary'>): TExpr {
-    const left = this.compileArrayOperand(expression.left);
-    if (left.type.kind === 'noreturn') return left;
-    const right = this.compile(expression.right, USIZE);
-    if (right.type.kind === 'noreturn') return this.completeWithTerminalOperand(expression, [left], right);
-    const count = Number(this.knownValue(this.coerce(right, USIZE, expression.right), '** の回数') as bigint);
-    const a = this.arrayOperand(left, expression.left);
-    const arrayType = arrayOf(a.length * BigInt(count), a.child, a.sentinel);
-    const resultType = a.viaPointer ? pointerTo(arrayType, true) : arrayType;
-    const build = (x: Value[]): Value => {
-      const values: Value[] = [];
-      for (let index = 0; index < count; index++) values.push(...x.map((value) => copyForStorage(value)));
-      const array = newArray(values, a.sentinel);
-      return a.viaPointer ? new Pointer(new Constant(array), 0) : array;
-    };
-    if (left.known) return known(resultType, build(a.read(left.value)), expression);
-    const evaluate = left.eval;
-    return runtime(resultType, (frame) => build(a.read(evaluate(frame))), expression);
-  }
-
   private compileArrayOperand(expression: Expression): TExpr {
     const operand = this.compile(expression);
     return operand.type.kind === 'pointer' && operand.type.size === 'slice'
@@ -2369,7 +2345,7 @@ export abstract class ExpressionCompiler extends SemaBase {
           ),
       };
     }
-    return this.error(span, `++ と ** は、長さが決まった配列にだけ使えます（${typeName(type)} 型です）。`);
+    return this.error(span, `++ は、長さが決まった配列にだけ使えます（${typeName(type)} 型です）。`);
   }
 
   // Initializers ----------------------------------------------------------------------------------------------------

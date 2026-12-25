@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { z } from 'zod';
 
 import { traceProgram } from '../../src/interpreter/program';
 import type { TraceItem } from '../../src/problems/trace';
+import { createNodeBundleRunner } from '../helpers/nodeBundleRunner';
+
+const runNodeBundle = createNodeBundleRunner();
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
 beforeEach(() => {
@@ -348,8 +352,94 @@ test.each([
   ['an atomic annotation in a function body', 'def f():\n    x = 1  # atomic', '# atomic は'],
   ['an unclosed call', 't = Turtle(', '括弧が閉じていません'],
   ['a Python 2 long literal', 'x = 1L', '末尾の L は'],
+  ['a Python 2 print statement', 'x = 1\nif x: print "a"', '2: print は関数なので'],
+  ['a Python 2 print statement of a call', 'print abs(1)', 'print は関数なので'],
+  ['a Python 2 exec statement', 'exec "x = 1"', 'exec は関数なので'],
+  ['a Python 2 inequality', 'if 1 <> 2:\n    pass', '演算子 <> は'],
+  ['a Python 2 repr', 'x = 1\ny = `x`', '2: バッククォート'],
+  ['a tuple parameter', 'def f(a, (b, c)):\n    return a', '引数を ( ) で分解して'],
+  ['a tuple parameter of a lambda', 'f = lambda (a, b): a', '引数を ( ) で分解して'],
+  ['a keyword as a name', 'async = 3', 'async はキーワードなので'],
+  ['a syntax error before a Python 2 statement', 'x = ; print foo', '書き方に誤りがあります。'],
+  [
+    'a Python 2 print statement after a line continuation',
+    'x = 1; \\\ny = 2\n\\\nz = 3\nprint "a"',
+    '5: print は関数なので',
+  ],
+  ['an argument error before a Python 2 statement', 'print(1, x=1, 2)\nprint "a"', '1: 位置引数は、'],
+  [
+    'an assert error before a Python 2 statement',
+    'assert n > 0, "positive", n\nprint "a"',
+    '1: 書き方に誤りがあります。',
+  ],
+  [
+    'two Python 2 constructs around an await expression',
+    'async def f():\n  print await \\\n    g(x <> 2)',
+    '2: print は関数なので',
+  ],
+  [
+    'a dotted name imported in a block with a misplaced await and before a Python 2 statement',
+    'if await f():\n  from math import a.b\nprint "a"',
+    '2: from ... import の後',
+  ],
+  [
+    'a pattern error after a misplaced await and a repeated name and before a Python 2 statement',
+    'match await f():\n  case A(x, x, y=1, 2):\n    pass\nprint "a"',
+    '2: クラスのパターンで、位置で',
+  ],
+  [
+    'an f-string error in a misplaced return and before other errors',
+    'return f"{x!q}"; f(1, a=2, 3)\nprint "a"',
+    '1: f-string の変換 !q',
+  ],
+  [
+    'deeply nested f-string errors before a Python 2 statement',
+    `x = ${'f"{'.repeat(40)}x${'!q}"'.repeat(40)}\nprint "a"`,
+    '1: f-string の変換 !q',
+  ],
+  [
+    'an invalid escape before an invalid conversion and a Python 2 statement',
+    'return f"\\xq {x!q}"\nprint "a"',
+    '1: f-string の変換 !q',
+  ],
+  [
+    'errors in an f-string before its invalid conversion and a Python 2 statement',
+    'return f"\\xq {f(1, a=2, 3)!q}"\nprint "a"',
+    '1: 位置引数は',
+  ],
+  [
+    'two f-string errors in a comprehension and before a Python 2 statement',
+    'x = [f"{a!q}" for a in f"{b!z}"]\nprint "a"',
+    '1: f-string の変換 !q',
+  ],
+  ['await as a name in backquotes', 'x = `await`', 'バッククォート'],
+  ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],
+  ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
+  ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],
+  ['an incomplete line before a Python 2 statement', 'x = math.\nprint "a"', '1: 書き方に誤りがあります。'],
+  ['a Python 2 raise before a print statement', 'raise E, "x"; print "a"', 'raise 例外, 値'],
+  [
+    'a Python 2 raise before a method header with a Python 2 number',
+    'class C:\n  def f(self):\n    raise E, "x"\n  def g(self, x=1L):\n    pass',
+    '3: raise 例外, 値',
+  ],
+  ['a Python 2 print statement before an unfinished one', 'print "a"; x =', 'print は関数なので'],
+  ['a keyword used twice as a name', 'def f():\n  await = 1\n  return await', '2: await はキーワードなので'],
+  ['a Python 2 print statement of deeply nested code', `print x${'.x'.repeat(30_000)}\n  pass`, 'print は関数なので'],
+  [
+    'a Python 2 print statement before deeply nested code',
+    `print "a"\nx${'.x'.repeat(30_000)}\n  pass`,
+    'print は関数なので',
+  ],
+  ['a continued Python 2 print statement', 'print \\\n  12', 'print は関数なので'],
+  ['a keyword as a parameter', 'def f(x, await): pass', 'await はキーワードなので'],
 ])('a model program with %s is rejected', (_, program, message) => {
   expect(() => traceProgram('python', program, program)).toThrow(message);
+});
+
+test('wide targets before an indentation error are rejected at the default stack size of Node.js', () => {
+  const messages = z.array(z.string()).parse(JSON.parse(runNodeBundle('test/helpers/pythonWideTargets.ts')));
+  expect(messages).toEqual([expect.stringContaining('2: '), expect.stringContaining('2: ')]);
 });
 
 test.each([

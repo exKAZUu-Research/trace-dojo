@@ -4,24 +4,32 @@ import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic 
 import { isHostStackOverflow } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
-import { STARRED_TARGET_ERROR, unparenthesizedAssignmentError } from './assignmentExpressions';
+import { STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
-import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
-import { findFirstSyntaxError } from './headerColons';
+import { firstGrammarError } from './grammarSyntax';
+import { codeThrough, findFirstSyntaxError } from './headerColons';
 import { deepNestingError } from './hostStack';
-import { findIndentationError, logicalLines } from './indentation';
-import { lambdaOperandError } from './lambdaPositions';
-import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
-import { numberSyntaxError } from './numberLiterals';
-import { parameterSyntaxError } from './parameterSyntax';
-import { ProgramConverter } from './programConverter';
+import { findIndentationError, type LogicalLine, logicalLines } from './indentation';
+import { leadingFutureFeatures, ProgramConverter } from './programConverter';
+import {
+  hasClosedBrackets,
+  INEQUALITY_ERROR,
+  type Python2Candidate,
+  python2Candidates,
+  repairedSource,
+} from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
-import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
 
+/** The characters to parse in search of a construct that causes an error, each attempt parsing all code up to one. */
+const REPAIR_BUDGET = 2_000_000;
+
+const FLUFL_ERROR = 'from __future__ import barry_as_FLUFL は、この採点環境では使えません。';
+
+const STATEMENT_LISTS = new Set(['module', 'block']);
 const MISSING_TOKEN_NAMES: Record<string, string> = {
   identifier: '名前',
   _indent: '字下げ（インデント）',
@@ -128,6 +136,8 @@ function parseSourceModule(
     source,
     MISSING_TOKEN_NAMES,
     (root) => {
+      const error = library ? undefined : firstGrammarError(root);
+      if (error) throw new CompileError([error]);
       const converter = new ProgramConverter(
         source,
         trace,
@@ -148,8 +158,11 @@ function parseSourceModule(
     // Past the deepest nesting CPython's parser and compiler accept, which a long chain such as `a.b.c...` reaches,
     // converting would only take long before the host's stack ran out.
     {
-      locateErrors: (root, errors) =>
-        errors.length === 0 ? errors : earlierGrammarError(root, locateStarredTargetError(root, errors)),
+      locateErrors: (root, visible) => {
+        const joined = joinedStatement(root);
+        const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+        return errors.length === 0 ? errors : earlierGrammarError(root, source, errors, joined, futureFeatures);
+      },
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
       tooDeepMessage: deepNestingError().message,
     }
@@ -244,18 +257,171 @@ function normalizeIdentifiers(source: string): string {
 
 function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): SourceDiagnostic[] {
   return withPythonTree(text, (root) => {
-    const errors = locateStarredTargetError(root, collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true));
-    const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
-    if (converted) return converted;
-    return earlierGrammarError(root, errors);
+    const joined = joinedStatement(root);
+    const visible = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
+    const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+    return earlierGrammarError(root, text, errors, joined, futureFeatures);
   });
 }
 
-function earlierGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const first = firstGrammarSyntaxError(root);
-  if (first && (errors.length === 0 || first.node.startIndex < (diagnosticIndex(errors[0]) ?? 0)))
-    return [{ row: first.node.startPosition.row, message: first.message }];
-  return errors;
+/** Adds the error of a line break missing between statements, which only the flag of the node around them shows. */
+function withJoinedStatement(joined: Node | undefined, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const firstIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
+  if (!joined || firstIndex <= joined.startIndex) return errors;
+  return [sourceDiagnostic(joined.startPosition.row, joined.startIndex, '書き方に誤りがあります。'), ...errors];
+}
+
+/** The first statement that follows another one on its line without a `;`, which recovery separates by a hidden token. */
+function joinedStatement(root: Node): Node | undefined {
+  let node: Node | undefined = root;
+  while (node?.hasError) {
+    const joined = STATEMENT_LISTS.has(node.type) ? joinedChild(node) : undefined;
+    if (joined) return joined;
+    node = node.children.find((child) => child.hasError);
+  }
+  return undefined;
+}
+
+function joinedChild(list: Node): Node | undefined {
+  let previous: Node | undefined;
+  let lineEnd: number | undefined;
+  for (const child of list.children) {
+    if (child.type === 'comment') continue;
+    const isOnSameLine = lineEnd === child.startPosition.row;
+    if (child.type === 'line_continuation') {
+      if (isOnSameLine) lineEnd = child.endPosition.row;
+      continue;
+    }
+    if (child.isNamed && previous?.isNamed && isOnSameLine) return child;
+    if (child.hasError) return undefined;
+    previous = child;
+    lineEnd = child.endPosition.row;
+  }
+  return undefined;
+}
+
+function earlierGrammarError(
+  root: Node,
+  source: string,
+  errors: SourceDiagnostic[],
+  joined: Node | undefined,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] {
+  const errorIndex = joined?.startIndex ?? firstVisibleErrorIndex(root);
+  const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
+  return cause ?? withGrammarError(root, errors);
+}
+
+/** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */
+function python2Cause(
+  root: Node,
+  source: string,
+  errorIndex: number,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  const { lines } = logicalLines(source);
+  // What recovery inserts can be after the comment that ends a line.
+  const lineAt = (index: number): LogicalLine | undefined => lines.findLast(({ start }) => start <= index);
+  const errorLine = lineAt(errorIndex);
+  // An unclosed bracket makes the rest of the program its line, and is reported in place of any error in there.
+  if (!errorLine || !hasClosedBrackets(root, errorLine)) return undefined;
+  const node = statementAt(root, errorIndex);
+  // Recovery can split a line into several nodes.
+  const start = Math.min(node.startIndex, errorLine.start);
+  const end = Math.max(node.endIndex, lineAt(node.endIndex)?.end ?? 0);
+  const candidates = python2Candidates(root, start, end, new Set(lines.map((line) => line.start)));
+  // Code after the statement can make recovery blame all the code around it, so only the code up to there is judged.
+  const statementOf = ({ token, separatorIndex }: Python2Candidate): string => {
+    const line = lineAt(token.startIndex) ?? errorLine;
+    return codeThrough(source, lines, line, Math.min(separatorIndex ?? line.end, line.end));
+  };
+  let budget = REPAIR_BUDGET;
+  for (const repairs of repairAttempts(candidates)) {
+    const statement = statementOf(repairs[0]);
+    budget -= 2 * statement.length;
+    if (budget < 0) return undefined;
+    const cause = repairError(statement, repairs, futureFeatures);
+    if (cause) return cause;
+  }
+  return undefined;
+}
+
+/** The candidates to repair together in each attempt, whose first one is at fault when that clears the error. */
+function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
+  for (const candidate of candidates) yield [candidate];
+  // Several constructs of a statement can clear its error only together. The last one from which that works is the
+  // first one at fault.
+  for (let index = candidates.length - 2; index >= 0; index--) yield candidates.slice(index);
+}
+
+function repairError(
+  statement: string,
+  repairs: readonly Python2Candidate[],
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  const repaired = repairedSource(statement, repairs);
+  return withPythonTree(repaired, (repairedRoot) =>
+    firstErrorIndex(repairedRoot) === undefined && withPythonTree(statement, firstErrorIndex) !== undefined
+      ? python2Error(repairs[0], repaired, repairedRoot, futureFeatures)
+      : undefined
+  );
+}
+
+/** The statement, or error node, around an index. */
+function statementAt(root: Node, index: number): Node {
+  let statement = root.descendantForIndex(index) ?? root;
+  // From the root, as finding a node's parent takes time in proportion to its depth.
+  for (let node: Node | undefined = root; node;) {
+    const child: Node | undefined = node.children.find(
+      ({ startIndex, endIndex }) => startIndex <= index && index < endIndex
+    );
+    if (child && (node.type === 'module' || node.type === 'block')) statement = child;
+    node = child;
+  }
+  return statement;
+}
+
+/** The error of a construct whose repair gave `repairedRoot`, or an earlier one that is not in the tree. */
+function python2Error(
+  { token, message, isInPlace }: Python2Candidate,
+  repaired: string,
+  repairedRoot: Node,
+  futureFeatures: readonly string[]
+): SourceDiagnostic[] | undefined {
+  const index = token.startIndex + repaired.slice(token.startIndex).search(/\S/);
+  const node = repairedRoot.descendantForIndex(index);
+  if (isInPlace && !(node && isInPlace(node))) return undefined;
+  const { row } = token.startPosition;
+  const grammar = firstGrammarError(repairedRoot);
+  if (grammar && indexOf(grammar) < token.startIndex) return [grammar];
+  // `!=` is an error under this feature, so replacing `<>` with it would not help.
+  const isFlufl =
+    message === INEQUALITY_ERROR &&
+    [...futureFeatures, ...leadingFutureFeatures(repairedRoot)].includes('barry_as_FLUFL');
+  return [{ row, message: isFlufl ? FLUFL_ERROR : message }];
+}
+
+function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const grammar = firstGrammarError(root);
+  return grammar && (errors.length === 0 || indexOf(grammar) < indexOf(errors[0])) ? [grammar] : errors;
+}
+
+function indexOf(diagnostic: SourceDiagnostic): number {
+  return diagnosticIndex(diagnostic) ?? 0;
+}
+
+function firstErrorIndex(root: Node): number | undefined {
+  return joinedStatement(root)?.startIndex ?? firstVisibleErrorIndex(root);
+}
+
+/** Where the first error is, which an error node around a whole statement holds as a nested one. */
+function firstVisibleErrorIndex(root: Node): number | undefined {
+  let node = root;
+  for (;;) {
+    const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
+    if (!child) return node.isError || node.isMissing ? node.startIndex : undefined;
+    node = child;
+  }
 }
 
 function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
@@ -268,65 +434,6 @@ function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): Sourc
       return [sourceDiagnostic(node.startPosition.row, node.startIndex, STARRED_TARGET_ERROR)];
   }
   return errors;
-}
-
-function firstGrammarSyntaxError(root: Node): { node: Node; message: string } | undefined {
-  let first: { node: Node; message: string } | undefined;
-  for (const node of root.descendantsOfType([
-    ...Object.keys(expressionSyntaxChecks),
-    'argument_list',
-    'generator_expression',
-    'parameters',
-    'lambda_parameters',
-  ])) {
-    const problem = grammarSyntaxError(node);
-    if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
-  }
-  return first;
-}
-
-function convertedGrammarError(
-  root: Node,
-  text: string,
-  futureFeatures: readonly string[]
-): SourceDiagnostic[] | undefined {
-  try {
-    new ProgramConverter(text, undefined, false, false, futureFeatures).convert(root);
-  } catch (error) {
-    if (error instanceof GrammarError) return error.diagnostics;
-    if (!(error instanceof CompileError) && !isHostStackOverflow(error)) throw error;
-  }
-  return undefined;
-}
-
-const expressionSyntaxChecks: Record<string, ((node: Node) => string | undefined) | undefined> = {
-  integer: (node) => numberSyntaxError(node.text),
-  float: (node) => numberSyntaxError(node.text),
-  lambda: lambdaOperandError,
-  dictionary: dictionarySyntaxError,
-  named_expression: unparenthesizedAssignmentError,
-  string: (node) => stringPrefixError(stringPrefix(node)),
-};
-
-function grammarSyntaxError(node: Node): { node: Node; message: string } | undefined {
-  const check = expressionSyntaxChecks[node.type];
-  if (check) {
-    const message = check(node);
-    return message ? { node, message } : undefined;
-  }
-  if (node.type.endsWith('parameters')) return parameterSyntaxError(node);
-  if (node.type === 'generator_expression' && node.parent?.childForFieldName('arguments')?.id !== node.id)
-    return undefined;
-  const message = argumentContainerError(node);
-  if (message) return { node, message };
-  if (node.type !== 'argument_list') return undefined;
-  const nodes = namedChildren(node);
-  const order = new ArgumentOrder();
-  for (const argument of nodes) {
-    const problem = order.accept(argument, nodes.length);
-    if (problem) return { node: argument, message: problem };
-  }
-  return undefined;
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

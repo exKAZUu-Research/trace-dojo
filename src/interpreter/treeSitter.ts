@@ -78,7 +78,7 @@ export function parseSource<T>(
     maxNestingDepth = MAX_NESTING_DEPTH,
     tooDeepMessage = NESTING_TOO_DEEP,
     locateErrors = (_root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] => errors,
-    isBenignError = (_node: Node): boolean => false,
+    isBenignError,
     progress,
   }: {
     maxNestingDepth?: number;
@@ -209,40 +209,53 @@ export function collectSyntaxErrors(
   root: Node,
   missingTokenNames: MissingTokenNames,
   includeHidden: boolean,
-  isBenignError: (node: Node) => boolean = () => false,
+  isBenignError?: (node: Node) => boolean,
   progress?: (cost?: number) => void
 ): SourceDiagnostic[] {
   const errors: SourceDiagnostic[] = [];
-  const visit = (node: Node): void => {
-    if (errors.length >= 5) return;
-    if (isBenignError(node)) return;
+  // Code can be nested more deeply than the host's stack allows a recursive visit. A node with `errorsBefore` is one
+  // whose children have been visited.
+  const pending: { node: Node; errorsBefore?: number }[] = [{ node: root }];
+  for (let next = pending.pop(); next && errors.length < 5; next = pending.pop()) {
+    const { node, errorsBefore } = next;
+    if (errorsBefore !== undefined) {
+      if (errors.length === errorsBefore) {
+        const location = hiddenErrorNode(node);
+        errors.push(sourceDiagnostic(location.startPosition.row, location.startIndex, '書き方に誤りがあります。'));
+      }
+      continue;
+    }
+    if (!hasUnexplainedError(node, isBenignError)) continue;
     const own = ownError(node, missingTokenNames);
     if (own) {
       errors.push(own);
-      return;
+      continue;
     }
-    if (!node.hasError || isExplainedError(node, isBenignError)) return;
-    const found = errors.length;
     progress?.(node.childCount);
-    for (const child of node.children) visit(child);
-    if (includeHidden && errors.length === found) {
-      const location = hiddenErrorNode(node);
-      errors.push(sourceDiagnostic(location.startPosition.row, location.startIndex, '書き方に誤りがあります。'));
-    }
-  };
-  visit(root);
+    if (includeHidden) pending.push({ node, errorsBefore: errors.length });
+    for (const child of erroneousChildren(node).toReversed()) pending.push({ node: child });
+  }
   return errors;
 }
 
-/** Whether `node`'s errors all lie in benign descendants; a hidden token missing in `node` itself is not benign. */
-export function isExplainedError(node: Node, isBenignError: (node: Node) => boolean): boolean {
-  return (
-    isBenignError(node) ||
-    (!node.isError &&
-      !node.isMissing &&
-      node.children.some((child) => child.hasError) &&
-      node.children.every((child) => !child.hasError || isExplainedError(child, isBenignError)))
-  );
+function hasUnexplainedError(node: Node, isBenignError?: (node: Node) => boolean): boolean {
+  return (node.hasError || node.isMissing) && !(isBenignError && isExplainedError(node, isBenignError));
+}
+
+/** Whether `root`'s errors all lie in benign descendants; a hidden token missing in a node itself is not benign. */
+export function isExplainedError(root: Node, isBenignError: (node: Node) => boolean): boolean {
+  const pending = [root];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (isBenignError(node)) continue;
+    const children = node.isError || node.isMissing ? [] : erroneousChildren(node);
+    if (children.length === 0) return false;
+    for (const child of children) pending.push(child);
+  }
+  return true;
+}
+
+function erroneousChildren(node: Node): Node[] {
+  return node.children.filter((child) => child.hasError || child.isMissing);
 }
 
 /** The error a node is itself: a token the parser inserted, or text it could not parse. */

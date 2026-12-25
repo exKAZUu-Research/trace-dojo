@@ -1396,6 +1396,33 @@ test.each([
   });
 });
 
+test.each([
+  ['before a statement', 'f(1)\n  f(2);', 1],
+  ['before a more deeply indented statement', 'f(1)\n    f(2);', 1],
+  ['before a block', 'f(1)\n  { f(2); }', 1],
+  ['before a comment', 'f(1) /* a\n b */\n  f(2);', 1],
+  ['over several lines', 'f(\n    1)\n  f(2);', 2],
+  ['before a syntax error', 'f(1)\n  int 3x;', 1],
+  ['before a semantic error', 'f(1)\n  undeclared(2);', 1],
+])('a call without its semicolon is a compile error %s', (_name, body, row) => {
+  expect(executeProgram('c', `int f(int n) { return n; }\nint main(void) { ${body}\n  return 0;\n}`)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row, message: '「;」が足りません。' }],
+  });
+});
+
+test('a macro that expands to a statement needs no semicolon', () => {
+  const program = `#include <stdio.h>
+#define SAY(x) printf("%d\\n", x);
+#define EACH(i, n) for (int i = 0; i < n; i++)
+int main(void) {
+  SAY(7)
+  EACH(i, 2)
+    SAY(i)
+}`;
+  expect(executeProgram('c', program)).toMatchObject({ kind: 'executed', stdout: '7\n0\n1\n' });
+});
+
 test('a bare return without its semicolon points at the unexpected closing brace', () => {
   expect(executeProgram('c', 'int main(void){\nreturn\n}')).toMatchObject({
     kind: 'compileError',

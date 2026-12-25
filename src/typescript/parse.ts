@@ -8,7 +8,7 @@ import type { Program } from '../javascript/ast';
 import { nameOf } from '../javascript/convertNodes';
 import { unparsedAwaitMessage } from './checker/awaited';
 import { checkTypeScript } from './checker/checker';
-import { hasInvalidCharacterEscape, isRawTypeTemplateFragment } from './checker/syntax';
+import { hasInvalidCharacterEscape, isConstructorSignature, isRawTypeTemplateFragment, named } from './checker/syntax';
 import { javaScriptViewOf } from './jsView';
 import { TypeScriptProgramConverter } from './programConverter';
 import { rejectUnsupportedSyntax } from './unsupported';
@@ -36,6 +36,16 @@ const strictIdentifierTypes = new Set([
   'shorthand_property_identifier',
   'shorthand_property_identifier_pattern',
 ]);
+const operandEndedTypes = new Set([
+  'conditional_type',
+  'constructor_type',
+  'function_type',
+  'index_type_query',
+  'intersection_type',
+  'readonly_type',
+  'union_type',
+]);
+const predicateTypes = new Set(['asserts', 'asserts_annotation', 'type_predicate', 'type_predicate_annotation']);
 const strictReservedWords = new Set([
   'implements',
   'interface',
@@ -167,12 +177,35 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       superTypeArgumentError(node) ??
       exponentiationBaseError(node) ??
       operandAssignmentError(node) ??
-      optionalIndexSignatureError(node);
+      optionalIndexSignatureError(node) ??
+      parenthesizedTypeError(node) ??
+      constructorPredicateError(node) ??
+      importTypeMemberError(node);
     if (located) errors.push(located);
     for (const child of node.children) if (child) visit(child);
   };
   visit(root);
   return withNamedSyntaxErrors(root, source, errors).toSorted((left, right) => left.row - right.row);
+}
+
+function constructorPredicateError(node: Node): SourceDiagnostic | undefined {
+  const annotation = isConstructorSignature(node) ? node.childForFieldName('return_type') : undefined;
+  if (!annotation || !predicateTypes.has(annotation.type)) return undefined;
+  const type = annotation.type.endsWith('_annotation') ? named(annotation)[0] : annotation;
+  return sourceDiagnostic(
+    type.startPosition.row,
+    type.startIndex,
+    '型述語は、関数やメソッドの戻り値の型にしか書けません。'
+  );
+}
+
+function importTypeMemberError(node: Node): SourceDiagnostic | undefined {
+  if (node.type !== 'import_type' || !node.childForFieldName('type_arguments')) return undefined;
+  let next = node.nextSibling;
+  while (next?.isExtra) next = next.nextSibling;
+  return next?.type === '.'
+    ? sourceDiagnostic(next.startPosition.row, next.startIndex, '書き方に誤りがあります。')
+    : undefined;
 }
 
 function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
@@ -212,17 +245,24 @@ function markedTypeError(node: Node): string | undefined {
 }
 
 /**
- * The type an unread `?` follows: a variable's, a property's, or a parameter's, but not a return type's, after which
- * tsc expects the body and reports a syntax error.
+ * The type an unread `?` follows: that of a variable, a property, a parameter, or what a construct signature returns.
+ * Any other return type is left to the general syntax error.
  */
 function postfixMarkedType(mark: Node): Node | undefined {
   const before = mark.previousSibling;
   if (!before || mark.parent?.childForFieldName('return_type')?.id === before.id) return undefined;
   // A parameter's annotation ends the parameter, which the `?` then follows.
-  const annotation = before.type === 'type_annotation' ? before : before.childForFieldName('type');
+  const annotation =
+    before.type === 'type_annotation'
+      ? before
+      : before.childForFieldName(before.type === 'construct_signature' ? 'return_type' : 'type');
   // A `?` after an initializer follows the value, not the type.
   if (annotation?.type !== 'type_annotation' || annotation.endIndex !== before.endIndex) return undefined;
-  return annotation.namedChildren[0] ?? undefined;
+  let type: Node | undefined = named(annotation)[0];
+  if (type?.isError) return undefined;
+  // As in tsc, the mark belongs to the last operand, such as the `string` of `() => string?`.
+  while (type && operandEndedTypes.has(type.type)) type = named(type).at(-1);
+  return type;
 }
 
 /**
@@ -490,6 +530,17 @@ function optionalIndexSignatureError(node: Node): SourceDiagnostic | undefined {
   const annotation = node.childForFieldName('type');
   if (!annotation || !optionalAnnotationTypes.has(annotation.type)) return undefined;
   return { row: annotation.startPosition.row, message: 'インデックスシグネチャに ? は付けられません。' };
+}
+
+const PARENTHESIZED_TYPE_ERROR =
+  '括弧の中の式に「: 型」は付けられません。型を指定するには ((式) as 型) と書いてください。';
+
+/** The type annotation in `(value: Type)`, a Flow cast that the grammar accepts. */
+function parenthesizedTypeError(node: Node): SourceDiagnostic | undefined {
+  const annotation = node.type === 'parenthesized_expression' ? node.childForFieldName('type') : undefined;
+  return annotation
+    ? sourceDiagnostic(annotation.startPosition.row, annotation.startIndex, PARENTHESIZED_TYPE_ERROR)
+    : undefined;
 }
 
 /** A `?` after an accessor's name, which tsc's parser rejects wherever an accessor may appear. */

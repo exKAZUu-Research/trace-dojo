@@ -826,7 +826,6 @@ export class Converter extends ExpressionConverter {
   type(node: Node): TypeAst {
     const span = this.span(node);
     switch (node.type) {
-      case 'primitive_type':
       case 'type_identifier':
       case 'scoped_type_identifier':
       case 'generic_type': {
@@ -973,7 +972,6 @@ export class Converter extends ExpressionConverter {
     if (node.type === 'bracketed_type') return this.qualifiedPath(node);
     if (
       node.type === 'type_identifier' ||
-      node.type === 'primitive_type' ||
       node.type === 'identifier' ||
       node.type === 'self' ||
       node.type === 'crate' ||
@@ -1025,8 +1023,7 @@ export class Converter extends ExpressionConverter {
       case 'self':
       case 'crate':
       case 'super':
-      case 'type_identifier':
-      case 'primitive_type': {
+      case 'type_identifier': {
         return { segments: [{ name: this.identifier(node), args: undefined, span }], span };
       }
       case 'scoped_identifier':

@@ -171,6 +171,13 @@ export abstract class ExpressionConverter extends ConverterBase {
   }
 
   private template(node: Node): Expression {
+    for (const [index, child] of node.children.entries()) {
+      const next = node.children.at(index + 1);
+      const text = child.text + (next?.type === 'string_fragment' ? next.text : '');
+      if (child.type === 'escape_sequence' && hasInvalidEscape(text)) {
+        fail(child, 'エスケープシーケンスの書き方に誤りがあります。');
+      }
+    }
     const { raw, expressions } = this.templateParts(node);
     return {
       kind: 'template',

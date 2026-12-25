@@ -5,7 +5,7 @@ import { ExecutionBudget } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { SourceFile } from './ast';
-import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR } from './convert';
+import { ASSIGN_OPERATORS, convertFile, INITIALIZER_SUFFIX_ERROR, isRepetition, REPETITION_ERROR } from './convert';
 import {
   CONTAINER_DOC_PLACEMENT_ERROR,
   DOC_PLACEMENT_ERROR,
@@ -69,10 +69,14 @@ function zigSyntaxErrors(
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
+  const repetition = repetitionError(root, node.startIndex);
+  if (repetition) return [repetition];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
   const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
+  if (node.isError && node.parent?.type === 'errdefer_statement' && node.text.startsWith('|'))
+    return [{ row: node.startPosition.row, message: 'errdefer の後には、値を受け取る |err| を書けません。' }];
   const opens = (node.text.match(/\{/g) ?? []).length;
   const closes = (node.text.match(/\}/g) ?? []).length;
   if (node.isError && node.endIndex >= source.trimEnd().length && opens > closes) {
@@ -90,6 +94,18 @@ function zigSyntaxErrors(
     return [{ row: beforeBreak.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+/** The first `**` at or before the first parse error, which its operand can cause. */
+function repetitionError(root: Node, errorIndex: number): SourceDiagnostic | undefined {
+  // The outer expression of a chain comes first in the tree, but its operator is the last one.
+  const [operator] = root
+    .descendantsOfType('binary_expression')
+    .filter(isRepetition)
+    .map((repetition) => repetition.childForFieldName('operator') as Node)
+    .toSorted((a, b) => a.startIndex - b.startIndex);
+  if (!operator || operator.startIndex > errorIndex) return undefined;
+  return { row: operator.startPosition.row, message: REPETITION_ERROR };
 }
 
 function separatesStatements(missing: Node, previous: Node): boolean {

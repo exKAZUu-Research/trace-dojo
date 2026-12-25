@@ -32,7 +32,6 @@ export const functionLikeTypes = new Set([
   'call_signature',
   'construct_signature',
   'function_type',
-  'constructor_type',
 ]);
 const assignmentBoundaries = new Set([
   'lexical_declaration',
@@ -626,7 +625,11 @@ export class Binder {
   }
 
   private bindTypeParameterOwner(node: TreeNode, scope: Scope): void {
-    const ownerScope = this.newScope(node, 'block', scope);
+    // Most declarations of the library have no type parameters, and restoring their empty scopes would take long.
+    const ownerScope =
+      this.options?.deferLibraryTypes && !node.childForFieldName('type_parameters')
+        ? scope
+        : this.newScope(node, 'block', scope);
     this.declareTypeParameters(node, ownerScope);
     const interfaceBody = node.type === 'interface_declaration' ? node.childForFieldName('body') : undefined;
     for (const child of named(node)) {

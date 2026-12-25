@@ -4,10 +4,13 @@ import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
+import { fail } from './convertNodes';
 import { ProgramConverter } from './programConverter';
 
 // The Script goal matches how learners' files run: no `import`, and `await` is an ordinary name.
 const parser = await loadParser('@willbooster/tree-sitter-javascript/tree-sitter-javascript_script.wasm');
+
+const DEFINITION_TYPES = new Set(['function_expression', 'generator_function', 'class']);
 
 /**
  * Parses a script, throwing a `CompileError` for invalid or unsupported syntax.
@@ -15,7 +18,30 @@ const parser = await loadParser('@willbooster/tree-sitter-javascript/tree-sitter
  * @param trace Makes the statements that record steps report their rows, for a model program.
  */
 export function parseJavaScript(source: string, trace?: TraceOptions): Program {
-  return withJavaScriptSyntaxTree(source, (root) => new ProgramConverter(source, trace).convert(root));
+  return withJavaScriptSyntaxTree(source, (root) => {
+    rejectDeclarationsInExpressions(root);
+    return new ProgramConverter(source, trace).convert(root);
+  });
+}
+
+/** Rejects expression statements that start with a declaration, such as `function () {}()`, which the grammar accepts. */
+function rejectDeclarationsInExpressions(root: Node): void {
+  for (const statement of root.descendantsOfType('expression_statement')) {
+    const definition = leadingDefinition(statement);
+    if (!definition) continue;
+    if (!definition.childForFieldName('name'))
+      fail(definition, '文として書く function や class には、名前が必要です。');
+    let next = definition.nextSibling;
+    while (next?.isExtra) next = next.nextSibling;
+    fail(next ?? definition, '書き方に誤りがあります。');
+  }
+}
+
+function leadingDefinition(statement: Node): Node | undefined {
+  let first = statement;
+  while (first.firstChild) first = first.firstChild;
+  const { parent } = first;
+  return parent && DEFINITION_TYPES.has(parent.type) ? parent : undefined;
 }
 
 /** The tree is alive only during the callback. */

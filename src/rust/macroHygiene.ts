@@ -244,7 +244,7 @@ function addParamBinders(params: Token[], binders: Set<string>, budget?: Executi
 }
 
 function identifierName(token: Extract<Token, { kind: 'leaf' }>): string | undefined {
-  if (token.type !== 'identifier' && token.type !== 'type_identifier' && token.type !== 'primitive_type') return;
+  if (token.type !== 'identifier' && token.type !== 'type_identifier') return;
   return token.text === '_' ? undefined : token.text.replace(/^r#/, '');
 }
 

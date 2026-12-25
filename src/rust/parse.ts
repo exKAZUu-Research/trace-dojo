@@ -14,7 +14,6 @@ const MISSING_TOKEN_NAMES = {
   identifier: '名前',
   type_identifier: '型の名前',
   field_identifier: 'フィールドの名前',
-  primitive_type: '型',
 };
 
 /** Parses a crate's single source file, throwing a `CompileError` for invalid or unsupported syntax. */

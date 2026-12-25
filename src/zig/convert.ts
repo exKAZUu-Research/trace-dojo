@@ -400,9 +400,6 @@ function statement(node: Node): Statement {
     }
     case 'defer_statement':
     case 'errdefer_statement': {
-      // Zig 0.17's grammar has no capture after errdefer.
-      const capture = node.namedChildren.find((child) => child.type === 'payload');
-      if (capture) fail(capture, 'errdefer の後には、値を受け取る |err| を書けません。');
       return { kind: 'defer', ...spanOf(node), isErrdefer: node.type === 'errdefer_statement', body: deferBody(node) };
     }
     case 'comptime_statement': {
@@ -583,6 +580,8 @@ function typeExpression(node: Node): Expression {
 
 export const INITIALIZER_SUFFIX_ERROR =
   '型を書いた初期化 T{...} の後には、括弧で囲まずに . や [ ] や ( ) を続けられません。';
+export const REPETITION_ERROR =
+  '演算子 ** はありません（1つの値で配列を埋めるには @splat、配列をつなげるには ++ を使います）。';
 
 const SUFFIX_EXPRESSIONS: ReadonlySet<string> = new Set([
   'field_expression',
@@ -891,15 +890,22 @@ function catchExpression(node: Node, span: Span): Expression {
   };
 }
 
+/** Whether a node is `a ** n` of older versions of Zig, which the grammar reads as `a` times the pointer type `*n`. */
+export function isRepetition(node: Node): boolean {
+  if (node.type !== 'binary_expression') return false;
+  const operator = node.childForFieldName('operator');
+  const next = operator?.nextSibling;
+  return operator?.type === '*' && next?.startIndex === operator.endIndex && next.text.startsWith('*');
+}
+
 function binaryExpression(node: Node, span: Span): Expression {
   const left = node.childForFieldName('left') as Node;
   const right = node.childForFieldName('right') as Node;
-  const leftOperand = expression(left);
-  const rightOperand = expression(right);
   const operatorNode = node.childForFieldName('operator') as Node;
   const operator = operatorNode.type as BinaryOperator;
-  // Zig 0.17 has no `**` operator; its tokenizer reads two `*`s, which its parser rejects.
-  if (operator === '**') fail(operatorNode, '演算子 ** はありません（配列を繰り返すには @splat を使います）。');
+  const leftOperand = expression(left);
+  if (isRepetition(node)) fail(operatorNode, REPETITION_ERROR);
+  const rightOperand = expression(right);
   checkOperatorSpacing(operatorNode);
   // Zig's grammar does not chain comparisons, which tree-sitter's parses as nested binary expressions.
   if (COMPARISONS.has(operator)) {

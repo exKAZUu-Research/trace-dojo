@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { Library } from './ast';
 import { Converter } from './convert';
 
@@ -45,18 +45,69 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
 }
 
 function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
-  if (node.isMissing && node.type !== ';') return undefined;
+  if (node.isError && isStatementPosition(node) && isStatementWithSemicolon(node)) {
+    return tokens.findLast((token) => token.endIndex <= node.endIndex)?.endPosition.row;
+  }
+  const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
+  if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
   const previous = tokens[index];
   if (!previous) return undefined;
+  if (joinsStatements) return previous.endPosition.row;
   if (previous.type === '}' && isRecoveredBodyLiteral(previous.parent)) {
     return tokens[recoveredBodyEnd(tokens, index - 1)].endPosition.row;
   }
-  if (!node.isError || previous.endPosition.row >= node.startPosition.row || STATEMENT_ENDS.has(previous.type)) {
+  // Recovery inserts a missing `;` after the comments that follow the statement.
+  if (node.isMissing) return previous.endPosition.row;
+  if (previous.endPosition.row >= node.startPosition.row || STATEMENT_ENDS.has(previous.type)) {
     return undefined;
   }
   // After a token that opens a statement body, the unread text is itself the statement lacking its `;`.
   return startsStatementBody(tokens, index) ? node.endPosition.row : previous.endPosition.row;
+}
+
+function isStatementPosition(error: Node): boolean {
+  const { parent } = error;
+  if (!parent) return false;
+  if (parent.type === 'block') return true;
+  if (parent.type.startsWith('switch_statement_')) {
+    return parent.children.some((child) => child.type === ':' && child.endIndex <= error.startIndex);
+  }
+  let previous = error.previousSibling;
+  while (previous?.type === 'comment') previous = previous.previousSibling;
+  return parent.type.endsWith('_statement') && EMBEDDED_STATEMENT_PREDECESSORS.has(previous?.type ?? '');
+}
+
+/** Whether recovery inserted an operator to read separate statements as one. */
+function isBetweenStatements(operator: Node): boolean {
+  const { parent } = operator;
+  if (operator.type === '=') return parent?.type === 'pattern_assignment' && isStatementPattern(operator);
+  let node = parent;
+  while (node && /_(?:operator|expression)$/.test(node.type) && node.type !== 'parenthesized_expression')
+    node = node.parent;
+  return node?.type === 'pattern_assignment';
+}
+
+/**
+ * Whether the pattern before a missing `=` is rather a statement of its own: a call, unlike an object pattern that binds
+ * variables or uses the `:name` shorthand, or another expression that ends its line.
+ */
+function isStatementPattern(operator: Node): boolean {
+  const pattern = operator.parent?.firstNamedChild;
+  let next = operator.nextSibling;
+  while (next?.type === 'comment') next = next.nextSibling;
+  if (!pattern || !next) return false;
+  const endsLine = pattern.endPosition.row < next.startPosition.row;
+  return (pattern.type === 'object_pattern' || endsLine) && isStatementWithSemicolon(pattern);
+}
+
+function isStatementWithSemicolon(node: Node): boolean {
+  const tree = parseTree(parser, `void main() { ${node.text}\n; }`);
+  try {
+    return !tree.rootNode.hasError;
+  } finally {
+    tree.delete();
+  }
 }
 
 function startsStatementBody(tokens: readonly Node[], index: number): boolean {
@@ -100,6 +151,7 @@ function isRecoveredBodyLiteral(literal: Node | null): boolean {
 
 const CLOSERS: Record<string, string> = { '{': '}', '${': '}', '(': ')', '[': ']', '?[': ']' };
 const STATEMENT_ENDS = new Set([';', '{', '}']);
+const EMBEDDED_STATEMENT_PREDECESSORS = new Set([')', ':', 'else', 'do', 'parenthesized_expression']);
 const LOOP_OR_IF_KEYWORDS = new Set(['if', 'for', 'while']);
 const BLOCK_HEADER_KEYWORDS = new Set([...LOOP_OR_IF_KEYWORDS, 'switch', 'catch']);
 

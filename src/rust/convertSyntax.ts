@@ -63,27 +63,23 @@ export abstract class SyntaxConverter {
   private reparseAttribute(text: string, first: Node): Node[] {
     const at = this.span(first);
     const row = at.errorRow ?? at.row;
-    const column = Math.max(0, first.startPosition.column - 2);
+    const placing = '\n'.repeat(row) + ' '.repeat(Math.max(0, first.startPosition.column - 2));
+    const tokenOffset = placing.length + 2;
     try {
-      const emitted = (root: Node): Node[] =>
-        root.tree
-          .rootNodeWithOffset(0, { row, column })
-          .namedChildren.flatMap((child) =>
-            child.type === 'attributed_declaration'
-              ? child.namedChildren.filter((part) => part.type === 'attribute_item')
-              : []
-          );
-      return this.reparse(`${text}\nstruct CfgAttr;`, this.expansionRows.convertingFrom(first, emitted, 2)) as Node[];
+      return this.reparse(
+        `${placing}${text}\nstruct CfgAttr;`,
+        this.expansionRows.convertingFrom(first, attributeItems, tokenOffset)
+      ) as Node[];
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
       throw new CompileError(
         error.diagnostics.map((diagnostic) => {
-          const index = diagnosticIndex(diagnostic);
+          const offset = (diagnosticIndex(diagnostic) ?? -1) - tokenOffset;
           const original =
-            index !== undefined && index >= 2 && index < text.length - 1
-              ? this.expansionRows.row(first, first.startIndex + index - 2)
+            offset >= 0 && offset < text.length - 3
+              ? this.expansionRows.row(first, first.startIndex + offset)
               : undefined;
-          return { ...diagnostic, row: original ?? row + diagnostic.row };
+          return { ...diagnostic, row: original ?? diagnostic.row };
         })
       );
     }
@@ -227,4 +223,10 @@ export function splitAttributes(node: Node): { attributes: Node[]; target: Node 
   const target = parts.find((part) => part.type !== 'attribute_item');
   const inner = target ? splitAttributes(target) : { attributes: [], target: undefined };
   return { attributes: [...attributes, ...inner.attributes], target: inner.target };
+}
+
+function attributeItems(root: Node): Node[] {
+  return root.namedChildren.flatMap((child) =>
+    child.type === 'attributed_declaration' ? child.namedChildren.filter((part) => part.type === 'attribute_item') : []
+  );
 }

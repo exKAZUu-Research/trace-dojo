@@ -10,6 +10,23 @@ const diagnosticsOf = (source: string): string[] => {
   return execution.diagnostics.map((diagnostic) => `${diagnostic.row + 1}: ${diagnostic.message}`);
 };
 
+test('checks each program without the declarations that earlier programs added to the library', () => {
+  const uses = `console.log([1].total);
+console.log(new Point().x);`;
+  const isolated = diagnosticsOf(uses);
+  expect(isolated).toHaveLength(2);
+  const augmenting = `interface Array<T> { total: number }
+class Point { x = 1 }
+${uses}`;
+  expect(executeProgram('typescript', augmenting)).toMatchObject({ kind: 'executed', stdout: 'undefined\n1\n' });
+  const augmentingModule = `export {};
+declare global { interface Array<T> { total: number } var Point: new () => { x: number } }
+const point = [1].total;
+console.log(point);`;
+  expect(executeProgram('typescript', augmentingModule)).toMatchObject({ kind: 'executed', stdout: 'undefined\n' });
+  expect(diagnosticsOf(uses)).toEqual(isolated);
+});
+
 test('checks separately written conditional template types with inferred placeholders', () => {
   const source = `function consume<T extends string>(value: T extends \`x\${infer S}\` ? S : never) {
   console.log(value);
@@ -198,6 +215,15 @@ test.each([
 test('rejects an unfinished template ending in a backslash', () => {
   expect(diagnosticsOf('console.log(`hello\\')).toEqual(['1: 書き方に誤りがあります。']);
 });
+
+test.each(['let a: /* note */ string?;', 'interface A { new (): /* note */ string? }', 'let a: () => string?;'])(
+  'the hint for a question mark after a type names the type right before it: %s',
+  (program) => {
+    expect(diagnosticsOf(program)).toEqual([
+      "1: '?' が型の末尾にある書き方は、TypeScript では使えません。'string | undefined' と書くつもりでしたか？",
+    ]);
+  }
+);
 
 test('hidden error inspection lists own properties alongside the headline', () => {
   const execution = executeProgram(
@@ -1232,4 +1258,11 @@ test('enforces variance, thenable, import-query, optional-assertion, ambient-mod
     stdout: 'slow 42 true\n',
     uncaughtException: undefined,
   });
+});
+
+test('a type annotation inside parentheses is a syntax error', () => {
+  expect(diagnosticsOf('const x = 1;\nconst y = (x: number);\nif (x: any) console.log(y);')).toEqual([
+    '2: 括弧の中の式に「: 型」は付けられません。型を指定するには ((式) as 型) と書いてください。',
+    '3: 括弧の中の式に「: 型」は付けられません。型を指定するには ((式) as 型) と書いてください。',
+  ]);
 });

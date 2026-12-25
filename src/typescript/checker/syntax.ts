@@ -38,6 +38,10 @@ export function hasToken(node: TreeNode, token: string): boolean {
   return node.children.some((child) => child !== null && !child.isNamed && child.type === token);
 }
 
+export function isConstructorSignature(node: TreeNode): boolean {
+  return node.type === 'construct_signature' || node.parent?.type === 'constructor_type';
+}
+
 export function isWithin(node: TreeNode, ancestor: TreeNode): boolean {
   for (let current: TreeNode | null = node; current; current = current.parent)
     if (current.id === ancestor.id) return true;

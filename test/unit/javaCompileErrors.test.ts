@@ -1590,3 +1590,9 @@ test('an error in a finally block that discards exceptions is the only error rep
     diagnostics: [{ row: 6, message: 'String 型の値を int 型に変換できません。' }],
   });
 });
+
+test('a switch that mixes arrow rules and colon groups is rejected at the first case of the other kind', () => {
+  const source =
+    'class Main {\n  public static void main(String[] args) {\n    switch (1) {\n      case 1 -> System.out.println(1);\n      case 2: System.out.println(2);\n    }\n  }\n}';
+  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 4 }] });
+});
