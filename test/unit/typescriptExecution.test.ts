@@ -199,8 +199,8 @@ test('rejects an unfinished template ending in a backslash', () => {
   expect(diagnosticsOf('console.log(`hello\\')).toEqual(['1: 書き方に誤りがあります。']);
 });
 
-test.each(['let a: /* note */ string?;', 'interface A { new (): /* note */ string? }'])(
-  'the hint for a question mark after a type names the type without its comment: %s',
+test.each(['let a: /* note */ string?;', 'interface A { new (): /* note */ string? }', 'let a: () => string?;'])(
+  'the hint for a question mark after a type names the type right before it: %s',
   (program) => {
     expect(diagnosticsOf(program)).toEqual([
       "1: '?' が型の末尾にある書き方は、TypeScript では使えません。'string | undefined' と書くつもりでしたか？",

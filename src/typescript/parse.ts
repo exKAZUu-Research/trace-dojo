@@ -36,6 +36,15 @@ const strictIdentifierTypes = new Set([
   'shorthand_property_identifier',
   'shorthand_property_identifier_pattern',
 ]);
+const operandEndedTypes = new Set([
+  'conditional_type',
+  'constructor_type',
+  'function_type',
+  'index_type_query',
+  'intersection_type',
+  'readonly_type',
+  'union_type',
+]);
 const predicateTypes = new Set(['asserts', 'asserts_annotation', 'type_predicate', 'type_predicate_annotation']);
 const strictReservedWords = new Set([
   'implements',
@@ -244,7 +253,11 @@ function postfixMarkedType(mark: Node): Node | undefined {
       : before.childForFieldName(before.type === 'construct_signature' ? 'return_type' : 'type');
   // A `?` after an initializer follows the value, not the type.
   if (annotation?.type !== 'type_annotation' || annotation.endIndex !== before.endIndex) return undefined;
-  return named(annotation)[0];
+  let type: Node | undefined = named(annotation)[0];
+  if (type?.isError) return undefined;
+  // As in tsc, the mark belongs to the last operand, such as the `string` of `() => string?`.
+  while (type && operandEndedTypes.has(type.type)) type = named(type).at(-1);
+  return type;
 }
 
 /**
