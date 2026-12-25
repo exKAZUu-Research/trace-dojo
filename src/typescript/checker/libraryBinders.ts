@@ -2,7 +2,7 @@ import { Binder } from './binder';
 import { libraryRoot, libraryScope, localeOptionsTree, markUnsupported } from './library';
 import { Scope, Sym } from './scopes';
 
-interface LibraryBinders {
+export interface LibraryBinders {
   library: Binder;
   localeOptions: Binder;
 }
@@ -10,20 +10,24 @@ interface LibraryBinders {
 let shared: { binders: LibraryBinders; restore: () => void } | undefined;
 
 /**
- * The names the library declares, as if no program had been checked. Every program shares them, because binding the
- * library takes longer than checking a typical program, so only one program can be checked at a time.
+ * Runs `use` with the names the library declares, and undoes what it does to them. Every program shares them, because
+ * binding the library takes longer than checking a typical program, so `use` must not check another program.
  */
-export function pristineLibraryBinders(): LibraryBinders {
-  if (shared) {
+export function withLibraryBinders<T>(use: (binders: LibraryBinders) => T): T {
+  shared ??= bindLibrary();
+  try {
+    return use(shared.binders);
+  } finally {
     shared.restore();
-  } else {
-    const library = new Binder(libraryRoot, libraryScope(), { deferLibraryTypes: true });
-    const localeOptions = new Binder(localeOptionsTree.rootNode, library.moduleScope);
-    markUnsupported(library.moduleScope);
-    const binders = { library, localeOptions };
-    shared = { binders, restore: captureState(binders) };
   }
-  return shared.binders;
+}
+
+function bindLibrary(): { binders: LibraryBinders; restore: () => void } {
+  const library = new Binder(libraryRoot, libraryScope(), { deferLibraryTypes: true });
+  const localeOptions = new Binder(localeOptionsTree.rootNode, library.moduleScope);
+  markUnsupported(library.moduleScope);
+  const binders = { library, localeOptions };
+  return { binders, restore: captureState(binders) };
 }
 
 // code-gauge-allow functionCognitiveComplexity -- Records each kind of container in one walk of the bindings.
