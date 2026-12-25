@@ -141,7 +141,8 @@ class Preprocessor {
     for (const [name, value] of Object.entries(PREDEFINED_MACROS)) this.macros.set(name, { body: tokenize(value) });
   }
 
-  // code-gauge-allow functionCognitiveComplexity, functionNcss -- One loop dispatches each line on the state that the lines before it left.
+  // code-gauge-allow functionCognitiveComplexity -- One loop dispatches each line on the state that the lines before it left.
+  // code-gauge-allow functionNcss -- One loop dispatches each line on the state that the lines before it left.
   run(source: string): string {
     this.programMacros = new Set(
       Array.from(source.matchAll(/^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)/gm), ([, name]) => name)
