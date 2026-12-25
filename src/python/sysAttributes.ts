@@ -2,7 +2,6 @@ const INTERNAL = 'CPython の内部の関数';
 
 /** The attributes of sys that this grader does not provide, with the feature to name in their error. */
 export const UNSUPPORTED_SYS_ATTRIBUTES: Record<string, string> = {
-  argv: 'コマンドライン引数（sys.argv）',
   orig_argv: 'コマンドライン引数（sys.orig_argv）',
   path: 'モジュールの検索パス（sys.path）',
   meta_path: 'ファイルからモジュールを探す import の仕組み（sys.meta_path）',

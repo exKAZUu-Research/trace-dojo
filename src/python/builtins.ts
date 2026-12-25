@@ -9,6 +9,7 @@ import { aiter, anext } from './coroutines';
 import { builtin } from './define';
 import { compile, COMPILE_KEYWORDS, evaluate, execute } from './dynamicCode';
 import { enumMembersOf } from './enums';
+import { openFunction } from './fileOpen';
 import { pyHash } from './hashing';
 import { input } from './inputStream';
 import { defineConstructingNew } from './instances';
@@ -654,19 +655,6 @@ function hasAttribute(object: PyValue, nameValue: PyValue): boolean {
   return getAttributeOrUndefined(object, nameValue) !== undefined;
 }
 
-function unsupportedFunction(name: string, feature: string): PyValue {
-  return builtin(
-    name,
-    'expected',
-    0,
-    Number.POSITIVE_INFINITY,
-    () => {
-      throw new UnsupportedFeatureError(feature);
-    },
-    { keywords: [] }
-  );
-}
-
 /**
  * `dir(value)`: the sorted list its type's `__dir__` gives, which for objects of types that do not override `object`'s
  * or `type`'s is the attributes they have.
@@ -841,7 +829,7 @@ function builtinNamespace(): Map<string, PyValue> {
     ['BaseExceptionGroup', exceptionClasses.get('BaseExceptionGroup') as PyValue],
     ['EnvironmentError', exceptionClasses.get('OSError') as PyValue],
     ['IOError', exceptionClasses.get('OSError') as PyValue],
-    ['open', unsupportedFunction('open', 'ファイルの読み書き（open()）')],
+    ['open', openFunction],
     ...siteBuiltins(),
     ['Turtle', turtleClass],
   ]);

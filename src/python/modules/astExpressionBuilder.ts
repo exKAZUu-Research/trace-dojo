@@ -226,6 +226,10 @@ export class AstExpressionBuilder {
       }
       case 'dictionary_comprehension': {
         const pair = field(node, 'body');
+        if (pair.type === 'dictionary_splat') {
+          const mapping = this.expr(namedChildren(pair)[0]);
+          return this.make('DictComp', { key: mapping, value: None, generators: this.generators(node) }, at);
+        }
         const key = this.expr(field(pair, 'key'));
         const value = this.expr(field(pair, 'value'));
         return this.make('DictComp', { key, value, generators: this.generators(node) }, at);

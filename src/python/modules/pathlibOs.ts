@@ -1,6 +1,6 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `pathlib/_os.py`, which imports `io.TextIOWrapper` and `io.text_encoding` only when it opens a file and takes `os.stat_result` to have `st_flags` as on macOS, since this grader's `io` and `os` lack file objects and stat results.
+// CPython's `pathlib/_os.py`, which imports `io.TextIOWrapper` and `io.text_encoding` only when it opens a file and takes `os.stat_result` to have `st_flags`, as on macOS.
 const SOURCE = String.raw`
 """
 Low-level OS functionality wrappers used by pathlib.

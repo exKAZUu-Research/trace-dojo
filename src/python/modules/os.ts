@@ -1,12 +1,14 @@
 import { newBytes, PyBytes } from '../bytesValues';
 import { decodeBytes, encodeString } from '../codecs';
+import { fspath } from '../fileErrors';
 import { registerExtraAttributes, registerModule, registerModuleAlias, setBuiltinFunctionModule } from '../modules';
-import { bindValue, callValue, lookupSpecial } from '../objects';
+import { callValue } from '../objects';
 import { registerSourceModule } from '../sourceModules';
-import { nativeFunction, None, typeError, typeName, unbox } from '../types';
+import { nativeFunction, None, unbox } from '../types';
 import type { PyValue } from '../values';
 import { clinicFunction } from './clinicArgs';
 import { bindArguments } from './numberSupport';
+import { osFileFunctions } from './osFiles';
 import { POSIXPATH_SOURCE } from './posixpathSource';
 
 // os ----------------------------------------------------------------------------------------------------------------
@@ -15,21 +17,10 @@ const FILE_FUNCTIONS = [
   'getcwd',
   'getcwdb',
   'chdir',
-  'listdir',
-  'scandir',
   'walk',
   'fwalk',
-  'mkdir',
-  'makedirs',
-  'remove',
-  'unlink',
-  'rmdir',
   'removedirs',
-  'rename',
   'renames',
-  'replace',
-  'stat',
-  'lstat',
   'chmod',
   'chown',
   'access',
@@ -46,7 +37,7 @@ const FILE_FUNCTIONS = [
   'pipe',
 ];
 
-/** The functions of os that reach the file system, the environment, or other processes, which this grader lacks. */
+/** The functions of os that this grader lacks, which reach what a run has no counterpart of. */
 const SYSTEM_FUNCTIONS: Record<string, string> = Object.fromEntries(
   [
     ['ファイルやディレクトリの操作', FILE_FUNCTIONS],
@@ -84,6 +75,11 @@ registerModule(
       ['fsencode', osFunction('fsencode', ['filename'], 1, ([filename]) => fsencode(filename as PyValue))],
       ['fsdecode', osFunction('fsdecode', ['filename'], 1, ([filename]) => fsdecode(filename as PyValue))],
       ['PathLike', runtime.importModule('_os_pathlike').dict.get('PathLike') as PyValue],
+      ...osFileFunctions(),
+      ...['DirEntry', 'scandir'].map((name): [string, PyValue] => [
+        name,
+        runtime.importModule('_os_scandir').dict.get(name) as PyValue,
+      ]),
     ]),
   SYSTEM_FUNCTIONS
 );
@@ -135,22 +131,70 @@ PathLike.__module__ = 'os'
 `
 );
 
-/** `os.fspath`: a path as a str or bytes, asking any other object for its `__fspath__`. */
-function fspath(value: PyValue): PyValue {
-  if (isPath(value)) return value;
-  const method = lookupSpecial(value, '__fspath__');
-  if (method === undefined) {
-    throw typeError(`expected str, bytes or os.PathLike object, not ${typeName(value)}`);
-  }
-  const result = callValue(bindValue(method, value), []);
-  if (isPath(result)) return result;
-  throw typeError(`expected ${typeName(value)}.__fspath__() to return str or bytes, not ${typeName(result)}`);
-}
+registerSourceModule(
+  '_os_scandir',
+  String.raw`
+class DirEntry:
+    def __init__(self, directory, name):
+        import os
+        self.name = name
+        self.path = os.path.join(directory, name)
 
-function isPath(value: PyValue): boolean {
-  const payload = unbox(value);
-  return typeof payload === 'string' || (payload instanceof PyBytes && !payload.isMutable);
-}
+    def is_dir(self, *, follow_symlinks=True):
+        import os
+        return os.path.isdir(self.path)
+
+    def is_file(self, *, follow_symlinks=True):
+        import os
+        return os.path.isfile(self.path)
+
+    def is_symlink(self):
+        return False
+
+    def is_junction(self):
+        return False
+
+    def stat(self, *, follow_symlinks=True):
+        import os
+        return os.stat(self.path)
+
+    def __fspath__(self):
+        return self.path
+
+    def __repr__(self):
+        return f'<DirEntry {self.name!r}>'
+
+
+class ScandirIterator:
+    def __init__(self, entries):
+        self._entries = iter(entries)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._entries)
+
+    def close(self):
+        self._entries = iter(())
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        self.close()
+
+
+def scandir(path=None):
+    import os
+    directory = '.' if path is None else os.fspath(path)
+    return ScandirIterator([DirEntry(directory, name) for name in os.listdir(directory)])
+
+
+for item in (DirEntry, ScandirIterator, scandir):
+    item.__module__ = 'posix'
+`
+);
 
 /** `os.fsencode`: a path as bytes in the file system encoding of macOS, UTF-8 with surrogateescape. */
 function fsencode(value: PyValue): PyValue {

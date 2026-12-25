@@ -68,6 +68,7 @@ function namedValues(frame: Frame): [string, PyValue][] {
   }
   const values: [string, PyValue][] = [];
   for (const name of frame.scope.locals) {
+    if (name.startsWith('.')) continue;
     const value = frame.locals.get(name) ?? frame.cells.get(name)?.value;
     if (value !== undefined && isVariableValue(value)) values.push([name, value]);
   }
