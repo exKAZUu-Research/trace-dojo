@@ -4,9 +4,11 @@ import { join } from 'node:path';
 
 import { afterAll } from 'vitest';
 
+/** Only stops a process that hangs, since a busy machine can slow down any process many times over. */
+export const SUBPROCESS_TIMEOUT = 90_000;
+
 interface RunOptions {
   heapMb?: number;
-  timeout?: number;
   args?: string[];
 }
 
@@ -18,7 +20,7 @@ export function createNodeBundleRunner(): (entry: string, options?: RunOptions) 
     if (directory) rmSync(directory, { recursive: true });
   });
 
-  return (entry, { heapMb, timeout = 30_000, args = [] } = {}) => {
+  return (entry, { heapMb, args = [] } = {}) => {
     let bundle = bundles.get(entry);
     if (bundle === undefined) {
       if (directory === undefined) {
@@ -27,16 +29,22 @@ export function createNodeBundleRunner(): (entry: string, options?: RunOptions) 
       }
       bundle = join(directory, `${bundles.size}.mjs`);
       execFileSync('bun', ['build', entry, '--target=node', '--packages=external', '--outfile', bundle], {
-        timeout: 30_000,
+        timeout: SUBPROCESS_TIMEOUT,
       });
       bundles.set(entry, bundle);
     }
     return execFileSync(
       'node',
-      [...(heapMb === undefined ? [] : [`--max-old-space-size=${heapMb}`]), bundle, ...args],
+      [
+        ...(heapMb === undefined ? [] : [`--max-old-space-size=${heapMb}`]),
+        '--import',
+        './test/helpers/cpuClock.ts',
+        bundle,
+        ...args,
+      ],
       {
         encoding: 'utf8',
-        timeout,
+        timeout: SUBPROCESS_TIMEOUT,
       }
     );
   };

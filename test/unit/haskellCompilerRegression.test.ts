@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { z } from 'zod';
 
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
-import { createNodeBundleRunner } from '../helpers/nodeBundleRunner';
+import { createNodeBundleRunner, SUBPROCESS_TIMEOUT } from '../helpers/nodeBundleRunner';
 
 const runNodeBundle = createNodeBundleRunner();
 
@@ -700,7 +700,7 @@ test('a non-child hiding name leaves its independent value imported', () => {
 test.each(['types', 'classes'])('compact shared %s compile without exponential memory growth', (graph) => {
   const output = execFileSync('bun', ['run', 'test/helpers/haskellCompilerMemory.ts', graph], {
     encoding: 'utf8',
-    timeout: 30_000,
+    timeout: SUBPROCESS_TIMEOUT,
   });
   const result = z
     .object({ kind: z.literal('executed'), stdout: z.literal('1\n'), peakRatio: z.number() })
@@ -788,7 +788,7 @@ main=print(f N)`;
 test.each([2, 3])('shared %i-way types remain bounded while recording', (branches) => {
   const output = execFileSync('bun', ['run', 'test/helpers/haskellCompilerMemory.ts', 'trace', String(branches)], {
     encoding: 'utf8',
-    timeout: 30_000,
+    timeout: SUBPROCESS_TIMEOUT,
   });
   const result = z
     .object({ traceItemCount: z.literal(3), stdout: z.literal('1\n'), peakRatio: z.number() })

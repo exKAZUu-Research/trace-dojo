@@ -5,6 +5,9 @@ import { afterEach } from 'vitest';
 
 afterEach(cleanup);
 
+// React and the DOM helpers wait in real time.
+if (!('window' in globalThis)) await import('./cpuClock');
+
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = class {
     observe(): void {}
