@@ -280,19 +280,24 @@ function withJoinedStatement(joined: Node | undefined, errors: SourceDiagnostic[
 function joinedStatement(root: Node): Node | undefined {
   let node: Node | undefined = root;
   while (node?.hasError) {
-    let erroneous: Node | undefined;
-    let previous: Node | undefined;
-    for (const child of node.children) {
-      if (child.type === 'comment') continue;
-      const isStatement = STATEMENT_LISTS.has(node.type) && child.isNamed;
-      if (isStatement && previous?.isNamed && previous.endPosition.row === child.startPosition.row) return child;
-      if (child.hasError) {
-        erroneous = child;
-        break;
-      }
+    const joined = STATEMENT_LISTS.has(node.type) ? joinedChild(node) : undefined;
+    if (joined) return joined;
+    node = node.children.find((child) => child.hasError);
+  }
+  return undefined;
+}
+
+function joinedChild(list: Node): Node | undefined {
+  let previous: Node | undefined;
+  let lineEnd: number | undefined;
+  for (const child of list.children) {
+    if (child.type === 'comment') continue;
+    if (child.type !== 'line_continuation') {
+      if (child.isNamed && previous?.isNamed && lineEnd === child.startPosition.row) return child;
+      if (child.hasError) return undefined;
       previous = child;
     }
-    node = erroneous;
+    lineEnd = child.endPosition.row;
   }
   return undefined;
 }
