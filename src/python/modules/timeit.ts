@@ -1,7 +1,7 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `timeit.py` without its command line. `autorange` refuses a statement that takes almost no
-// time on the virtual clock (`../clock.ts`), because it would never reach its 0.2 seconds.
+// CPython's `timeit.py` without its command line. `autorange` refuses a statement that takes less than
+// 1 µs on the virtual clock, because the runs needed for its 0.2 seconds would exceed the operation limit.
 const SOURCE =
   String.raw`
 """Tool for measuring execution time of small code snippets.
