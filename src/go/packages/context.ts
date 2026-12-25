@@ -64,22 +64,27 @@ interface ContextNode {
 
 class Cancellation {
   readonly done: Channel = makeChannel(0, () => new GoStruct([]));
-  readonly children = new Set<Cancellation>();
   error: Value;
   cause: Value;
+  private readonly children = new Set<Cancellation>();
   private parent: Cancellation | undefined;
 
   constructor(private readonly onCancel?: () => void) {}
 
+  /** Cancels this context and those below it, in a loop, since they can be nested deeper than the host's stack. */
   cancel(error: Value, cause: Value = error): void {
-    if (this.error !== undefined) return;
-    this.error = error;
-    this.cause = cause;
-    closeChannel(this.done);
-    for (const child of this.children) child.cancel(error, cause);
-    this.children.clear();
     this.parent?.children.delete(this);
-    this.onCancel?.();
+    const pending: Cancellation[] = [this];
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      if (next.error !== undefined) continue;
+      spendFor(1);
+      next.error = error;
+      next.cause = cause;
+      closeChannel(next.done);
+      for (const child of [...next.children].toReversed()) pending.push(child);
+      next.children.clear();
+      next.onCancel?.();
+    }
   }
 
   /** Cancels this context when `parent` is cancelled. */
@@ -209,7 +214,14 @@ function contextType(name: string, pointer = false): NamedType {
   define('Done', fn([], [DONE]), (node) => fromCancellation(node, 'Done', ({ done }) => done));
   define('Err', fn([], [ERROR_TYPE]), (node) => fromCancellation(node, 'Err', ({ error }) => error));
   define('Value', fn([ANY], [ANY]), (node, [key]) => valueFor(node, key));
-  define('String', fn([], [STRING]), (node) => (node.parent ? contextName(node.parent) : '') + node.name());
+  define('String', fn([], [STRING]), (node) => {
+    const names: string[] = [];
+    for (let current: ContextNode | undefined = node; current; current = contextOf(current.parent)) {
+      names.push(current.name());
+      if (current.parent !== undefined && !contextOf(current.parent)) names.push(contextName(current.parent));
+    }
+    return names.toReversed().join('');
+  });
   return type;
 }
 
@@ -249,13 +261,19 @@ function findContext(
   let current = node;
   while (!answers(current)) {
     spendFor(1);
-    const parent = parentOf(current) as Iface | undefined;
-    const struct = parent?.value instanceof Pointer ? parent.value.load() : parent?.value;
-    const next = struct instanceof GoStruct ? (struct.native?.context as ContextNode | undefined) : undefined;
+    const parent = parentOf(current);
+    const next = contextOf(parent);
     if (!next) return [undefined, parent];
     current = next;
   }
   return [current, undefined];
+}
+
+/** The state of a context of this package, and undefined for one whose type the program defines. */
+function contextOf(context: Value): ContextNode | undefined {
+  const value = (context as Iface | undefined)?.value;
+  const struct = value instanceof Pointer ? value.load() : value;
+  return struct instanceof GoStruct ? (struct.native?.context as ContextNode | undefined) : undefined;
 }
 
 function nodeOf(receiver: Value): ContextNode {

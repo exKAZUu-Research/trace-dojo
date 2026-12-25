@@ -1292,7 +1292,7 @@ value usage
   });
 });
 
-test('a chain of contexts deeper than the host stack answers its lookups', () => {
+test('a chain of contexts deeper than the host stack answers its lookups and is cancelled', () => {
   const program = `package main
 
 import (
@@ -1306,6 +1306,9 @@ func main() {
 		ctx = context.WithValue(ctx, i, "child")
 	}
 	fmt.Println(ctx.Value(0), ctx.Err())
+	for i := 1; i <= 25000; i++ {
+		ctx, _ = context.WithCancel(ctx)
+	}
 	cancel()
 	<-ctx.Done()
 	fmt.Println(ctx.Err())
