@@ -32,7 +32,7 @@ function rejectDeclarationsInExpressions(root: Node): void {
     if (!definition.childForFieldName('name'))
       fail(definition, '文として書く function や class には、名前が必要です。');
     let next = definition.nextSibling;
-    while (next?.type === 'comment') next = next.nextSibling;
+    while (next?.isExtra) next = next.nextSibling;
     fail(next ?? definition, '書き方に誤りがあります。');
   }
 }
