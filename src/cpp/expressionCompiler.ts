@@ -41,6 +41,7 @@ import { type FloatingValue, fusedNaN, negateFloat } from './floatSign';
 import { isOrderingClass, orderingNumber, orderingOf, UNORDERED } from './library/compare';
 import { lessThan, moveValue } from './library/elements';
 import { isSourceReverseIterator, REVERSE_ITERATOR_COMPARISON } from './library/iterators';
+import type { LibraryTemplate } from './library/registry';
 import { isStringView } from './library/string';
 import { cStringStore, throwLibrary } from './library/support';
 import { typeKey } from './library/templates';
@@ -2887,12 +2888,28 @@ export abstract class ExpressionCompiler extends ObjectCompiler {
     const typeNode = fieldOf(node, 'type') as Syntax;
     // `(T){...}` is a C99 compound literal, which clang++ makes a temporary as `T{...}`.
     const list = fieldOf(node, 'value') as Syntax;
-    if (typeNode.type !== 'type_descriptor' && this.namedClassTemplate(typeNode))
-      return this.unsupported(node.row, 'クラステンプレートのテンプレート引数推論（CTAD）');
+    const template = typeNode.type === 'type_descriptor' ? undefined : this.namedClassTemplate(typeNode);
+    if (template) return this.deducedObject(template, list, node.row);
     const type =
       typeNode.type === 'type_descriptor' ? this.typeDescriptor(typeNode) : this.resolveTypeSpecifier(typeNode);
     return this.listObject(type, list, node.row);
   }
+
+  /** `T{...}` for a class template `T`, whose arguments the elements deduce. */
+  private deducedObject(template: LibraryTemplate, list: Syntax, row: number): Expr {
+    const args = list.children.map((element) =>
+      element.type === 'initializer_list' || element.type === 'initializer_pair' || element.type.endsWith('_expansion')
+        ? this.unsupported(row, 'クラステンプレートのテンプレート引数推論（CTAD）')
+        : this.compileExpression(element)
+    );
+    const type = this.deducedClass(template, args);
+    if (!type) return this.unsupported(row, 'クラステンプレートのテンプレート引数推論（CTAD）');
+    // Compiling a lambda expression again would give it another type than the one deduced.
+    const children = args.map((arg) => this.compiledSyntax(arg));
+    return this.listObject(type, { ...list, children, all: children }, row);
+  }
+
+  protected abstract deducedClass(template: LibraryTemplate, args: Expr[]): Type | undefined;
 
   private listObject(type: Type, list: Syntax, row: number): Expr {
     const value = this.listValue(type, list, true, row);

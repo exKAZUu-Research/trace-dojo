@@ -1,9 +1,12 @@
+import { parseFloatPrefix } from '../../c/library/numberParsing';
 import { FileSystemError } from '../../interpreter/programIo';
-import { byteAt } from '../bytes';
+import { byteArray, byteAt } from '../bytes';
 import { CppRuntimeError, overflowError } from '../errors';
+import { NEGATIVE_NAN } from '../floatSign';
 import type { Frame } from '../runtime';
 import {
   CHAR_POINTER,
+  DOUBLE,
   type FunctionInfo,
   INT,
   intMax,
@@ -20,6 +23,7 @@ import {
 import type { Ptr } from '../values';
 import { NULL_PTR } from '../values';
 import { formatPrintf, type PrintfArgument } from './formatting';
+import { heapFunctions } from './heapMemory';
 import type { Library } from './registry';
 import {
   asNumber,
@@ -231,6 +235,13 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
   }
   add(native('atoi', [CONST_CHAR_PTR], INT, ([text], { frame }) => Number(parseDecimal(frame, text as Ptr, INT))));
   add(native('atol', [CONST_CHAR_PTR], LONG, ([text], { frame }) => parseDecimal(frame, text as Ptr, LONG)));
+  add(
+    native('atof', [CONST_CHAR_PTR], DOUBLE, ([text], { frame }) => {
+      const parsed = parseFloatPrefix(byteArray(readCString(text as Ptr, frame.runtime)));
+      return parsed.isNegativeNaN ? NEGATIVE_NAN : parsed.value;
+    })
+  );
+  for (const fn of heapFunctions()) add(fn);
   return functions;
 }
 

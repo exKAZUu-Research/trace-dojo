@@ -1,5 +1,6 @@
 import { CppRuntimeError } from './errors';
 import { FloatNaN } from './floatSign';
+import { HeapBlock } from './heapBlock';
 import {
   type ArithmeticType,
   type ClassType,
@@ -25,7 +26,11 @@ export function erasePointee(pointer: Ptr, pointee: Type): Ptr {
 
 export function recoverPointee(pointer: Ptr, target: Type): Ptr {
   if (pointer.isNull || !(pointer instanceof ErasedPointer)) return pointer;
-  const { original, pointee } = pointer;
+  const { original } = pointer;
+  const pointee =
+    pointer.pointee.kind === 'void' && original.store instanceof HeapBlock
+      ? original.store.typeAs(target)
+      : pointer.pointee;
   if (sameType(pointee, target, false)) return original;
   const related = pointerInterconvertible(original, pointee, target);
   if (related) return related;

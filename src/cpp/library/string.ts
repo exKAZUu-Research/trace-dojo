@@ -204,7 +204,7 @@ function numberText(frame: Frame, value: unknown): Uint8Array {
   return byteArray(text);
 }
 
-function textOf(frame: Frame, value: unknown): string {
+export function textOf(frame: Frame, value: unknown): string {
   if (value instanceof Ptr) {
     const target = value.store instanceof StringValue && value.index === 0 ? value.store : value.read();
     if (target instanceof StringValue) return target.bytes;

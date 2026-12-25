@@ -66,7 +66,7 @@ export function declareTemplate(compiler: Compiler, node: Syntax, owner?: ClassI
     case 'declaration':
     case 'field_declaration': {
       if (isFunctionDeclaration(inner)) {
-        rejectDeductionGuide(compiler, inner);
+        if (declareDeductionGuide(compiler, inner, parameters, constraint)) return;
         declareFunctionTemplate(compiler, parameters, outer, inner, owner, access, constraint);
         return;
       }
@@ -220,21 +220,70 @@ function classTemplate(
     variables: new Map(),
     specializations: [],
     outOfClassMembers: [],
+    deductionGuides: [],
   };
 }
 
-/** Rejects a deduction guide (`template <class T> Box(T) -> Box<T>;`) as unsupported. */
-export function rejectDeductionGuide(compiler: Compiler, node: Syntax): void {
-  if (node.type !== 'declaration' || fieldOf(node, 'type')) return;
+/** Declares a deduction guide (`template <class T> Box(T) -> Box<T>;`), telling whether the declaration is one. */
+export function declareDeductionGuide(
+  compiler: Compiler,
+  node: Syntax,
+  parameters: TemplateParameter[] = [],
+  constraint?: Syntax
+): boolean {
+  if (node.type !== 'declaration' || fieldOf(node, 'type')) return false;
   const declarator = functionDeclarator(fieldOf(node, 'declarator') as Syntax);
   const name = declarator && fieldOf(declarator, 'declarator');
   const hasResult = declarator?.children.some((child) => child.type === 'trailing_return_type');
-  if (!name || !hasResult || (name.type !== 'identifier' && name.type !== 'qualified_identifier')) return;
+  if (!name || !hasResult || (name.type !== 'identifier' && name.type !== 'qualified_identifier')) return false;
   const entity =
     name.type === 'qualified_identifier' ? compiler.lookupQualified(name, true) : compiler.findName(name.text);
   const info = entity?.kind === 'template' ? entity.template.program : undefined;
-  if (info?.kind !== 'class') return;
-  compiler.unsupported(node.row, 'クラステンプレートの推論ガイド');
+  if (info?.kind !== 'class') return false;
+  if (parameters.length === 0 || constraint || info.node === undefined || !inheritsItsParameters(info.node))
+    return compiler.unsupported(node.row, 'クラステンプレートの推論ガイド');
+  info.deductionGuides.push({
+    name: info.name,
+    parameters,
+    node,
+    namespace: compiler.namespace,
+    owner: undefined,
+    enclosing: [...compiler.templateScopes],
+    stdNames: compiler.stdNamesInEffect,
+  });
+  return true;
+}
+
+/** Whether a class template has a pack of bases, as the `overloaded` of `std::visit` does. */
+function inheritsItsParameters(node: Syntax): boolean {
+  const bases = node.children.find((child) => child.type === 'base_class_clause');
+  return bases?.all.some((child) => child.text === '...') === true;
+}
+
+/**
+ * The class that the template's only deduction guide gives for the arguments, or undefined where the candidates that
+ * C++ adds to the guides (those of constructors, of the members of an aggregate, and of a copy) might decide it.
+ */
+export function deduceClassByGuide(compiler: Compiler, info: ClassTemplateInfo, args: Expr[]): Type | undefined {
+  const [guide] = info.deductionGuides;
+  if (!guide || info.deductionGuides.length > 1 || info.specializations.length > 0 || args.length === 0)
+    return undefined;
+  const deduction = new Deduction(compiler, guide.parameters);
+  if (!compiler.inTemplate(guide, undefined, () => deduceFromArguments(deduction, guide.node, args, undefined)))
+    return undefined;
+  const bindings = completeBindings(compiler, guide, deduction);
+  if (!bindings) return undefined;
+  const declarator = functionDeclarator(fieldOf(guide.node, 'declarator') as Syntax) as Syntax;
+  const result = declarator.children.find((child) => child.type === 'trailing_return_type') as Syntax;
+  const type = compiler.inTemplate(guide, bindings, () => compiler.typeDescriptor(result.children[0]));
+  if (type.kind !== 'class' || !compiler.isAggregate(type.cls) || type.cls.ownFields.some((field) => !field.isBase))
+    return undefined;
+  const instances = new Set([...info.instances.values()].map(classOf));
+  return args.some((arg) => arg.type.kind === 'class' && instances.has(arg.type.cls)) ? undefined : type;
+}
+
+function classOf(type: Type): ClassInfo | undefined {
+  return type.kind === 'class' ? type.cls : undefined;
 }
 
 function declareVariableTemplate(

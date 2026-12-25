@@ -2,6 +2,7 @@ import { ALGORITHM, LIBRARY_ITERATOR_ALGORITHMS } from './sources/algorithm';
 import { ANY } from './sources/any';
 import { BIT } from './sources/bit';
 import { BITSET } from './sources/bitset';
+import { COMPLEX } from './sources/complex';
 import { CONCEPTS } from './sources/concepts';
 import { COROUTINE } from './sources/coroutine';
 import { DISTRIBUTIONS } from './sources/distributions';
@@ -13,8 +14,10 @@ import { INITIALIZER_LIST } from './sources/initializerList';
 import { INVOKE } from './sources/invoke';
 import { ITERATOR_ADAPTORS, ITERATOR_TRAITS } from './sources/iterator';
 import { MEMORY } from './sources/memory';
+import { MUTEX } from './sources/mutex';
 import { NUMBERS } from './sources/numbers';
 import { OPTIONAL } from './sources/optional';
+import { REGEX } from './sources/regex';
 import { REVERSE_ITERATOR, SPAN } from './sources/span';
 import { STRING_VIEW } from './sources/stringView';
 import { INTEGER_SEQUENCE, TUPLE } from './sources/tuple';
@@ -22,6 +25,7 @@ import { TYPE_INFO } from './sources/typeInfo';
 import { TYPE_TRAITS } from './sources/typeTraits';
 import { UTILITY } from './sources/utility';
 import { VARIANT } from './sources/variant';
+import { VIEWS } from './sources/views';
 
 /** They are compiled as members of `std` when a program first names one of them, and their code records no steps. */
 export interface LibrarySource {
@@ -60,6 +64,10 @@ export const LIBRARY_SOURCES: readonly LibrarySource[] = [
   CONCEPTS,
   ALGORITHM,
   LIBRARY_ITERATOR_ALGORITHMS,
+  COMPLEX,
+  MUTEX,
+  REGEX,
+  VIEWS,
 ];
 
 const SOURCES_BY_NAME = new Map<string, LibrarySource[]>();

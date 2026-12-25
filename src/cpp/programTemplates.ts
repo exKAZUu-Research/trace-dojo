@@ -680,6 +680,11 @@ export interface ClassTemplateInfo extends ProgramTemplate {
     qualified: Syntax;
     instanceKey?: string;
   }[];
+  readonly deductionGuides: DeductionGuide[];
+}
+
+export interface DeductionGuide extends ProgramTemplate {
+  readonly node: Syntax;
 }
 
 export function isSubstitutionFailure(error: unknown): boolean {

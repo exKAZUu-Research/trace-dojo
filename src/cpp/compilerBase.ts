@@ -125,11 +125,12 @@ export abstract class CompilerBase {
     }
     // A nested class's members see its own members, then those of the classes it is nested in, whose non-static
     // members need an object of that class, which a nested class's `this` is not (C++20 [class.nest]p2).
-    // A lambda's closure sees the members of the class its lambda is written in through the captured `this`.
+    // A lambda's body sees the members of the class it is written in through the captured `this`, and no member of its
+    // own closure, `operator()` among them (C++20 [expr.prim.lambda.closure]p12).
     let own = this.enclosingClass;
     while (own?.isLambda) own = own.outer;
     let isOuter = false;
-    for (let outer = this.enclosingClass; outer; outer = outer.outer) {
+    for (let outer = own; outer; outer = outer.outer) {
       const member = this.inheritedMember(outer, name, typeOnly);
       if (member && isOuter && needsObject(member))
         return this.error(

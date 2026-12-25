@@ -1127,6 +1127,11 @@ function addInputMembers(cls: ClassInfo, streambuf: ClassInfo): void {
     optional: 1,
   });
   input('peek', [], INT, peek);
+  // Standard input and files are read ahead without the program seeing it, so there is nothing to discard.
+  input('sync', [], INT, (stream) => {
+    readyForInput(stream);
+    return 0;
+  });
   input('ignore', [LONG, INT], 'self', ignore, { optional: 2 });
   input('read', [charPointer, LONG], 'self', read);
   input('gcount', [], LONG, (stream) => BigInt(stream.extracted), { isConst: true });
