@@ -555,10 +555,12 @@ export abstract class ExpressionConverter {
       const text = /[ft]/.test(startNode.text.toLowerCase()) ? raw.replaceAll('{{', '{').replaceAll('}}', '}') : raw;
       parts.push(isRaw ? text : decodeEscapes(text, string));
     };
-    for (const child of nodes.slice(1, -1)) {
-      if (child.type !== 'interpolation') continue;
+    const interpolations = nodes.filter((child) => child.type === 'interpolation');
+    // Python decodes the text only after parsing the interpolations, so their errors come first.
+    const values = interpolations.map((child) => this.interpolation(child));
+    for (const [index, child] of interpolations.entries()) {
       pushText(child.startIndex);
-      parts.push(this.interpolation(child));
+      parts.push(values[index]);
       position = child.endIndex;
     }
     // The grammar's string_end of a raw string such as r"\\" also covers the text, so the quote alone is measured.
