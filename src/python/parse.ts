@@ -354,8 +354,16 @@ function python2Cause(
 /** The candidates to repair together in each attempt, whose first one is at fault when that clears the error. */
 function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
   for (const candidate of candidates) yield [candidate];
-  // Several constructs of a statement can clear its error only together. The last one from which that works is the
-  // first one at fault.
+  yield* groupedRepairs(candidates);
+  const unsound = candidates.filter(({ isSoundKeyword }) => !isSoundKeyword);
+  if (unsound.length < candidates.length) yield* groupedRepairs(unsound);
+}
+
+/**
+ * Several constructs of a statement can clear its error only together. The last one from which that works is the first
+ * one at fault.
+ */
+function* groupedRepairs(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
   for (let index = candidates.length - 2; index >= 0; index--) yield candidates.slice(index);
 }
 

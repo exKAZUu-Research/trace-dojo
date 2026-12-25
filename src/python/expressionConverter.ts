@@ -868,10 +868,10 @@ export abstract class ExpressionConverter {
       case 'true':
       case 'false':
       case 'none': {
-        return fail(row, `${node.text} には代入できません。`);
+        return GrammarError.at(row, `${node.text} には代入できません。`);
       }
       default: {
-        return fail(row, `${this.textOf(node)} には代入できません。`);
+        return GrammarError.at(row, `${this.textOf(node)} には代入できません。`);
       }
     }
   }

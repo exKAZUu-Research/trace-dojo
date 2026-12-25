@@ -363,6 +363,16 @@ test.each([
     '5: print は関数なので',
   ],
   ['an argument error before a Python 2 statement', 'print(1, x=1, 2)\nprint "a"', '1: 位置引数は、'],
+  [
+    'an assert error before a Python 2 statement',
+    'assert n > 0, "positive", n\nprint "a"',
+    '1: 書き方に誤りがあります。',
+  ],
+  [
+    'two Python 2 constructs around an await expression',
+    'async def f():\n  print await g() <> ""',
+    '2: print は関数なので',
+  ],
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
   ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],
   ['an incomplete line before a Python 2 statement', 'x = math.\nprint "a"', '1: 書き方に誤りがあります。'],
