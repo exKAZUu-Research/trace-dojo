@@ -24,23 +24,9 @@ const MISC_FUNCTIONS: Record<string, NativeFunction> = {
 };
 
 const UNSUPPORTED: Record<string, string> = {
-  scanf: '標準入力（scanf）',
-  fscanf: 'ファイルの読み書き（fscanf）',
-  vscanf: '標準入力（vscanf）',
-  vfscanf: 'ファイルの読み書き（vfscanf）',
-  getchar: '標準入力（getchar）',
-  getc: '標準入力・ファイルの読み込み（getc）',
-  fgetc: '標準入力・ファイルの読み込み（fgetc）',
-  ungetc: '標準入力・ファイルの読み込み（ungetc）',
-  fgets: '標準入力・ファイルの読み込み（fgets）',
-  gets: '標準入力（gets）',
-  fread: '標準入力・ファイルの読み込み（fread）',
   fopen: 'ファイルの読み書き（fopen）',
   freopen: 'ファイルの読み書き（freopen）',
   fclose: 'ファイルの読み書き（fclose）',
-  feof: '標準入力・ファイルの読み込み（feof）',
-  ferror: 'ファイルの読み書き（ferror）',
-  clearerr: 'ファイルの読み書き（clearerr）',
   fseek: 'ファイルの読み書き（fseek）',
   ftell: 'ファイルの読み書き（ftell）',
   rewind: 'ファイルの読み書き（rewind）',

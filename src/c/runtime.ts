@@ -5,6 +5,7 @@ import type { TracedFrame, TracedRuntime } from '../interpreter/traceRecorder';
 import { TurtleWorld } from '../interpreter/turtleWorld';
 import type { RecordValue, Scalar, Value } from './arith';
 import { CRuntimeError } from './errors';
+import { InputStream } from './library/inputStream';
 import { ByteStream } from './library/support';
 import { type Allocation, Memory } from './memory';
 import {
@@ -180,6 +181,9 @@ export class Runtime implements TracedRuntime<Frame> {
   readonly steps = new StepTracker();
   readonly memory = new Memory();
   readonly io: ProgramIO;
+  readonly input: InputStream;
+  /** Whether `gets` has written the warning that macOS writes at its first call. */
+  hasWarnedOfGets = false;
   readonly frames: Frame[] = [];
   globals: Allocation[] = [];
   /** The blocks of the program's string literals, by the compiler's index. */
@@ -217,6 +221,7 @@ export class Runtime implements TracedRuntime<Frame> {
 
   constructor(input?: ProgramInput) {
     this.io = new ProgramIO(this.budget, input);
+    this.input = new InputStream(this.io);
     this.writers = {
       stdout: new ByteStream((text) => this.io.stdout.write(text)),
       stderr: new ByteStream((text) => this.io.stderr.write(text)),

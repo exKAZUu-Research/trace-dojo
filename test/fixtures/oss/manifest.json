@@ -54,5 +54,58 @@
     "commit": "0b0ef2a464671d258a020c7a15c467deddfe682e",
     "path": "src/desing_patterns/Bridge.cpp",
     "license": "MIT"
+  },
+  {
+    "name": "basic_chat_bot",
+    "repository": "https://github.com/bocaletto-luca/C-Example",
+    "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
+    "path": "Example/19_BasicChatBot.c",
+    "license": "GPL-3.0",
+    "stdin": "hello\nhow are you\nbye\n"
+  },
+  {
+    "name": "minprintf",
+    "repository": "https://github.com/ptdecker/cbasics",
+    "commit": "3a95b39093ee2555c61fb015c6cc93fa3a49ad2f",
+    "path": "src/chapter07/minprintf.c",
+    "license": "GPL-3.0"
+  },
+  {
+    "name": "longestline",
+    "repository": "https://github.com/ptdecker/cbasics",
+    "commit": "3a95b39093ee2555c61fb015c6cc93fa3a49ad2f",
+    "path": "src/chapter01/longestline.c",
+    "license": "GPL-3.0",
+    "stdin": "short\nthe longest line\nmiddle one\n"
+  },
+  {
+    "name": "function_like_macros",
+    "repository": "https://github.com/portfoliocourses/c-example-code",
+    "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
+    "path": "function_like_macros.c",
+    "license": "MIT"
+  },
+  {
+    "name": "palindrome_checker",
+    "repository": "https://github.com/ELEC2645/2_4_Strings2",
+    "commit": "2f5aa355d8ae96538a1b680fda023e0a98e4190c",
+    "path": "main.c",
+    "license": "Apache-2.0",
+    "stdin": "Never odd\n"
+  },
+  {
+    "name": "memccpy_sample",
+    "repository": "https://github.com/getiot/linux-c",
+    "commit": "b3f9994bc31e731f1464cadbf8a954bb9d8fbb7b",
+    "path": "string/memccpy_sample.c",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "username_input",
+    "repository": "https://github.com/farinap5/Learning-C",
+    "commit": "45eb83d7cecc38ca297039ec505c424f796cb20e",
+    "path": "Basic/input.c",
+    "license": "MIT",
+    "stdin": "alice\n"
   }
 ]

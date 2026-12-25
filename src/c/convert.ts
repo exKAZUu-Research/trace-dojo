@@ -438,20 +438,14 @@ export class Converter {
     checkAttributes(node.text, node.startPosition.row);
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Each C type specifier has a distinct AST form.
   // code-gauge-allow functionNcss -- Keep the type specifier dispatch together.
   private typeSpecifier(node: Node): TypeSpecifier {
     const row = node.startPosition.row;
     this.checkUnsupported(node);
     switch (node.type) {
       case 'typeof_specifier': {
-        if (/^typeof\b/.test(node.text)) {
-          throw new CompileError([
-            { row, message: '関数「typeof」は宣言されていません（C17 では __typeof__ と書きます）。' },
-          ]);
-        }
         const operand = namedChildren(node).find((child) => child.type !== 'comment');
-        if (!operand) throw new CompileError([{ row, message: '__typeof__ には、式か型を書いてください。' }]);
+        if (!operand) throw new CompileError([{ row, message: 'typeof には、式か型を書いてください。' }]);
         return operand.type === 'type_descriptor'
           ? { kind: 'typeof', typeName: this.typeName(operand), row }
           : { kind: 'typeof', operand: this.expression(operand), row };
@@ -1200,8 +1194,19 @@ export class Converter {
     const row = node.startPosition.row;
     const inner = namedChildren(node).filter((child) => child.type !== 'comment');
     if (inner.length !== 1) throw new CompileError([{ row, message: '式の書き方に誤りがあります。' }]);
-    if (inner[0].type === 'compound_statement') unsupported(row, '文の式（({ ... })）');
+    if (inner[0].type === 'compound_statement') return this.statementExpression(inner[0]);
     return { kind: 'paren', expression: this.expression(inner[0]), row };
+  }
+
+  private statementExpression(body: Node): Expression {
+    const row = body.startPosition.row;
+    const jump = body
+      .descendantsOfType(['return_statement', 'goto_statement', 'break_statement', 'continue_statement'])
+      .find((node) => leaves(node, body));
+    if (jump) unsupported(jump.startPosition.row, '文の式（({ ... })）の中から外へのジャンプ');
+    const label = body.descendantsOfType('labeled_statement')[0];
+    if (label) unsupported(label.startPosition.row, '文の式（({ ... })）の中のラベル');
+    return { kind: 'statements', body: this.compoundItems(body), row };
   }
 
   private cast(node: Node): Expression {
@@ -1285,8 +1290,7 @@ export class Converter {
     const args = namedChildren(field(node, 'arguments'))
       .filter((child) => child.type !== 'comment')
       .map((child) => {
-        if (child.type === 'compound_statement') unsupported(row, '文の式（({ ... })）');
-        return this.expression(child);
+        return child.type === 'compound_statement' ? this.statementExpression(child) : this.expression(child);
       });
     const castType = this.parenthesizedTypeName(callee);
     if (castType) {
@@ -1382,4 +1386,14 @@ function field(node: Node, name: string): Node {
   const child = node.childForFieldName(name);
   if (!child) throw new CompileError([{ row: node.startPosition.row, message: '書き方に誤りがあります。' }]);
   return child;
+}
+
+/** Whether a jump statement may continue outside `body`, which contains it. */
+function leaves(jump: Node, body: Node): boolean {
+  if (jump.type === 'return_statement' || jump.type === 'goto_statement') return true;
+  for (let node = jump.parent; node && node.id !== body.id; node = node.parent) {
+    if (['while_statement', 'do_statement', 'for_statement'].includes(node.type)) return false;
+    if (node.type === 'switch_statement' && jump.type === 'break_statement') return false;
+  }
+  return true;
 }

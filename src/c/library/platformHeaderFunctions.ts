@@ -152,7 +152,6 @@ export const PLATFORM_HEADER_FUNCTIONS: Record<string, readonly string[]> = {
     'flsl',
     'flsll',
     'index',
-    'memccpy',
     'memmem',
     'memset_pattern16',
     'memset_pattern4',

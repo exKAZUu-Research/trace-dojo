@@ -35,7 +35,7 @@ import {
   resultOperand,
   slicePointerBytes,
 } from './pointerBounds';
-import { type Frame, type FunctionInfo, loaderOf, loadRecord, storeRecord, storeValue } from './runtime';
+import { type Frame, type FunctionInfo, loaderOf, loadRecord, type Runtime, storeRecord, storeValue } from './runtime';
 import {
   alignOf,
   BOOL,
@@ -220,6 +220,9 @@ export abstract class ExpressionCompiler extends CompilerBase {
       case 'offsetof': {
         return this.offsetof(expression);
       }
+      case 'statements': {
+        return this.statementExpression(expression);
+      }
     }
   }
 
@@ -275,6 +278,9 @@ export abstract class ExpressionCompiler extends CompilerBase {
 
   /** Creates the unnamed object of a compound literal, which lives as long as the block or program around it. */
   protected abstract compoundLiteral(expression: Extract<Expression, { kind: 'compoundLiteral' }>): Operand;
+
+  /** GNU's `({ ... })`, whose value is that of its last expression statement. */
+  protected abstract statementExpression(expression: Extract<Expression, { kind: 'statements' }>): Operand;
 
   /** `va_arg(ap, T)`: reads the next extra argument of a variadic call and moves `ap` past it. */
   private vaArg(expression: Extract<Expression, { kind: 'vaArg' }>): Operand {
@@ -1345,12 +1351,19 @@ function checkVararg(frame: Frame, address: number, type: CType): void {
   if (!block || !slots) throw new CRuntimeError('custom', 'va_list が va_start で始めた可変長引数を指していません。');
   const stored = slots[(address - block.base) / 8];
   if (!stored) throw new CRuntimeError('custom', 'va_arg で、渡された引数より多く読みました。');
-  if (!compatible(unqualified(stored), unqualified(type))) {
+  if (!compatible(unqualified(stored), unqualified(type)) && !readsSameValue(runtime, address, stored, type)) {
     throw new CRuntimeError(
       'custom',
       `va_arg で読んだ型（${typeName(type)}）が、渡された引数の型（${typeName(stored)}）と合いません。`
     );
   }
+}
+
+/** Whether C lets `va_arg` read an integer as the type of the other signedness: both types can hold its value. */
+function readsSameValue(runtime: Runtime, address: number, stored: CType, type: CType): boolean {
+  if (stored.kind !== 'int' || type.kind !== 'int') return false;
+  if (INT_PROPERTIES[stored.name].rank !== INT_PROPERTIES[type.name].rank) return false;
+  return loaderOf(stored)(runtime, address) === loaderOf(type)(runtime, address);
 }
 
 /** The size of the elements a pointer steps over, which a variable-length array decides when the program runs. */

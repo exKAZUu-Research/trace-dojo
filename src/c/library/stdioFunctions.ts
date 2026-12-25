@@ -1,35 +1,34 @@
 import type { Value } from '../arith';
 import { CRuntimeError } from '../errors';
-import { loaderOf, loadRecord, type NativeFunction, type Runtime, storerOf } from '../runtime';
-import {
-  CHAR,
-  CHAR_POINTER,
-  type CType,
-  DOUBLE,
-  FLOAT,
-  INT,
-  INT_PROPERTIES,
-  LONG,
-  SHORT,
-  SIZE_T,
-  sizeOf,
-  typeName,
-  ULONG,
-} from '../types';
+import { loaderOf, loadRecord, type NativeFunction, type Runtime } from '../runtime';
+import { CHAR_POINTER, type CType, SIZE_T, sizeOf } from '../types';
 import { unsupportedMessage } from '../unsupported';
-import { isSpaceByte, parseFloatPrefix, parseIntegerPrefix } from './numberParsing';
+import type { InputStream } from './inputStream';
 import { formatPrintf } from './printf';
+import { Scanner } from './scanner';
 import { errorMessage } from './stringFunctions';
-import { asAddress, asNumber, asSize, readBytes, readCString, startsWithAt, writeBytes } from './support';
+import { asAddress, asNumber, asSize, readBytes, readCString, writeBytes } from './support';
 
-/** The stream a `FILE *` argument names: standard output or standard error, the only ones a program may use. */
-function streamOf(runtime: Runtime, value: Value | undefined): 'stdout' | 'stderr' {
+/** The stream a `FILE *` argument names: a standard stream, the only ones a program may use. */
+function streamOf(runtime: Runtime, value: Value | undefined): 'stdin' | 'stdout' | 'stderr' {
   const address = asAddress(value);
+  if (address === runtime.streams.stdin) return 'stdin';
   if (address === runtime.streams.stdout) return 'stdout';
   if (address === runtime.streams.stderr) return 'stderr';
-  if (address === runtime.streams.stdin) throw new CRuntimeError('custom', unsupportedMessage('標準入力'));
   if (address === 0) throw new CRuntimeError('nullArgument');
   throw new CRuntimeError('custom', unsupportedMessage('ファイルの読み書き'));
+}
+
+function outputOf(runtime: Runtime, value: Value | undefined): 'stdout' | 'stderr' {
+  const stream = streamOf(runtime, value);
+  if (stream === 'stdin') throw new CRuntimeError('custom', unsupportedMessage('標準入力への書き込み'));
+  return stream;
+}
+
+function inputOf(runtime: Runtime, value: Value | undefined): InputStream {
+  if (streamOf(runtime, value) !== 'stdin')
+    throw new CRuntimeError('custom', unsupportedMessage('標準出力・標準エラー出力からの読み込み'));
+  return runtime.input;
 }
 
 function write(runtime: Runtime, stream: 'stdout' | 'stderr', bytes: Uint8Array | number[]): void {
@@ -39,7 +38,7 @@ function write(runtime: Runtime, stream: 'stdout' | 'stderr', bytes: Uint8Array 
 function printTo(stream: 'stdout' | 'stderr' | 'argument'): NativeFunction {
   return (runtime, args, types) => {
     const offset = stream === 'argument' ? 1 : 0;
-    const target = stream === 'argument' ? streamOf(runtime, args[0]) : stream;
+    const target = stream === 'argument' ? outputOf(runtime, args[0]) : stream;
     const format = readCString(runtime, asAddress(args[offset]));
     const bytes = formatPrintf(runtime, format, args.slice(offset + 1), types.slice(offset + 1));
     write(runtime, target, bytes);
@@ -72,21 +71,21 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
   },
   fputs: (runtime, [s, stream]) => {
     const bytes = readCString(runtime, asAddress(s));
-    write(runtime, streamOf(runtime, stream), bytes);
+    write(runtime, outputOf(runtime, stream), bytes);
     return bytes.length;
   },
   fputc: (runtime, [c, stream]) => {
     const byte = asNumber(c) & 0xff;
-    write(runtime, streamOf(runtime, stream), [byte]);
+    write(runtime, outputOf(runtime, stream), [byte]);
     return byte;
   },
   putc: (runtime, [c, stream]) => {
     const byte = asNumber(c) & 0xff;
-    write(runtime, streamOf(runtime, stream), [byte]);
+    write(runtime, outputOf(runtime, stream), [byte]);
     return byte;
   },
   fwrite: (runtime, [pointer, size, count, stream]) => {
-    const target = streamOf(runtime, stream);
+    const target = outputOf(runtime, stream);
     const total = asSize(size) * asSize(count);
     write(runtime, target, readBytes(runtime, asAddress(pointer), total));
     return BigInt(asSize(size) === 0 ? 0 : asSize(count));
@@ -112,248 +111,78 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
     return;
   },
   sscanf: (runtime, args, types) =>
-    scan(
+    new Scanner(
       runtime,
       readCString(runtime, asAddress(args[0])),
       readCString(runtime, asAddress(args[1])),
       args.slice(2),
       types.slice(2)
-    ),
+    ).scan(),
+  scanf: (runtime, args, types) => scanInput(runtime, runtime.input, args, types),
+  fscanf: (runtime, args, types) => scanInput(runtime, inputOf(runtime, args[0]), args.slice(1), types.slice(1)),
+  getchar: (runtime) => runtime.input.read() ?? EOF,
+  getc: (runtime, [stream]) => inputOf(runtime, stream).read() ?? EOF,
+  fgetc: (runtime, [stream]) => inputOf(runtime, stream).read() ?? EOF,
+  ungetc: (runtime, [c, stream]) => {
+    const input = inputOf(runtime, stream);
+    if (asNumber(c) === EOF) return EOF;
+    const byte = asNumber(c) & 0xff;
+    input.unread(byte);
+    return byte;
+  },
+  fgets: (runtime, [buffer, size, stream]) => {
+    const count = asNumber(size);
+    const input = inputOf(runtime, stream);
+    if (count <= 0) return 0;
+    const line = input.readLine(count - 1);
+    if (line.length === 0 && count > 1) return 0;
+    writeBytes(runtime, asAddress(buffer), Uint8Array.from([...line, 0]));
+    return buffer;
+  },
+  gets: (runtime, [buffer]) => {
+    if (!runtime.hasWarnedOfGets) {
+      write(runtime, 'stderr', new TextEncoder().encode('warning: this program uses gets(), which is unsafe.\n'));
+      runtime.hasWarnedOfGets = true;
+    }
+    const line = runtime.input.readLine(Number.POSITIVE_INFINITY);
+    if (line.length === 0) return 0;
+    const text = line.at(-1) === 0x0a ? line.subarray(0, -1) : line;
+    writeBytes(runtime, asAddress(buffer), Uint8Array.from([...text, 0]));
+    return buffer;
+  },
+  fread: (runtime, [pointer, size, count, stream]) => {
+    const input = inputOf(runtime, stream);
+    const itemSize = asSize(size);
+    if (itemSize === 0) return 0n;
+    const bytes = input.readBytes(itemSize * asSize(count));
+    writeBytes(runtime, asAddress(pointer), bytes);
+    return BigInt(Math.floor(bytes.length / itemSize));
+  },
+  feof: (runtime, [stream]) => (streamOf(runtime, stream) === 'stdin' && runtime.input.foundEnd ? 1 : 0),
+  ferror: (runtime, [stream]) => {
+    streamOf(runtime, stream);
+    return 0;
+  },
+  clearerr: (runtime, [stream]) => {
+    if (streamOf(runtime, stream) === 'stdin') runtime.input.foundEnd = false;
+    return;
+  },
 };
 
-/** The type a `scanf` conversion stores through its pointer argument. */
-// code-gauge-allow functionCognitiveComplexity -- The scanf length modifier and conversion jointly determine the destination type; keep that decision together.
-function scanTarget(conversion: string, length: string): CType {
-  if ('diouxXn'.includes(conversion)) {
-    const signed = 'din'.includes(conversion);
-    switch (length) {
-      case 'hh': {
-        return signed ? { kind: 'int', name: 'schar' } : { kind: 'int', name: 'uchar' };
-      }
-      case 'h': {
-        return signed ? SHORT : { kind: 'int', name: 'ushort' };
-      }
-      case 'l':
-      case 'll':
-      case 'j':
-      case 'z':
-      case 't':
-      case 'q': {
-        return signed ? LONG : ULONG;
-      }
-      default: {
-        return signed ? INT : { kind: 'int', name: 'uint' };
-      }
-    }
-  }
-  if ('feEgGaAF'.includes(conversion)) return length === 'l' || length === 'L' ? DOUBLE : FLOAT;
-  return CHAR;
-}
+const EOF = -1;
 
-/** `sscanf`: reads the values a format describes from a string, storing them through the pointer arguments. */
-function scan(runtime: Runtime, input: Uint8Array, format: Uint8Array, args: Value[], types: CType[]): number {
-  return new Scanner(runtime, input, format, args, types).scan();
-}
-
-/** The count `sscanf` returns when it stops early, or undefined when it goes on to the next directive. */
-type Stop = number | undefined;
-
-class Scanner {
-  private position = 0;
-  private assigned = 0;
-  private argument = 0;
-  private index = 0;
-
-  constructor(
-    private readonly runtime: Runtime,
-    private readonly input: Uint8Array,
-    private readonly format: Uint8Array,
-    private readonly args: Value[],
-    private readonly types: CType[]
-  ) {}
-
-  scan(): number {
-    while (this.index < this.format.length) {
-      const stop = this.directive();
-      if (stop !== undefined) return stop;
-    }
-    return this.assigned;
-  }
-
-  private directive(): Stop {
-    const { input, format } = this;
-    const byte = format[this.index];
-    if (isSpaceByte(byte)) {
-      while (this.index < format.length && isSpaceByte(format[this.index])) this.index++;
-      this.skipInputSpace();
-      return undefined;
-    }
-    if (byte !== 0x25) {
-      if (this.position >= input.length) return this.inputFailure();
-      if (input[this.position] !== byte) return this.assigned;
-      this.position++;
-      this.index++;
-      return undefined;
-    }
-    this.index++;
-    if (format[this.index] === 0x25) {
-      this.skipInputSpace();
-      if (this.position >= input.length) return this.inputFailure();
-      if (input[this.position] !== 0x25) return this.assigned;
-      this.position++;
-      this.index++;
-      return undefined;
-    }
-    return this.conversion();
-  }
-
-  // code-gauge-allow functionCognitiveComplexity -- Suppression, field width, and conversion kind share the scanner cursor; helpers handle the individual conversions.
-  private conversion(): Stop {
-    const { input, format } = this;
-    let suppress = false;
-    if (format[this.index] === 0x2a) {
-      suppress = true;
-      this.index++;
-    }
-    let widthText = '';
-    while (format[this.index] >= 0x30 && format[this.index] <= 0x39) {
-      widthText += String.fromCodePoint(format[this.index++]);
-    }
-    const width = widthText ? Number(widthText) : undefined;
-    const length =
-      ['hh', 'h', 'll', 'l', 'j', 'z', 't', 'L', 'q'].find((modifier) => startsWithAt(format, this.index, modifier)) ??
-      '';
-    this.index += length.length;
-    const conversion = String.fromCodePoint(format[this.index++] ?? 0);
-    if (conversion === 'n') {
-      if (!suppress) this.storeCount(length);
-      return undefined;
-    }
-    if (conversion !== 'c' && conversion !== '[') this.skipInputSpace();
-    if (this.position >= input.length) return this.inputFailure();
-    const limit = width ?? Number.POSITIVE_INFINITY;
-    if ('diouxX'.includes(conversion)) return this.integer(conversion, length, limit, suppress);
-    if ('feEgGaAF'.includes(conversion)) return this.float(conversion, length, limit, suppress);
-    if (conversion === 's' || conversion === 'c' || conversion === '[') {
-      return this.bytes(conversion, conversion === 'c' ? (width ?? 1) : limit, suppress);
-    }
-    throw new CRuntimeError('custom', `書式「%${conversion}」は、この採点環境の sscanf では使えません。`);
-  }
-
-  private storeCount(length: string): void {
-    const target = scanTarget('n', length) as Extract<CType, { kind: 'int' }>;
-    storerOf(target)(
-      this.runtime,
-      this.nextPointer(target),
-      INT_PROPERTIES[target.name].size === 8 ? BigInt(this.position) : this.position
-    );
-  }
-
-  private integer(conversion: string, length: string, limit: number, suppress: boolean): Stop {
-    const base =
-      conversion === 'd' ? 10 : conversion === 'i' ? 0 : conversion === 'o' ? 8 : conversion === 'u' ? 10 : 16;
-    const parsed = parseIntegerPrefix(this.input.subarray(this.position), base, limit, () => this.runtime.spend());
-    if (parsed.length === 0) return this.assigned;
-    this.position += parsed.length;
-    if (!suppress) {
-      const target = scanTarget(conversion, length);
-      const pointer = this.nextPointer(target);
-      const size = INT_PROPERTIES[(target as Extract<CType, { kind: 'int' }>).name].size;
-      const bits = BigInt(size * 8);
-      const value = BigInt.asUintN(Number(bits), parsed.value);
-      storerOf(target)(this.runtime, pointer, size === 8 ? value : Number(BigInt.asIntN(32, value)));
-      this.assigned++;
-    }
-    return undefined;
-  }
-
-  private float(conversion: string, length: string, limit: number, suppress: boolean): Stop {
-    const parsed = parseFloatPrefix(this.input.subarray(this.position), limit);
-    if (parsed.length === 0) return this.assigned;
-    this.position += parsed.length;
-    if (!suppress) {
-      const target = scanTarget(conversion, length);
-      storerOf(target)(
-        this.runtime,
-        this.nextPointer(target),
-        target === FLOAT ? Math.fround(parsed.value) : parsed.value
-      );
-      this.assigned++;
-    }
-    return undefined;
-  }
-
-  /** Reads the bytes of `%s`, `%c`, or `%[`, at most `max` of them. */
-  private bytes(conversion: 's' | 'c' | '[', max: number, suppress: boolean): Stop {
-    const { input } = this;
-    const accept =
-      conversion === 's'
-        ? (value: number): boolean => !isSpaceByte(value)
-        : conversion === 'c'
-          ? (): boolean => true
-          : this.scanSet();
-    const start = this.position;
-    while (this.position < input.length && this.position - start < max && accept(input[this.position])) {
-      this.position++;
-    }
-    if (this.position === start) return this.assigned;
-    if (!suppress) {
-      const bytes = input.subarray(start, this.position);
-      writeBytes(this.runtime, this.nextPointer(CHAR), conversion === 'c' ? bytes : Uint8Array.from([...bytes, 0]));
-      this.assigned++;
-    }
-    return undefined;
-  }
-
-  /** Reads the scan set of `%[` after its bracket, returning whether it accepts a byte. */
-  private scanSet(): (byte: number) => boolean {
-    const { format } = this;
-    let negate = false;
-    if (format[this.index] === 0x5e) {
-      negate = true;
-      this.index++;
-    }
-    const members = new Set<number>();
-    let first = true;
-    while (this.index < format.length && (format[this.index] !== 0x5d || first)) {
-      const index = this.index;
-      if (format[index] === 0x2d && !first && format[index + 1] !== 0x5d && index + 1 < format.length) {
-        for (let value = format[index - 1]; value <= format[index + 1]; value++) members.add(value);
-        this.index += 2;
-      } else {
-        members.add(format[this.index++]);
-      }
-      first = false;
-    }
-    this.index++;
-    return (value) => members.has(value) !== negate;
-  }
-
-  private nextPointer(target: CType): number {
-    if (this.argument >= this.args.length) throw new CRuntimeError('formatArgumentMissing');
-    const type = this.types[this.argument];
-    const value = this.args[this.argument++];
-    if (type.kind !== 'pointer') throw new CRuntimeError('formatArgumentType');
-    const pointee = type.to;
-    const sameSize =
-      pointee.kind === target.kind &&
-      (pointee.kind !== 'int' ||
-        (target.kind === 'int' && INT_PROPERTIES[pointee.name].size === INT_PROPERTIES[target.name].size)) &&
-      (pointee.kind !== 'float' ||
-        (target.kind === 'float' && (pointee.name === 'float') === (target.name === 'float')));
-    if (!sameSize && !(pointee.kind === 'void')) {
-      throw new CRuntimeError('custom', `書式（%など）と引数の型（${typeName(type)}）が合いません。`);
-    }
-    return value as number;
-  }
-
-  private skipInputSpace(): void {
-    while (this.position < this.input.length && isSpaceByte(this.input[this.position])) this.position++;
-  }
-
-  private inputFailure(): number {
-    return this.assigned > 0 ? this.assigned : -1;
-  }
+function scanInput(runtime: Runtime, input: InputStream, [format, ...args]: Value[], types: CType[]): number {
+  const scanner = new Scanner(
+    runtime,
+    input.unreadBytes,
+    readCString(runtime, asAddress(format)),
+    args,
+    types.slice(1)
+  );
+  const assigned = scanner.scan();
+  input.skip(scanner.position);
+  if (scanner.foundEnd) input.foundEnd = true;
+  return assigned;
 }
 
 /** The extra arguments from where a `va_list` points to the last one, as the `v` functions read them. */
@@ -400,5 +229,13 @@ export const VARARG_FUNCTIONS: Record<string, NativeFunction> = {
   vsscanf: (runtime, [text, format, list]) => {
     const { values, types } = varargsFrom(runtime, list);
     return STDIO_FUNCTIONS.sscanf(runtime, [text, format, ...values], [CHAR_POINTER, CHAR_POINTER, ...types], 0);
+  },
+  vscanf: (runtime, [format, list]) => {
+    const { values, types } = varargsFrom(runtime, list);
+    return STDIO_FUNCTIONS.scanf(runtime, [format, ...values], [CHAR_POINTER, ...types], 0);
+  },
+  vfscanf: (runtime, [stream, format, list]) => {
+    const { values, types } = varargsFrom(runtime, list);
+    return STDIO_FUNCTIONS.fscanf(runtime, [stream, format, ...values], [CHAR_POINTER, CHAR_POINTER, ...types], 0);
   },
 };

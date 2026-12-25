@@ -1,0 +1,7 @@
+test of no format
+test of integer format ('%d'): 10
+test of double  format ('%f'): 3.140000
+test of string  format ('%s'): "this is a string"
+test of hex     format ('%x'): fffe
+test of complex format ('[%-15.10s]'): [hello worl     ]
+test of multiple args: 10, 3.140000, "this is a string"

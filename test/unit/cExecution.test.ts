@@ -182,11 +182,28 @@ test('output before an assertion failure is kept, and the failure goes to standa
   });
 });
 
+test('a program reads standard input by numbers, words, characters, and lines, and finds its end', () => {
+  const program = String.raw`#include <stdio.h>
+int main(void) {
+  int count, c;
+  char name[8], line[8];
+  int read = scanf("%d", &count);
+  printf("%d %d", read, count);
+  scanf("%7s", &name);
+  printf(" %s", name);
+  while ((c = getchar()) != '\n') printf(" [%c]", c);
+  printf(" [%c]\n", ungetc(getchar(), stdin));
+  while (fgets(line, sizeof line, stdin)) printf("<%s>", line);
+  printf(" %d %d\n", feof(stdin) != 0, scanf("%d", &count));
+}`;
+  expect(executeProgram('c', program, { stdin: '12\n  Alice!?!\nlong line\nend' })).toMatchObject({
+    kind: 'executed',
+    stdout: '1 12 Alice!? [!] [l]\n<long li><ne\n><end> 1 -1\n',
+    uncaughtException: undefined,
+  });
+});
+
 test.each([
-  [
-    '#include <stdio.h>\nint main(void) {\n  int x;\n  scanf("%d", &x);\n}',
-    '標準入力（scanf）は、この採点環境では使えません。',
-  ],
   [
     '#include <stdio.h>\nint main(void) {\n  FILE *f = fopen("a.txt", "r");\n}',
     'ファイルの読み書き（fopen）は、この採点環境では使えません。',
