@@ -10,6 +10,23 @@ const diagnosticsOf = (source: string): string[] => {
   return execution.diagnostics.map((diagnostic) => `${diagnostic.row + 1}: ${diagnostic.message}`);
 };
 
+test('checks each program without the declarations that earlier programs added to the library', () => {
+  const uses = `console.log([1].total);
+console.log(new Point().x);`;
+  const isolated = diagnosticsOf(uses);
+  expect(isolated).toHaveLength(2);
+  const augmenting = `interface Array<T> { total: number }
+class Point { x = 1 }
+${uses}`;
+  expect(executeProgram('typescript', augmenting)).toMatchObject({ kind: 'executed', stdout: 'undefined\n1\n' });
+  const augmentingModule = `export {};
+declare global { interface Array<T> { total: number } var Point: new () => { x: number } }
+const point = [1].total;
+console.log(point);`;
+  expect(executeProgram('typescript', augmentingModule)).toMatchObject({ kind: 'executed', stdout: 'undefined\n' });
+  expect(diagnosticsOf(uses)).toEqual(isolated);
+});
+
 test('checks separately written conditional template types with inferred placeholders', () => {
   const source = `function consume<T extends string>(value: T extends \`x\${infer S}\` ? S : never) {
   console.log(value);
