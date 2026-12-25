@@ -1,7 +1,7 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `timeit.py` without its command line. The virtual clock advances only by sleeping, so the
-// time measured for any other statement is about 0 seconds, and `autorange` would never reach its 0.2 seconds.
+// CPython's `timeit.py` without its command line. Apart from sleeping, the virtual clock advances only
+// 1 ns per read, so `autorange` would never reach its 0.2 seconds for a statement that does not sleep.
 const SOURCE =
   String.raw`
 """Tool for measuring execution time of small code snippets.
