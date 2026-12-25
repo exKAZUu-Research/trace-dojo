@@ -370,8 +370,13 @@ test.each([
   ],
   [
     'two Python 2 constructs around an await expression',
-    'async def f():\n  print await g() <> ""',
+    'async def f():\n  print await g(x <> 2)',
     '2: print は関数なので',
+  ],
+  [
+    'a dotted name imported before a Python 2 statement',
+    'from requests import a.b\nprint "a"',
+    '1: from ... import の後',
   ],
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
   ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],

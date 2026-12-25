@@ -727,6 +727,7 @@ export class ProgramConverter extends ExpressionConverter {
 
   private importFromStatement(node: Node): Statement {
     refuseTrailingComma(node);
+    refuseDottedNames(node);
     const moduleNode = field(node, 'module_name');
     if (moduleNode.type === 'relative_import') unsupported(node, '相対 import（from . import）');
     const module = moduleNode.text.replaceAll(/\s/g, '');
@@ -739,7 +740,6 @@ export class ProgramConverter extends ExpressionConverter {
     const names = node.childrenForFieldName('name').map((nameNode) => {
       const aliased = nameNode.type === 'aliased_import';
       const nameText = (aliased ? field(nameNode, 'name') : nameNode).text;
-      if (nameText.includes('.')) GrammarError.at(rowOf(nameNode), 'from ... import の後の名前には . を書けません。');
       const bindingNode = aliased ? field(nameNode, 'alias') : (namedChildren(nameNode)[0] ?? nameNode);
       return { name: nameText, binding: this.bindName(bindingNode) };
     });
@@ -1221,6 +1221,14 @@ function expandTabs(text: string): string {
 /** Refuses an import whose names end with a comma outside parentheses, which only `from m import (a, b,)` allows. */
 function refuseTrailingComma(node: Node): void {
   if (children(node).at(-1)?.type === ',') GrammarError.at(rowOf(node), 'import する名前の後に「,」は書けません。');
+}
+
+function refuseDottedNames(node: Node): void {
+  const dotted = node.childrenForFieldName('name').find((name) => {
+    const imported = name.type === 'aliased_import' ? field(name, 'name') : name;
+    return imported.text.includes('.');
+  });
+  if (dotted) GrammarError.at(rowOf(dotted), 'from ... import の後の名前には . を書けません。');
 }
 
 function starIndexOf(patterns: Pattern[], row: number): number | undefined {

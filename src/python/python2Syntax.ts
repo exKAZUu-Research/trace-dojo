@@ -8,15 +8,13 @@ export interface Python2Candidate {
   /** Where the next `;` is. */
   separatorIndex: number | undefined;
   message: string;
-  /** Whether this is a keyword that recovery left in a valid expression. */
-  isSoundKeyword?: boolean;
   /** Whether the node that a repair makes of the construct is where the construct can be. */
   isInPlace?: (repaired: Node) => boolean;
   /** What makes this construct valid code of the same length. */
   replacements: Replacement[];
 }
 
-type UnplacedCandidate = Pick<Python2Candidate, 'message' | 'isSoundKeyword' | 'isInPlace' | 'replacements'>;
+type UnplacedCandidate = Pick<Python2Candidate, 'message' | 'isInPlace' | 'replacements'>;
 
 interface Replacement {
   token: Pick<Node, 'startIndex' | 'endIndex'>;
@@ -92,7 +90,6 @@ function candidateAt(
     case 'await': {
       if (text === 'async' && ['def', 'for', 'with'].includes(next?.text ?? '')) return undefined;
       return {
-        isSoundKeyword: token.parent?.type === 'await' && !token.parent.hasError,
         message: `${text} はキーワードなので、名前には使えません。`,
         replacements: [{ token, text: text.toUpperCase() }],
       };

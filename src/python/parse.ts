@@ -355,8 +355,9 @@ function python2Cause(
 function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
   for (const candidate of candidates) yield [candidate];
   yield* groupedRepairs(candidates);
-  const unsound = candidates.filter(({ isSoundKeyword }) => !isSoundKeyword);
-  if (unsound.length < candidates.length) yield* groupedRepairs(unsound);
+  // An `await` can also be the operator, which has to stay.
+  const others = candidates.filter(({ token }) => token.text !== 'await');
+  if (others.length < candidates.length) yield* groupedRepairs(others);
 }
 
 /**
