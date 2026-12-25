@@ -5,7 +5,7 @@ import type { TracedFrame, TracedRuntime } from '../interpreter/traceRecorder';
 import { TurtleWorld } from '../interpreter/turtleWorld';
 import type { RecordValue, Scalar, Value } from './arith';
 import { CRuntimeError } from './errors';
-import { InputStream } from './library/inputStream';
+import { InputStream, StandardStream, type Stream } from './library/streams';
 import { ByteStream } from './library/support';
 import { type Allocation, Memory } from './memory';
 import {
@@ -181,7 +181,6 @@ export class Runtime implements TracedRuntime<Frame> {
   readonly steps = new StepTracker();
   readonly memory = new Memory();
   readonly io: ProgramIO;
-  readonly input: InputStream;
   /** Whether `gets` has written the warning that macOS writes at its first call. */
   hasWarnedOfGets = false;
   readonly frames: Frame[] = [];
@@ -189,8 +188,9 @@ export class Runtime implements TracedRuntime<Frame> {
   /** The blocks of the program's string literals, by the compiler's index. */
   literals: Allocation[] = [];
   readonly strings = new Map<string, Allocation>();
-  /** The addresses of the FILE objects of the standard streams. */
-  streams = { stdin: -1, stdout: -1, stderr: -1 };
+  readonly standardStreams: Readonly<Record<'stdin' | 'stdout' | 'stderr', Stream>>;
+  /** The streams by the address of their FILE objects, where a closed one is `undefined`. */
+  readonly streams = new Map<number, Stream | undefined>();
   /** The address of `errno`, when the program includes errno.h. */
   errnoAddress?: number;
   private readonly writers: Record<'stdout' | 'stderr', ByteStream>;
@@ -221,16 +221,32 @@ export class Runtime implements TracedRuntime<Frame> {
 
   constructor(input?: ProgramInput) {
     this.io = new ProgramIO(this.budget, input);
-    this.input = new InputStream(this.io);
     this.writers = {
       stdout: new ByteStream((text) => this.io.stdout.write(text)),
       stderr: new ByteStream((text) => this.io.stderr.write(text)),
+    };
+    this.standardStreams = {
+      stdin: new StandardStream(new InputStream(() => this.io.stdin.readBytes(Number.POSITIVE_INFINITY)), undefined),
+      stdout: new StandardStream(undefined, (bytes) => this.output('stdout', bytes)),
+      stderr: new StandardStream(undefined, (bytes) => this.output('stderr', bytes)),
     };
   }
 
   /** Writes bytes to a standard stream, which shows them as UTF-8 text. */
   output(stream: 'stdout' | 'stderr', bytes: Uint8Array): void {
     this.writers[stream].bytes(bytes);
+  }
+
+  /** Creates the FILE object of a stream. */
+  addStream(stream: Stream): number {
+    const file = this.allocate(8, 'data');
+    file.isReadOnly = true;
+    this.streams.set(file.base, stream);
+    return file.base;
+  }
+
+  flushStreams(): void {
+    for (const stream of this.streams.values()) stream?.flush();
   }
 
   flushOutput(): void {

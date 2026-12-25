@@ -639,6 +639,7 @@ const HEADERS: Record<string, string> = {
   'inttypes.h': INTTYPES,
   'assert.h': ASSERT,
   'errno.h': ERRNO,
+  'sys/errno.h': ERRNO,
   'iso646.h': ISO646,
 };
 

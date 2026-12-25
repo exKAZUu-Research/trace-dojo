@@ -456,6 +456,11 @@ export class FileHandle {
     return this.files.textOf(this.node);
   }
 
+  /** Moves the byte offset, which may lie past the end, where a write leaves a gap of NUL bytes. */
+  seekBytes(position: number): void {
+    this.bytePosition = position;
+  }
+
   seekBytesToEnd(): void {
     this.requireCompleteByteWrite();
     this.bytePosition = this.node.content.byteLength;

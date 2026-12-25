@@ -107,5 +107,49 @@
     "path": "Basic/input.c",
     "license": "MIT",
     "stdin": "alice\n"
+  },
+  {
+    "name": "file_io",
+    "repository": "https://github.com/bocaletto-luca/C-Example",
+    "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
+    "path": "Example/7_FileIO.c",
+    "license": "GPL-3.0",
+    "stdin": "hello file\nmore\n"
+  },
+  {
+    "name": "student_records",
+    "repository": "https://github.com/bocaletto-luca/C-Example",
+    "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
+    "path": "Example/16_StudentRecordManagementSystem.c",
+    "license": "GPL-3.0",
+    "stdin": "2\n1\n1\nAnn Lee\n90.5\n1\n2\nBob\n70\n1\n3\nCy\n55.25\n2\n3\n2\n4\n2\nBobby\n75\n5\n1\n5\n9\n2\n6\n"
+  },
+  {
+    "name": "words_alphabetical",
+    "repository": "https://github.com/TheAlgorithms/C",
+    "commit": "e5dad3fa8def3726ec850ca66a7f51521f8ad393",
+    "path": "data_structures/binary_trees/words_alphabetical.c",
+    "license": "GPL-3.0"
+  },
+  {
+    "name": "fseek",
+    "repository": "https://github.com/portfoliocourses/c-example-code",
+    "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
+    "path": "fseek.c",
+    "license": "MIT"
+  },
+  {
+    "name": "missing_file",
+    "repository": "https://github.com/portfoliocourses/c-example-code",
+    "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
+    "path": "errno.c",
+    "license": "MIT"
+  },
+  {
+    "name": "open_close_string",
+    "repository": "https://github.com/PacktPublishing/Learn-C-Programming",
+    "commit": "82c406056ec45e53f0462fb6031c55a4784a64d5",
+    "path": "Chapter22/open_close_string.c",
+    "license": "MIT"
   }
 ]

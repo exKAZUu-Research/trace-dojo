@@ -3,46 +3,73 @@ import { CRuntimeError } from '../errors';
 import { loaderOf, loadRecord, type NativeFunction, type Runtime } from '../runtime';
 import { CHAR_POINTER, type CType, SIZE_T, sizeOf } from '../types';
 import { unsupportedMessage } from '../unsupported';
-import type { InputStream } from './inputStream';
+import { ERROR_NUMBERS } from './appleErrno';
+import { attempt, readPath } from './files';
 import { formatPrintf } from './printf';
 import { Scanner } from './scanner';
+import { FileStream, type InputStream, parseFileMode, type Stream } from './streams';
 import { errorMessage } from './stringFunctions';
-import { asAddress, asNumber, asSize, readBytes, readCString, writeBytes } from './support';
+import { asAddress, asNumber, asSize, bytesToText, readBytes, readCString, readRaw, writeBytes } from './support';
 
-/** The stream a `FILE *` argument names: a standard stream, the only ones a program may use. */
-function streamOf(runtime: Runtime, value: Value | undefined): 'stdin' | 'stdout' | 'stderr' {
+/** The stream a `FILE *` argument names. */
+function streamOf(runtime: Runtime, value: Value | undefined): Stream {
   const address = asAddress(value);
-  if (address === runtime.streams.stdin) return 'stdin';
-  if (address === runtime.streams.stdout) return 'stdout';
-  if (address === runtime.streams.stderr) return 'stderr';
   if (address === 0) throw new CRuntimeError('nullArgument');
-  throw new CRuntimeError('custom', unsupportedMessage('ファイルの読み書き'));
+  const stream = runtime.streams.get(address);
+  if (stream) return stream;
+  throw new CRuntimeError(
+    'custom',
+    runtime.streams.has(address)
+      ? 'fclose で閉じたファイルを使いました。'
+      : 'fopen で開いたファイル（FILE *）ではないものを渡しました。'
+  );
 }
 
-function outputOf(runtime: Runtime, value: Value | undefined): 'stdout' | 'stderr' {
+/** Where a stream reads, or `undefined` after recording the failure when it only writes. */
+function inputOf(runtime: Runtime, value: Value | undefined): InputStream | undefined {
   const stream = streamOf(runtime, value);
-  if (stream === 'stdin') throw new CRuntimeError('custom', unsupportedMessage('標準入力への書き込み'));
-  return stream;
+  if (!stream.input) fail(runtime, stream);
+  return stream.input;
 }
 
-function inputOf(runtime: Runtime, value: Value | undefined): InputStream {
-  if (streamOf(runtime, value) !== 'stdin')
-    throw new CRuntimeError('custom', unsupportedMessage('標準出力・標準エラー出力からの読み込み'));
-  return runtime.input;
+/** Writes bytes to a stream, giving `result`, or `failure` when the stream only reads. */
+function writeTo<T>(runtime: Runtime, stream: Stream, bytes: Uint8Array | number[], result: T, failure: T): T {
+  if (stream.write) stream.write(bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
+  else if (bytes.length > 0) {
+    fail(runtime, stream);
+    return failure;
+  }
+  return result;
 }
 
-function write(runtime: Runtime, stream: 'stdout' | 'stderr', bytes: Uint8Array | number[]): void {
-  runtime.output(stream, bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
+function fail(runtime: Runtime, stream: Stream): void {
+  stream.hasError = true;
+  runtime.errno = ERROR_NUMBERS.EBADF;
 }
 
-function printTo(stream: 'stdout' | 'stderr' | 'argument'): NativeFunction {
+function putCharacter(runtime: Runtime, c: Value | undefined, stream: Stream): number {
+  const byte = asNumber(c) & 0xff;
+  return writeTo(runtime, stream, [byte], byte, EOF);
+}
+
+function readCharacter(runtime: Runtime, stream: Value | undefined): number {
+  return inputOf(runtime, stream)?.read() ?? EOF;
+}
+
+/** The file a `FILE *` argument names, for the functions that move in a file. */
+function fileOf(runtime: Runtime, value: Value | undefined, name: string): FileStream {
+  const stream = streamOf(runtime, value);
+  if (stream instanceof FileStream) return stream;
+  throw new CRuntimeError('custom', unsupportedMessage(`標準入出力での ${name}`));
+}
+
+function printTo(stream: 'stdout' | 'argument'): NativeFunction {
   return (runtime, args, types) => {
     const offset = stream === 'argument' ? 1 : 0;
-    const target = stream === 'argument' ? outputOf(runtime, args[0]) : stream;
+    const target = stream === 'argument' ? streamOf(runtime, args[0]) : runtime.standardStreams.stdout;
     const format = readCString(runtime, asAddress(args[offset]));
     const bytes = formatPrintf(runtime, format, args.slice(offset + 1), types.slice(offset + 1));
-    write(runtime, target, bytes);
-    return bytes.length;
+    return writeTo(runtime, target, bytes, bytes.length, EOF);
   };
 }
 
@@ -61,45 +88,37 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
     return bytes.length;
   },
   puts: (runtime, [s]) => {
-    write(runtime, 'stdout', [...readCString(runtime, asAddress(s)), 0x0a]);
+    runtime.output('stdout', Uint8Array.from([...readCString(runtime, asAddress(s)), 0x0a]));
     return 10;
   },
-  putchar: (runtime, [c]) => {
-    const byte = asNumber(c) & 0xff;
-    write(runtime, 'stdout', [byte]);
-    return byte;
-  },
+  putchar: (runtime, [c]) => putCharacter(runtime, c, runtime.standardStreams.stdout),
   fputs: (runtime, [s, stream]) => {
     const bytes = readCString(runtime, asAddress(s));
-    write(runtime, outputOf(runtime, stream), bytes);
-    return bytes.length;
+    return writeTo(runtime, streamOf(runtime, stream), bytes, bytes.length, EOF);
   },
-  fputc: (runtime, [c, stream]) => {
-    const byte = asNumber(c) & 0xff;
-    write(runtime, outputOf(runtime, stream), [byte]);
-    return byte;
-  },
-  putc: (runtime, [c, stream]) => {
-    const byte = asNumber(c) & 0xff;
-    write(runtime, outputOf(runtime, stream), [byte]);
-    return byte;
-  },
+  fputc: (runtime, [c, stream]) => putCharacter(runtime, c, streamOf(runtime, stream)),
+  putc: (runtime, [c, stream]) => putCharacter(runtime, c, streamOf(runtime, stream)),
   fwrite: (runtime, [pointer, size, count, stream]) => {
-    const target = outputOf(runtime, stream);
+    const target = streamOf(runtime, stream);
     const total = asSize(size) * asSize(count);
-    write(runtime, target, readBytes(runtime, asAddress(pointer), total));
-    return BigInt(asSize(size) === 0 ? 0 : asSize(count));
+    // A struct may be written to a file with padding or the unused end of an array never set.
+    const bytes =
+      target instanceof FileStream
+        ? readRaw(runtime, asAddress(pointer), total).bytes
+        : readBytes(runtime, asAddress(pointer), total);
+    return writeTo(runtime, target, bytes, BigInt(total === 0 ? 0 : asSize(count)), 0n);
   },
   fflush: (runtime, [stream]) => {
-    if (asAddress(stream) !== 0) streamOf(runtime, stream);
+    if (asAddress(stream) === 0) runtime.flushStreams();
+    else streamOf(runtime, stream).flush();
     return 0;
   },
   setbuf: (runtime, [stream]) => {
-    streamOf(runtime, stream);
+    requireStandardStream(runtime, stream, 'setbuf');
     return;
   },
   setvbuf: (runtime, [stream]) => {
-    streamOf(runtime, stream);
+    requireStandardStream(runtime, stream, 'setvbuf');
     return 0;
   },
   perror: (runtime, [s]) => {
@@ -107,7 +126,7 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
     const prefix = address === 0 ? [] : [...readCString(runtime, address)];
     const message = new TextEncoder().encode(errorMessage(runtime.errno));
     const head = prefix.length > 0 ? [...prefix, 0x3a, 0x20] : [];
-    write(runtime, 'stderr', [...head, ...message, 0x0a]);
+    runtime.output('stderr', Uint8Array.from([...head, ...message, 0x0a]));
     return;
   },
   sscanf: (runtime, args, types) =>
@@ -118,14 +137,14 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
       args.slice(2),
       types.slice(2)
     ).scan(),
-  scanf: (runtime, args, types) => scanInput(runtime, runtime.input, args, types),
+  scanf: (runtime, args, types) => scanInput(runtime, runtime.standardStreams.stdin.input, args, types),
   fscanf: (runtime, args, types) => scanInput(runtime, inputOf(runtime, args[0]), args.slice(1), types.slice(1)),
-  getchar: (runtime) => runtime.input.read() ?? EOF,
-  getc: (runtime, [stream]) => inputOf(runtime, stream).read() ?? EOF,
-  fgetc: (runtime, [stream]) => inputOf(runtime, stream).read() ?? EOF,
+  getchar: (runtime) => runtime.standardStreams.stdin.input?.read() ?? EOF,
+  getc: (runtime, [stream]) => readCharacter(runtime, stream),
+  fgetc: (runtime, [stream]) => readCharacter(runtime, stream),
   ungetc: (runtime, [c, stream]) => {
-    const input = inputOf(runtime, stream);
-    if (asNumber(c) === EOF) return EOF;
+    const { input } = streamOf(runtime, stream);
+    if (!input || asNumber(c) === EOF) return EOF;
     const byte = asNumber(c) & 0xff;
     input.unread(byte);
     return byte;
@@ -133,7 +152,7 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
   fgets: (runtime, [buffer, size, stream]) => {
     const count = asNumber(size);
     const input = inputOf(runtime, stream);
-    if (count <= 0) return 0;
+    if (!input || count <= 0) return 0;
     const line = input.readLine(count - 1);
     if (line.length === 0 && count > 1) return 0;
     writeBytes(runtime, asAddress(buffer), Uint8Array.from([...line, 0]));
@@ -141,11 +160,11 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
   },
   gets: (runtime, [buffer]) => {
     if (!runtime.hasWarnedOfGets) {
-      write(runtime, 'stderr', new TextEncoder().encode('warning: this program uses gets(), which is unsafe.\n'));
+      runtime.output('stderr', new TextEncoder().encode('warning: this program uses gets(), which is unsafe.\n'));
       runtime.hasWarnedOfGets = true;
     }
-    const line = runtime.input.readLine(Number.POSITIVE_INFINITY);
-    if (line.length === 0) return 0;
+    const line = runtime.standardStreams.stdin.input?.readLine(Number.POSITIVE_INFINITY);
+    if (!line?.length) return 0;
     const text = line.at(-1) === 0x0a ? line.subarray(0, -1) : line;
     writeBytes(runtime, asAddress(buffer), Uint8Array.from([...text, 0]));
     return buffer;
@@ -153,25 +172,82 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
   fread: (runtime, [pointer, size, count, stream]) => {
     const input = inputOf(runtime, stream);
     const itemSize = asSize(size);
-    if (itemSize === 0) return 0n;
+    if (!input || itemSize === 0) return 0n;
     const bytes = input.readBytes(itemSize * asSize(count));
     writeBytes(runtime, asAddress(pointer), bytes);
     return BigInt(Math.floor(bytes.length / itemSize));
   },
-  feof: (runtime, [stream]) => (streamOf(runtime, stream) === 'stdin' && runtime.input.foundEnd ? 1 : 0),
-  ferror: (runtime, [stream]) => {
-    streamOf(runtime, stream);
-    return 0;
-  },
-  clearerr: (runtime, [stream]) => {
-    if (streamOf(runtime, stream) === 'stdin') runtime.input.foundEnd = false;
+  feof: (runtime, [stream]) => (streamOf(runtime, stream).input?.foundEnd ? 1 : 0),
+  ferror: (runtime, [stream]) => (streamOf(runtime, stream).hasError ? 1 : 0),
+  clearerr: (runtime, [value]) => {
+    clearErrors(streamOf(runtime, value));
     return;
   },
+  fopen: (runtime, [pathValue, modeValue]) => {
+    const mode = parseFileMode(bytesToText(readCString(runtime, asAddress(modeValue))));
+    if (!mode) {
+      runtime.errno = ERROR_NUMBERS.EINVAL;
+      return 0;
+    }
+    const openFile = (): number => {
+      const path = readPath(runtime, pathValue);
+      if (path.startsWith('/dev/')) throw new CRuntimeError('custom', unsupportedMessage(`特別なファイル（${path}）`));
+      if (!mode.canWrite && runtime.io.files.kindOf(path) === 'directory')
+        throw new CRuntimeError('custom', unsupportedMessage('ディレクトリを fopen で開くこと'));
+      return runtime.addStream(new FileStream(runtime.io, path, mode));
+    };
+    return attempt(runtime, openFile) ?? 0;
+  },
+  fclose: (runtime, [stream]) => {
+    streamOf(runtime, stream).close();
+    runtime.streams.set(asAddress(stream), undefined);
+    return 0;
+  },
+  fseek: (runtime, [stream, offset, whence]) => {
+    const file = fileOf(runtime, stream, 'fseek');
+    const from = (['start', 'current', 'end'] as const)[asNumber(whence)];
+    if (from && file.seek(asNumber(offset), from)) return 0;
+    runtime.errno = ERROR_NUMBERS.EINVAL;
+    return -1;
+  },
+  ftell: (runtime, [stream]) => {
+    const { position } = fileOf(runtime, stream, 'ftell');
+    if (position >= 0) return BigInt(position);
+    runtime.errno = ERROR_NUMBERS.ESPIPE;
+    return -1n;
+  },
+  rewind: (runtime, [stream]) => {
+    const file = fileOf(runtime, stream, 'rewind');
+    file.seek(0, 'start');
+    clearErrors(file);
+    return;
+  },
+  rename: (runtime, [from, to]) =>
+    attempt(runtime, () => {
+      runtime.io.files.rename(readPath(runtime, from), readPath(runtime, to));
+      return 0;
+    }) ?? -1,
 };
 
 const EOF = -1;
 
-function scanInput(runtime: Runtime, input: InputStream, [format, ...args]: Value[], types: CType[]): number {
+function requireStandardStream(runtime: Runtime, stream: Value | undefined, name: string): void {
+  if (streamOf(runtime, stream) instanceof FileStream)
+    throw new CRuntimeError('custom', unsupportedMessage(`ファイルでの ${name}`));
+}
+
+function clearErrors(stream: Stream): void {
+  stream.hasError = false;
+  if (stream.input) stream.input.foundEnd = false;
+}
+
+function scanInput(
+  runtime: Runtime,
+  input: InputStream | undefined,
+  [format, ...args]: Value[],
+  types: CType[]
+): number {
+  if (!input) return EOF;
   const scanner = new Scanner(
     runtime,
     input.unreadBytes,

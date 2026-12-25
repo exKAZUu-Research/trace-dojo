@@ -24,15 +24,9 @@ const MISC_FUNCTIONS: Record<string, NativeFunction> = {
 };
 
 const UNSUPPORTED: Record<string, string> = {
-  fopen: 'ファイルの読み書き（fopen）',
   freopen: 'ファイルの読み書き（freopen）',
-  fclose: 'ファイルの読み書き（fclose）',
-  fseek: 'ファイルの読み書き（fseek）',
-  ftell: 'ファイルの読み書き（ftell）',
-  rewind: 'ファイルの読み書き（rewind）',
   fgetpos: 'ファイルの読み書き（fgetpos）',
   fsetpos: 'ファイルの読み書き（fsetpos）',
-  rename: 'ファイルの操作（rename）',
   tmpfile: 'ファイルの読み書き（tmpfile）',
   tmpnam: 'ファイルの操作（tmpnam）',
   getenv: '環境変数（getenv）',
@@ -111,7 +105,10 @@ const SPECIAL_CALLS = {
 /** The interpreter's implementation of a library function, or why it leaves the function out. */
 export function libraryEntry(name: string): LibraryEntry | undefined {
   if (name.startsWith('__trace_platform_'))
-    return { kind: 'unsupported', feature: `標準 C ライブラリ以外の関数（${name.slice('__trace_platform_'.length)}）` };
+    return {
+      kind: 'unsupported',
+      feature: `標準 C ライブラリ以外の関数（${name.slice('__trace_platform_'.length)}）`,
+    };
   const canDefine = EXTENSIONS.has(name) && !UNMODELED.has(name) && !PLATFORM_DEFINED_FUNCTIONS.has(name);
   const declaration = { canDefine, hasDefinition: PLATFORM_DEFINED_FUNCTIONS.has(name) };
   const feature = UNSUPPORTED[name];

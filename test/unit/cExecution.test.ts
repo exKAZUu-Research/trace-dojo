@@ -203,10 +203,39 @@ int main(void) {
   });
 });
 
+test('a program moves in a file, reads what it wrote, and shows buffered text to others only after a flush', () => {
+  const program = String.raw`#include <stdio.h>
+int main(void) {
+  char line[16];
+  int number;
+  FILE *in = fopen("in.txt", "r"), *out = fopen("out.txt", "w+"), *other = fopen("out.txt", "r");
+  fscanf(in, "%d ", &number);
+  while (fgets(line, sizeof line, in)) fprintf(out, "%d:%s", number++, line);
+  printf("%d %d %ld", feof(in) != 0, fputs("x", in), ftell(out));
+  printf(" %d", getc(other));
+  clearerr(other);
+  fflush(out);
+  printf(" %c", getc(other));
+  fseek(out, -4, SEEK_END);
+  printf(" %c %ld", ungetc(getc(out), out), ftell(out));
+  rewind(out);
+  printf(" %s", fgets(line, sizeof line, out));
+  fseek(out, 0, SEEK_END);
+  fputs("end", out);
+  printf("%d %d", remove("none.txt"), rename("in.txt", "moved.txt"));
+}`;
+  expect(executeProgram('c', program, { files: { 'in.txt': '7 one\ntwo\n' } })).toMatchObject({
+    kind: 'executed',
+    stdout: '1 -1 12 -1 7 t 8 7:one\n-1 0',
+    uncaughtException: undefined,
+    finalFiles: { 'moved.txt': '7 one\ntwo\n', 'out.txt': '7:one\n8:two\nend' },
+  });
+});
+
 test.each([
   [
-    '#include <stdio.h>\nint main(void) {\n  FILE *f = fopen("a.txt", "r");\n}',
-    'ファイルの読み書き（fopen）は、この採点環境では使えません。',
+    '#include <stdio.h>\nint main(void) {\n  FILE *f = freopen("a.txt", "r", stdin);\n}',
+    'ファイルの読み書き（freopen）は、この採点環境では使えません。',
   ],
   [
     '#include "mine.h"\nint main(void) { return 0; }',
