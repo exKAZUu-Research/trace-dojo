@@ -110,7 +110,7 @@ export abstract class ExpressionConverter {
 
   protected bindName(node: Node, name = node.text): NameRef {
     const mangled = this.mangle(name);
-    if (mangled === '__debug__') fail(rowOf(node), '__debug__ には代入できません。');
+    if (mangled === '__debug__') this.refuse(rowOf(node), '__debug__ には代入できません。');
     const ref: NameRef = { kind: 'name', name: mangled, access: 'global', row: rowOf(node) };
     this.context.scope.bind(ref);
     return ref;
@@ -121,6 +121,11 @@ export abstract class ExpressionConverter {
   }
 
   // Expressions -----------------------------------------------------------------------------------------------------
+
+  /** Fails with an error that Python reports only after parsing the whole module. */
+  protected refuse(row: number, message: string): void {
+    if (!this.skipsOtherErrors) fail(row, message);
+  }
 
   protected probed<T>(convert: () => T, substitute: () => T): T {
     try {

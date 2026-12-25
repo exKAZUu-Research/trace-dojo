@@ -379,8 +379,8 @@ test.each([
     '2: from ... import の後',
   ],
   [
-    'a pattern error in a match with a misplaced await and before a Python 2 statement',
-    'match await f():\n  case A(x=1, 2):\n    pass\nprint "a"',
+    'a pattern error after a misplaced await and a repeated name and before a Python 2 statement',
+    'match await f():\n  case A(x, x, y=1, 2):\n    pass\nprint "a"',
     '2: クラスのパターンで、位置で',
   ],
   ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],

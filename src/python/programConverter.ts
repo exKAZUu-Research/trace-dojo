@@ -772,6 +772,8 @@ export class ProgramConverter extends ExpressionConverter {
 
   /** `from __future__ import annotations`, which enables the feature while converting and binds its `_Feature`. */
   private futureImport(node: Node): Statement {
+    refuseTrailingComma(node);
+    refuseDottedNames(node);
     const row = rowOf(node);
     if (!this.futureStatements.has(node.id)) fail(row, 'from __future__ import は、ファイルの先頭に書いてください。');
     const names = node.childrenForFieldName('name').map((nameNode) => {
@@ -809,6 +811,12 @@ export class ProgramConverter extends ExpressionConverter {
     return { kind: 'match', subject, cases, row };
   }
 
+  private starIndexOf(patterns: Pattern[], row: number): number | undefined {
+    const indexes = patterns.flatMap((pattern, index) => (pattern.kind === 'star' ? [index] : []));
+    if (indexes.length > 1) this.refuse(row, 'シーケンスのパターンには、* を1つしか書けません。');
+    return indexes[0];
+  }
+
   private matchCase(caseNode: Node, isLast: boolean): MatchCase {
     const patternNodes = namedChildren(caseNode).filter((child) => child.type === 'case_pattern');
     const caseRow = rowOf(caseNode);
@@ -817,11 +825,11 @@ export class ProgramConverter extends ExpressionConverter {
       patternNodes.length === 1 && !children(caseNode).some((child) => child.type === ',')
         ? this.pattern(patternNodes[0], names)
         : { kind: 'sequence', patterns: patternNodes.map((child) => this.sequenceItem(child, names)), row: caseRow };
-    if (pattern.kind === 'sequence') pattern.starIndex = starIndexOf(pattern.patterns, caseRow);
+    if (pattern.kind === 'sequence') pattern.starIndex = this.starIndexOf(pattern.patterns, caseRow);
     const guardNode = caseNode.childForFieldName('guard');
     const guard = guardNode ? this.expression(namedChildren(guardNode)[0]) : undefined;
     if (!guard && !isLast && isIrrefutable(pattern)) {
-      fail(caseRow, 'この case はどんな値にも当てはまるので、後の case が実行されなくなります。');
+      this.refuse(caseRow, 'この case はどんな値にも当てはまるので、後の case が実行されなくなります。');
     }
     const body = this.body(field(caseNode, 'consequence'));
     return { pattern, guard, body, row: caseRow };
@@ -846,7 +854,7 @@ export class ProgramConverter extends ExpressionConverter {
       case 'string':
       case 'concatenated_string': {
         const value = this.expression(node);
-        if (value.kind === 'fstring') fail(row, 'パターンには f-string を書けません。');
+        if (value.kind === 'fstring') this.refuse(row, 'パターンには f-string を書けません。');
         return { kind: 'value', value, row };
       }
       case 'true':
@@ -868,7 +876,7 @@ export class ProgramConverter extends ExpressionConverter {
           node.type === 'tuple_pattern' && named.length === 1 && !children(node).some((child) => child.type === ',');
         if (isGroup) return this.pattern(named[0], names);
         const patterns = named.map((child) => this.sequenceItem(child, names));
-        return { kind: 'sequence', patterns, starIndex: starIndexOf(patterns, row), row };
+        return { kind: 'sequence', patterns, starIndex: this.starIndexOf(patterns, row), row };
       }
       case 'splat_pattern': {
         return GrammarError.at(row, '* を付けたパターンは、シーケンスのパターンの要素としてしか書けません。');
@@ -936,7 +944,7 @@ export class ProgramConverter extends ExpressionConverter {
 
   private patternName(node: Node, names: Set<string>): NameRef {
     const name = this.mangle(node.text);
-    if (names.has(name)) fail(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
+    if (names.has(name)) this.refuse(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
     names.add(name);
     return this.bindName(node);
   }
@@ -956,7 +964,7 @@ export class ProgramConverter extends ExpressionConverter {
       const key = sign ? this.negativeNumber(keyNode, rowOf(sign)) : this.mappingKey(keyNode, names);
       const id = literalKeyId(key);
       if (id !== undefined && keyIds.has(id)) {
-        fail(
+        this.refuse(
           rowOf(keyNode),
           `マッピングのパターンで、キー ${sign ? '-' : ''}${this.textOf(keyNode)} が重複しています。`
         );
@@ -1021,7 +1029,7 @@ export class ProgramConverter extends ExpressionConverter {
       if (inner?.type === 'keyword_pattern') {
         const [keywordNode, valueNode] = patternChildren(inner);
         if (keywords.includes(keywordNode.text))
-          fail(rowOf(inner), `クラスのパターンで、${keywordNode.text} を2回書いています。`);
+          this.refuse(rowOf(inner), `クラスのパターンで、${keywordNode.text} を2回書いています。`);
         keywords.push(keywordNode.text);
         keywordPatterns.push(this.patternOrLiteral(valueNode, names));
         continue;
@@ -1062,16 +1070,16 @@ export class ProgramConverter extends ExpressionConverter {
       const sign = signs.get(alternative.startIndex);
       const pattern = sign ? this.negativeLiteral(alternative, rowOf(sign)) : this.pattern(alternative, own);
       if (index < alternatives.length - 1 && isIrrefutable(pattern)) {
-        fail(rowOf(alternative), '| の前のパターンがどんな値にも当てはまるので、後のパターンが使われません。');
+        this.refuse(rowOf(alternative), '| の前のパターンがどんな値にも当てはまるので、後のパターンが使われません。');
       }
       if (bound && (bound.size !== own.size || [...own].some((name) => !bound?.has(name)))) {
-        fail(rowOf(node), '| でつないだパターンは、どれも同じ名前に代入してください。');
+        this.refuse(rowOf(node), '| でつないだパターンは、どれも同じ名前に代入してください。');
       }
       bound = own;
       patterns.push(pattern);
     }
     for (const name of bound ?? []) {
-      if (names.has(name)) fail(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
+      if (names.has(name)) this.refuse(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
       names.add(name);
     }
     return { kind: 'or', patterns, row: rowOf(node) };
@@ -1157,7 +1165,7 @@ function typeParamParts(node: Node): TypeParamNodes {
     const [nameType, boundNode] = namedChildren(inner);
     return { kind, nameNode: namedChildren(nameType)[0] ?? nameType, boundNode };
   }
-  if (inner.type !== 'identifier') fail(rowOf(node), '型引数には、名前を書いてください。');
+  if (inner.type !== 'identifier') GrammarError.at(rowOf(node), '型引数には、名前を書いてください。');
   return { kind, nameNode: inner };
 }
 
@@ -1257,12 +1265,6 @@ function refuseDottedNames(node: Node): void {
     return imported.text.includes('.');
   });
   if (dotted) GrammarError.at(rowOf(dotted), 'from ... import の後の名前には . を書けません。');
-}
-
-function starIndexOf(patterns: Pattern[], row: number): number | undefined {
-  const indexes = patterns.flatMap((pattern, index) => (pattern.kind === 'star' ? [index] : []));
-  if (indexes.length > 1) fail(row, 'シーケンスのパターンには、* を1つしか書けません。');
-  return indexes[0];
 }
 
 /** The named children of a pattern node and the anonymous `_` tokens among them, which are wildcards. */
