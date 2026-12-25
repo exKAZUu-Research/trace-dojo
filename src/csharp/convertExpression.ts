@@ -590,7 +590,18 @@ export class ExpressionConverter {
         };
       }
       case 'range_expression': {
-        return unsupported(node, '範囲（`..`）');
+        const dots = childrenOf(node).findIndex((child) => child.type === '..');
+        const end = (children: Node[]): Expression | undefined => {
+          const expression = children.find((child) => child.isNamed && child.type !== 'comment');
+          return expression && this.convertExpression(expression);
+        };
+        const children = childrenOf(node);
+        return {
+          kind: 'range',
+          start: end(children.slice(0, dots)),
+          end: end(children.slice(dots + 1)),
+          ...position,
+        };
       }
       case 'checked_expression': {
         return {
@@ -736,7 +747,7 @@ export class ExpressionConverter {
         return { kind: 'unary', operator, operand: this.convertExpression(operand), ...position };
       }
       case '^': {
-        return unsupported(node, '末尾からの添字（`^`）');
+        return { kind: 'fromEnd', operand: this.convertExpression(operand), ...position };
       }
       case '&':
       case '*': {

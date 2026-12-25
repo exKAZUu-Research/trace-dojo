@@ -2319,6 +2319,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.IObservable`1': 'Subscribe',
   'System.IObserver`1': 'OnCompleted,OnError,OnNext',
   'System.IProgress`1': 'Report',
+  'System.Index':
+    'End,Equals,FromEnd,FromStart,GetHashCode,GetOffset,GetType,IsFromEnd,ReferenceEquals,Start,ToString,Value,op_Implicit',
   'System.IndexOutOfRangeException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.InsufficientExecutionStackException':
@@ -2387,6 +2389,7 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
   'System.Progress`1': 'Equals,GetHashCode,GetType,ProgressChanged,ReferenceEquals,ToString',
   'System.Random':
     'Equals,GetHashCode,GetHexString,GetItems,GetString,GetType,Next,NextBytes,NextDouble,NextInt64,NextSingle,ReferenceEquals,Shared,Shuffle,ToString',
+  'System.Range': 'All,End,EndAt,Equals,GetHashCode,GetOffsetAndLength,GetType,ReferenceEquals,Start,StartAt,ToString',
   'System.RankException':
     'Data,Equals,GetBaseException,GetHashCode,GetObjectData,GetType,HelpLink,HResult,InnerException,Message,ReferenceEquals,Source,StackTrace,TargetSite,ToString',
   'System.ReadOnlySpan`1':
@@ -2450,6 +2453,8 @@ export const DOTNET_MEMBERS: Readonly<Record<string, string>> = {
     'Equals,GetAwaiter,GetHashCode,GetType,ReferenceEquals,ToString,YieldAwaiter',
   'System.Runtime.CompilerServices.YieldAwaitable+YieldAwaiter':
     'Equals,GetHashCode,GetResult,GetType,IsCompleted,OnCompleted,ReferenceEquals,ToString,UnsafeOnCompleted',
+  'System.Runtime.InteropServices.CollectionsMarshal':
+    'AsBytes,AsSpan,Equals,GetHashCode,GetType,GetValueRefOrAddDefault,GetValueRefOrNullRef,ReferenceEquals,SetCount,ToString',
   'System.SByte':
     'Abs,Clamp,CompareTo,CopySign,CreateChecked,CreateSaturating,CreateTruncating,DivRem,Equals,GetHashCode,GetType,GetTypeCode,IsEvenInteger,IsNegative,IsOddInteger,IsPositive,IsPow2,LeadingZeroCount,Log2,Max,MaxMagnitude,MaxValue,Min,MinMagnitude,MinValue,Parse,PopCount,ReferenceEquals,RotateLeft,RotateRight,Sign,ToString,TrailingZeroCount,TryFormat,TryParse',
   'System.SerializableAttribute':

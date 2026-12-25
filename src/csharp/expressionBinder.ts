@@ -16,6 +16,7 @@ import type { BindContext, ConversionMode } from './convertBinder';
 import { CsDecimal } from './decimal';
 import { isDelegateType } from './declarations';
 import { deconstructExtensions, missingDeconstruct } from './deconstructionErrors';
+import { bindFromEnd, bindRange } from './indexAccess';
 import { bindFormattable, type InterpolationParts } from './interpolatedConversions';
 import { discardResult, LambdaBinder, typeIdentityKey } from './lambdaBinder';
 import type { MethodCandidate } from './lookup';
@@ -64,6 +65,8 @@ import {
 } from './types';
 import type { CsObject } from './values';
 import { isFixedBufferAccess, isFixedVariable, isVariable, referentDepth } from './variables';
+
+const SPAN_TYPES = new Set(['System.Span`1', 'System.ReadOnlySpan`1']);
 
 type Unbound = Extract<BoundExpression, { kind: 'unbound' }>;
 
@@ -273,6 +276,12 @@ export abstract class ExpressionBinder extends LambdaBinder {
       case 'sizeof': {
         return this.bindSizeof(node, context);
       }
+      case 'fromEnd': {
+        return bindFromEnd(this, node, context);
+      }
+      case 'range': {
+        return bindRange(this, node, context);
+      }
       case 'addressOf': {
         return this.bindAddressOf(node, context, false);
       }
@@ -281,7 +290,6 @@ export abstract class ExpressionBinder extends LambdaBinder {
         return this.dereference(this.bindValue(node.operand, context), node);
       }
       case 'stackalloc': {
-        if (!node.isUnsafe) return this.unsupported(node, 'Span への `stackalloc`');
         return this.bindNestedStackalloc(node, context);
       }
       case 'makeRef':
@@ -1516,7 +1524,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
         return this.bindTupleTo(node, context, target, mode, report);
       }
       case 'stackalloc': {
-        return this.convertNestedStackalloc(expression, target, report);
+        return this.convertNestedStackalloc(expression, target, context, report);
       }
       default: {
         return undefined;
@@ -1596,7 +1604,7 @@ export abstract class ExpressionBinder extends LambdaBinder {
     context: BindContext
   ): BoundExpression | undefined {
     // A span of the elements is one over an array of them, which Roslyn may put on the stack instead.
-    if (target.kind === 'named' && target.symbol.fullName === 'System.ReadOnlySpan`1') {
+    if (target.kind === 'named' && SPAN_TYPES.has(target.symbol.fullName)) {
       const elements = this.bindCollectionExpression(node, arrayType(target.args[0]), context);
       return elements && this.convert(elements, target, node);
     }
@@ -2611,20 +2619,45 @@ export abstract class ExpressionBinder extends LambdaBinder {
     return { kind: 'addressOf', target: value as BoundLValue, type: this.pointerTo(value.type, node), row: node.row };
   }
 
-  /** A `stackalloc` that no pointer local takes as its initializer, which is then a Span of its elements. */
+  /** A `stackalloc` that no pointer local takes as its initializer, which is then a Span over an array of its elements. */
   private bindNestedStackalloc(node: Extract<Expression, { kind: 'stackalloc' }>, context: BindContext): Unbound {
-    const bound = this.bindStackalloc(node, undefined, context) as Extract<BoundExpression, { kind: 'stackalloc' }>;
-    return { kind: 'unbound', node, context, spanElement: bound.elementType, type: ERROR_TYPE, row: node.row };
+    const { type } = this.stackallocArray(node, context);
+    const spanElement = type.kind === 'array' ? type.element : ERROR_TYPE;
+    return { kind: 'unbound', node, context, spanElement, type: ERROR_TYPE, row: node.row };
+  }
+
+  private stackallocArray(node: Extract<Expression, { kind: 'stackalloc' }>, context: BindContext): BoundExpression {
+    const { elementType, count, initializer: elements, row, column } = node;
+    const initializer = elements && ({ kind: 'arrayInitializer', elements, row, column } as const);
+    if (!elementType && initializer)
+      return this.bindValue({ kind: 'implicitNewArray', rank: 1, initializer, row, column }, context);
+    const type = {
+      kind: 'arrayType',
+      element: elementType as TypeNode,
+      rank: 1,
+      row,
+      column,
+    } as const;
+    return this.bindValue({ kind: 'newArray', type, sizes: [count], initializer, row, column }, context);
   }
 
   /** Converts a Span's `stackalloc`, which only a pointer local's initializer makes a pointer (CS8346). */
-  private convertNestedStackalloc(expression: Unbound, target: Type, report: boolean): undefined {
-    if (!isPointerType(target)) return this.unsupported(expression.node, 'Span への `stackalloc`');
+  private convertNestedStackalloc(
+    expression: Unbound,
+    target: Type,
+    context: BindContext,
+    report: boolean
+  ): BoundExpression | undefined {
+    const spanElement = expression.spanElement ?? ERROR_TYPE;
+    if (target.kind === 'named' && SPAN_TYPES.has(target.symbol.fullName) && sameType(target.args[0], spanElement)) {
+      const node = expression.node as Extract<Expression, { kind: 'stackalloc' }>;
+      return this.convert(this.stackallocArray(node, context), target, node);
+    }
     if (report)
       this.error(
         expression.node,
         'CS8346',
-        `型 '${displayType(expression.spanElement ?? ERROR_TYPE)}' の stackalloc 式を型 '${displayType(target)}' に変換することはできません。`
+        `型 '${displayType(spanElement)}' の stackalloc 式を型 '${displayType(target)}' に変換することはできません。`
       );
     return;
   }

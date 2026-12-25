@@ -833,9 +833,9 @@ public static class Ext { extension(ref S s) { public void Inc() { s.N++; } } }
 });
 
 test('syntax and library members beyond the grader are rejected as unavailable', () => {
-  expect(executeProgram('csharp', 'int[] a = { 1, 2 };\nConsole.WriteLine(a[^1]);\n')).toEqual({
+  expect(executeProgram('csharp', 'using static System.Console;\nWriteLine(WindowWidth);\n')).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: '末尾からの添字（`^`）は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 1, message: 'Console.WindowWidthは、この採点環境では使えません。' }],
   });
   expect(executeProgram('csharp', 'var n = 1;\nvar c = new System.Net.Http.HttpClient();\n')).toEqual({
     kind: 'compileError',

@@ -285,7 +285,7 @@ defineNatives({
 
 /**
  * A StreamWriter on a file it opens by its path, sharing the file with the other readers and writers, and starting with
- * a byte order mark when `encoding` is given (the library's one Encoding, UTF-8) and the file is empty.
+ * a byte order mark when `encoding` is given (Encoding.UTF8, the files' one encoding) and the file is empty.
  */
 export function openFileWriter(call: NativeCall, path: string, append: boolean, encoding?: Value): FileWriter {
   const handle = openForWriting(call, path, append);

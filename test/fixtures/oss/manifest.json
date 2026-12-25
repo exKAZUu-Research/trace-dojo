@@ -54,5 +54,55 @@
     "commit": "0b0ef2a464671d258a020c7a15c467deddfe682e",
     "path": "src/desing_patterns/Bridge.cpp",
     "license": "MIT"
+  },
+  {
+    "name": "minima_maxima",
+    "repository": "https://github.com/MakeContributions/DSA",
+    "commit": "d3c2184af831d7e227931b299df6775da7867b18",
+    "path": "algorithms/CSharp/src/Search/minima-maxima.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "working_with_ranges",
+    "repository": "https://github.com/ajvigil/csharp",
+    "commit": "add719f88ac9dd34992678a9f917da692ecc02c8",
+    "path": "book/chapter08/WorkingWithRanges/Program.cs",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "extra_long_factorials",
+    "repository": "https://github.com/RyanFehr/HackerRank",
+    "commit": "bdec63d3accaed7dbb16f62d389b79fad6e04fa9",
+    "path": "Algorithms/Implementation/Extra Long Factorials/Solution.cs",
+    "license": "MIT",
+    "stdin": "25\n"
+  },
+  {
+    "name": "zeckendorf",
+    "repository": "https://github.com/TheRenegadeCoder/sample-programs",
+    "commit": "47b8a19d614f74f1cd6c0027eac34eaddd81ca08",
+    "path": "archive/c/c-sharp/Zeckendorf.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "job_sequencing",
+    "repository": "https://github.com/TheRenegadeCoder/sample-programs",
+    "commit": "47b8a19d614f74f1cd6c0027eac34eaddd81ca08",
+    "path": "archive/c/c-sharp/JobSequencing.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "base64_encode_decode",
+    "repository": "https://github.com/TheRenegadeCoder/sample-programs",
+    "commit": "47b8a19d614f74f1cd6c0027eac34eaddd81ca08",
+    "path": "archive/c/c-sharp/Base64EncodeDecode.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "array_set_value",
+    "repository": "https://github.com/gammasoft71/Examples_CSharp",
+    "commit": "595f1068862c547137913399d3b50bbe57e3e1eb",
+    "path": "mscorelib/Array/Array2/src/Array2.cs",
+    "license": "MIT"
   }
 ]

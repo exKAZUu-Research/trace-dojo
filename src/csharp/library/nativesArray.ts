@@ -92,9 +92,24 @@ function arrayOf(value: Value, name = 'array'): CsArray {
   return value as CsArray;
 }
 
-function checkValueIndex(array: CsArray, index: number): void {
-  if (index < 0 || index >= array.values.length)
-    fail('System.IndexOutOfRangeException', 'Index was outside the bounds of the array.');
+/** The offset of the element at the indices of `GetValue` or `SetValue`, written out or in an array. */
+function valueOffset(array: CsArray, [first, ...others]: Value[]): number {
+  const isArray = first instanceof CsArray;
+  const indices = (isArray ? first.values : [first, ...others]) as number[];
+  if (indices.length !== array.lengths.length) {
+    const rank = ['one', 'two', 'three'][indices.length - 1];
+    fail(
+      'System.ArgumentException',
+      isArray ? 'Indices length does not match the array rank.' : `Array was not a ${rank}-dimensional array.`
+    );
+  }
+  let offset = 0;
+  for (const [dimension, index] of indices.entries()) {
+    if (index < 0 || index >= array.lengths[dimension])
+      fail('System.IndexOutOfRangeException', 'Index was outside the bounds of the array.');
+    offset = offset * array.lengths[dimension] + index;
+  }
+  return offset;
 }
 
 /** Resets elements to their default, a value of its own in each slot, since a struct default is mutable storage. */
@@ -170,15 +185,14 @@ defineNatives({
   [`${ARRAY}.GetUpperBound`]: (_call, receiver, [dimension]) => arrayOf(receiver).lengths[dimension as number] - 1,
   [`${ARRAY}.GetLowerBound`]: () => 0,
   // `GetValue` and `SetValue` take and return `object`, so value-type elements cross them boxed.
-  [`${ARRAY}.GetValue`]: (call, receiver, [index]) => {
+  [`${ARRAY}.GetValue`]: (call, receiver, indices) => {
     const array = arrayOf(receiver);
-    checkValueIndex(array, index as number);
-    return evaluatorOf(call).box(array.values[index as number], elementTypeOf(array));
+    return evaluatorOf(call).box(array.values[valueOffset(array, indices as Value[])], elementTypeOf(array));
   },
-  [`${ARRAY}.SetValue`]: (call, receiver, [value, index]) => {
+  [`${ARRAY}.SetValue`]: (call, receiver, [value, ...indices]) => {
     const array = arrayOf(receiver);
-    checkValueIndex(array, index as number);
-    storeArrayElement(call, array, index as number, objectAsElement(call, value as Value, elementTypeOf(array)));
+    const offset = valueOffset(array, indices as Value[]);
+    storeArrayElement(call, array, offset, objectAsElement(call, value as Value, elementTypeOf(array)));
     return;
   },
   [`${ARRAY}.Clone`]: (call, receiver) => {

@@ -37,3 +37,6 @@ import './nativesSorted';
 import './nativesPriorityQueue';
 import './nativesCapacity';
 import './nativesSpan';
+import './nativesIndex';
+import './nativesEncoding';
+import './nativesBigInteger';

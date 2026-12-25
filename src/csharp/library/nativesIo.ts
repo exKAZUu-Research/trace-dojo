@@ -18,9 +18,9 @@ import { checkUnheld, holdLock } from './fileLocks';
 import { iterate } from './iteration';
 import { listAsyncEnumerable } from './nativesAsyncStreams';
 import { charBufferRange, writeText } from './nativesCore';
+import { requireUtf8, utf8Encoding } from './nativesEncoding';
 import { deferredSequence } from './nativesLinq';
 import { fullPathOf, pathArgument, valueText } from './nativesPath';
-import { utf8Encoding } from './nativesSpan';
 import { openFileWriter } from './nativesStreams';
 import { appendToBuilder, builderText, newStringBuilder } from './nativesString';
 import { callImplementation, evaluatorOf, fail, failNull, libraryType, newArray, unsupportedCall } from './support';
@@ -473,7 +473,7 @@ export function openForWriting(call: NativeCall, path: string, append: boolean):
 }
 
 /**
- * The encoding argument of an overload that takes one, which can only be Encoding.UTF8, the library's one encoding,
+ * The encoding argument of an overload that takes one, which can only be Encoding.UTF8, the files' one encoding,
  * or `undefined` for an overload without one.
  */
 export function encodingArgument(call: NativeCall, args: readonly unknown[], index: number): Value {
@@ -481,6 +481,7 @@ export function encodingArgument(call: NativeCall, args: readonly unknown[], ind
   if (parameter?.kind !== 'named' || parameter.symbol.fullName !== 'System.Text.Encoding') return undefined;
   const encoding = args[index] as Value;
   if (encoding === undefined) fail('System.ArgumentNullException', 'Value cannot be null.', 'encoding');
+  requireUtf8(call, encoding);
   return encoding;
 }
 

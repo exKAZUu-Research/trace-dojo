@@ -78,6 +78,7 @@ export abstract class LambdaBinder extends MemberBinder {
   private readonly anonymousDelegates = new AnonymousDelegates(() => this.wellKnown.multicastDelegate);
 
   protected naturalTypeOf(expression: Unbound): Type | undefined {
+    if (expression.spanElement) return namedType(this.library.typeNamed('System.Span', 1), [expression.spanElement]);
     const type = this.naturalTypeOfFunction(expression);
     return type && this.withoutDynamicArgument(type, expression.node);
   }

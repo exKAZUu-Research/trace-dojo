@@ -37,8 +37,43 @@ namespace System {
     public string? Namespace { get; }
     public override string ToString();
   }
+  public readonly struct Index : IEquatable<Index> {
+    private int _value;
+    public Index(int value, bool fromEnd = false);
+    public static Index Start { get; }
+    public static Index End { get; }
+    public int Value { get; }
+    public bool IsFromEnd { get; }
+    public int GetOffset(int length);
+    public static Index FromStart(int value);
+    public static Index FromEnd(int value);
+    private static Index FromEndUnchecked(int value);
+    public override bool Equals(object? value);
+    public bool Equals(Index other);
+    public override int GetHashCode();
+    public override string ToString();
+    public static implicit operator Index(int value);
+  }
+  public readonly struct Range : IEquatable<Range> {
+    private Index _start;
+    private Index _end;
+    public Range(Index start, Index end);
+    public static Range All { get; }
+    public Index Start { get; }
+    public Index End { get; }
+    public static Range StartAt(Index start);
+    public static Range EndAt(Index end);
+    private static Range Create(Index start, Index end);
+    private static Range CreateAll();
+    private static T[] SliceArray<T>(T[] array, Range range);
+    public (int Offset, int Length) GetOffsetAndLength(int length);
+    public override bool Equals(object? value);
+    public bool Equals(Range other);
+    public override string ToString();
+  }
   public readonly ref struct ReadOnlySpan<T> {
     public ReadOnlySpan(T[]? array);
+    public ReadOnlySpan(T[]? array, int start, int length);
     public static ReadOnlySpan<T> Empty { get; }
     public int Length { get; }
     public bool IsEmpty { get; }
@@ -51,12 +86,40 @@ namespace System {
     public static implicit operator ReadOnlySpan<T>(T[]? array);
     public static bool operator ==(ReadOnlySpan<T> left, ReadOnlySpan<T> right);
     public static bool operator !=(ReadOnlySpan<T> left, ReadOnlySpan<T> right);
-    public ref struct Enumerator { public T Current { get; } public bool MoveNext(); }
+    public ref struct Enumerator { public ref readonly T Current { get; } public bool MoveNext(); }
   }
   public readonly ref struct Span<T> {
+    public Span(T[]? array);
+    public Span(T[]? array, int start, int length);
+    public static Span<T> Empty { get; }
+    public int Length { get; }
+    public bool IsEmpty { get; }
+    public ref T this[int index] { get; }
+    public T[] ToArray();
+    public void Fill(T value);
+    public void Clear();
+    public void CopyTo(Span<T> destination);
+    public Span<T> Slice(int start);
+    public Span<T> Slice(int start, int length);
+    public Enumerator GetEnumerator();
+    public override string ToString();
     public static implicit operator Span<T>(T[]? array);
+    public static implicit operator ReadOnlySpan<T>(Span<T> span);
+    public static bool operator ==(Span<T> left, Span<T> right);
+    public static bool operator !=(Span<T> left, Span<T> right);
+    public ref struct Enumerator { public ref T Current { get; } public bool MoveNext(); }
   }
   public static class MemoryExtensions {
+    public static ReadOnlySpan<char> AsSpan(this string? text);
+    public static ReadOnlySpan<char> AsSpan(this string? text, int start);
+    public static ReadOnlySpan<char> AsSpan(this string? text, int start, int length);
+    public static Span<T> AsSpan<T>(this T[]? array);
+    public static Span<T> AsSpan<T>(this T[]? array, int start);
+    public static Span<T> AsSpan<T>(this T[]? array, int start, int length);
+    public static ReadOnlySpan<char> Trim(this ReadOnlySpan<char> span);
+    public static bool IsWhiteSpace(this ReadOnlySpan<char> span);
+    public static int IndexOf<T>(this ReadOnlySpan<T> span, T value) where T : IEquatable<T>?;
+    public static int Count<T>(this ReadOnlySpan<T> span, T value) where T : IEquatable<T>?;
     public static bool SequenceEqual<T>(this ReadOnlySpan<T> span, ReadOnlySpan<T> other) where T : IEquatable<T>;
   }
   public ref struct TypedReference {
@@ -368,7 +431,9 @@ namespace System {
     public static ${keyword} Parse(string s, IFormatProvider? provider);
     public static ${keyword} Parse(string s, System.Globalization.NumberStyles style);
     public static ${keyword} Parse(string s, System.Globalization.NumberStyles style, IFormatProvider? provider);
+    public static ${keyword} Parse(ReadOnlySpan<char> s, System.Globalization.NumberStyles style = System.Globalization.NumberStyles.Integer, IFormatProvider? provider = null);
     public static bool TryParse(string? s, out ${keyword} result);
+    public static bool TryParse(ReadOnlySpan<char> s, out ${keyword} result);
     public static bool TryParse(string? s, IFormatProvider? provider, out ${keyword} result);
     public static bool TryParse(string? s, System.Globalization.NumberStyles style, IFormatProvider? provider, out ${keyword} result);
     public static ${keyword} Clamp(${keyword} value, ${keyword} min, ${keyword} max);
@@ -413,7 +478,9 @@ namespace System {
     public static float Parse(string s, IFormatProvider? provider);
     public static float Parse(string s, System.Globalization.NumberStyles style);
     public static float Parse(string s, System.Globalization.NumberStyles style, IFormatProvider? provider);
+    public static float Parse(ReadOnlySpan<char> s, System.Globalization.NumberStyles style = System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, IFormatProvider? provider = null);
     public static bool TryParse(string? s, out float result);
+    public static bool TryParse(ReadOnlySpan<char> s, out float result);
     public static bool TryParse(string? s, IFormatProvider? provider, out float result);
     public static bool TryParse(string? s, System.Globalization.NumberStyles style, IFormatProvider? provider, out float result);
     public static bool IsNaN(float f);
@@ -457,7 +524,9 @@ namespace System {
     public static double Parse(string s, IFormatProvider? provider);
     public static double Parse(string s, System.Globalization.NumberStyles style);
     public static double Parse(string s, System.Globalization.NumberStyles style, IFormatProvider? provider);
+    public static double Parse(ReadOnlySpan<char> s, System.Globalization.NumberStyles style = System.Globalization.NumberStyles.Float | System.Globalization.NumberStyles.AllowThousands, IFormatProvider? provider = null);
     public static bool TryParse(string? s, out double result);
+    public static bool TryParse(ReadOnlySpan<char> s, out double result);
     public static bool TryParse(string? s, IFormatProvider? provider, out double result);
     public static bool TryParse(string? s, System.Globalization.NumberStyles style, IFormatProvider? provider, out double result);
     public static bool IsNaN(double d);
@@ -503,7 +572,9 @@ namespace System {
     public static decimal Parse(string s, IFormatProvider? provider);
     public static decimal Parse(string s, System.Globalization.NumberStyles style);
     public static decimal Parse(string s, System.Globalization.NumberStyles style, IFormatProvider? provider);
+    public static decimal Parse(ReadOnlySpan<char> s, System.Globalization.NumberStyles style = System.Globalization.NumberStyles.Number, IFormatProvider? provider = null);
     public static bool TryParse(string? s, out decimal result);
+    public static bool TryParse(ReadOnlySpan<char> s, out decimal result);
     public static bool TryParse(string? s, IFormatProvider? provider, out decimal result);
     public static bool TryParse(string? s, System.Globalization.NumberStyles style, IFormatProvider? provider, out decimal result);
     public static decimal Abs(decimal value);
@@ -853,6 +924,10 @@ namespace System {
   public enum ConsoleModifiers { None = 0, Alt = 1, Shift = 2, Control = 4 }
 
   public static class Convert {
+    public static string ToBase64String(byte[] inArray);
+    public static string ToBase64String(byte[] inArray, int offset, int length);
+    public static byte[] FromBase64String(string s);
+    public static bool TryFromBase64String(string s, Span<byte> bytes, out int bytesWritten);
     public static bool ToBoolean(object? value);
     public static bool ToBoolean(string? value);
     public static bool ToBoolean(int value);
@@ -1287,7 +1362,13 @@ ${tupleClassDeclarations()}
     public int GetUpperBound(int dimension);
     public int GetLowerBound(int dimension);
     public object? GetValue(int index);
+    public object? GetValue(int index1, int index2);
+    public object? GetValue(int index1, int index2, int index3);
+    public object? GetValue(params int[] indices);
     public void SetValue(object? value, int index);
+    public void SetValue(object? value, int index1, int index2);
+    public void SetValue(object? value, int index1, int index2, int index3);
+    public void SetValue(object? value, params int[] indices);
     public System.Collections.IEnumerator GetEnumerator();
     public static System.Collections.ObjectModel.ReadOnlyCollection<T> AsReadOnly<T>(T[] array);
     public static int BinarySearch<T>(T[] array, T value);
@@ -1667,6 +1748,109 @@ namespace System.Runtime.CompilerServices {
   }
 }
 
+namespace System.Numerics {
+  public readonly struct BigInteger : IComparable, IComparable<BigInteger>, IEquatable<BigInteger>, IFormattable {
+    private long _value;
+    public BigInteger(int value);
+    public BigInteger(uint value);
+    public BigInteger(long value);
+    public BigInteger(ulong value);
+    public BigInteger(float value);
+    public BigInteger(double value);
+    public BigInteger(decimal value);
+    public static BigInteger Zero { get; }
+    public static BigInteger One { get; }
+    public static BigInteger MinusOne { get; }
+    public bool IsZero { get; }
+    public bool IsOne { get; }
+    public bool IsEven { get; }
+    public bool IsPowerOfTwo { get; }
+    public int Sign { get; }
+    public static BigInteger Add(BigInteger left, BigInteger right);
+    public static BigInteger Subtract(BigInteger left, BigInteger right);
+    public static BigInteger Multiply(BigInteger left, BigInteger right);
+    public static BigInteger GreatestCommonDivisor(BigInteger left, BigInteger right);
+    public static BigInteger Max(BigInteger left, BigInteger right);
+    public static BigInteger Min(BigInteger left, BigInteger right);
+    public static BigInteger Divide(BigInteger dividend, BigInteger divisor);
+    public static BigInteger Remainder(BigInteger dividend, BigInteger divisor);
+    public static BigInteger DivRem(BigInteger dividend, BigInteger divisor, out BigInteger remainder);
+    public static (BigInteger Quotient, BigInteger Remainder) DivRem(BigInteger left, BigInteger right);
+    public static BigInteger Negate(BigInteger value);
+    public static BigInteger Abs(BigInteger value);
+    public static BigInteger Pow(BigInteger value, int exponent);
+    public static BigInteger ModPow(BigInteger value, BigInteger exponent, BigInteger modulus);
+    public static int Compare(BigInteger left, BigInteger right);
+    public static double Log(BigInteger value);
+    public static double Log(BigInteger value, double baseValue);
+    public static double Log10(BigInteger value);
+    public int CompareTo(object? obj);
+    public int CompareTo(BigInteger other);
+    public override bool Equals(object? obj);
+    public bool Equals(BigInteger other);
+    public override int GetHashCode();
+    public override string ToString();
+    public string ToString(string? format);
+    public string ToString(IFormatProvider? provider);
+    public string ToString(string? format, IFormatProvider? provider);
+    public static BigInteger Parse(string value);
+    public static BigInteger Parse(string value, IFormatProvider? provider);
+    public static BigInteger Parse(string value, System.Globalization.NumberStyles style);
+    public static BigInteger Parse(string value, System.Globalization.NumberStyles style, IFormatProvider? provider);
+    public static bool TryParse(string? value, out BigInteger result);
+    public static bool TryParse(string? value, System.Globalization.NumberStyles style, IFormatProvider? provider, out BigInteger result);
+    public static implicit operator BigInteger(byte value);
+    public static implicit operator BigInteger(sbyte value);
+    public static implicit operator BigInteger(short value);
+    public static implicit operator BigInteger(ushort value);
+    public static implicit operator BigInteger(int value);
+    public static implicit operator BigInteger(uint value);
+    public static implicit operator BigInteger(long value);
+    public static implicit operator BigInteger(ulong value);
+    public static implicit operator BigInteger(char value);
+    public static explicit operator BigInteger(float value);
+    public static explicit operator BigInteger(double value);
+    public static explicit operator BigInteger(decimal value);
+    public static explicit operator byte(BigInteger value);
+    public static explicit operator sbyte(BigInteger value);
+    public static explicit operator short(BigInteger value);
+    public static explicit operator ushort(BigInteger value);
+    public static explicit operator int(BigInteger value);
+    public static explicit operator uint(BigInteger value);
+    public static explicit operator long(BigInteger value);
+    public static explicit operator ulong(BigInteger value);
+    public static explicit operator char(BigInteger value);
+    public static explicit operator float(BigInteger value);
+    public static explicit operator double(BigInteger value);
+    public static explicit operator decimal(BigInteger value);
+    public static BigInteger operator +(BigInteger left, BigInteger right);
+    public static BigInteger operator -(BigInteger left, BigInteger right);
+    public static BigInteger operator *(BigInteger left, BigInteger right);
+    public static BigInteger operator /(BigInteger left, BigInteger right);
+    public static BigInteger operator %(BigInteger left, BigInteger right);
+    public static BigInteger operator &(BigInteger left, BigInteger right);
+    public static BigInteger operator |(BigInteger left, BigInteger right);
+    public static BigInteger operator ^(BigInteger left, BigInteger right);
+    public static BigInteger operator <<(BigInteger value, int shift);
+    public static BigInteger operator >>(BigInteger value, int shift);
+    public static BigInteger operator -(BigInteger value);
+    public static BigInteger operator +(BigInteger value);
+    public static BigInteger operator ~(BigInteger value);
+    public static BigInteger operator ++(BigInteger value);
+    public static BigInteger operator --(BigInteger value);
+    public static bool operator ==(BigInteger left, BigInteger right);
+    public static bool operator !=(BigInteger left, BigInteger right);
+    public static bool operator <(BigInteger left, BigInteger right);
+    public static bool operator <=(BigInteger left, BigInteger right);
+    public static bool operator >(BigInteger left, BigInteger right);
+    public static bool operator >=(BigInteger left, BigInteger right);
+  }
+}
+namespace System.Runtime.InteropServices {
+  public static class CollectionsMarshal {
+    public static Span<T> AsSpan<T>(System.Collections.Generic.List<T>? list);
+  }
+}
 namespace System.Reflection {
   public sealed class TargetInvocationException : ApplicationException {
     public TargetInvocationException(Exception? inner);
@@ -1677,10 +1861,16 @@ namespace System.Text {
   public enum NormalizationForm { FormC = 1, FormD = 2, FormKC = 5, FormKD = 6 }
   public abstract class Encoding {
     public static Encoding UTF8 { get; }
+    public static Encoding ASCII { get; }
+    public static Encoding Unicode { get; }
+    public static Encoding BigEndianUnicode { get; }
     public virtual int GetByteCount(char[] chars);
     public virtual int GetByteCount(string chars);
     public virtual byte[] GetBytes(string s);
+    public virtual byte[] GetBytes(char[] chars);
     public virtual string GetString(byte[] bytes);
+    public virtual string GetString(byte[] bytes, int index, int count);
+    public override string ToString();
     public string GetString(ReadOnlySpan<byte> bytes);
   }
 }

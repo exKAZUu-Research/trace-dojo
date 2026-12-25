@@ -6,6 +6,7 @@ import { enumText, flagsText, stringOf, unboxed } from '../objects';
 import type { Frame } from '../runtime';
 import { allInterfacesOf, type NamedType, nullableUnderlying, type Type } from '../types';
 import { CsBox, type CsString, CsStruct, stringText, type Value } from '../values';
+import { formatBigInteger, isBigInteger } from './nativesBigInteger';
 import { formatDateTime, formatTimeSpan } from './nativesTime';
 
 const NUMERIC_KINDS: Record<string, NumericKind> = {
@@ -60,6 +61,8 @@ export function formatValue(
       return formatNumber(inner as number, kind, format, culture, special ? (INTEGER_BITS[special] ?? 32) : 32);
     }
     if (actualType.symbol.kind === 'enum' && format !== undefined) return formatEnum(actualType, inner, format);
+    if (isBigInteger(inner))
+      return formatBigInteger({ frame }, inner, format, providerCulture(evaluator.runtime, provider, 'number'));
     const time = inner instanceof CsStruct ? formatTime(evaluator, inner, format, provider) : undefined;
     if (time !== undefined) return time;
   }

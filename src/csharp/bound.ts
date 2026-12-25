@@ -85,6 +85,7 @@ export type BoundExpression =
     } & Base)
   | ({ kind: 'field'; receiver: BoundExpression; field: FieldSymbol } & Base)
   | ({ kind: 'staticField'; field: FieldSymbol; owner: NamedType } & Base)
+  /** An array's element, whose index may be a `System.Index` that the array's length places. */
   | ({ kind: 'element'; array: BoundExpression; indices: BoundExpression[] } & Base)
   | ({
       kind: 'call';
@@ -119,6 +120,11 @@ export type BoundExpression =
       receiver: BoundExpression | undefined;
       property: PropertySymbol;
       args: BoundArgument[];
+      /**
+       * The length by which an `int` indexer's argument, a `System.Index`, is placed (`list[^1]`), reading the receiver
+       * as a `compoundOperand`.
+       */
+      indexLength?: BoundExpression;
       owner: NamedType;
       /** For a static abstract property read through a type parameter, the parameter that implements it. */
       constrainedType?: Type;

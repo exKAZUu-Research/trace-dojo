@@ -1919,12 +1919,10 @@ export class DeclarationBinder extends BinderBase {
     const isIndexer = member.kind === 'indexer';
     const name = isIndexer ? 'Item' : member.name;
     const shownName = isIndexer ? 'this' : name;
-    // The library declares `ref readonly` indexers, which read as values and refuse assignment as Roslyn does; the
-    // program's ref properties return the variable, as its methods returning by reference do.
     const { type: valueType, returnsByRef } = refTypeOf(member.type);
     const property = new PropertySymbol(name, this.resolveType(valueType, context), symbol, isIndexer);
     property.isRefReadonly = returnsByRef === 'readonly';
-    if (!this.isLibraryUnit) property.returnsByRef = returnsByRef;
+    property.returnsByRef = returnsByRef;
     const modifiers = member.modifiers.set;
     property.isStatic = modifiers.has('static');
     property.access = accessibilityOf(member.modifiers, symbol.kind === 'interface' ? 'public' : 'private');

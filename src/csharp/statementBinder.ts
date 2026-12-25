@@ -1555,15 +1555,6 @@ export abstract class StatementBinder extends PatternBinder {
     for (const modifier of statement.invalidModifiers ?? [])
       this.error(statement, 'CS0106', `修飾子 '${modifier}' がこの項目に対して有効ではありません`);
     if (statement.type.kind === 'refType') return this.bindRefLocals(statement, statement.type, context);
-    // `var s = stackalloc ...` makes a Span outside unsafe code, which this grader does not run, and a pointer in it.
-    if (
-      statement.type.kind === 'varType' &&
-      statement.declarators.some(
-        ({ initializer }) =>
-          initializer?.kind === 'stackalloc' && !(initializer.isUnsafe && !initializer.isParenthesized)
-      )
-    )
-      this.unsupported(statement, 'Span への `stackalloc`');
     const isVar = statement.type.kind === 'varType' && !this.findTypeInScope('var', 0, context.fn.typeContext);
     if (isVar && statement.declarators.length > 1) {
       this.error(statement, 'CS0819', '暗黙的に型指定された変数は、複数の宣言子を持つことができません');
@@ -2328,12 +2319,13 @@ export abstract class StatementBinder extends PatternBinder {
 
   /**
    * The type of an implicitly typed local and its initializer's value when binding gives it: `var p = stackalloc ...`
-   * declares a pointer in unsafe code, as Roslyn types the local `T*` there.
+   * declares a pointer, which only unsafe code may do, where a parenthesized one is a Span.
    */
   private implicitLocal(declarator: VariableDeclarator, context: BindContext): { type: Type; value?: BoundExpression } {
     const { initializer } = declarator;
-    if (initializer?.kind !== 'stackalloc' || !initializer.isUnsafe || initializer.isParenthesized)
+    if (initializer?.kind !== 'stackalloc' || initializer.isParenthesized)
       return this.inferLocalType(declarator, context);
+    if (!initializer.isUnsafe) this.reportOutsideUnsafe(initializer);
     const value = this.bindStackalloc(initializer, undefined, context);
     return { type: value.type, value };
   }
