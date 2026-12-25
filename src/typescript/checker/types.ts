@@ -497,10 +497,10 @@ let unionCache = new Map<string, UnionType>();
 let loadedTypes: { literals: Map<string, LiteralType>; unions: Map<string, UnionType> } | undefined;
 
 /**
- * Starts the caches of literal and union types afresh for a check. A cached type can hold the types of the check that
- * made it, and through them the whole check, which a server running program after program must not keep.
+ * Empties the caches of literal and union types, before a check and after it. A cached type can hold the types of the
+ * check that made it, and through them the whole check, which a host running program after program must not keep.
  */
-export function startTypeCaches(): void {
+export function resetTypeCaches(): void {
   loadedTypes ??= { literals: new Map(literalTypes), unions: new Map(unionCache) };
   literalTypes = new Map(loadedTypes.literals);
   unionCache = new Map(loadedTypes.unions);

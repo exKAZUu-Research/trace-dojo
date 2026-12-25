@@ -1,6 +1,7 @@
 import { beforeEach, onTestFinished, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
+import { threadCpuMilliseconds } from './cpuClock.mts';
 
 export function useStillExecutionClock(): void {
   beforeEach(stopExecutionClock);
@@ -21,9 +22,12 @@ export function stopExecutionClock(): void {
 export function createRelativeTimeLimit(reference: () => void): (factor: number) => void {
   let referenceMilliseconds: number | undefined;
   return (factor) => {
+    // A test file may have stopped the clock for its other tests.
+    const clock = vi.spyOn(performance, 'now').mockImplementation(threadCpuMilliseconds);
     const { maxMilliseconds } = LIMITS;
     onTestFinished(() => {
       LIMITS.maxMilliseconds = maxMilliseconds;
+      clock.mockRestore();
     });
     if (referenceMilliseconds === undefined) {
       LIMITS.maxMilliseconds = 25_000;

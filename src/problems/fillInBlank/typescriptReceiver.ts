@@ -1,6 +1,6 @@
-import { ExecutionLimitError } from '../../interpreter/limits';
+import { ExecutionBudget, ExecutionLimitError } from '../../interpreter/limits';
 import { loadParser } from '../../interpreter/treeSitter';
-import { Checker } from '../../typescript/checker/checker';
+import { withChecker } from '../../typescript/checker/checker';
 import type { Type } from '../../typescript/checker/types';
 
 const parser = await loadParser('@willbooster/tree-sitter-typescript/tree-sitter-typescript.wasm');
@@ -13,11 +13,12 @@ export function isTurtleReceiver(source: string, memberStart: number): boolean {
     const member = tree.rootNode.descendantForIndex(memberStart)?.parent;
     const receiver = member?.type === 'member_expression' ? member.childForFieldName('object') : undefined;
     if (!receiver) return false;
-    const checker = new Checker(tree.rootNode);
-    const types = new Map<number, Type | undefined>([[receiver.id, undefined]]);
-    checker.expressions.observeTypes(types, () => checker.check());
-    const type = types.get(receiver.id);
-    return !!type && checker.isLibraryType(type, 'Turtle');
+    return withChecker(tree.rootNode, new ExecutionBudget(), (checker) => {
+      const types = new Map<number, Type | undefined>([[receiver.id, undefined]]);
+      checker.expressions.observeTypes(types, () => checker.check());
+      const type = types.get(receiver.id);
+      return !!type && checker.isLibraryType(type, 'Turtle');
+    });
   } catch (error) {
     if (error instanceof ExecutionLimitError) return false;
     throw error;
