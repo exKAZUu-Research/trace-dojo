@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The members of std::string and std::string_view share their overloads and their storage.
 import { isFloatUnderflow, isSpaceByte, parseFloatPrefix, parseIntegerPrefix } from '../../c/library/numberParsing';
 import { LIMITS } from '../../interpreter/limits';
 import { convertNumeric, type NumericValue } from '../arithmetic';

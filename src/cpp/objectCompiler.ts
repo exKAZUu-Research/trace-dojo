@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Conversions, overload resolution, and object construction call one another.
 import { accessAsMemberOf, isBaseAccessible, isMemberAccessible } from './access';
 import { CompilerBase, hasAuto } from './compilerBase';
 import {

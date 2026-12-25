@@ -411,6 +411,7 @@ export class Library {
     }
   }
 
+  // code-gauge-allow functionNcss -- One statement registers each part of the library.
   private populate(): void {
     this.globalNames.set('Turtle', { kind: 'class', cls: this.turtle });
     const file: Entity = { kind: 'type', type: classType(this.fileClass) };

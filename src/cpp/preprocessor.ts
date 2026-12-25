@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Directives and macro expansion share the macros and the current line.
 import type { PPToken } from '../c/lexer';
 import { evaluatePreprocessorCondition } from '../c/preprocessorCondition';
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
@@ -140,6 +141,7 @@ class Preprocessor {
     for (const [name, value] of Object.entries(PREDEFINED_MACROS)) this.macros.set(name, { body: tokenize(value) });
   }
 
+  // code-gauge-allow functionCognitiveComplexity, functionNcss -- One loop dispatches each line on the state that the lines before it left.
   run(source: string): string {
     this.programMacros = new Set(
       Array.from(source.matchAll(/^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)/gm), ([, name]) => name)
@@ -391,15 +393,7 @@ class Preprocessor {
       const macro = expansion;
       for (const token of tokens) token.row ??= line.row;
       do {
-        const next = lines[index + count];
-        if (!next) return this.fail(`マクロ ${macro} の呼び出しに ) がありません。`);
-        if (next.rawContinuation !== undefined || (!next.startsInComment && /^\s*#/.test(next.code)))
-          return unsupported(this.row, `文字列や # で始まる行をはさんだマクロ ${macro} の呼び出し`);
-        this.budget.spend(Math.ceil((next.text.length + 1) / 64));
-        const [first, ...rest] = tokenize(next.code);
-        if (first) tokens.push({ ...first, space: true, row: next.row });
-        for (const token of rest) tokens.push({ ...token, row: next.row });
-        this.lastRow = next.row;
+        tokens.push(...this.continuationTokens(macro, lines[index + count]));
         count++;
       } while (parenthesisDepth(tokens) > 0);
       expansion = this.expandInvocations(tokens, lines[index + count]);
@@ -409,6 +403,16 @@ class Preprocessor {
     const start = line.startsInComment ? '*/ ' : `${rawText}${rawText && tokens[0]?.space ? ' ' : ''}`;
     const remainingRows = last.row + last.rows - 1 - line.row - (expanded.match(/\n/g)?.length ?? 0);
     return { text: `${start}${expanded}${last.endsInComment ? ' /*' : ''}${'\n'.repeat(remainingRows)}`, count };
+  }
+
+  /** The tokens of a line that the invocation of a macro goes on to. */
+  private continuationTokens(macro: string, line: LogicalLine | undefined): Token[] {
+    if (!line) return this.fail(`マクロ ${macro} の呼び出しに ) がありません。`);
+    if (line.rawContinuation !== undefined || (!line.startsInComment && /^\s*#/.test(line.code)))
+      return unsupported(this.row, `文字列や # で始まる行をはさんだマクロ ${macro} の呼び出し`);
+    this.budget.spend(Math.ceil((line.text.length + 1) / 64));
+    this.lastRow = line.row;
+    return tokenize(line.code).map((token, index) => ({ ...token, space: index === 0 || token.space, row: line.row }));
   }
 
   /** The expansion of tokens, or the name of the macro whose invocation goes on to the next line. */
@@ -516,6 +520,7 @@ class Preprocessor {
     return unsupported(this.row, `${token.text}（翻訳した日時）`);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- One flat scan tracks the depth of parentheses.
   private collectArguments(tokens: Token[], open: number, name: string): { args: Token[][]; end: number } {
     const args: Token[][] = [[]];
     let depth = 0;

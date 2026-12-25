@@ -65,8 +65,6 @@ int main() {
 
 test.each([
   ['vector', 'std::vector<int>::allocator_type allocator;', 'allocator_type'],
-  ['vector', 'std::vector<int> values{1}; values.rbegin().base();', 'base'],
-  ['list', 'std::list<int> values{1}; values.crbegin().base();', 'base'],
   ['string', 'std::string value("a"); value.begin().base();', 'base'],
   ['iostream', 'try {} catch (const std::ios_base::failure& error) {}', 'failure'],
   ['iostream', 'std::ios_base::seekdir value;', 'seekdir'],

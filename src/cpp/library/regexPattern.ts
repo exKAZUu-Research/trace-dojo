@@ -137,15 +137,7 @@ class PatternTranslator {
       this.index++;
       this.output += symbol;
     } else if (symbol === '{') {
-      const [, low, comma, high] = /^\{(\d+)(,?)(\d*)/.exec(this.pattern.slice(this.index)) ?? [];
-      if (low === undefined || Number(low) > MAX_REPEAT || Number(high) > MAX_REPEAT)
-        throw new RegexPatternError(REGEX_ERROR.repeatRange);
-      this.index += 1 + low.length + comma.length + high.length;
-      if (this.next !== '}') throw new RegexPatternError(REGEX_ERROR.brace);
-      if (high !== '' && Number(high) < Number(low)) throw new RegexPatternError(REGEX_ERROR.repeatRange);
-      this.index++;
-      minimum = Number(low);
-      this.output += `{${Number(low)}${comma}${high && Number(high)}}`;
+      minimum = this.repeatCounts();
     } else {
       return;
     }
@@ -155,6 +147,19 @@ class PatternTranslator {
       this.output += '?';
     }
     if ('*+?{'.includes(this.next) && this.next !== '') throw new RegexPatternError(REGEX_ERROR.repeat);
+  }
+
+  /** Reads `{2}`, `{2,}`, or `{2,3}`, giving the least count. */
+  private repeatCounts(): number {
+    const [, low, comma, high] = /^\{(\d+)(,?)(\d*)/.exec(this.pattern.slice(this.index)) ?? [];
+    if (low === undefined || Number(low) > MAX_REPEAT || Number(high) > MAX_REPEAT)
+      throw new RegexPatternError(REGEX_ERROR.repeatRange);
+    this.index += 1 + low.length + comma.length + high.length;
+    if (this.next !== '}') throw new RegexPatternError(REGEX_ERROR.brace);
+    if (high !== '' && Number(high) < Number(low)) throw new RegexPatternError(REGEX_ERROR.repeatRange);
+    this.index++;
+    this.output += `{${Number(low)}${comma}${high && Number(high)}}`;
+    return Number(low);
   }
 
   private escape(): void {

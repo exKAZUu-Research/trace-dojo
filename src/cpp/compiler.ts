@@ -3841,6 +3841,7 @@ export class Compiler extends CoroutineCompiler {
 
   // Global variables ------------------------------------------------------------------------------------------------
 
+  // code-gauge-allow functionCognitiveComplexity -- The declarators of one declaration share its type and the type auto deduced first.
   private globalDeclaration(node: Syntax): void {
     if (declareDeductionGuide(this, node)) return;
     const typeNode = fieldOf(node, 'type');

@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The stores, pointers, and objects refer to one another.
 import { INT_PROPERTIES } from '../c/types';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { CppRuntimeError } from './errors';

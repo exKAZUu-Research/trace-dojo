@@ -59,6 +59,7 @@ const SDK_ITERATOR_CLASSES: Readonly<Record<string, readonly [string, string]>> 
  * those of its category. A reverse iterator points one past the element it designates, as `std::reverse_iterator`
  * does.
  */
+// code-gauge-allow functionCognitiveComplexity -- The operators and conversions of one class depend on the same category and constness.
 export function randomAccessIterator(
   cache: Map<string, ClassInfo>,
   container: string | undefined,
