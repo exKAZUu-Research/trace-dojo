@@ -8,7 +8,7 @@ import type { Program } from '../javascript/ast';
 import { nameOf } from '../javascript/convertNodes';
 import { unparsedAwaitMessage } from './checker/awaited';
 import { checkTypeScript } from './checker/checker';
-import { hasInvalidCharacterEscape, isConstructorSignature, isRawTypeTemplateFragment } from './checker/syntax';
+import { hasInvalidCharacterEscape, isConstructorSignature, isRawTypeTemplateFragment, named } from './checker/syntax';
 import { javaScriptViewOf } from './jsView';
 import { TypeScriptProgramConverter } from './programConverter';
 import { rejectUnsupportedSyntax } from './unsupported';
@@ -244,7 +244,7 @@ function postfixMarkedType(mark: Node): Node | undefined {
       : before.childForFieldName(before.type === 'construct_signature' ? 'return_type' : 'type');
   // A `?` after an initializer follows the value, not the type.
   if (annotation?.type !== 'type_annotation' || annotation.endIndex !== before.endIndex) return undefined;
-  return annotation.namedChildren[0] ?? undefined;
+  return named(annotation)[0];
 }
 
 /**

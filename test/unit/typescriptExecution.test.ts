@@ -199,6 +199,15 @@ test('rejects an unfinished template ending in a backslash', () => {
   expect(diagnosticsOf('console.log(`hello\\')).toEqual(['1: 書き方に誤りがあります。']);
 });
 
+test.each(['let a: /* note */ string?;', 'interface A { new (): /* note */ string? }'])(
+  'the hint for a question mark after a type names the type without its comment: %s',
+  (program) => {
+    expect(diagnosticsOf(program)).toEqual([
+      "1: '?' が型の末尾にある書き方は、TypeScript では使えません。'string | undefined' と書くつもりでしたか？",
+    ]);
+  }
+);
+
 test('hidden error inspection lists own properties alongside the headline', () => {
   const execution = executeProgram(
     'typescript',
