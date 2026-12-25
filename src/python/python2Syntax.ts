@@ -25,7 +25,12 @@ interface Replacement {
  * The candidates in a range of the source, in source order. Only parsing the repaired source tells whether one is an
  * error, as `print` can be a name.
  */
-export function python2Candidates(root: Node, start: number, end: number): Python2Candidate[] {
+export function python2Candidates(
+  root: Node,
+  start: number,
+  end: number,
+  lineStarts: ReadonlySet<number>
+): Python2Candidate[] {
   const tokens = leafTokens(root, start, end);
   // Recovery can end the range in the middle of a statement's line.
   const separators = leafTokens(root, start, root.endIndex)
@@ -36,6 +41,7 @@ export function python2Candidates(root: Node, start: number, end: number): Pytho
   const closingQuotes = new Map<Node, Node | undefined>();
   for (let index = 0; index < quotes.length; index += 2) closingQuotes.set(quotes[index], quotes.at(index + 1));
   return tokens.flatMap((token, index) => {
+    if (isKeywordUse(tokens, index, lineStarts)) return [];
     const candidate = candidateAt(tokens, index, closingQuotes, parameterTuples);
     if (!candidate) return [];
     return [
@@ -88,7 +94,6 @@ function candidateAt(
     }
     case 'async':
     case 'await': {
-      if (isKeywordUse(token, tokens[index - 1], next)) return undefined;
       return {
         message: `${text} はキーワードなので、名前には使えません。`,
         replacements: [{ token, text: text.toUpperCase() }],
@@ -132,13 +137,14 @@ function candidateAt(
 
 const OPERAND_START = /^(?!(?:and|as|else|for|if|import|in|is|not|or)$)[\p{L}\p{N}_"'([{`]/u;
 
-/** Whether `async` or `await` is used as the keyword it is, not as a name. */
-function isKeywordUse(token: Node, previous: Node | undefined, next: Node | undefined): boolean {
-  if (!next) return false;
-  if (token.text === 'async') return ['def', 'for', 'with'].includes(next.text);
-  const isNamePosition = previous !== undefined && ['.', 'class', 'def'].includes(previous.text);
-  const isOnSameLine = next.startPosition.row === token.endPosition.row;
-  return !isNamePosition && isOnSameLine && OPERAND_START.test(next.text);
+/** Whether a token is an `async` or `await` that is used as the keyword it is, not as a name. */
+function isKeywordUse(tokens: readonly Node[], index: number, lineStarts: ReadonlySet<number>): boolean {
+  const { text } = tokens[index];
+  const next = tokens.at(index + 1);
+  if (!next || lineStarts.has(next.startIndex)) return false;
+  if (text === 'async') return ['def', 'for', 'with'].includes(next.text);
+  const isNamePosition = index > 0 && ['.', 'class', 'def'].includes(tokens[index - 1].text);
+  return text === 'await' && !isNamePosition && OPERAND_START.test(next.text);
 }
 
 type BracketContext = 'lambda' | 'parameters' | 'other';

@@ -50,6 +50,7 @@ export class ProgramConverter extends ExpressionConverter {
   /** The top-level packages the module imports, which tell whether it may run threads. */
   private readonly importedPackages = new Set<string>();
   private skipsOtherErrors = false;
+  private readonly probedBlocks = new Set<number>();
 
   // code-gauge-allow functionParameterCount -- Each compiler flag comes from parseModule / compile().
   constructor(
@@ -116,11 +117,15 @@ export class ProgramConverter extends ExpressionConverter {
       return this.statement(node);
     } catch (error) {
       if (error instanceof GrammarError || !(error instanceof CompileError)) throw error;
-      return [];
     }
+    // The error can be in the header of a compound statement, before its blocks were converted.
+    for (const block of node.descendantsOfType('block'))
+      if (block.parent?.type !== 'match_statement' && !this.probedBlocks.has(block.id)) this.body(block);
+    return [];
   }
 
   private body(node: Node): Statement[] {
+    if (this.skipsOtherErrors) this.probedBlocks.add(node.id);
     return this.block(node.type === 'block' ? namedChildren(node) : [node]);
   }
 

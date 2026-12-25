@@ -333,7 +333,7 @@ function python2Cause(
   // Recovery can split a line into several nodes.
   const start = Math.min(node.startIndex, errorLine.start);
   const end = Math.max(node.endIndex, lineAt(node.endIndex)?.end ?? 0);
-  const candidates = python2Candidates(root, start, end);
+  const candidates = python2Candidates(root, start, end, new Set(lines.map((line) => line.start)));
   // Code after the statement can make recovery blame all the code around it, so only the code up to there is judged.
   const statementOf = ({ token, separatorIndex }: Python2Candidate): string => {
     const line = lineAt(token.startIndex) ?? errorLine;

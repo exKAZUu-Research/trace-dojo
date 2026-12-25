@@ -370,13 +370,13 @@ test.each([
   ],
   [
     'two Python 2 constructs around an await expression',
-    'async def f():\n  print await g(x <> 2)',
+    'async def f():\n  print await \\\n    g(x <> 2)',
     '2: print は関数なので',
   ],
   [
-    'a dotted name imported after an unsupported module and before a Python 2 statement',
-    'import requests; from math import a.b\nprint "a"',
-    '1: from ... import の後',
+    'a dotted name imported in a block with a misplaced await and before a Python 2 statement',
+    'if await f():\n  from math import a.b\nprint "a"',
+    '2: from ... import の後',
   ],
   ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
