@@ -399,6 +399,9 @@ function python2Error(
   const { row } = token.startPosition;
   const grammar = firstGrammarSyntaxError(repairedRoot);
   if (grammar && grammar.node.startIndex < token.startIndex) return grammarDiagnostics(grammar);
+  const converted = convertedGrammarError(repairedRoot, repaired, futureFeatures);
+  if (converted && converted[0].row < row) return converted;
+  // On the line of the token, only the code before it can hold an earlier error.
   const before = repaired.slice(0, token.startIndex);
   const earlier = withPythonTree(before, (prefixRoot) => convertedGrammarError(prefixRoot, before, futureFeatures));
   if (earlier) return earlier;
