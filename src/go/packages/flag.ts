@@ -34,6 +34,7 @@ import {
   receiverStruct,
   sliceOfValues,
   sliceValues,
+  spendFor,
   STRING,
   stringPanic,
 } from './support';
@@ -212,7 +213,8 @@ class FlagSetState {
   constructor(private readonly struct: GoStruct) {}
 
   roots(): unknown[] {
-    return [this.output, this.args, ...this.formal.values()];
+    // The flags stay one nested root, since the collector takes the listed roots as the arguments of one call.
+    return [this.output, this.args, [...this.formal.values()]];
   }
 
   writer(): Value {
@@ -283,7 +285,8 @@ class FlagSetState {
 
   /** Reads one flag from the arguments: true, an error, or undefined when no flag remains. */
   private parseOne(): true | Iface | undefined {
-    const [text] = sliceValues(this.args) as string[];
+    spendFor(1);
+    const text = argumentAt(this.args, 0);
     if (text === undefined || text.length < 2 || !text.startsWith('-')) return undefined;
     if (text === '--') {
       this.takeArgument();
@@ -346,6 +349,10 @@ class FlagSetState {
     if (usage === undefined) this.defaultUsage();
     else callFunction(usage, []);
   }
+}
+
+function argumentAt(args: Slice | undefined, index: number): string | undefined {
+  return args && index >= 0 && index < args.length ? (args.get(index) as string) : undefined;
 }
 
 function sorted(flags: Map<string, Pointer>): Pointer[] {
@@ -431,7 +438,7 @@ function commandLine(): FlagSetState {
 type Operation = [params: Type[], results: Type[], impl: (state: FlagSetState, args: Value[]) => Value | Value[]];
 
 const OPERATIONS: Record<string, Operation> = {
-  Arg: [[INT], [STRING], (state, [index]) => sliceValues(state.args)[Number(index as bigint)] ?? ''],
+  Arg: [[INT], [STRING], (state, [index]) => argumentAt(state.args, Number(index as bigint)) ?? ''],
   Args: [[], [sliceOf(STRING)], (state) => state.args],
   BoolFunc: [
     [STRING, STRING, SET],

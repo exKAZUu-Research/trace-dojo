@@ -64,6 +64,7 @@ import {
   resumeFunction,
   sliceOfValues,
   sliceValues,
+  spendFor,
   STRING,
   stringPanic,
 } from './support';
@@ -206,6 +207,7 @@ export function componentsOf(value: ReflectValue): ReflectValue[] {
   if (value.value instanceof GoStruct) {
     return structFieldsOf(value.type).map((_, index) => fieldAt(value, index, 'Field'));
   }
+  spendFor(lengthOf(value));
   return Array.from({ length: lengthOf(value) }, (_, index) => indexOf(value, index));
 }
 
@@ -604,9 +606,10 @@ function methodNamed(value: ReflectValue, name: string): GoStruct {
   return wrapValue(methodByName(value, name));
 }
 
-const entriesOf = (map: ReflectValue): { key: Value; value: Value }[] => [
-  ...((map.value as GoMap | undefined)?.entries.values() ?? []),
-];
+function entriesOf(map: ReflectValue): { key: Value; value: Value }[] {
+  spendFor(lengthOf(map));
+  return [...((map.value as GoMap | undefined)?.entries.values() ?? [])];
+}
 
 // reflect.MapIter ------------------------------------------------------------------------------------------------------
 
@@ -617,6 +620,7 @@ interface MapIterator {
 }
 
 function newMapIterator(map: ReflectValue): Pointer {
+  spendFor(lengthOf(map));
   const keys = [...((map.value as GoMap | undefined)?.entries.keys() ?? [])];
   const iterator: MapIterator = { map, keys, position: -1 };
   return new Pointer(new Cell(new GoStruct([], { iterator, roots: () => [map.value] })), 'v');
