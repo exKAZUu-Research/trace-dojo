@@ -184,7 +184,7 @@ function targetError(target: Node): GrammarProblem | undefined {
   // A stack in place of recursion, since a target can be nested deeper than the host's stack allows.
   const pending = [target];
   for (let node = pending.pop(); node; node = pending.pop()) {
-    if (TARGET_SEQUENCES.has(node.type)) pending.push(...namedChildren(node).toReversed());
+    if (TARGET_SEQUENCES.has(node.type)) pushAll(pending, namedChildren(node).toReversed());
     else if (!['identifier', 'attribute', 'subscript'].includes(node.type))
       return { node, message: `${node.text} には代入できません。` };
   }
@@ -208,9 +208,14 @@ function hasStarredTarget(target: Node): boolean {
   const pending = [target];
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (node.type === 'list_splat' || node.type === 'list_splat_pattern') return true;
-    if (TARGET_SEQUENCES.has(node.type)) pending.push(...namedChildren(node));
+    if (TARGET_SEQUENCES.has(node.type)) pushAll(pending, namedChildren(node));
   }
   return false;
+}
+
+/** Pushes one node at a time, since a target can have more parts than the host allows arguments. */
+function pushAll(pending: Node[], nodes: readonly Node[]): void {
+  for (const node of nodes) pending.push(node);
 }
 
 function assertionError(node: Node): GrammarProblem | undefined {

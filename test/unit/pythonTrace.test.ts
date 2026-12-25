@@ -427,6 +427,7 @@ test.each([
     `print "a"\nx${'.x'.repeat(30_000)}\n  pass`,
     'print は関数なので',
   ],
+  ['a wide assignment target before an indentation error', `(${'a,'.repeat(140_000)}) = ()\n    pass`, '2: '],
   ['a continued Python 2 print statement', 'print \\\n  12', 'print は関数なので'],
   ['a keyword as a parameter', 'def f(x, await): pass', 'await はキーワードなので'],
 ])('a model program with %s is rejected', (_, program, message) => {
