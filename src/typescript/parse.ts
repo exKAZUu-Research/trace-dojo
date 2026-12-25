@@ -191,7 +191,7 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
 function constructorPredicateError(node: Node): SourceDiagnostic | undefined {
   const annotation = isConstructorSignature(node) ? node.childForFieldName('return_type') : undefined;
   if (!annotation || !predicateTypes.has(annotation.type)) return undefined;
-  const type = annotation.firstNamedChild ?? annotation;
+  const type = annotation.type.endsWith('_annotation') ? named(annotation)[0] : annotation;
   return sourceDiagnostic(
     type.startPosition.row,
     type.startIndex,

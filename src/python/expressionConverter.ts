@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
@@ -70,8 +70,10 @@ export abstract class ExpressionConverter {
   /** The optimization level of `compile(..., optimize=...)`: 0, 1, or 2. */
   protected optimize = 0;
 
-  /** Whether to go on after an error that Python would report only after parsing the whole module. */
+  /** Whether to go on after an error, to find all the errors that Python reports while parsing. */
   protected skipsOtherErrors = false;
+  /** The errors that Python reports while parsing, collected when going on after errors. */
+  protected readonly syntaxErrors: SourceDiagnostic[] = [];
 
   constructor(
     protected readonly source: string,
@@ -130,13 +132,14 @@ export abstract class ExpressionConverter {
     if (!this.skipsOtherErrors) fail(row, message);
   }
 
-  /** Converts a node, or only what is left in it to check for syntax errors when another error stops that. */
+  /** Converts a node, or only what is left in it to check for syntax errors when an error stops that. */
   protected probed<T>(node: Node, convert: () => T, substitute: T): T {
     if (!this.skipsOtherErrors) return convert();
     try {
       return convert();
     } catch (error) {
-      if (error instanceof GrammarError || !(error instanceof CompileError)) throw error;
+      if (!(error instanceof CompileError)) throw error;
+      if (error instanceof GrammarError) this.syntaxErrors.push(...error.diagnostics);
       this.convertRest(node);
       return substitute;
     }

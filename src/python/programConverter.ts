@@ -86,10 +86,10 @@ export class ProgramConverter extends ExpressionConverter {
     try {
       this.convert(root);
     } catch (error) {
-      if (error instanceof GrammarError) return error.diagnostics;
       if (!(error instanceof CompileError)) throw error;
     }
-    return undefined;
+    const first = this.syntaxErrors.toSorted((left, right) => left.row - right.row).at(0);
+    return first && [first];
   }
 
   convert(root: Node): Module {
