@@ -15,6 +15,8 @@ print(file.closed, file.name, file.mode, os.path.getsize('a.txt'), path.read_byt
 directory = Path('x/y')
 directory.mkdir(parents=True)
 (directory / 'z.py').touch()
+print(open('empty', 'wb').write(b''))
+os.remove('empty')
 print(sorted(os.listdir('.')), list(Path('.').rglob('*.py')), glob.glob('**/*.py', recursive=True))
 os.rename('a.txt', 'b.txt')
 for operation in (
@@ -35,6 +37,7 @@ for operation in (
     kind: 'executed',
     stdout: `['é 2\\n'] False
 True a.txt a+ 5 b'\\xc3\\xa9 2\\n'
+0
 ['a.txt', 'x'] [PosixPath('x/y/z.py')] ['x/y/z.py']
 FileNotFoundError [Errno 2] No such file or directory: 'a.txt'
 ValueError invalid mode: 'z'
