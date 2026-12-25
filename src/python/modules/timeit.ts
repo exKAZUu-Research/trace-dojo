@@ -1,7 +1,7 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `timeit.py` without its command line. `Timer.timeit` refuses to report less than 1 µs,
-// because the virtual clock does not measure how long computing takes.
+// CPython's `timeit.py` without its command line. `Timer.timeit` refuses to report less than 1 µs
+// by a clock of `time`, because those virtual clocks do not measure how long computing takes.
 const SOURCE =
   String.raw`
 """Tool for measuring execution time of small code snippets.
@@ -152,7 +152,7 @@ class Timer:
         finally:
             if gcold:
                 gc.enable()
-        if timing < 1e-6:
+        if timing < 1e-6 and getattr(self.timer, '__module__', None) == 'time':
             _unsupported('timeit による、時間を進めない処理の計測')
         return timing
 
