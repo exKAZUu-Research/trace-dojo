@@ -24,12 +24,13 @@ import {
   underlying,
 } from '../types';
 import { copyValue, GoMap, GoStruct, Pointer, Slice, type Value } from '../values';
-import { newVariable, zeroValue } from './reflection';
+import { newVariable } from './reflection';
 import {
   kindNameOf,
   REFLECT_TYPE,
   REFLECT_TYPE_MEMBERS,
   REFLECT_VALUE,
+  reflectedZero,
   reflectType,
   typeOfReflectType,
   typeText,
@@ -74,11 +75,11 @@ const members: Record<string, Entity> = {
   ),
   Zero: nativeFunction('Zero', TYPE_TO_VALUE, ([reflected]) => {
     const type = typeOfReflectType(reflected);
-    return wrapValue({ type, value: zeroValue(type) });
+    return wrapValue({ type, value: reflectedZero(type) });
   }),
   New: nativeFunction('New', TYPE_TO_VALUE, ([reflected]) => {
     const type = typeOfReflectType(reflected);
-    return wrapValue({ type: pointerTo(type), value: newVariable(type) });
+    return wrapValue({ type: pointerTo(type), value: newVariable(type, reflectedZero(type)) });
   }),
   Indirect: nativeFunction('Indirect', fn([REFLECT_VALUE], [REFLECT_VALUE]), ([struct]) => {
     const value = unwrapValue(struct);
@@ -101,7 +102,7 @@ const members: Record<string, Entity> = {
     if (capacity < 0) stringPanic('reflect.MakeSlice: negative cap');
     if (length > capacity) stringPanic('reflect.MakeSlice: len > cap');
     allocate(capacity);
-    const elements = Array.from({ length: capacity }, () => zeroValue(under.element));
+    const elements = Array.from({ length: capacity }, () => reflectedZero(under.element));
     return wrapValue({ type, value: new Slice(elements, 0, length, capacity) });
   }),
   MakeMap: nativeFunction('MakeMap', TYPE_TO_VALUE, ([type]) => makeMap(type)),
@@ -188,7 +189,7 @@ function sliceArgument(struct: Value, method: string): ReflectValue {
 
 function appended(slice: ReflectValue, values: Value[]): Value {
   const { element } = underlying(slice.type) as SliceType;
-  const value = appendValues(slice.value as Slice | undefined, values, element, () => zeroValue(element), allocate);
+  const value = appendValues(slice.value as Slice | undefined, values, element, () => reflectedZero(element), allocate);
   return wrapValue({ type: slice.type, value });
 }
 

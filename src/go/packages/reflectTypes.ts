@@ -25,7 +25,7 @@ import {
   underlying,
 } from '../types';
 import { Cell, GoStruct, Iface, Pointer, type Value } from '../values';
-import { bitsOf, fieldName, typeName } from './reflection';
+import { bitsOf, fieldName, typeName, zeroValue } from './reflection';
 import { BOOL, INT, receiverStruct, sliceOfValues, sliceValues, STRING, stringPanic } from './support';
 import { assignableTo, fieldByName } from './templateReflect';
 
@@ -195,6 +195,14 @@ export function structFieldsOf(type: Type): Field[] {
 
 export function unsupportedFields(type: Type): never {
   throw new GoFatal(`reflect で型 ${typeString(type)} のフィールドを調べることは、この採点環境では使えません。`);
+}
+
+/** The zero value of a type. That of an unexported library type, which only reflect can make, lacks the type's state. */
+export function reflectedZero(type: Type): Value {
+  if (type.kind === 'named' && type.pkg !== 'main' && !isExported(type.name) && underlying(type).kind === 'struct') {
+    throw new GoFatal(`reflect で型 ${typeString(type)} の値を作ることは、この採点環境では使えません。`);
+  }
+  return zeroValue(type);
 }
 
 function structFieldValue(type: Type, index: number[]): GoStruct {

@@ -215,12 +215,15 @@ function contextType(name: string, pointer = false): NamedType {
   define('Err', fn([], [ERROR_TYPE]), (node) => fromCancellation(node, 'Err', ({ error }) => error));
   define('Value', fn([ANY], [ANY]), (node, [key]) => valueFor(node, key));
   define('String', fn([], [STRING]), (node) => {
-    const names: string[] = [];
-    for (let current: ContextNode | undefined = node; current; current = contextOf(current.parent)) {
-      names.push(current.name());
-      if (current.parent !== undefined && !contextOf(current.parent)) names.push(contextName(current.parent));
+    const chain = [node];
+    let { parent } = node;
+    for (let next = contextOf(parent); next; next = contextOf(parent)) {
+      chain.push(next);
+      ({ parent } = next);
     }
-    return names.toReversed().join('');
+    const names = parent === undefined ? [] : [contextName(parent)];
+    for (const context of chain.toReversed()) names.push(context.name());
+    return names.join('');
   });
   return type;
 }

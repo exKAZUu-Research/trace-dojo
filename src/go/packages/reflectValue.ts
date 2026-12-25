@@ -36,7 +36,7 @@ import {
   Slice,
   type Value,
 } from '../values';
-import { bitsOf, zeroValue } from './reflection';
+import { bitsOf } from './reflection';
 import {
   exportedMethods,
   fitsFloat,
@@ -46,6 +46,7 @@ import {
   REFLECT_KIND,
   REFLECT_TYPE,
   REFLECT_VALUE,
+  reflectedZero,
   reflectType,
   setMethodFunction,
   structFieldsOf,
@@ -467,7 +468,7 @@ const SETTERS: Record<string, [kinds: RegExp, params: Type[], next: (value: Refl
   ],
   SetString: [/^String$/, [STRING], (_value, arg) => arg],
   SetUint: [UNSIGNED, [UINT64], wrapInteger],
-  SetZero: [ANY_KIND, [], (value) => zeroValue(value.type)],
+  SetZero: [ANY_KIND, [], (value) => reflectedZero(value.type)],
 };
 for (const [name, [kinds, params, next]] of Object.entries(SETTERS)) {
   addMethod(REFLECT_VALUE, name, fn(params, []), (receiver, [arg]) => {
