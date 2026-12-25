@@ -88,6 +88,9 @@ export abstract class ExpressionConverter {
 
   protected abstract functionBody(node: Node, fn: FunctionDef): void;
 
+  /** Converts the parts of a node that can hold a syntax error which only conversion finds. */
+  protected abstract convertRest(node: Node): void;
+
   protected textOf(node: Node): string {
     return this.source.slice(node.startIndex, node.endIndex);
   }
@@ -127,21 +130,25 @@ export abstract class ExpressionConverter {
     if (!this.skipsOtherErrors) fail(row, message);
   }
 
-  protected probed<T>(convert: () => T, substitute: () => T): T {
+  /** Converts a node, or only what is left in it to check for syntax errors when another error stops that. */
+  protected probed<T>(node: Node, convert: () => T, substitute: T): T {
+    if (!this.skipsOtherErrors) return convert();
     try {
       return convert();
     } catch (error) {
       if (error instanceof GrammarError || !(error instanceof CompileError)) throw error;
-      return substitute();
+      this.convertRest(node);
+      return substitute;
     }
   }
 
   expression(node: Node): Expression {
     const expression = this.skipsOtherErrors
-      ? this.probed<Expression>(
-          () => this.expressionValue(node),
-          () => ({ kind: 'constant', value: { kind: 'none' }, row: rowOf(node) })
-        )
+      ? this.probed<Expression>(node, () => this.expressionValue(node), {
+          kind: 'constant',
+          value: { kind: 'none' },
+          row: rowOf(node),
+        })
       : this.expressionValue(node);
     return this.syntaxStorage?.account(expression) ?? expression;
   }

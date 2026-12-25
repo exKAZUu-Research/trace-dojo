@@ -35,6 +35,16 @@ export const misplacedPythonAtomicMessage =
  */
 const THREAD_PACKAGES: ReadonlySet<string> = new Set(['_thread', 'asyncio', 'concurrent', 'queue', 'threading']);
 
+const SYNTAX_ERROR_HOLDERS = [
+  'block',
+  'concatenated_string',
+  'dictionary_comprehension',
+  'generator_expression',
+  'list_comprehension',
+  'set_comprehension',
+  'string',
+];
+
 interface ConvertedFunction {
   fn: FunctionDef;
   row: number;
@@ -107,18 +117,18 @@ export class ProgramConverter extends ExpressionConverter {
   // Statements ------------------------------------------------------------------------------------------------------
 
   private block(nodes: Node[]): Statement[] {
-    const body = nodes.flatMap((node) => this.probedWithBlocks(node, () => this.statement(node), []));
+    const body = nodes.flatMap((node) => this.probed(node, () => this.statement(node), []));
     return this.syntaxStorage?.account(body) ?? body;
   }
 
-  /** Like `probed`, but still converts the blocks in the node that an error before them left out. */
-  private probedWithBlocks<T>(node: Node, convert: () => T, substitute: T): T {
-    if (!this.skipsOtherErrors) return convert();
-    return this.probed(convert, () => {
-      for (const block of node.descendantsOfType('block'))
-        if (block.parent?.type !== 'match_statement' && !this.probedBlocks.has(block.id)) this.body(block);
-      return substitute;
-    });
+  protected convertRest(node: Node): void {
+    let end = node.startIndex;
+    for (const part of node.descendantsOfType(SYNTAX_ERROR_HOLDERS)) {
+      if (part.id === node.id || part.startIndex < end || part.parent?.type === 'match_statement') continue;
+      if (part.type !== 'block') this.expression(part);
+      else if (!this.probedBlocks.has(part.id)) this.body(part);
+      end = part.endIndex;
+    }
   }
 
   private body(node: Node): Statement[] {
@@ -806,7 +816,7 @@ export class ProgramConverter extends ExpressionConverter {
     // The parser moves a body without case clauses out of the match, which CPython refuses as invalid syntax.
     if (caseNodes.length === 0) fail(row, 'match 文の中には、case を1つ以上書いてください。');
     const cases = caseNodes.flatMap((caseNode, index) =>
-      this.probedWithBlocks(caseNode, () => [this.matchCase(caseNode, index === caseNodes.length - 1)], [])
+      this.probed(caseNode, () => [this.matchCase(caseNode, index === caseNodes.length - 1)], [])
     );
     return { kind: 'match', subject, cases, row };
   }

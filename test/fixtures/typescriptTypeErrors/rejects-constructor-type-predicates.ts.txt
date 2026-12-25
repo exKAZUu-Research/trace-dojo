@@ -9,3 +9,8 @@ interface Factory {
 }
 type Allowed = (x: unknown) => asserts x is string;
 console.log(cast);
+interface MultilinePredicate {
+  new (
+    value: unknown
+  ): value is string;
+}

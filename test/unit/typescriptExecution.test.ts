@@ -1245,7 +1245,7 @@ test('enforces variance, thenable, import-query, optional-assertion, ambient-mod
 
 test('a type annotation inside parentheses is a syntax error', () => {
   expect(diagnosticsOf('const x = 1;\nconst y = (x: number);\nif (x: any) console.log(y);')).toEqual([
-    '2: 括弧の中の式に「: 型」は付けられません。型を指定するには (式 as 型) と書いてください。',
-    '3: 括弧の中の式に「: 型」は付けられません。型を指定するには (式 as 型) と書いてください。',
+    '2: 括弧の中の式に「: 型」は付けられません。型を指定するには ((式) as 型) と書いてください。',
+    '3: 括弧の中の式に「: 型」は付けられません。型を指定するには ((式) as 型) と書いてください。',
   ]);
 });

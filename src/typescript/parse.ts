@@ -170,7 +170,6 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       numericEscapeError(node, source) ??
       characterEscapeError(node) ??
       methodModifierError(node) ??
-      constructorPredicateError(node) ??
       importTypeMemberError(node) ??
       strictIdentifierError(node);
     if (message) errors.push({ row: node.startPosition.row, message });
@@ -180,7 +179,8 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       exponentiationBaseError(node) ??
       operandAssignmentError(node) ??
       optionalIndexSignatureError(node) ??
-      parenthesizedTypeError(node);
+      parenthesizedTypeError(node) ??
+      constructorPredicateError(node);
     if (located) errors.push(located);
     for (const child of node.children) if (child) visit(child);
   };
@@ -188,12 +188,15 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
   return withNamedSyntaxErrors(root, source, errors).toSorted((left, right) => left.row - right.row);
 }
 
-function constructorPredicateError(node: Node): string | undefined {
-  if (!isConstructorSignature(node)) return undefined;
-  const returnType = node.childForFieldName('return_type')?.type;
-  return returnType && predicateTypes.has(returnType)
-    ? '型述語は、関数やメソッドの戻り値の型にしか書けません。'
-    : undefined;
+function constructorPredicateError(node: Node): SourceDiagnostic | undefined {
+  const annotation = isConstructorSignature(node) ? node.childForFieldName('return_type') : undefined;
+  if (!annotation || !predicateTypes.has(annotation.type)) return undefined;
+  const type = annotation.firstNamedChild ?? annotation;
+  return sourceDiagnostic(
+    type.startPosition.row,
+    type.startIndex,
+    '型述語は、関数やメソッドの戻り値の型にしか書けません。'
+  );
 }
 
 function importTypeMemberError(node: Node): string | undefined {
@@ -528,7 +531,7 @@ function optionalIndexSignatureError(node: Node): SourceDiagnostic | undefined {
 }
 
 const PARENTHESIZED_TYPE_ERROR =
-  '括弧の中の式に「: 型」は付けられません。型を指定するには (式 as 型) と書いてください。';
+  '括弧の中の式に「: 型」は付けられません。型を指定するには ((式) as 型) と書いてください。';
 
 /** The type annotation in `(value: Type)`, a Flow cast that the grammar accepts. */
 function parenthesizedTypeError(node: Node): SourceDiagnostic | undefined {
