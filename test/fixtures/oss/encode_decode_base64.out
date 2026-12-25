@@ -1,0 +1,6 @@
+Original String = This is a string
+Encoded String = VGhpcyBpcyBhIHN0cmluZw==
+Hello World
+
+Encoded String = VGhpcyBpcyBhIHN0cmluZw==
+Decoded String = This is a string

@@ -1,0 +1,6 @@
+Testing "2025-11-06" (expecting "Thursday")..."Thursday" (True).
+Testing "1999-12-31" (expecting "Friday")..."Friday" (True).
+Testing "1111-11-11" (expecting "Saturday")..."Saturday" (True).
+Testing "2112-12-21" (expecting "Wednesday")..."Wednesday" (True).
+Testing "2345-10-01" (expecting "Monday")..."Monday" (True).
+All tests passed!

@@ -2,6 +2,7 @@ import { type Culture, JA_JP } from '../cultures';
 import { defineNatives, type NativeCall, type NativeMethod } from '../natives';
 import { type CsStruct, stringText, type Value } from '../values';
 import { cultureDateText, dateParseArguments, dateTimeParseError } from './cultureDates';
+import { exactDate } from './exactDates';
 import {
   dateTime,
   LOCAL,
@@ -16,7 +17,7 @@ import {
 import { fail, failNull, refOf, unsupportedCall } from './support';
 
 /** The ticks of a date as a string writes it, with the UTC offset that it has, if any. */
-interface ZonedTicks {
+export interface ZonedTicks {
   ticks: bigint;
   offset?: bigint;
 }
@@ -74,6 +75,8 @@ function dateParsing(): Record<string, NativeMethod> {
   return {
     [`${type}.Parse`]: strict(parsedDate),
     [`${type}.TryParse`]: lenient(parsedDate),
+    [`${type}.ParseExact`]: strict(parsedExactDate),
+    [`${type}.TryParseExact`]: lenient(parsedExactDate),
   };
 }
 
@@ -81,7 +84,7 @@ function dateParsing(): Record<string, NativeMethod> {
 const LONG_DATE_WEEKDAY = /^(\s*\d{4}年\d{1,2}月\d{1,2}日)\s+[日月火水木金土]曜日/;
 
 /** The date of a `Parse` or `TryParse` call's string, or the message of the FormatException for it. */
-function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
+export function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
   const { text, culture } = dateParseArguments(call, args);
   if (text === undefined) failNull(call.method.parameters[0].name);
   const date = parseZonedDate(text, culture);
@@ -94,6 +97,12 @@ function parsedDate(call: NativeCall, args: Value[]): ZonedTicks | string {
     if (/\d/.test(text)) unsupportedCall(call, `日付の文字列 '${text}' の書き方の読み取り`);
   }
   return dateTimeParseError(text, culture);
+}
+
+/** The date of a `ParseExact` or `TryParseExact` call's string, or the message of the FormatException for it. */
+function parsedExactDate(call: NativeCall, args: Value[]): ZonedTicks | string {
+  const date = exactDate(call, args);
+  return typeof date === 'string' ? date : zoneChecked(args[0] as string, date);
 }
 
 /** A date whose offset .NET accepts, or the message of the FormatException for one beyond 14 hours. */

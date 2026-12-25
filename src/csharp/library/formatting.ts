@@ -7,6 +7,7 @@ import type { Frame } from '../runtime';
 import { allInterfacesOf, type NamedType, nullableUnderlying, type Type } from '../types';
 import { CsBox, type CsString, CsStruct, stringText, type Value } from '../values';
 import { formatBigInteger, isBigInteger } from './nativesBigInteger';
+import { formatDateOnly } from './nativesDateOnly';
 import { formatDateTime, formatTimeSpan } from './nativesTime';
 
 const NUMERIC_KINDS: Record<string, NumericKind> = {
@@ -69,7 +70,7 @@ export function formatValue(
   return stringOf(evaluator, value, type, frame);
 }
 
-/** The text of a DateTime or a TimeSpan in a format, undefined for another struct. */
+/** The text of a DateTime, a DateOnly, or a TimeSpan in a format, undefined for another struct. */
 function formatTime(
   evaluator: Evaluator,
   value: CsStruct,
@@ -80,6 +81,9 @@ function formatTime(
   switch (value.type.symbol.fullName) {
     case 'System.DateTime': {
       return formatDateTime(evaluator.runtime, value, format, culture);
+    }
+    case 'System.DateOnly': {
+      return formatDateOnly(evaluator.runtime, value, format, culture);
     }
     case 'System.TimeSpan': {
       return formatTimeSpan(evaluator.runtime, value, format, culture);

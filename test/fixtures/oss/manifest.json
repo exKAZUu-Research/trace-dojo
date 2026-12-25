@@ -78,25 +78,77 @@
     "stdin": "25\n"
   },
   {
-    "name": "zeckendorf",
-    "repository": "https://github.com/TheRenegadeCoder/sample-programs",
-    "commit": "47b8a19d614f74f1cd6c0027eac34eaddd81ca08",
-    "path": "archive/c/c-sharp/Zeckendorf.cs",
+    "name": "recursive_sum",
+    "repository": "https://github.com/guidokl/CSharpReference",
+    "commit": "ffc98f9ec8139d9eb093badfd96a48b6a0ed1ed7",
+    "path": "A01_RecursiveSum/Program.cs",
+    "license": "Unlicense"
+  },
+  {
+    "name": "span_usage",
+    "repository": "https://github.com/kei-oguro/small-things",
+    "commit": "f53d3fe5b8fe6539e39c9c0c949980d09703be54",
+    "path": "SpanUsage/Program.cs",
+    "license": "CC0-1.0"
+  },
+  {
+    "name": "encode_decode_base64",
+    "repository": "https://github.com/DevComputaria/logbook",
+    "commit": "5cfc12af0d4a9855aff0b50b40f04d1c64501cbc",
+    "path": "lang/csharp/EncodeDecodeBase64.cs",
     "license": "MIT"
   },
   {
-    "name": "job_sequencing",
-    "repository": "https://github.com/TheRenegadeCoder/sample-programs",
-    "commit": "47b8a19d614f74f1cd6c0027eac34eaddd81ca08",
-    "path": "archive/c/c-sharp/JobSequencing.cs",
+    "name": "arraylist_items",
+    "repository": "https://github.com/yulian/csharp",
+    "commit": "9a89d36a65d6eded27368248f4e6e558799f2a15",
+    "path": "example/Source05_07.cs",
     "license": "MIT"
   },
   {
-    "name": "base64_encode_decode",
-    "repository": "https://github.com/TheRenegadeCoder/sample-programs",
-    "commit": "47b8a19d614f74f1cd6c0027eac34eaddd81ca08",
-    "path": "archive/c/c-sharp/Base64EncodeDecode.cs",
+    "name": "palindrome_queue_stack",
+    "repository": "https://github.com/yulian/csharp",
+    "commit": "9a89d36a65d6eded27368248f4e6e558799f2a15",
+    "path": "challenge/Challenge05.cs",
+    "license": "MIT",
+    "stdin": "level\n"
+  },
+  {
+    "name": "nullable_type",
+    "repository": "https://github.com/yulian/csharp",
+    "commit": "9a89d36a65d6eded27368248f4e6e558799f2a15",
+    "path": "example/Source10_06.cs",
     "license": "MIT"
+  },
+  {
+    "name": "list_types",
+    "repository": "https://github.com/zetanove/programmare_con_csharp10",
+    "commit": "0082eb10fb40e340c0021de082a1fba0e6f77c6a",
+    "path": "Capitolo 10 - Collezioni e Generics/Liste/Program.cs",
+    "license": "GPL-3.0"
+  },
+  {
+    "name": "days_on_earth",
+    "repository": "https://github.com/KostadinovK/Programming-Basics-with-Csharp",
+    "commit": "d642730f19c126e7f53ba79414496493e7591e6f",
+    "path": "L04_05/WorkInClass/1000DaysOnEarth.cs",
+    "license": "Unlicense",
+    "stdin": "25-02-1995\n"
+  },
+  {
+    "name": "weekday_finder",
+    "repository": "https://github.com/clintonkopotic/FreeCodeCampDailyCodingChallenges",
+    "commit": "dcbbdfdf6a7506fb1967663e76c64c9ecba34cf3",
+    "path": "2025/11/06 - Weekday Finder/csharp/Program.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "rage_quit",
+    "repository": "https://github.com/htopalov/CSharp-Fundamentals-Softuni",
+    "commit": "377ebd9dce98646d6e5ad60d345e42e463db3c5a",
+    "path": "Regular Expressions-exercise/Rage Quit.cs",
+    "license": "GPL-3.0",
+    "stdin": "aSd2&5s@1\n"
   },
   {
     "name": "array_set_value",

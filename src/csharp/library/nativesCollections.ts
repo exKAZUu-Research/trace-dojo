@@ -335,7 +335,7 @@ export function sortChecked(call: NativeCall, comparerName: string, sort: () => 
   }
 }
 
-const listNatives: Record<string, NativeMethod> = {
+export const listNatives: Record<string, NativeMethod> = {
   [`${LIST}..ctor()`]: (call, receiver) => setNative(receiver, new ListState([], typeArgument(call))),
   [`${LIST}..ctor(int)`]: (call, receiver, [capacity]) => {
     if ((capacity as number) < 0) failOutOfRange(call, 'capacity', 'Non-negative number required.');
@@ -965,7 +965,7 @@ function keyNotFound(call: NativeCall, key: Value, keyType: Type): never {
   );
 }
 
-function checkKey(key: Value): void {
+export function checkKey(key: Value): void {
   if (key === undefined) failNull('key');
 }
 
@@ -1497,7 +1497,7 @@ export function sequenceOf(value: Value): SequenceState {
 }
 
 /** The members that a queue or a stack, generic or not, shares, by the name of its type (`Queue` or `Stack`). */
-function sequenceNatives(prefix: string, name: 'Queue' | 'Stack'): Record<string, NativeMethod> {
+export function sequenceNatives(prefix: string, name: 'Queue' | 'Stack'): Record<string, NativeMethod> {
   const isStack = name === 'Stack';
   const take = (state: SequenceState, remove: boolean): Value => {
     if (state.count === 0) fail('System.InvalidOperationException', `${name} empty.`);

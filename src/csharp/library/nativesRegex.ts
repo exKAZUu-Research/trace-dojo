@@ -93,6 +93,13 @@ function compilePattern(pattern: string, options: number): CompiledPattern {
   return { pattern, options, matcher, ...numbered };
 }
 
+const NOT_WORD = `[^${WORD}]`;
+const NOT_SPACE = `[^${SPACE}]`;
+/** The escapes that JavaScript cannot write inside a class, since they stand for the complement of several sets. */
+const OUTER_SETS = new Map([
+  ['W', NOT_WORD],
+  ['S', NOT_SPACE],
+]);
 /** The escapes that stand for a set of characters rather than one, after `\\`. */
 const SET_ESCAPES = new Set(['w', 'W', 'd', 'D', 's', 'S', 'p', 'P']);
 
@@ -101,7 +108,8 @@ class PatternTranslator {
   readonly groups: { name: string | undefined }[] = [];
   private readonly names = new Set<string>();
   private index = 0;
-  private inClass = false;
+  /** The sets that the class being translated adds and that JavaScript cannot write inside a class, as classes. */
+  private outerSets: string[] = [];
   /** Whether the class item just translated is a set (`\w`, `\d`, `\s`, `\p{..}`), which a `-` cannot end a range at. */
   private isAfterClassSet = false;
 
@@ -118,7 +126,6 @@ class PatternTranslator {
 
   private translateNext(): string {
     const char = this.next();
-    if (this.inClass) return this.translateInClass(char);
     if (this.options & OPTION.ignorePatternWhitespace) {
       if (/\s/.test(char)) return '';
       if (char === '#') {
@@ -130,13 +137,18 @@ class PatternTranslator {
   }
 
   private translateInClass(char: string): string {
-    if (char === ']') this.inClass = false;
     if (char === '[' && this.pattern[this.index] === ':') throw new UnsupportedPattern();
     if (char === '-' && this.pattern[this.index] === '[') throw new UnsupportedPattern();
     const isAfterSet = this.isAfterClassSet;
     this.isAfterClassSet = char === '\\' && SET_ESCAPES.has(this.pattern[this.index] ?? '');
     // .NET reads a `-` after a set as a literal, where JavaScript's `u` flag would reject the range.
     if (char === '-' && isAfterSet) return String.raw`\-`;
+    const outerSet = char === '\\' ? OUTER_SETS.get(this.pattern[this.index] ?? '') : undefined;
+    if (outerSet !== undefined) {
+      this.next();
+      this.outerSets.push(outerSet);
+      return '';
+    }
     return char === '\\' ? this.escape(true) : char;
   }
 
@@ -185,16 +197,27 @@ class PatternTranslator {
   }
 
   private openClass(): string {
-    this.inClass = true;
     this.isAfterClassSet = false;
-    let output = '[';
-    if (this.pattern[this.index] === '^') output += this.next();
+    this.outerSets = [];
+    const isNegated = this.pattern[this.index] === '^';
+    if (isNegated) this.next();
+    let members = '';
     // A `]` that opens a class is a member of it in .NET.
     if (this.pattern[this.index] === ']') {
       this.next();
-      output += String.raw`\]`;
+      members = String.raw`\]`;
     }
-    return output;
+    while (this.index < this.pattern.length) {
+      const char = this.next();
+      if (char !== ']') {
+        members += this.translateInClass(char);
+        continue;
+      }
+      if (this.outerSets.length === 0) return `[${isNegated ? '^' : ''}${members}]`;
+      const sets = this.outerSets.join('|');
+      return isNegated ? `(?:(?!${sets})[^${members}])` : `(?:${sets}|[${members}])`;
+    }
+    throw new UnsupportedPattern();
   }
 
   private groupOpening(): string {
@@ -321,15 +344,13 @@ function classDependentEscapeOf(char: string, inClass: boolean): string | undefi
       return inClass ? WORD : `[${WORD}]`;
     }
     case 'W': {
-      if (inClass) throw new UnsupportedPattern();
-      return `[^${WORD}]`;
+      return NOT_WORD;
     }
     case 's': {
       return inClass ? SPACE : `[${SPACE}]`;
     }
     case 'S': {
-      if (inClass) throw new UnsupportedPattern();
-      return `[^${SPACE}]`;
+      return NOT_SPACE;
     }
     case 'b': {
       if (inClass) return String.raw`\x08`;

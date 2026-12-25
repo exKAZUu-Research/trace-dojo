@@ -608,6 +608,11 @@ namespace System {
     public static int Compare(decimal d1, decimal d2);
     public byte Scale { get; }
   }
+  public static class Nullable {
+    public static int Compare<T>(T? n1, T? n2) where T : struct;
+    public static bool Equals<T>(T? n1, T? n2) where T : struct;
+    public static Type? GetUnderlyingType(Type nullableType);
+  }
   public struct Nullable<T> where T : struct {
     public Nullable(T value);
     public bool HasValue { get; }
@@ -1511,6 +1516,53 @@ ${tupleClassDeclarations()}
     public static bool operator >(TimeSpan t1, TimeSpan t2);
     public static bool operator >=(TimeSpan t1, TimeSpan t2);
   }
+  public struct DateOnly : IComparable, IComparable<DateOnly>, IEquatable<DateOnly>, IFormattable {
+    private long _ticks;
+    public DateOnly(int year, int month, int day);
+    public static DateOnly MinValue { get; }
+    public static DateOnly MaxValue { get; }
+    public int Year { get; }
+    public int Month { get; }
+    public int Day { get; }
+    public DayOfWeek DayOfWeek { get; }
+    public int DayOfYear { get; }
+    public int DayNumber { get; }
+    public DateOnly AddDays(int value);
+    public DateOnly AddMonths(int value);
+    public DateOnly AddYears(int value);
+    public int CompareTo(object? value);
+    public int CompareTo(DateOnly value);
+    public void Deconstruct(out int year, out int month, out int day);
+    public override bool Equals(object? value);
+    public bool Equals(DateOnly value);
+    public override int GetHashCode();
+    public static DateOnly FromDateTime(DateTime dateTime);
+    public static DateOnly FromDayNumber(int dayNumber);
+    public static DateOnly Parse(string s);
+    public static DateOnly Parse(string s, IFormatProvider? provider);
+    public static DateOnly ParseExact(string s, string format);
+    public static DateOnly ParseExact(string s, string format, IFormatProvider? provider, System.Globalization.DateTimeStyles style = System.Globalization.DateTimeStyles.None);
+    public static DateOnly ParseExact(string s, string[] formats);
+    public static DateOnly ParseExact(string s, string[] formats, IFormatProvider? provider, System.Globalization.DateTimeStyles style = System.Globalization.DateTimeStyles.None);
+    public static bool TryParse(string? s, out DateOnly result);
+    public static bool TryParse(string? s, IFormatProvider? provider, out DateOnly result);
+    public static bool TryParseExact(string? s, string? format, out DateOnly result);
+    public static bool TryParseExact(string? s, string? format, IFormatProvider? provider, System.Globalization.DateTimeStyles style, out DateOnly result);
+    public static bool TryParseExact(string? s, string?[]? formats, out DateOnly result);
+    public static bool TryParseExact(string? s, string?[]? formats, IFormatProvider? provider, System.Globalization.DateTimeStyles style, out DateOnly result);
+    public string ToLongDateString();
+    public string ToShortDateString();
+    public override string ToString();
+    public string ToString(string? format);
+    public string ToString(IFormatProvider? provider);
+    public string ToString(string? format, IFormatProvider? provider);
+    public static bool operator ==(DateOnly left, DateOnly right);
+    public static bool operator !=(DateOnly left, DateOnly right);
+    public static bool operator <(DateOnly left, DateOnly right);
+    public static bool operator <=(DateOnly left, DateOnly right);
+    public static bool operator >(DateOnly left, DateOnly right);
+    public static bool operator >=(DateOnly left, DateOnly right);
+  }
   public struct DateTime : IComparable, IComparable<DateTime>, IEquatable<DateTime>, IFormattable {
     private long _ticks;
     private DateTimeKind _kind;
@@ -1579,6 +1631,11 @@ ${tupleClassDeclarations()}
     public static DateTime Parse(string s);
     public static DateTime Parse(string s, IFormatProvider? provider);
     public static DateTime Parse(string s, IFormatProvider? provider, System.Globalization.DateTimeStyles styles);
+    public static DateTime ParseExact(string s, string format, IFormatProvider? provider);
+    public static DateTime ParseExact(string s, string format, IFormatProvider? provider, System.Globalization.DateTimeStyles style);
+    public static DateTime ParseExact(string s, string[] formats, IFormatProvider? provider, System.Globalization.DateTimeStyles style);
+    public static bool TryParseExact(string? s, string? format, IFormatProvider? provider, System.Globalization.DateTimeStyles style, out DateTime result);
+    public static bool TryParseExact(string? s, string?[]? formats, IFormatProvider? provider, System.Globalization.DateTimeStyles style, out DateTime result);
     public static bool TryParse(string? s, out DateTime result);
     public static bool TryParse(string? s, IFormatProvider? provider, out DateTime result);
     public static bool TryParse(string? s, IFormatProvider? provider, System.Globalization.DateTimeStyles styles, out DateTime result);

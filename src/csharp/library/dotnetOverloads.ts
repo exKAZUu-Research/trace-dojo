@@ -454,6 +454,8 @@ export const DOTNET_OVERLOADS: Readonly<Record<string, string>> = {
     '.ctor=0:,1:System.String,2:System.String|System.Exception;Equals=1:System.Object,2:System.Object|System.Object;GetBaseException=0:;GetHashCode=0:;GetObjectData=2:System.Runtime.Serialization.SerializationInfo|System.Runtime.Serialization.StreamingContext;GetType=0:;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
   'System.NullReferenceException':
     '.ctor=0:,1:System.String,2:System.String|System.Exception;Equals=1:System.Object,2:System.Object|System.Object;GetBaseException=0:;GetHashCode=0:;GetObjectData=2:System.Runtime.Serialization.SerializationInfo|System.Runtime.Serialization.StreamingContext;GetType=0:;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
+  'System.Nullable':
+    'Compare=2:*|*;Equals=2:*|*,1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetType=0:;GetUnderlyingType=1:System.Type;GetValueRefOrDefaultRef=1:*;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
   'System.Nullable`1':
     '.ctor=1:*;Equals=1:System.Object,2:System.Object|System.Object;GetHashCode=0:;GetType=0:;GetValueOrDefault=0:,1:*;ReferenceEquals=2:System.Object|System.Object;ToString=0:',
   'System.Numerics.BigInteger':

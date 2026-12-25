@@ -2464,9 +2464,9 @@ export class DeclarationBinder extends BinderBase {
 
   /** Links a library method without a body to its TypeScript implementation. */
   private attachNative(method: MethodSymbol, lacksBody: boolean): void {
-    if (!this.isLibraryUnit || !lacksBody || (method.isAbstract && method.owner.kind === 'interface')) return;
-    // An abstract method of the library has a native only when the library's own objects of the abstract class
-    // implement it, as `Comparer<T>.Default` does.
+    if (!this.isLibraryUnit || !lacksBody) return;
+    // An abstract method of the library has a native only when the library's own objects of the abstract class or the
+    // interface implement it, as `Comparer<T>.Default` does.
     method.native = nativeOf(method);
   }
 
@@ -2960,14 +2960,15 @@ export class DeclarationBinder extends BinderBase {
 
   /**
    * A library class implements each member of its interfaces by a method of the same name and parameter types, the
-   * one the runtime dispatches an interface call to, so no call through an interface reaches an abstract member.
+   * one the runtime dispatches an interface call to, or shares the member's native, so no call through an interface
+   * reaches an abstract member without one.
    */
   private checkLibraryInterfaces(symbol: TypeSymbol): void {
     if ((symbol.kind !== 'class' && symbol.kind !== 'struct') || symbol.isAbstract) return;
     for (const face of this.allInterfaces(symbol.declaredType)) {
       const accessors = face.symbol.properties.flatMap((property) => [property.getter, property.setter]);
       for (const member of [...face.symbol.methods, ...accessors]) {
-        if (!member || member.isStatic || !member.isAbstract) continue;
+        if (!member || member.isStatic || !member.isAbstract || member.native) continue;
         if (!this.libraryImplementation(symbol.declaredType, member, face))
           this.error(
             symbol.row,
