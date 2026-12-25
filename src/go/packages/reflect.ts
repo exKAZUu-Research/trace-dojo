@@ -70,9 +70,7 @@ const members: Record<string, Entity> = {
       () =>
         reflectType(type)
   ),
-  DeepEqual: nativeFunction('DeepEqual', fn([ANY, ANY], [BOOL]), ([a, b]) =>
-    deepEqual(valueOf(a), valueOf(b), new Map())
-  ),
+  DeepEqual: nativeFunction('DeepEqual', fn([ANY, ANY], [BOOL]), ([a, b]) => deepEqual(valueOf(a), valueOf(b))),
   Zero: nativeFunction('Zero', TYPE_TO_VALUE, ([reflected]) => {
     const type = typeOfReflectType(reflected);
     return wrapValue({ type, value: reflectedZero(type) });
@@ -193,42 +191,61 @@ function appended(slice: ReflectValue, values: Value[]): Value {
   return wrapValue({ type: slice.type, value });
 }
 
-/** `reflect.DeepEqual`; `visited` holds the pairs whose comparison has begun, which a cycle reaches again. */
-// code-gauge-allow functionCognitiveComplexity -- Follows deepValueEqual, one case per kind.
-// code-gauge-allow functionNcss -- Follows deepValueEqual, one case per kind.
-function deepEqual(a: ReflectValue | undefined, b: ReflectValue | undefined, visited: Map<Value, Set<Value>>): boolean {
-  if (!a || !b) return a === b;
-  if (!identical(a.type, b.type)) return false;
-  spendFor(1);
-  const [x, y] = [a.value, b.value];
-  if (x === undefined || y === undefined) return x === y;
-  const kind = kindNameOf(a.type);
-  if (kind === 'Func') return false;
-  if (x instanceof Pointer ? x.equals(y as Pointer) : x instanceof GoMap && x === y) return true;
-  if (x instanceof Pointer || x instanceof Slice || x instanceof GoMap) {
-    const compared = visited.get(x) ?? new Set();
-    if (compared.has(y)) return true;
-    visited.set(x, compared.add(y));
+type Pair = [ReflectValue | undefined, ReflectValue | undefined];
+
+/** `reflect.DeepEqual`, in a loop, since linked data can be deeper than the host's stack. */
+function deepEqual(a: ReflectValue | undefined, b: ReflectValue | undefined): boolean {
+  const visited = new Map<Value, Set<Value>>();
+  const pending: Pair[] = [[a, b]];
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    spendFor(1);
+    const parts = comparePair(pair, visited);
+    if (!parts) return false;
+    for (const part of parts.toReversed()) pending.push(part);
   }
-  if (kind === 'Pointer' || kind === 'Interface') return deepEqual(elementValue(a), elementValue(b), visited);
-  if (x instanceof GoMap) {
-    if (x.entries.size !== (y as GoMap).entries.size) return false;
-    const { value: type } = underlying(a.type) as Extract<Type, { kind: 'map' }>;
-    return [...x.entries.values()].every(({ key, value }) => {
-      const other = mapIndex(b, key);
-      return other !== undefined && deepEqual({ type, value }, other, visited);
-    });
-  }
-  if (x instanceof Slice && y instanceof Slice) {
-    if (x.length !== y.length) return false;
-    if (x.array === y.array && x.offset === y.offset) return true;
-    return componentsEqual(a, b, visited);
-  }
-  if (kind === 'Array' || x instanceof GoStruct) return componentsEqual(a, b, visited);
-  return equalityOf(a.type)(x, y);
+  return true;
 }
 
-function componentsEqual(a: ReflectValue, b: ReflectValue, visited: Map<Value, Set<Value>>): boolean {
+/**
+ * The pairs that must be equal for this one to be, or undefined when the two differ; `visited` holds the pairs whose
+ * comparison has begun, which a cycle reaches again.
+ */
+// code-gauge-allow functionCognitiveComplexity -- Follows deepValueEqual, one case per kind.
+// code-gauge-allow functionNcss -- Follows deepValueEqual, one case per kind.
+function comparePair([a, b]: Pair, visited: Map<Value, Set<Value>>): Pair[] | undefined {
+  if (!a || !b) return noPairsIf(a === b);
+  if (!identical(a.type, b.type)) return undefined;
+  const [x, y] = [a.value, b.value];
+  if (x === undefined || y === undefined) return noPairsIf(x === y);
+  const kind = kindNameOf(a.type);
+  if (kind === 'Func') return undefined;
+  if (x instanceof Pointer ? x.equals(y as Pointer) : x instanceof GoMap && x === y) return [];
+  if (x instanceof Pointer || x instanceof Slice || x instanceof GoMap) {
+    const compared = visited.get(x) ?? new Set();
+    if (compared.has(y)) return [];
+    visited.set(x, compared.add(y));
+  }
+  if (kind === 'Pointer' || kind === 'Interface') return [[elementValue(a), elementValue(b)]];
+  if (x instanceof GoMap) {
+    if (x.entries.size !== (y as GoMap).entries.size) return undefined;
+    const { value: type } = underlying(a.type) as Extract<Type, { kind: 'map' }>;
+    const pairs = [...x.entries.values()].map(({ key, value }): Pair => [{ type, value }, mapIndex(b, key)]);
+    return pairs.every(([, other]) => other) ? pairs : undefined;
+  }
+  if (x instanceof Slice && y instanceof Slice) {
+    if (x.length !== y.length) return undefined;
+    if (x.array === y.array && x.offset === y.offset) return [];
+    return componentPairs(a, b);
+  }
+  if (kind === 'Array' || x instanceof GoStruct) return componentPairs(a, b);
+  return noPairsIf(equalityOf(a.type)(x, y));
+}
+
+function componentPairs(a: ReflectValue, b: ReflectValue): Pair[] {
   const others = componentsOf(b);
-  return componentsOf(a).every((component, index) => deepEqual(component, others[index], visited));
+  return componentsOf(a).map((component, index) => [component, others[index]]);
+}
+
+function noPairsIf(equal: boolean): Pair[] | undefined {
+  return equal ? [] : undefined;
 }

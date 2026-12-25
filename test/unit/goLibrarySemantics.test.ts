@@ -1316,3 +1316,33 @@ func main() {
 `;
   expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'root <nil>\ncontext canceled\n' });
 });
+
+test('reflect.DeepEqual compares lists deeper than the host stack, and cyclic ones', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type node struct {
+	value int
+	next  *node
+}
+
+func list(last int) *node {
+	head := &node{value: last}
+	for i := 0; i < 25000; i++ {
+		head = &node{i, head}
+	}
+	return head
+}
+
+func main() {
+	a, b := &node{value: 1}, &node{value: 1}
+	a.next, b.next = a, b
+	fmt.Println(reflect.DeepEqual(list(1), list(1)), reflect.DeepEqual(list(1), list(2)), reflect.DeepEqual(a, b))
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'true false true\n' });
+});
