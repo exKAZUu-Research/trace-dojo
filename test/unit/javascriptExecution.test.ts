@@ -215,7 +215,7 @@ test.each([
   ['a stray comma in an object literal', 'const o = { a: 1,, b: 2 };', 0, '書き方に誤りがあります。'],
   ['a stray comma in an object pattern', 'const { a,, b } = { a: 1, b: 2 };', 0, '書き方に誤りがあります。'],
   ['a function statement without a name', 'function () {}', 0, '文として書く function や class には、名前が必要です。'],
-  ['a property of a function statement', 'function f() {}\n.name;', 1, '書き方に誤りがあります。'],
+  ['a property of a function statement', 'function f() {}\n// note\n.name;', 2, '書き方に誤りがあります。'],
   ['a class statement without a name', 'class {}', 0, '文として書く function や class には、名前が必要です。'],
   ['let as the name of a variable', 'let let = 1;', 0, 'let は、let や const で宣言する変数の名前には使えません。'],
   ['a keyword in an object pattern', 'const { if } = {};', 0, 'if は変数名に使えません。'],

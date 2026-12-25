@@ -188,8 +188,10 @@ function constructorPredicateError(node: Node): string | undefined {
 }
 
 function importTypeMemberError(node: Node): string | undefined {
-  const hasMember = node.type === 'import_type' && node.nextSibling?.type === '.';
-  return hasMember && node.childForFieldName('type_arguments') ? '書き方に誤りがあります。' : undefined;
+  if (node.type !== 'import_type' || !node.childForFieldName('type_arguments')) return undefined;
+  let next = node.nextSibling;
+  while (next?.type === 'comment') next = next.nextSibling;
+  return next?.type === '.' ? '書き方に誤りがあります。' : undefined;
 }
 
 function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {

@@ -31,7 +31,9 @@ function rejectDeclarationsInExpressions(root: Node): void {
     if (!definition) continue;
     if (!definition.childForFieldName('name'))
       fail(definition, '文として書く function や class には、名前が必要です。');
-    fail(definition.nextSibling ?? definition, '書き方に誤りがあります。');
+    let next = definition.nextSibling;
+    while (next?.type === 'comment') next = next.nextSibling;
+    fail(next ?? definition, '書き方に誤りがあります。');
   }
 }
 
