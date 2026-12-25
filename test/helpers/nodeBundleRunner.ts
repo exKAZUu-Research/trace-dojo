@@ -38,7 +38,7 @@ export function createNodeBundleRunner(): (entry: string, options?: RunOptions) 
       [
         ...(heapMb === undefined ? [] : [`--max-old-space-size=${heapMb}`]),
         '--import',
-        './test/helpers/cpuClock.ts',
+        './test/helpers/cpuClock.mts',
         bundle,
         ...args,
       ],
