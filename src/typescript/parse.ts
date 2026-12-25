@@ -232,7 +232,7 @@ function markedTypeError(node: Node): string | undefined {
 
 /**
  * The type an unread `?` follows: that of a variable, a property, a parameter, or what a construct signature returns.
- * After the return type of a function or method, tsc expects the body instead and reports a syntax error.
+ * Any other return type is left to the general syntax error.
  */
 function postfixMarkedType(mark: Node): Node | undefined {
   const before = mark.previousSibling;
