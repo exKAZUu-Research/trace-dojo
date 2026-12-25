@@ -2,7 +2,8 @@
 import type { Node as TreeNode } from '@willbooster/web-tree-sitter';
 
 import { type SourceDiagnostic, sourceDiagnostic } from '../../interpreter/diagnostics';
-import { ExecutionBudget, ExecutionLimitError, LIMITS } from '../../interpreter/limits';
+import type { ExecutionBudget } from '../../interpreter/limits';
+import { ExecutionLimitError, LIMITS } from '../../interpreter/limits';
 import { AssignmentChecker } from './assignments';
 import { Binder } from './binder';
 import { CircularConstraints } from './circularConstraints';
@@ -19,7 +20,7 @@ import { isGenericObjectOrIndexType } from './genericTypes';
 import { mergedPatternIndexes } from './indexInfos';
 import { TypeInference } from './inference';
 import { libraryTree, localeOptionsTree } from './library';
-import { pristineLibraryBinders } from './libraryBinders';
+import { type LibraryBinders, withLibraryBinders } from './libraryBinders';
 import { LiteralChecker } from './literals';
 import { MemberChecker } from './members';
 import { intersectConstructSignatures } from './mixinConstructors';
@@ -64,8 +65,8 @@ import {
   type Property,
   propertyAccessType,
   regularOf,
+  resetTypeCaches,
   type Signature,
-  startTypeCaches,
   stringType,
   type Structure,
   symbolType,
@@ -148,10 +149,9 @@ export class Checker {
    */
   constructor(
     readonly root: TreeNode,
-    readonly budget = new ExecutionBudget()
+    readonly budget: ExecutionBudget,
+    libraryBinders: LibraryBinders
   ) {
-    startTypeCaches();
-    const libraryBinders = pristineLibraryBinders();
     this.libraryBinder = libraryBinders.library;
     this.localeOptionsBinder = libraryBinders.localeOptions;
     // A program with an import or an export is a module, whose declarations shadow the globals rather than merge with them.
@@ -1298,7 +1298,17 @@ export class Checker {
 }
 
 export function checkTypeScript(root: TreeNode, budget: ExecutionBudget): SourceDiagnostic[] {
-  return new Checker(root, budget).check();
+  return withChecker(root, budget, (checker) => checker.check());
+}
+
+/** Runs `use` with a checker of the program, which must not be used afterwards. */
+export function withChecker<T>(root: TreeNode, budget: ExecutionBudget, use: (checker: Checker) => T): T {
+  resetTypeCaches();
+  try {
+    return withLibraryBinders((libraryBinders) => use(new Checker(root, budget, libraryBinders)));
+  } finally {
+    resetTypeCaches();
+  }
 }
 
 const instantiableKinds = new Set<Type['kind']>([
