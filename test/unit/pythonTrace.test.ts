@@ -374,10 +374,11 @@ test.each([
     '2: print は関数なので',
   ],
   [
-    'a dotted name imported before a Python 2 statement',
-    'from requests import a.b\nprint "a"',
+    'a dotted name imported after an unsupported module and before a Python 2 statement',
+    'import requests; from math import a.b\nprint "a"',
     '1: from ... import の後',
   ],
+  ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
   ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],
   ['an incomplete line before a Python 2 statement', 'x = math.\nprint "a"', '1: 書き方に誤りがあります。'],

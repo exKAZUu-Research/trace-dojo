@@ -88,7 +88,7 @@ function candidateAt(
     }
     case 'async':
     case 'await': {
-      if (text === 'async' && ['def', 'for', 'with'].includes(next?.text ?? '')) return undefined;
+      if (isKeywordUse(token, tokens[index - 1], next)) return undefined;
       return {
         message: `${text} はキーワードなので、名前には使えません。`,
         replacements: [{ token, text: text.toUpperCase() }],
@@ -128,6 +128,17 @@ function candidateAt(
       { token: next, text: '1' },
     ],
   };
+}
+
+const OPERAND_START = /^(?!(?:and|as|else|for|if|import|in|is|not|or)$)[\p{L}\p{N}_"'([{`]/u;
+
+/** Whether `async` or `await` is used as the keyword it is, not as a name. */
+function isKeywordUse(token: Node, previous: Node | undefined, next: Node | undefined): boolean {
+  if (!next) return false;
+  if (token.text === 'async') return ['def', 'for', 'with'].includes(next.text);
+  const isNamePosition = previous !== undefined && ['.', 'class', 'def'].includes(previous.text);
+  const isOnSameLine = next.startPosition.row === token.endPosition.row;
+  return !isNamePosition && isOnSameLine && OPERAND_START.test(next.text);
 }
 
 type BracketContext = 'lambda' | 'parameters' | 'other';

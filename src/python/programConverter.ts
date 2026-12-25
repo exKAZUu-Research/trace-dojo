@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import type {
   ClassDef,
@@ -49,6 +49,7 @@ export class ProgramConverter extends ExpressionConverter {
   private readonly futureStatements = new Set<number>();
   /** The top-level packages the module imports, which tell whether it may run threads. */
   private readonly importedPackages = new Set<string>();
+  private skipsOtherErrors = false;
 
   // code-gauge-allow functionParameterCount -- Each compiler flag comes from parseModule / compile().
   constructor(
@@ -67,6 +68,18 @@ export class ProgramConverter extends ExpressionConverter {
     this.allowsTopLevelAwait = allowsTopLevelAwait;
     this.optimize = optimize;
     for (const feature of inheritedFutureFeatures) this.futureFeatures.add(feature);
+  }
+
+  /** The first error that Python reports while parsing, before any error of a scope or an unsupported feature. */
+  findSyntaxError(root: Node): SourceDiagnostic[] | undefined {
+    this.skipsOtherErrors = true;
+    try {
+      this.convert(root);
+    } catch (error) {
+      if (error instanceof GrammarError) return error.diagnostics;
+      if (!(error instanceof CompileError)) throw error;
+    }
+    return undefined;
   }
 
   convert(root: Node): Module {
@@ -94,8 +107,17 @@ export class ProgramConverter extends ExpressionConverter {
   // Statements ------------------------------------------------------------------------------------------------------
 
   private block(nodes: Node[]): Statement[] {
-    const body = nodes.flatMap((node) => this.statement(node));
+    const body = nodes.flatMap((node) => (this.skipsOtherErrors ? this.probedStatement(node) : this.statement(node)));
     return this.syntaxStorage?.account(body) ?? body;
+  }
+
+  private probedStatement(node: Node): Statement[] {
+    try {
+      return this.statement(node);
+    } catch (error) {
+      if (error instanceof GrammarError || !(error instanceof CompileError)) throw error;
+      return [];
+    }
   }
 
   private body(node: Node): Statement[] {

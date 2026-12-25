@@ -24,7 +24,6 @@ import {
   repairedSource,
 } from './python2Syntax';
 import { currentRuntime, runningProgram } from './runtimeContext';
-import { GrammarError } from './scopes';
 import { SyntaxStorage } from './syntaxStorage';
 
 const parser = await loadParser('@willbooster/tree-sitter-python/tree-sitter-python.wasm');
@@ -354,17 +353,8 @@ function python2Cause(
 /** The candidates to repair together in each attempt, whose first one is at fault when that clears the error. */
 function* repairAttempts(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
   for (const candidate of candidates) yield [candidate];
-  yield* groupedRepairs(candidates);
-  // An `await` can also be the operator, which has to stay.
-  const others = candidates.filter(({ token }) => token.text !== 'await');
-  if (others.length < candidates.length) yield* groupedRepairs(others);
-}
-
-/**
- * Several constructs of a statement can clear its error only together. The last one from which that works is the first
- * one at fault.
- */
-function* groupedRepairs(candidates: readonly Python2Candidate[]): Generator<readonly Python2Candidate[]> {
+  // Several constructs of a statement can clear its error only together. The last one from which that works is the
+  // first one at fault.
   for (let index = candidates.length - 2; index >= 0; index--) yield candidates.slice(index);
 }
 
@@ -478,12 +468,11 @@ function convertedGrammarError(
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] | undefined {
   try {
-    new ProgramConverter(text, undefined, false, false, futureFeatures).convert(root);
+    return new ProgramConverter(text, undefined, false, false, futureFeatures).findSyntaxError(root);
   } catch (error) {
-    if (error instanceof GrammarError) return error.diagnostics;
-    if (!(error instanceof CompileError) && !isHostStackOverflow(error)) throw error;
+    if (!isHostStackOverflow(error)) throw error;
+    return undefined;
   }
-  return undefined;
 }
 
 const expressionSyntaxChecks: Record<string, ((node: Node) => string | undefined) | undefined> = {
