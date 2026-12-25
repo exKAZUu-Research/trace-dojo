@@ -26,7 +26,25 @@ defineAttribute(statResultClass, 'st_size', (self) => {
 registerUnsupportedClassAttributes(
   'os.stat_result',
   Object.fromEntries(
-    ['ino', 'dev', 'nlink', 'uid', 'gid', 'atime', 'mtime', 'ctime', 'birthtime', 'atime_ns', 'mtime_ns', 'ctime_ns']
+    [
+      'ino',
+      'dev',
+      'nlink',
+      'uid',
+      'gid',
+      'atime',
+      'mtime',
+      'ctime',
+      'birthtime',
+      'atime_ns',
+      'mtime_ns',
+      'ctime_ns',
+      'flags',
+      'gen',
+      'rdev',
+      'blksize',
+      'blocks',
+    ]
       .map((name) => `st_${name}`)
       .map((name) => [name, `ファイルの日時や所有者などの情報（${name}）`])
   )
