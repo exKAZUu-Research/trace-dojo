@@ -47,8 +47,7 @@ export function exactDate(
   const { parameters } = call.method;
   const argument = (...names: string[]): Value =>
     args[parameters.findIndex((parameter) => names.includes(parameter.name))];
-  if (((argument('style') as number | undefined) ?? 0) !== 0)
-    unsupportedCall(call, 'DateTimeStyles の None 以外の指定');
+  checkStyle(call, argument('style') as number | undefined);
   const isTry = call.method.name.startsWith('Try');
   const [text, given] = args;
   if (text === undefined) return isTry ? '' : failNull('s');
@@ -64,6 +63,10 @@ export function exactDate(
     message = result;
   }
   return formats.length === 1 ? message : notRecognized(stringText(text as string));
+}
+
+function checkStyle(call: NativeCall, style = 0): void {
+  if (style !== 0) unsupportedCall(call, 'DateTimeStyles の None 以外の指定');
 }
 
 function failNullFormat(name: string): never {
