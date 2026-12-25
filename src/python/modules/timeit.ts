@@ -1,7 +1,7 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `timeit.py` without its command line. `autorange` refuses a statement that takes less than
-// 1 µs on the virtual clock, because the runs needed for its 0.2 seconds would exceed the operation limit.
+// CPython's `timeit.py` without its command line. `Timer.timeit` refuses to report less than 1 µs,
+// because the virtual clock does not measure how long computing takes.
 const SOURCE =
   String.raw`
 """Tool for measuring execution time of small code snippets.
@@ -152,6 +152,8 @@ class Timer:
         finally:
             if gcold:
                 gc.enable()
+        if timing < 1e-6:
+            _unsupported('timeit による、時間を進めない処理の計測')
         return timing
 
     def repeat(self, repeat=default_repeat, number=default_number):
@@ -201,8 +203,6 @@ class Timer:
             for j in 1, 2, 5:
                 number = i * j
                 time_taken = self.timeit(number)
-                if time_taken < 1e-6:
-                    _unsupported('timeit.Timer.autorange（時間を進めない処理の計測）')
                 if callback:
                     callback(number, time_taken)
                 if time_taken >= 0.2:
