@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError } from '../interpreter/diagnostics';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import type {
   ClassDef,
@@ -23,7 +23,7 @@ import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsu
 import { type Context, ExpressionConverter } from './expressionConverter';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
 import { literalKeyId } from './patternKeys';
-import { fail, GrammarError, resolveScopes, ScopeBuilder } from './scopes';
+import { fail, resolveScopes, ScopeBuilder } from './scopes';
 import { blocksOf, markAllSuspending, markSuspendingStatements } from './suspension';
 
 export const misplacedPythonAtomicMessage =
@@ -34,16 +34,6 @@ export const misplacedPythonAtomicMessage =
  * whose blocking operations suspend the thread running them wherever the program calls them.
  */
 const THREAD_PACKAGES: ReadonlySet<string> = new Set(['_thread', 'asyncio', 'concurrent', 'queue', 'threading']);
-
-const SYNTAX_ERROR_HOLDERS = [
-  'block',
-  'concatenated_string',
-  'dictionary_comprehension',
-  'generator_expression',
-  'list_comprehension',
-  'set_comprehension',
-  'string',
-];
 
 interface ConvertedFunction {
   fn: FunctionDef;
@@ -59,7 +49,6 @@ export class ProgramConverter extends ExpressionConverter {
   private readonly futureStatements = new Set<number>();
   /** The top-level packages the module imports, which tell whether it may run threads. */
   private readonly importedPackages = new Set<string>();
-  private readonly probedBlocks = new Set<number>();
 
   // code-gauge-allow functionParameterCount -- Each compiler flag comes from parseModule / compile().
   constructor(
@@ -78,18 +67,6 @@ export class ProgramConverter extends ExpressionConverter {
     this.allowsTopLevelAwait = allowsTopLevelAwait;
     this.optimize = optimize;
     for (const feature of inheritedFutureFeatures) this.futureFeatures.add(feature);
-  }
-
-  /** The first error that Python reports while parsing, before any error of a scope or an unsupported feature. */
-  findSyntaxError(root: Node): SourceDiagnostic[] | undefined {
-    this.skipsOtherErrors = true;
-    try {
-      this.convert(root);
-    } catch (error) {
-      if (!(error instanceof CompileError)) throw error;
-    }
-    const first = this.syntaxErrors.toSorted(byPosition).at(0);
-    return first && [first];
   }
 
   convert(root: Node): Module {
@@ -117,22 +94,11 @@ export class ProgramConverter extends ExpressionConverter {
   // Statements ------------------------------------------------------------------------------------------------------
 
   private block(nodes: Node[]): Statement[] {
-    const body = nodes.flatMap((node) => this.probed(node, () => this.statement(node), []));
+    const body = nodes.flatMap((node) => this.statement(node));
     return this.syntaxStorage?.account(body) ?? body;
   }
 
-  protected convertRest(node: Node): void {
-    let end = node.startIndex;
-    for (const part of node.descendantsOfType(SYNTAX_ERROR_HOLDERS)) {
-      if (part.id === node.id || part.startIndex < end || part.parent?.type === 'match_statement') continue;
-      if (part.type !== 'block') this.expression(part);
-      else if (!this.probedBlocks.has(part.id)) this.body(part);
-      end = part.endIndex;
-    }
-  }
-
   private body(node: Node): Statement[] {
-    if (this.skipsOtherErrors) this.probedBlocks.add(node.id);
     return this.block(node.type === 'block' ? namedChildren(node) : [node]);
   }
 
@@ -222,8 +188,6 @@ export class ProgramConverter extends ExpressionConverter {
 
   private assertStatement(node: Node): Statement {
     const nodes = namedChildren(node);
-    const unexpected = nodes.find((child, index) => index > 1 || child.type === 'named_expression');
-    if (unexpected) GrammarError.at(unexpected, '書き方に誤りがあります。');
     const [test, message] = nodes.map((child) => this.expression(child));
     if (this.optimize >= 1) return { kind: 'pass', row: rowOf(node) };
     return { kind: 'assert', test, message, row: rowOf(node) };
@@ -280,10 +244,6 @@ export class ProgramConverter extends ExpressionConverter {
   private raiseStatement(node: Node): Statement {
     const causeNode = node.childForFieldName('cause');
     const exceptionNode = namedChildren(node).find((child) => child.id !== causeNode?.id);
-    if (causeNode && !exceptionNode) GrammarError.at(node, 'raise from の前に、送出する例外を書いてください。');
-    if (exceptionNode?.type === 'expression_list') {
-      GrammarError.at(node, 'raise 例外, 値 の書き方は Python 3 では使えません。raise 例外(値) と書いてください。');
-    }
     return {
       kind: 'raise',
       exception: exceptionNode ? this.expression(exceptionNode) : undefined,
@@ -412,11 +372,9 @@ export class ProgramConverter extends ExpressionConverter {
 
   private deleteTarget(node: Node): Target {
     if (['identifier', 'attribute', 'subscript', 'parenthesized_expression', 'tuple', 'list'].includes(node.type)) {
-      const target = this.target(node);
-      if (hasStarredTarget(target)) GrammarError.at(node, '* を付けた代入先は、del で削除できません。');
-      return target;
+      return this.target(node);
     }
-    return GrammarError.at(node, `${this.textOf(node)} は del で削除できません。`);
+    return fail(rowOf(node), `${this.textOf(node)} は del で削除できません。`);
   }
 
   private ifStatement(node: Node): Statement {
@@ -499,10 +457,6 @@ export class ProgramConverter extends ExpressionConverter {
       children(handler).some((child) => child.type === '*' || child.text === 'except*')
     );
     const isGroup = isGroupFlags.some(Boolean);
-    const mixed = handlerNodes.find((_, index) => isGroupFlags[index] !== isGroupFlags[0]);
-    if (mixed) {
-      GrammarError.at(mixed, '1つの try 文に except と except* を混ぜて書くことはできません。');
-    }
     const handlers = handlerNodes.map((handler, index) =>
       this.exceptHandler(handler, index === handlerNodes.length - 1, isGroup)
     );
@@ -521,7 +475,6 @@ export class ProgramConverter extends ExpressionConverter {
     const aliasNode = handler.childForFieldName('alias');
     const row = rowOf(handler);
     if (typeNodes.length === 0 && !isLast) fail(row, '型を書かない except: は、最後にしか書けません。');
-    if (typeNodes.length === 0 && isGroup) GrammarError.at(handler, 'except* の後には例外の型を書いてください。');
     if (typeNodes.length > 1 && aliasNode) fail(row, 'as を付けるときは、複数の例外の型を ( ) で囲んでください。');
     const types =
       typeNodes.length === 0
@@ -744,7 +697,6 @@ export class ProgramConverter extends ExpressionConverter {
   // Imports ---------------------------------------------------------------------------------------------------------
 
   private importStatement(node: Node): Statement {
-    refuseTrailingComma(node);
     const names: ImportName[] = node.childrenForFieldName('name').map((nameNode) => {
       const aliased = nameNode.type === 'aliased_import';
       const dotted = aliased ? field(nameNode, 'name') : nameNode;
@@ -757,8 +709,6 @@ export class ProgramConverter extends ExpressionConverter {
   }
 
   private importFromStatement(node: Node): Statement {
-    refuseTrailingComma(node);
-    refuseDottedNames(node);
     const moduleNode = field(node, 'module_name');
     if (moduleNode.type === 'relative_import') unsupported(node, '相対 import（from . import）');
     const module = moduleNode.text.replaceAll(/\s/g, '');
@@ -779,8 +729,6 @@ export class ProgramConverter extends ExpressionConverter {
 
   /** `from __future__ import annotations`, which enables the feature while converting and binds its `_Feature`. */
   private futureImport(node: Node): Statement {
-    refuseTrailingComma(node);
-    refuseDottedNames(node);
     const row = rowOf(node);
     if (!this.futureStatements.has(node.id)) fail(row, 'from __future__ import は、ファイルの先頭に書いてください。');
     const names = node.childrenForFieldName('name').map((nameNode) => {
@@ -812,16 +760,8 @@ export class ProgramConverter extends ExpressionConverter {
     const caseNodes = field(node, 'body').childrenForFieldName('alternative');
     // The parser moves a body without case clauses out of the match, which CPython refuses as invalid syntax.
     if (caseNodes.length === 0) fail(row, 'match 文の中には、case を1つ以上書いてください。');
-    const cases = caseNodes.flatMap((caseNode, index) =>
-      this.probed(caseNode, () => [this.matchCase(caseNode, index === caseNodes.length - 1)], [])
-    );
+    const cases = caseNodes.map((caseNode, index) => this.matchCase(caseNode, index === caseNodes.length - 1));
     return { kind: 'match', subject, cases, row };
-  }
-
-  private starIndexOf(patterns: Pattern[], row: number): number | undefined {
-    const indexes = patterns.flatMap((pattern, index) => (pattern.kind === 'star' ? [index] : []));
-    if (indexes.length > 1) this.refuse(row, 'シーケンスのパターンには、* を1つしか書けません。');
-    return indexes[0];
   }
 
   private matchCase(caseNode: Node, isLast: boolean): MatchCase {
@@ -832,11 +772,11 @@ export class ProgramConverter extends ExpressionConverter {
       patternNodes.length === 1 && !children(caseNode).some((child) => child.type === ',')
         ? this.pattern(patternNodes[0], names)
         : { kind: 'sequence', patterns: patternNodes.map((child) => this.sequenceItem(child, names)), row: caseRow };
-    if (pattern.kind === 'sequence') pattern.starIndex = this.starIndexOf(pattern.patterns, caseRow);
+    if (pattern.kind === 'sequence') pattern.starIndex = starIndexOf(pattern.patterns, caseRow);
     const guardNode = caseNode.childForFieldName('guard');
     const guard = guardNode ? this.expression(namedChildren(guardNode)[0]) : undefined;
     if (!guard && !isLast && isIrrefutable(pattern)) {
-      this.refuse(caseRow, 'この case はどんな値にも当てはまるので、後の case が実行されなくなります。');
+      fail(caseRow, 'この case はどんな値にも当てはまるので、後の case が実行されなくなります。');
     }
     const body = this.body(field(caseNode, 'consequence'));
     return { pattern, guard, body, row: caseRow };
@@ -861,7 +801,7 @@ export class ProgramConverter extends ExpressionConverter {
       case 'string':
       case 'concatenated_string': {
         const value = this.expression(node);
-        if (value.kind === 'fstring') this.refuse(row, 'パターンには f-string を書けません。');
+        if (value.kind === 'fstring') fail(row, 'パターンには f-string を書けません。');
         return { kind: 'value', value, row };
       }
       case 'true':
@@ -883,10 +823,10 @@ export class ProgramConverter extends ExpressionConverter {
           node.type === 'tuple_pattern' && named.length === 1 && !children(node).some((child) => child.type === ',');
         if (isGroup) return this.pattern(named[0], names);
         const patterns = named.map((child) => this.sequenceItem(child, names));
-        return { kind: 'sequence', patterns, starIndex: this.starIndexOf(patterns, row), row };
+        return { kind: 'sequence', patterns, starIndex: starIndexOf(patterns, row), row };
       }
       case 'splat_pattern': {
-        return GrammarError.at(node, '* を付けたパターンは、シーケンスのパターンの要素としてしか書けません。');
+        return fail(rowOf(node), '* を付けたパターンは、シーケンスのパターンの要素としてしか書けません。');
       }
       case 'dict_pattern': {
         return this.mappingPattern(node, names);
@@ -899,11 +839,6 @@ export class ProgramConverter extends ExpressionConverter {
       }
       case 'as_pattern': {
         const aliasNode = field(node, 'alias');
-        if (aliasNode.text === '_') GrammarError.at(aliasNode, 'as の後に _ は書けません。');
-        // The inner pattern is wrapped in a case_pattern node; a parenthesized one is a tuple_pattern inside it.
-        if (namedChildren(named[0])[0]?.type === 'as_pattern') {
-          GrammarError.at(node, 'as を続けて書くときは、前のパターンを ( ) で囲んでください。');
-        }
         const pattern = this.pattern(named[0], names);
         return { kind: 'as', pattern, name: this.patternName(aliasNode, names), row };
       }
@@ -932,12 +867,6 @@ export class ProgramConverter extends ExpressionConverter {
     const [realNode, operatorNode, imaginaryNode] = tokens[0].type === '-' ? tokens.slice(1) : tokens;
     const real = this.expression(realNode);
     const imaginary = this.expression(imaginaryNode);
-    if (real.kind !== 'constant' || real.value.kind === 'imaginary') {
-      GrammarError.at(realNode, '複素数のパターンの + や - の前には、実数を書いてください。');
-    }
-    if (imaginary.kind !== 'constant' || imaginary.value.kind !== 'imaginary') {
-      GrammarError.at(imaginaryNode, '複素数のパターンの + や - の後には、虚数（2j など）を書いてください。');
-    }
     const left: Expression = tokens[0].type === '-' ? { kind: 'unary', operator: '-', operand: real, row } : real;
     const operator = operatorNode.type as '+' | '-';
     return { kind: 'value', value: { kind: 'binary', operator, left, right: imaginary, row }, row };
@@ -951,7 +880,7 @@ export class ProgramConverter extends ExpressionConverter {
 
   private patternName(node: Node, names: Set<string>): NameRef {
     const name = this.mangle(node.text);
-    if (names.has(name)) this.refuse(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
+    if (names.has(name)) fail(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
     names.add(name);
     return this.bindName(node);
   }
@@ -971,7 +900,7 @@ export class ProgramConverter extends ExpressionConverter {
       const key = sign ? this.negativeNumber(keyNode, rowOf(sign)) : this.mappingKey(keyNode, names);
       const id = literalKeyId(key);
       if (id !== undefined && keyIds.has(id)) {
-        this.refuse(
+        fail(
           rowOf(keyNode),
           `マッピングのパターンで、キー ${sign ? '-' : ''}${this.textOf(keyNode)} が重複しています。`
         );
@@ -989,8 +918,6 @@ export class ProgramConverter extends ExpressionConverter {
     const named = namedChildren(node);
     const splat = node.type === 'case_pattern' && named.length === 1 ? named[0] : node;
     if (splat.type !== 'splat_pattern') return this.pattern(node, names);
-    if (children(splat)[0].text !== '*')
-      GrammarError.at(splat, 'シーケンスのパターンには、** ではなく * を書いてください。');
     const nameNode = namedChildren(splat)[0];
     if (!nameNode || nameNode.text === '_') return { kind: 'star', row: rowOf(splat) };
     return { kind: 'star', name: this.patternName(nameNode, names), row: rowOf(splat) };
@@ -1001,17 +928,7 @@ export class ProgramConverter extends ExpressionConverter {
     const subpatterns = namedChildren(node);
     const splats = subpatterns.filter((child) => child.type === 'splat_pattern');
     if (splats.length === 0) return undefined;
-    for (const splat of splats) {
-      if (children(splat)[0].text !== '**')
-        GrammarError.at(splat, 'マッピングのパターンには、* ではなく ** を書いてください。');
-    }
-    if (splats.length > 1) GrammarError.at(splats[1], 'マッピングのパターンには、** を1つしか書けません。');
-    const [splat] = splats;
-    if (subpatterns.at(-1) !== splat) {
-      GrammarError.at(splat, 'マッピングのパターンでは、** を付けたパターンを最後に書いてください。');
-    }
-    const nameNode = namedChildren(splat)[0];
-    if (!nameNode || nameNode.text === '_') GrammarError.at(splat, '** の後に _ は書けません。');
+    const nameNode = namedChildren(splats[0])[0];
     return this.patternName(nameNode, names);
   }
 
@@ -1022,7 +939,7 @@ export class ProgramConverter extends ExpressionConverter {
     const pattern = node.type === 'dotted_name' || node.type === '_' ? undefined : this.pattern(node, names);
     if (pattern?.kind === 'value') return pattern.value;
     if (pattern?.kind === 'singleton') return this.expression(node);
-    return GrammarError.at(node, 'マッピングのパターンのキーには、リテラルか属性（a.b）しか書けません。');
+    return fail(rowOf(node), 'マッピングのパターンのキーには、リテラルか属性（a.b）しか書けません。');
   }
 
   private classPattern(node: Node, names: Set<string>): Pattern {
@@ -1032,17 +949,14 @@ export class ProgramConverter extends ExpressionConverter {
     const keywordPatterns: Pattern[] = [];
     for (const argument of argumentNodes) {
       const inner = argument.type === 'case_pattern' ? namedChildren(argument)[0] : argument;
-      if (inner?.type === 'splat_pattern') GrammarError.at(inner, 'クラスのパターンには、* を書けません。');
       if (inner?.type === 'keyword_pattern') {
         const [keywordNode, valueNode] = patternChildren(inner);
         if (keywords.includes(keywordNode.text))
-          this.refuse(rowOf(inner), `クラスのパターンで、${keywordNode.text} を2回書いています。`);
+          fail(rowOf(inner), `クラスのパターンで、${keywordNode.text} を2回書いています。`);
         keywords.push(keywordNode.text);
         keywordPatterns.push(this.patternOrLiteral(valueNode, names));
         continue;
       }
-      if (keywords.length > 0)
-        GrammarError.at(argument, 'クラスのパターンで、位置で書くパターンは名前で書くパターンより前に書いてください。');
       patterns.push(this.pattern(argument, names));
     }
     return {
@@ -1074,16 +988,16 @@ export class ProgramConverter extends ExpressionConverter {
       const sign = signs.get(alternative.startIndex);
       const pattern = sign ? this.negativeLiteral(alternative, rowOf(sign)) : this.pattern(alternative, own);
       if (index < alternatives.length - 1 && isIrrefutable(pattern)) {
-        this.refuse(rowOf(alternative), '| の前のパターンがどんな値にも当てはまるので、後のパターンが使われません。');
+        fail(rowOf(alternative), '| の前のパターンがどんな値にも当てはまるので、後のパターンが使われません。');
       }
       if (bound && (bound.size !== own.size || [...own].some((name) => !bound?.has(name)))) {
-        this.refuse(rowOf(node), '| でつないだパターンは、どれも同じ名前に代入してください。');
+        fail(rowOf(node), '| でつないだパターンは、どれも同じ名前に代入してください。');
       }
       bound = own;
       patterns.push(pattern);
     }
     for (const name of bound ?? []) {
-      if (names.has(name)) this.refuse(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
+      if (names.has(name)) fail(rowOf(node), `パターンの中で、${name} に2回代入しています。`);
       names.add(name);
     }
     return { kind: 'or', patterns, row: rowOf(node) };
@@ -1169,7 +1083,6 @@ function typeParamParts(node: Node): TypeParamNodes {
     const [nameType, boundNode] = namedChildren(inner);
     return { kind, nameNode: namedChildren(nameType)[0] ?? nameType, boundNode };
   }
-  if (inner.type !== 'identifier') GrammarError.at(node, '型引数には、名前を書いてください。');
   return { kind, nameNode: inner };
 }
 
@@ -1195,10 +1108,6 @@ function rejectInTypeParts(node: Node): void {
   if (forbidden || node.descendantsOfType(['yield', 'named_expression', 'await']).length > 0) {
     fail(rowOf(node), '型引数の境界やデフォルト、type 文の値には、yield・代入式（:=）・await を書けません。');
   }
-}
-
-function hasStarredTarget(target: Target): boolean {
-  return target.kind === 'unpack' && (target.starIndex !== undefined || target.elements.some(hasStarredTarget));
 }
 
 const FUTURE_FEATURES = new Set([
@@ -1258,22 +1167,10 @@ function expandTabs(text: string): string {
   return result;
 }
 
-/** Refuses an import whose names end with a comma outside parentheses, which only `from m import (a, b,)` allows. */
-function refuseTrailingComma(node: Node): void {
-  const last = children(node).at(-1);
-  if (last?.type === ',') GrammarError.at(last, 'import する名前の後に「,」は書けません。');
-}
-
-function byPosition(left: SourceDiagnostic, right: SourceDiagnostic): number {
-  return (diagnosticIndex(left) ?? 0) - (diagnosticIndex(right) ?? 0);
-}
-
-function refuseDottedNames(node: Node): void {
-  const dotted = node.childrenForFieldName('name').find((name) => {
-    const imported = name.type === 'aliased_import' ? field(name, 'name') : name;
-    return imported.text.includes('.');
-  });
-  if (dotted) GrammarError.at(dotted, 'from ... import の後の名前には . を書けません。');
+function starIndexOf(patterns: Pattern[], row: number): number | undefined {
+  const indexes = patterns.flatMap((pattern, index) => (pattern.kind === 'star' ? [index] : []));
+  if (indexes.length > 1) fail(row, 'シーケンスのパターンには、* を1つしか書けません。');
+  return indexes[0];
 }
 
 /** The named children of a pattern node and the anonymous `_` tokens among them, which are wildcards. */

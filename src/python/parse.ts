@@ -4,17 +4,13 @@ import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic 
 import { isHostStackOverflow } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
-import { STARRED_TARGET_ERROR, unparenthesizedAssignmentError } from './assignmentExpressions';
+import { STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
-import { argumentContainerError, ArgumentOrder, namedChildren } from './convertNodes';
+import { firstGrammarError } from './grammarSyntax';
 import { codeThrough, findFirstSyntaxError } from './headerColons';
 import { deepNestingError } from './hostStack';
 import { findIndentationError, type LogicalLine, logicalLines } from './indentation';
-import { lambdaOperandError } from './lambdaPositions';
-import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
-import { numberSyntaxError } from './numberLiterals';
-import { parameterSyntaxError } from './parameterSyntax';
 import { leadingFutureFeatures, ProgramConverter } from './programConverter';
 import {
   hasClosedBrackets,
@@ -140,6 +136,8 @@ function parseSourceModule(
     source,
     MISSING_TOKEN_NAMES,
     (root) => {
+      const error = library ? undefined : firstGrammarError(root);
+      if (error) throw new CompileError([error]);
       const converter = new ProgramConverter(
         source,
         trace,
@@ -262,8 +260,6 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
     const joined = joinedStatement(root);
     const visible = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
     const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
-    const converted = errors.length === 0 ? convertedGrammarError(root, text, futureFeatures) : undefined;
-    if (converted) return converted;
     return earlierGrammarError(root, text, errors, joined, futureFeatures);
   });
 }
@@ -396,12 +392,8 @@ function python2Error(
   const node = repairedRoot.descendantForIndex(index);
   if (isInPlace && !(node && isInPlace(node))) return undefined;
   const { row } = token.startPosition;
-  const grammar = firstGrammarSyntaxError(repairedRoot);
-  const converted = convertedGrammarError(repairedRoot, repaired, futureFeatures);
-  const convertedIndex = converted && diagnosticIndex(converted[0]);
-  const grammarIndex = grammar?.node.startIndex ?? Number.POSITIVE_INFINITY;
-  if (convertedIndex !== undefined && convertedIndex < Math.min(token.startIndex, grammarIndex)) return converted;
-  if (grammar && grammarIndex < token.startIndex) return grammarDiagnostics(grammar);
+  const grammar = firstGrammarError(repairedRoot);
+  if (grammar && indexOf(grammar) < token.startIndex) return [grammar];
   // `!=` is an error under this feature, so replacing `<>` with it would not help.
   const isFlufl =
     message === INEQUALITY_ERROR &&
@@ -410,13 +402,12 @@ function python2Error(
 }
 
 function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const errorIndex = errors.length > 0 ? (diagnosticIndex(errors[0]) ?? 0) : Number.POSITIVE_INFINITY;
-  const grammar = firstGrammarSyntaxError(root);
-  return grammar && grammar.node.startIndex < errorIndex ? grammarDiagnostics(grammar) : errors;
+  const grammar = firstGrammarError(root);
+  return grammar && (errors.length === 0 || indexOf(grammar) < indexOf(errors[0])) ? [grammar] : errors;
 }
 
-function grammarDiagnostics({ node, message }: { node: Node; message: string }): SourceDiagnostic[] {
-  return [{ row: node.startPosition.row, message }];
+function indexOf(diagnostic: SourceDiagnostic): number {
+  return diagnosticIndex(diagnostic) ?? 0;
 }
 
 function firstErrorIndex(root: Node): number | undefined {
@@ -443,64 +434,6 @@ function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): Sourc
       return [sourceDiagnostic(node.startPosition.row, node.startIndex, STARRED_TARGET_ERROR)];
   }
   return errors;
-}
-
-function firstGrammarSyntaxError(root: Node): { node: Node; message: string } | undefined {
-  let first: { node: Node; message: string } | undefined;
-  for (const node of root.descendantsOfType([
-    ...Object.keys(expressionSyntaxChecks),
-    'argument_list',
-    'generator_expression',
-    'parameters',
-    'lambda_parameters',
-  ])) {
-    const problem = grammarSyntaxError(node);
-    if (problem && (!first || problem.node.startIndex < first.node.startIndex)) first = problem;
-  }
-  return first;
-}
-
-function convertedGrammarError(
-  root: Node,
-  text: string,
-  futureFeatures: readonly string[]
-): SourceDiagnostic[] | undefined {
-  try {
-    return new ProgramConverter(text, undefined, false, false, futureFeatures).findSyntaxError(root);
-  } catch (error) {
-    if (!isHostStackOverflow(error)) throw error;
-    return undefined;
-  }
-}
-
-const expressionSyntaxChecks: Record<string, ((node: Node) => string | undefined) | undefined> = {
-  integer: (node) => numberSyntaxError(node.text),
-  float: (node) => numberSyntaxError(node.text),
-  lambda: lambdaOperandError,
-  dictionary: dictionarySyntaxError,
-  named_expression: unparenthesizedAssignmentError,
-  string: (node) => stringPrefixError(stringPrefix(node)),
-};
-
-function grammarSyntaxError(node: Node): { node: Node; message: string } | undefined {
-  const check = expressionSyntaxChecks[node.type];
-  if (check) {
-    const message = check(node);
-    return message ? { node, message } : undefined;
-  }
-  if (node.type.endsWith('parameters')) return parameterSyntaxError(node);
-  if (node.type === 'generator_expression' && node.parent?.childForFieldName('arguments')?.id !== node.id)
-    return undefined;
-  const message = argumentContainerError(node);
-  if (message) return { node, message };
-  if (node.type !== 'argument_list') return undefined;
-  const nodes = namedChildren(node);
-  const order = new ArgumentOrder();
-  for (const argument of nodes) {
-    const problem = order.accept(argument, nodes.length);
-    if (problem) return { node: argument, message: problem };
-  }
-  return undefined;
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

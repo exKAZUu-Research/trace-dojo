@@ -389,6 +389,11 @@ test.each([
     '1: f-string の変換 !q',
   ],
   [
+    'deeply nested f-string errors before a Python 2 statement',
+    `x = ${'f"{'.repeat(40)}x${'!q}"'.repeat(40)}\nprint "a"`,
+    '1: f-string の変換 !q',
+  ],
+  [
     'an invalid escape before an invalid conversion and a Python 2 statement',
     'return f"\\xq {x!q}"\nprint "a"',
     '1: f-string の変換 !q',

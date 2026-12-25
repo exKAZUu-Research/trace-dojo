@@ -1,8 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, sourceDiagnostic } from '../interpreter/diagnostics';
 import type { Parameter } from './ast';
-import { namedChildren, rowOf } from './convertNodes';
+import { namedChildren } from './convertNodes';
 
 interface ParameterSite {
   node: Node;
@@ -21,11 +20,7 @@ export function parameterSyntaxError(node: Node): ParameterProblem | undefined {
 }
 
 export function convertParameters(node: Node, convert: (site: ParameterSite) => Parameter): Parameter[] {
-  const { sites, problem } = readParameters(node);
-  const parameters = sites.map(convert);
-  if (problem)
-    throw new CompileError([sourceDiagnostic(rowOf(problem.node), problem.node.startIndex, problem.message)]);
-  return parameters;
+  return readParameters(node).sites.map(convert);
 }
 
 function readParameters(node: Node): { sites: ParameterSite[]; problem?: ParameterProblem } {

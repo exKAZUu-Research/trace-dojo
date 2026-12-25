@@ -1,7 +1,6 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
@@ -20,8 +19,6 @@ import type {
 } from './ast';
 import { comprehensionsByScope } from './codeNames';
 import {
-  argumentContainerError,
-  ArgumentOrder,
   children,
   decodeBytesEscapes,
   decodeEscapes,
@@ -31,11 +28,10 @@ import {
   rowOf,
   unsupported,
 } from './convertNodes';
-import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
-import { dictionarySyntaxError, stringPrefix, stringPrefixError } from './literalSyntax';
+import { stringPrefix, stringSpans } from './literalSyntax';
 import { parseNumber } from './numberLiterals';
 import { convertParameters } from './parameterSyntax';
-import { fail, GrammarError, ScopeBuilder } from './scopes';
+import { fail, ScopeBuilder } from './scopes';
 import { markSuspendingExpression } from './suspension';
 import type { SyntaxStorage } from './syntaxStorage';
 import { unparseAnnotation } from './unparse';
@@ -70,11 +66,6 @@ export abstract class ExpressionConverter {
   /** The optimization level of `compile(..., optimize=...)`: 0, 1, or 2. */
   protected optimize = 0;
 
-  /** Whether to go on after an error, to find all the errors that Python reports while parsing. */
-  protected skipsOtherErrors = false;
-  /** The errors that Python reports while parsing, collected when going on after errors. */
-  protected readonly syntaxErrors: SourceDiagnostic[] = [];
-
   constructor(
     protected readonly source: string,
     module: ScopeBuilder
@@ -89,9 +80,6 @@ export abstract class ExpressionConverter {
   }
 
   protected abstract functionBody(node: Node, fn: FunctionDef): void;
-
-  /** Converts the parts of a node that can hold a syntax error which only conversion finds. */
-  protected abstract convertRest(node: Node): void;
 
   protected textOf(node: Node): string {
     return this.source.slice(node.startIndex, node.endIndex);
@@ -115,7 +103,7 @@ export abstract class ExpressionConverter {
 
   protected bindName(node: Node, name = node.text): NameRef {
     const mangled = this.mangle(name);
-    if (mangled === '__debug__') this.refuse(rowOf(node), '__debug__ には代入できません。');
+    if (mangled === '__debug__') fail(rowOf(node), '__debug__ には代入できません。');
     const ref: NameRef = { kind: 'name', name: mangled, access: 'global', row: rowOf(node) };
     this.context.scope.bind(ref);
     return ref;
@@ -127,32 +115,8 @@ export abstract class ExpressionConverter {
 
   // Expressions -----------------------------------------------------------------------------------------------------
 
-  /** Fails with an error that Python reports only after parsing the whole module. */
-  protected refuse(row: number, message: string): void {
-    if (!this.skipsOtherErrors) fail(row, message);
-  }
-
-  /** Converts a node, or only what is left in it to check for syntax errors when an error stops that. */
-  protected probed<T>(node: Node, convert: () => T, substitute: T): T {
-    if (!this.skipsOtherErrors) return convert();
-    try {
-      return convert();
-    } catch (error) {
-      if (!(error instanceof CompileError)) throw error;
-      if (error instanceof GrammarError) this.syntaxErrors.push(...error.diagnostics);
-      this.convertRest(node);
-      return substitute;
-    }
-  }
-
   expression(node: Node): Expression {
-    const expression = this.skipsOtherErrors
-      ? this.probed<Expression>(node, () => this.expressionValue(node), {
-          kind: 'constant',
-          value: { kind: 'none' },
-          row: rowOf(node),
-        })
-      : this.expressionValue(node);
+    const expression = this.expressionValue(node);
     return this.syntaxStorage?.account(expression) ?? expression;
   }
 
@@ -357,8 +321,6 @@ export abstract class ExpressionConverter {
   private call(node: Node): Expression {
     const callee = this.expression(field(node, 'function'));
     const argumentsNode = field(node, 'arguments');
-    const message = argumentContainerError(argumentsNode);
-    if (message) fail(rowOf(argumentsNode), message);
     if (argumentsNode.type === 'generator_expression') {
       return {
         kind: 'call',
@@ -375,11 +337,8 @@ export abstract class ExpressionConverter {
     const positionals: Argument[] = [];
     const named: Argument[] = [];
     const keywords = new Set<string>();
-    const order = new ArgumentOrder();
     for (const argument of nodes) {
       const row = rowOf(argument);
-      const orderError = order.accept(argument, nodes.length);
-      if (orderError) fail(row, orderError);
       if (argument.type === 'keyword_argument') {
         const name = field(argument, 'name').text;
         if (keywords.has(name)) fail(row, `キーワード引数 ${name} を2回書いています。`);
@@ -398,14 +357,10 @@ export abstract class ExpressionConverter {
   }
 
   private lambdaExpression(node: Node, row: number): Expression {
-    const error = lambdaOperandError(node);
-    if (error) fail(row, error);
     return { kind: 'lambda', fn: this.lambda(node), row };
   }
 
   private dictionary(node: Node, row: number): Expression {
-    const error = dictionarySyntaxError(node);
-    if (error) fail(row, error);
     return { kind: 'dict', items: namedChildren(node).map((child) => this.dictItem(child)), row };
   }
 
@@ -494,11 +449,6 @@ export abstract class ExpressionConverter {
     const isTemplate = prefixes.some((prefix) => prefix.includes('t'));
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
-      const error = stringPrefixError(prefix);
-      if (error) GrammarError.at(string, error);
-      if (prefix.includes('t') !== isTemplate) {
-        GrammarError.at(string, "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
-      }
       const isRaw = prefix.includes('r');
       if (prefix.includes('f')) isFormatted = true;
       this.stringParts(string, isRaw, parts);
@@ -514,25 +464,10 @@ export abstract class ExpressionConverter {
 
   /** A bytes literal, or adjacent ones, which a str literal must not join. */
   private bytesLiteral(node: Node, strings: Node[], prefixes: string[]): Expression {
-    const isBytes = prefixes.map((prefix) => prefix.includes('b'));
-    const mixed = strings.find((_, index) => isBytes[index] !== isBytes[0]);
-    if (mixed) GrammarError.at(mixed, 'bytes のリテラルと str のリテラルは、続けて書けません。');
-    const incompatible = strings.find((_, index) => /[fut]/.test(prefixes[index]));
-    if (incompatible)
-      GrammarError.at(incompatible, 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
-    for (const [index, string] of strings.entries()) {
-      const prefix = prefixes[index];
-      const error = stringPrefixError(prefix);
-      if (error) GrammarError.at(string, error);
-    }
     const parts: Uint8Array[] = [];
     for (const [index, string] of strings.entries()) {
-      const nodes = children(string);
-      const text = this.source.slice(nodes[0].endIndex, (nodes.at(-1) as Node).startIndex);
-      // oxlint-disable-next-line eslint/no-control-regex -- Bytes literals may contain any ASCII character.
-      if (!/^[\u0000-\u007F]*$/.test(text))
-        GrammarError.at(string, 'bytes のリテラルには、ASCII の文字しか書けません。');
-      parts.push(decodeBytesEscapes(text, string, prefixes[index].includes('r')));
+      const text = stringSpans(string).join('');
+      parts.push(decodeBytesEscapes(text, rowOf(string), prefixes[index].includes('r')));
     }
     const value = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     let offset = 0;
@@ -545,33 +480,15 @@ export abstract class ExpressionConverter {
 
   /** Appends the text and the interpolations of one string literal, between its quotes. */
   private stringParts(string: Node, isRaw: boolean, parts: (string | FormattedValue)[]): void {
-    const nodes = children(string);
-    const startNode = nodes[0];
-    const endNode = nodes.at(-1) as Node;
-    let position = startNode.endIndex;
-    const pushText = (end: number): void => {
-      if (end <= position) return;
-      const raw = this.source.slice(position, end);
-      const text = /[ft]/.test(startNode.text.toLowerCase()) ? raw.replaceAll('{{', '{').replaceAll('}}', '}') : raw;
-      parts.push(isRaw ? text : decodeEscapes(text, string));
-    };
-    const interpolations = nodes.filter((child) => child.type === 'interpolation');
-    // Python decodes the text only after parsing the interpolations, so their errors come first.
-    const values = interpolations.map((child) => this.interpolation(child));
-    for (const [index, child] of interpolations.entries()) {
-      pushText(child.startIndex);
-      parts.push(values[index]);
-      position = child.endIndex;
+    for (const span of stringSpans(string)) {
+      if (typeof span !== 'string') parts.push(this.interpolation(span));
+      else parts.push(isRaw ? span : decodeEscapes(span, rowOf(string)));
     }
-    // The grammar's string_end of a raw string such as r"\\" also covers the text, so the quote alone is measured.
-    pushText(endNode.endIndex - startNode.text.replace(/^[a-zA-Z]+/, '').length);
   }
 
   private interpolation(node: Node): FormattedValue {
     const expressionNode = field(node, 'expression');
     const row = rowOf(node);
-    if (hasUnbracketedLambda(expressionNode))
-      GrammarError.at(expressionNode, 'f-string の { } の中の lambda は、( ) で囲んでください。');
     const expression =
       expressionNode.type === 'expression_list' || expressionNode.type === 'pattern_list'
         ? { kind: 'tuple' as const, elements: namedChildren(expressionNode).map((child) => this.element(child)), row }
@@ -580,12 +497,6 @@ export abstract class ExpressionConverter {
     const specNode = node.childForFieldName('format_specifier');
     const equals = children(node).find((child) => child.type === '=');
     const conversionText = conversionNode?.text.slice(1);
-    if (conversionNode && conversionText !== undefined && !['r', 's', 'a'].includes(conversionText)) {
-      GrammarError.at(
-        conversionNode,
-        `f-string の変換 !${conversionText} は使えません。!r・!s・!a のどれかを書いてください。`
-      );
-    }
     const expressionEnd = (equals ?? conversionNode ?? specNode ?? (children(node).at(-1) as Node)).startIndex;
     const value: FormattedValue = {
       expression,
@@ -649,9 +560,6 @@ export abstract class ExpressionConverter {
         this.enterAsync(rowOf(clause), 'async for を使う内包表記は、async def の関数の中にしか書けません。');
       }
       const rights = clause.childrenForFieldName('right');
-      if (rights.length > 1 || hasToken(clause, ',')) {
-        GrammarError.at(rights.at(1) ?? clause, '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。');
-      }
       // The first iterable is evaluated in the enclosing scope, before the comprehension starts.
       this.context = index === 0 ? outer : inner;
       const iterable = this.expression(rights[0]);
@@ -905,10 +813,10 @@ export abstract class ExpressionConverter {
       case 'true':
       case 'false':
       case 'none': {
-        return GrammarError.at(node, `${node.text} には代入できません。`);
+        return fail(row, `${node.text} には代入できません。`);
       }
       default: {
-        return GrammarError.at(node, `${this.textOf(node)} には代入できません。`);
+        return fail(row, `${this.textOf(node)} には代入できません。`);
       }
     }
   }

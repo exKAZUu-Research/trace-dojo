@@ -170,7 +170,6 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       numericEscapeError(node, source) ??
       characterEscapeError(node) ??
       methodModifierError(node) ??
-      importTypeMemberError(node) ??
       strictIdentifierError(node);
     if (message) errors.push({ row: node.startPosition.row, message });
     checkMixedLogicalOperators(node, errors);
@@ -180,7 +179,8 @@ function typeScriptSyntaxErrors(root: Node, source: string, parseErrors: SourceD
       operandAssignmentError(node) ??
       optionalIndexSignatureError(node) ??
       parenthesizedTypeError(node) ??
-      constructorPredicateError(node);
+      constructorPredicateError(node) ??
+      importTypeMemberError(node);
     if (located) errors.push(located);
     for (const child of node.children) if (child) visit(child);
   };
@@ -199,11 +199,13 @@ function constructorPredicateError(node: Node): SourceDiagnostic | undefined {
   );
 }
 
-function importTypeMemberError(node: Node): string | undefined {
+function importTypeMemberError(node: Node): SourceDiagnostic | undefined {
   if (node.type !== 'import_type' || !node.childForFieldName('type_arguments')) return undefined;
   let next = node.nextSibling;
   while (next?.isExtra) next = next.nextSibling;
-  return next?.type === '.' ? '書き方に誤りがあります。' : undefined;
+  return next?.type === '.'
+    ? sourceDiagnostic(next.startPosition.row, next.startIndex, '書き方に誤りがあります。')
+    : undefined;
 }
 
 function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {

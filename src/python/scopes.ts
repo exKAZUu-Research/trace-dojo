@@ -1,6 +1,4 @@
-import type { Node } from '@willbooster/web-tree-sitter';
-
-import { CompileError, sourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError } from '../interpreter/diagnostics';
 import type { NameRef, ScopeInfo } from './ast';
 
 type Declaration = 'global' | 'nonlocal';
@@ -72,13 +70,6 @@ export class ScopeBuilder {
   /** Whether this scope owns `name` as a variable of its own, which nested functions may capture. */
   owns(name: string): boolean {
     return this.bound.has(name) && !this.declarations.has(name);
-  }
-}
-
-export class GrammarError extends CompileError {
-  /** Throws an error of the row of `node`, which counts as found at `index` when ordered among other errors. */
-  static at(node: Node, message: string, index = node.startIndex): never {
-    throw new GrammarError([sourceDiagnostic(node.startPosition.row, index, message)]);
   }
 }
 

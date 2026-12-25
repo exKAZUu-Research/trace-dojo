@@ -5,5 +5,6 @@ declare module 'n' {
   export const c: number;
 }
 let a: import('n')<number>.C<string>;
-let b: typeof import('n')<number>.c;
+let b: typeof import('n')<number>
+  .c;
 let ok: import('n').C<string>;

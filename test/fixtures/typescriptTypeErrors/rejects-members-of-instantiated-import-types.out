@@ -1,4 +1,4 @@
 (7,27): error TS1005: ',' expected.
 (7,29): error TS1005: ',' expected.
 (7,37): error TS1109: Expression expected.
-(8,34): error TS1005: ',' expected.
+(9,3): error TS1128: Declaration or statement expected.
