@@ -292,11 +292,14 @@ function joinedChild(list: Node): Node | undefined {
   let lineEnd: number | undefined;
   for (const child of list.children) {
     if (child.type === 'comment') continue;
-    if (child.type !== 'line_continuation') {
-      if (child.isNamed && previous?.isNamed && lineEnd === child.startPosition.row) return child;
-      if (child.hasError) return undefined;
-      previous = child;
+    const isOnSameLine = lineEnd === child.startPosition.row;
+    if (child.type === 'line_continuation') {
+      if (isOnSameLine) lineEnd = child.endPosition.row;
+      continue;
     }
+    if (child.isNamed && previous?.isNamed && isOnSameLine) return child;
+    if (child.hasError) return undefined;
+    previous = child;
     lineEnd = child.endPosition.row;
   }
   return undefined;
