@@ -84,6 +84,13 @@
     "license": "MIT"
   },
   {
+    "name": "python_pickle_dict_file",
+    "repository": "https://github.com/ArjanCodes/examples",
+    "commit": "49b9296b280aa5c56e3c9a23f3a3e77d39e9abdd",
+    "path": "2024/python15/05_pickle.py",
+    "license": "MIT"
+  },
+  {
     "name": "python_file_side_effects_map",
     "repository": "https://github.com/ArjanCodes/examples",
     "commit": "49b9296b280aa5c56e3c9a23f3a3e77d39e9abdd",
