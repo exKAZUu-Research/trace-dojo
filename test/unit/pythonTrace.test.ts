@@ -378,6 +378,11 @@ test.each([
     'if await f():\n  from math import a.b\nprint "a"',
     '2: from ... import の後',
   ],
+  [
+    'a pattern error in a match with a misplaced await and before a Python 2 statement',
+    'match await f():\n  case A(x=1, 2):\n    pass\nprint "a"',
+    '2: クラスのパターンで、位置で',
+  ],
   ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],
   ['a Python 2 print statement of a dictionary', 'print {1: 2}', 'print は関数なので'],
   ['a syntax error before a keyword as a parameter', 'def f(x =, await): pass', '書き方に誤りがあります。'],

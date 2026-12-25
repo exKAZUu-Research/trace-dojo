@@ -49,7 +49,6 @@ export class ProgramConverter extends ExpressionConverter {
   private readonly futureStatements = new Set<number>();
   /** The top-level packages the module imports, which tell whether it may run threads. */
   private readonly importedPackages = new Set<string>();
-  private skipsOtherErrors = false;
   private readonly probedBlocks = new Set<number>();
 
   // code-gauge-allow functionParameterCount -- Each compiler flag comes from parseModule / compile().
@@ -108,20 +107,18 @@ export class ProgramConverter extends ExpressionConverter {
   // Statements ------------------------------------------------------------------------------------------------------
 
   private block(nodes: Node[]): Statement[] {
-    const body = nodes.flatMap((node) => (this.skipsOtherErrors ? this.probedStatement(node) : this.statement(node)));
+    const body = nodes.flatMap((node) => this.probedWithBlocks(node, () => this.statement(node), []));
     return this.syntaxStorage?.account(body) ?? body;
   }
 
-  private probedStatement(node: Node): Statement[] {
-    try {
-      return this.statement(node);
-    } catch (error) {
-      if (error instanceof GrammarError || !(error instanceof CompileError)) throw error;
-    }
-    // The error can be in the header of a compound statement, before its blocks were converted.
-    for (const block of node.descendantsOfType('block'))
-      if (block.parent?.type !== 'match_statement' && !this.probedBlocks.has(block.id)) this.body(block);
-    return [];
+  /** Like `probed`, but still converts the blocks in the node that an error before them left out. */
+  private probedWithBlocks<T>(node: Node, convert: () => T, substitute: T): T {
+    if (!this.skipsOtherErrors) return convert();
+    return this.probed(convert, () => {
+      for (const block of node.descendantsOfType('block'))
+        if (block.parent?.type !== 'match_statement' && !this.probedBlocks.has(block.id)) this.body(block);
+      return substitute;
+    });
   }
 
   private body(node: Node): Statement[] {
@@ -806,24 +803,28 @@ export class ProgramConverter extends ExpressionConverter {
     const caseNodes = field(node, 'body').childrenForFieldName('alternative');
     // The parser moves a body without case clauses out of the match, which CPython refuses as invalid syntax.
     if (caseNodes.length === 0) fail(row, 'match 文の中には、case を1つ以上書いてください。');
-    const cases: MatchCase[] = caseNodes.map((caseNode, index) => {
-      const patternNodes = namedChildren(caseNode).filter((child) => child.type === 'case_pattern');
-      const caseRow = rowOf(caseNode);
-      const names = new Set<string>();
-      const pattern: Pattern =
-        patternNodes.length === 1 && !children(caseNode).some((child) => child.type === ',')
-          ? this.pattern(patternNodes[0], names)
-          : { kind: 'sequence', patterns: patternNodes.map((child) => this.sequenceItem(child, names)), row: caseRow };
-      if (pattern.kind === 'sequence') pattern.starIndex = starIndexOf(pattern.patterns, caseRow);
-      const guardNode = caseNode.childForFieldName('guard');
-      const guard = guardNode ? this.expression(namedChildren(guardNode)[0]) : undefined;
-      if (!guard && index < caseNodes.length - 1 && isIrrefutable(pattern)) {
-        fail(caseRow, 'この case はどんな値にも当てはまるので、後の case が実行されなくなります。');
-      }
-      const body = this.body(field(caseNode, 'consequence'));
-      return { pattern, guard, body, row: caseRow };
-    });
+    const cases = caseNodes.flatMap((caseNode, index) =>
+      this.probedWithBlocks(caseNode, () => [this.matchCase(caseNode, index === caseNodes.length - 1)], [])
+    );
     return { kind: 'match', subject, cases, row };
+  }
+
+  private matchCase(caseNode: Node, isLast: boolean): MatchCase {
+    const patternNodes = namedChildren(caseNode).filter((child) => child.type === 'case_pattern');
+    const caseRow = rowOf(caseNode);
+    const names = new Set<string>();
+    const pattern: Pattern =
+      patternNodes.length === 1 && !children(caseNode).some((child) => child.type === ',')
+        ? this.pattern(patternNodes[0], names)
+        : { kind: 'sequence', patterns: patternNodes.map((child) => this.sequenceItem(child, names)), row: caseRow };
+    if (pattern.kind === 'sequence') pattern.starIndex = starIndexOf(pattern.patterns, caseRow);
+    const guardNode = caseNode.childForFieldName('guard');
+    const guard = guardNode ? this.expression(namedChildren(guardNode)[0]) : undefined;
+    if (!guard && !isLast && isIrrefutable(pattern)) {
+      fail(caseRow, 'この case はどんな値にも当てはまるので、後の case が実行されなくなります。');
+    }
+    const body = this.body(field(caseNode, 'consequence'));
+    return { pattern, guard, body, row: caseRow };
   }
 
   // code-gauge-allow functionNcss -- One case per kind of pattern node.
@@ -870,7 +871,7 @@ export class ProgramConverter extends ExpressionConverter {
         return { kind: 'sequence', patterns, starIndex: starIndexOf(patterns, row), row };
       }
       case 'splat_pattern': {
-        return fail(row, '* を付けたパターンは、シーケンスのパターンの要素としてしか書けません。');
+        return GrammarError.at(row, '* を付けたパターンは、シーケンスのパターンの要素としてしか書けません。');
       }
       case 'dict_pattern': {
         return this.mappingPattern(node, names);
@@ -886,7 +887,7 @@ export class ProgramConverter extends ExpressionConverter {
         if (aliasNode.text === '_') GrammarError.at(row, 'as の後に _ は書けません。');
         // The inner pattern is wrapped in a case_pattern node; a parenthesized one is a tuple_pattern inside it.
         if (namedChildren(named[0])[0]?.type === 'as_pattern') {
-          fail(row, 'as を続けて書くときは、前のパターンを ( ) で囲んでください。');
+          GrammarError.at(row, 'as を続けて書くときは、前のパターンを ( ) で囲んでください。');
         }
         const pattern = this.pattern(named[0], names);
         return { kind: 'as', pattern, name: this.patternName(aliasNode, names), row };
@@ -974,7 +975,7 @@ export class ProgramConverter extends ExpressionConverter {
     const splat = node.type === 'case_pattern' && named.length === 1 ? named[0] : node;
     if (splat.type !== 'splat_pattern') return this.pattern(node, names);
     if (children(splat)[0].text !== '*')
-      fail(rowOf(splat), 'シーケンスのパターンには、** ではなく * を書いてください。');
+      GrammarError.at(rowOf(splat), 'シーケンスのパターンには、** ではなく * を書いてください。');
     const nameNode = namedChildren(splat)[0];
     if (!nameNode || nameNode.text === '_') return { kind: 'star', row: rowOf(splat) };
     return { kind: 'star', name: this.patternName(nameNode, names), row: rowOf(splat) };
@@ -987,9 +988,9 @@ export class ProgramConverter extends ExpressionConverter {
     if (splats.length === 0) return undefined;
     for (const splat of splats) {
       if (children(splat)[0].text !== '**')
-        fail(rowOf(splat), 'マッピングのパターンには、* ではなく ** を書いてください。');
+        GrammarError.at(rowOf(splat), 'マッピングのパターンには、* ではなく ** を書いてください。');
     }
-    if (splats.length > 1) fail(rowOf(splats[1]), 'マッピングのパターンには、** を1つしか書けません。');
+    if (splats.length > 1) GrammarError.at(rowOf(splats[1]), 'マッピングのパターンには、** を1つしか書けません。');
     const [splat] = splats;
     if (subpatterns.at(-1) !== splat) {
       GrammarError.at(rowOf(splat), 'マッピングのパターンでは、** を付けたパターンを最後に書いてください。');
@@ -1016,7 +1017,7 @@ export class ProgramConverter extends ExpressionConverter {
     const keywordPatterns: Pattern[] = [];
     for (const argument of argumentNodes) {
       const inner = argument.type === 'case_pattern' ? namedChildren(argument)[0] : argument;
-      if (inner?.type === 'splat_pattern') fail(rowOf(inner), 'クラスのパターンには、* を書けません。');
+      if (inner?.type === 'splat_pattern') GrammarError.at(rowOf(inner), 'クラスのパターンには、* を書けません。');
       if (inner?.type === 'keyword_pattern') {
         const [keywordNode, valueNode] = patternChildren(inner);
         if (keywords.includes(keywordNode.text))

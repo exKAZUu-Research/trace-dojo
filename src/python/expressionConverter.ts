@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { CompileError } from '../interpreter/diagnostics';
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
@@ -69,6 +70,9 @@ export abstract class ExpressionConverter {
   /** The optimization level of `compile(..., optimize=...)`: 0, 1, or 2. */
   protected optimize = 0;
 
+  /** Whether to go on after an error that Python would report only after parsing the whole module. */
+  protected skipsOtherErrors = false;
+
   constructor(
     protected readonly source: string,
     module: ScopeBuilder
@@ -118,8 +122,22 @@ export abstract class ExpressionConverter {
 
   // Expressions -----------------------------------------------------------------------------------------------------
 
+  protected probed<T>(convert: () => T, substitute: () => T): T {
+    try {
+      return convert();
+    } catch (error) {
+      if (error instanceof GrammarError || !(error instanceof CompileError)) throw error;
+      return substitute();
+    }
+  }
+
   expression(node: Node): Expression {
-    const expression = this.expressionValue(node);
+    const expression = this.skipsOtherErrors
+      ? this.probed<Expression>(
+          () => this.expressionValue(node),
+          () => ({ kind: 'constant', value: { kind: 'none' }, row: rowOf(node) })
+        )
+      : this.expressionValue(node);
     return this.syntaxStorage?.account(expression) ?? expression;
   }
 
