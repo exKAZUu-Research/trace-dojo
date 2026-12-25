@@ -52,12 +52,7 @@ export function exactDate(
   const isTry = call.method.name.startsWith('Try');
   const [text, given] = args;
   if (text === undefined) return isTry ? '' : failNull('s');
-  if (given === undefined) {
-    if (isTry) return '';
-    const { name } = parameters[1];
-    if (name === 'format') failNull(name);
-    fail('System.ArgumentNullException', 'String reference not set to an instance of a String.', name);
-  }
+  if (given === undefined) return isTry ? '' : failNullFormat(parameters[1].name);
   const culture = providerCulture(call.frame.runtime, argument('provider'), 'dateTime');
   const formats = given instanceof CsArray ? given.values : [given];
   if (formats.length === 0) return 'No format specifiers were provided.';
@@ -69,6 +64,11 @@ export function exactDate(
     message = result;
   }
   return formats.length === 1 ? message : notRecognized(stringText(text as string));
+}
+
+function failNullFormat(name: string): never {
+  if (name === 'format') failNull(name);
+  return fail('System.ArgumentNullException', 'String reference not set to an instance of a String.', name);
 }
 
 function dateInFormat(
@@ -153,6 +153,7 @@ class ExactReader {
   }
 
   // code-gauge-allow functionNcss -- One case per custom date format specifier.
+  // code-gauge-allow functionCognitiveComplexity -- One case per custom date format specifier.
   private readRun(char: string, count: number): void {
     const { culture } = this;
     switch (char) {
@@ -217,13 +218,7 @@ class ExactReader {
 
   private readLiteral(char: string, count: number): void {
     const { format } = this;
-    if (char === "'" || char === '"') {
-      const end = format.indexOf(char, this.position);
-      if (end === -1) throw new Mismatch(unmatchedQuoteMessage(char));
-      this.literal(format.slice(this.position, end));
-      this.position = end + 1;
-      return;
-    }
+    if (char === "'" || char === '"') return this.readQuoted(char);
     if (char === '%' || char === '\\') {
       const next = format[this.position];
       if (next === undefined || (char === '%' && next === '%')) throw new Mismatch(invalidFormat(format));
@@ -238,6 +233,13 @@ class ExactReader {
       return;
     }
     this.literal(char.repeat(count));
+  }
+
+  private readQuoted(quote: string): void {
+    const end = this.format.indexOf(quote, this.position);
+    if (end === -1) throw new Mismatch(unmatchedQuoteMessage(quote));
+    this.literal(this.format.slice(this.position, end));
+    this.position = end + 1;
   }
 
   private literal(literal: string): void {

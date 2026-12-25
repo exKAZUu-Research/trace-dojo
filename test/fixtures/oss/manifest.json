@@ -92,6 +92,14 @@
     "license": "CC0-1.0"
   },
   {
+    "name": "secret_entrance",
+    "repository": "https://github.com/alihakankurt/aoc-2025",
+    "commit": "d99d7c2446b3cc024a55083ef94d2c73e5f89f4e",
+    "path": "Day 1 - Secret Entrance.cs",
+    "license": "MIT",
+    "stdin": "L68\nL30\nR48\nL5\nR60\nL55\nL1\nL99\nR14\nL82\n"
+  },
+  {
     "name": "encode_decode_base64",
     "repository": "https://github.com/DevComputaria/logbook",
     "commit": "5cfc12af0d4a9855aff0b50b40f04d1c64501cbc",

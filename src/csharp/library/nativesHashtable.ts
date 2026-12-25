@@ -66,6 +66,7 @@ class HashtableState implements EnumerableState {
   }
 
   /** Adds an entry, or with `replace` sets the value of an existing one; returns the existing entry's key otherwise. */
+  // code-gauge-allow functionCognitiveComplexity -- One probe finds the key, the first vacated bucket, and the collisions to mark.
   insert(key: Value, value: Value, replace: boolean): { existing: Value } | undefined {
     const { runtime } = this.call.frame;
     const loadSize = this.loadSize;
