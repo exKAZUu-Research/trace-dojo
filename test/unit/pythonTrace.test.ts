@@ -389,6 +389,11 @@ test.each([
     '1: f-string の変換 !q',
   ],
   [
+    'errors in an f-string before its invalid conversion and a Python 2 statement',
+    'return f"\\xq {f(1, a=2, 3)!q}"\nprint "a"',
+    '1: 位置引数は',
+  ],
+  [
     'two f-string errors in a comprehension and before a Python 2 statement',
     'x = [f"{a!q}" for a in f"{b!z}"]\nprint "a"',
     '1: f-string の変換 !q',

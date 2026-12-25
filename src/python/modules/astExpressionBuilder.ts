@@ -552,7 +552,7 @@ export class AstExpressionBuilder {
     const pushText = (end: number): void => {
       if (end <= position) return;
       const raw = this.source.slice(position, end).replaceAll('{{', '{').replaceAll('}}', '}');
-      parts.push({ text: isRaw ? raw : decodeEscapes(raw, string.startPosition.row), start: position, end });
+      parts.push({ text: isRaw ? raw : decodeEscapes(raw, string), start: position, end });
     };
     for (const child of nodes.slice(1, -1)) {
       if (child.type !== 'interpolation') continue;
@@ -609,7 +609,7 @@ export class AstExpressionBuilder {
 
   private specText(start: number, end: number, isRaw: boolean, node: Node): Part {
     const raw = this.source.slice(start, end);
-    return { text: isRaw ? raw : decodeEscapes(raw, node.startPosition.row), start, end };
+    return { text: isRaw ? raw : decodeEscapes(raw, node), start, end };
   }
 
   /** The values of a JoinedStr: adjacent texts join into one Constant, which spans them all. */
@@ -642,7 +642,7 @@ export class AstExpressionBuilder {
     const nodes = children(string);
     const quote = nodes[0].text.slice(prefix.length);
     const text = this.source.slice(nodes[0].endIndex, (nodes.at(-1) as Node).endIndex - quote.length);
-    return prefix.includes('r') ? text : decodeEscapes(text, string.startPosition.row);
+    return prefix.includes('r') ? text : decodeEscapes(text, string);
   }
 
   private bytesOf(string: Node, isRaw: boolean): Uint8Array {
@@ -650,7 +650,7 @@ export class AstExpressionBuilder {
     const prefix = prefixOf(string);
     const quote = nodes[0].text.slice(prefix.length);
     const text = this.source.slice(nodes[0].endIndex, (nodes.at(-1) as Node).endIndex - quote.length);
-    return decodeBytesEscapes(text, string.startPosition.row, isRaw);
+    return decodeBytesEscapes(text, string, isRaw);
   }
 }
 

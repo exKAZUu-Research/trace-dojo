@@ -98,7 +98,7 @@ export function unsupported(node: Node | number, feature: string): never {
 }
 
 /** Decodes the escape sequences of a string literal's text, as a non-raw literal does. */
-export function decodeEscapes(text: string, row: number): string {
+export function decodeEscapes(text: string, string: Node): string {
   let result = '';
   let index = 0;
   while (index < text.length) {
@@ -106,7 +106,7 @@ export function decodeEscapes(text: string, row: number): string {
       result += text[index++];
       continue;
     }
-    const [decoded, end] = decodeEscape(text, index + 1, row);
+    const [decoded, end] = decodeEscape(text, index + 1, string);
     result += decoded;
     index = end;
   }
@@ -114,7 +114,7 @@ export function decodeEscapes(text: string, row: number): string {
 }
 
 /** Decodes the escape sequence whose character after the backslash is at `start`, returning it and the index after it. */
-function decodeEscape(text: string, start: number, row: number): [string, number] {
+function decodeEscape(text: string, start: number, string: Node): [string, number] {
   const next = text[start];
   const simple = SIMPLE_ESCAPES[next];
   if (simple !== undefined) return [simple, start + 1];
@@ -125,39 +125,44 @@ function decodeEscape(text: string, start: number, row: number): [string, number
     return [String.fromCodePoint(Number.parseInt(digits, 8)), start + digits.length];
   }
   const hexLength = HEX_ESCAPE_LENGTHS[next];
-  if (hexLength !== undefined) return [decodeHexEscape(text, start, hexLength, row), start + 1 + hexLength];
-  if (next === 'N') return decodeNamedEscape(text, start, row);
+  if (hexLength !== undefined) return [decodeHexEscape(text, start, hexLength, string), start + 1 + hexLength];
+  if (next === 'N') return decodeNamedEscape(text, start, string);
   // An unknown escape keeps its backslash, which Python only warns about.
   return [`\\${next}`, start + 1];
 }
 
 /** Decodes `\N{name}`, whose name may be a character's name or alias in any letter case. */
-function decodeNamedEscape(text: string, start: number, row: number): [string, number] {
+function decodeNamedEscape(text: string, start: number, string: Node): [string, number] {
   const end = text.indexOf('}', start);
   const name = text.slice(start + 2, end);
   if (text[start + 1] !== '{' || end === -1 || name === '') {
     // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun's transpiler escapes non-ASCII characters in a raw template.
-    GrammarError.at(row, '文字列の中の \\N の後には、{文字の名前} を書いてください。');
+    failEscape(string, '文字列の中の \\N の後には、{文字の名前} を書いてください。');
   }
   const point = lookupName(name, false);
   if (typeof point !== 'number')
-    GrammarError.at(row, `文字列の中の \\N{${name}} は、Unicode の文字の名前ではありません。`);
+    failEscape(string, `文字列の中の \\N{${name}} は、Unicode の文字の名前ではありません。`);
   return [String.fromCodePoint(point), end + 1];
 }
 
-function decodeHexEscape(text: string, start: number, hexLength: number, row: number): string {
+function decodeHexEscape(text: string, start: number, hexLength: number, string: Node): string {
   const next = text[start];
   const digits = text.slice(start + 1, start + 1 + hexLength);
   if (!new RegExp(`^[0-9a-fA-F]{${hexLength}}$`).test(digits)) {
-    GrammarError.at(row, `文字列の中の \\${next} の後には、16進数を${hexLength}桁書いてください。`);
+    failEscape(string, `文字列の中の \\${next} の後には、16進数を${hexLength}桁書いてください。`);
   }
   const codePoint = Number.parseInt(digits, 16);
-  if (codePoint > 0x10_ff_ff) GrammarError.at(row, `文字列の中の \\${next}${digits} は、文字の範囲を超えています。`);
+  if (codePoint > 0x10_ff_ff) failEscape(string, `文字列の中の \\${next}${digits} は、文字の範囲を超えています。`);
   return String.fromCodePoint(codePoint);
 }
 
+/** Python decodes a string only after parsing all of it, so errors in its interpolations come first. */
+function failEscape(string: Node, message: string): never {
+  GrammarError.at(string, message, string.endIndex - 1);
+}
+
 /** The bytes of a bytes literal's ASCII text, decoding its escape sequences unless the literal is raw. */
-export function decodeBytesEscapes(text: string, row: number, isRaw: boolean): Uint8Array {
+export function decodeBytesEscapes(text: string, string: Node, isRaw: boolean): Uint8Array {
   const bytes: number[] = [];
   let index = 0;
   while (index < text.length) {
@@ -170,7 +175,7 @@ export function decodeBytesEscapes(text: string, row: number, isRaw: boolean): U
       const digits = text.slice(index + 2, index + 4);
       if (!/^[0-9a-fA-F]{2}$/.test(digits)) {
         // oxlint-disable-next-line unicorn/prefer-string-raw -- Bun's transpiler escapes non-ASCII characters in a raw template.
-        GrammarError.at(row, 'bytes の中の \\x の後には、16進数を2桁書いてください。');
+        failEscape(string, 'bytes の中の \\x の後には、16進数を2桁書いてください。');
       }
       bytes.push(Number.parseInt(digits, 16));
       index += 4;
@@ -178,7 +183,7 @@ export function decodeBytesEscapes(text: string, row: number, isRaw: boolean): U
       bytes.push(0x5c);
       index++;
     } else {
-      const [decoded, end] = decodeEscape(text, index + 1, row);
+      const [decoded, end] = decodeEscape(text, index + 1, string);
       for (const char of decoded) bytes.push((char.codePointAt(0) as number) & 0xff);
       index = end;
     }

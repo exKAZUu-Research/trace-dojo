@@ -1,7 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { Constant } from './ast';
-import { rowOf } from './convertNodes';
 import { GrammarError } from './scopes';
 
 const DIGIT_PART = String.raw`\d(?:_?\d)*`;
@@ -15,7 +14,7 @@ const IMAGINARY_LITERAL = new RegExp(`^(?:${FLOAT_NUMBER}|${DIGIT_PART})[jJ]$`);
 export function parseNumber(node: Node): Constant {
   const text = node.text;
   const kind = numberKind(text);
-  if (!kind) return GrammarError.at(rowOf(node), invalidNumberMessage(text));
+  if (!kind) return GrammarError.at(node, invalidNumberMessage(text));
   const digits = text.replaceAll('_', '').toLowerCase();
   if (kind === 'int') return { kind, value: BigInt(digits) };
   return { kind, value: Number(kind === 'imaginary' ? digits.slice(0, -1) : digits) };

@@ -1,3 +1,5 @@
+import type { Node } from '@willbooster/web-tree-sitter';
+
 import { CompileError, sourceDiagnostic } from '../interpreter/diagnostics';
 import type { NameRef, ScopeInfo } from './ast';
 
@@ -74,8 +76,9 @@ export class ScopeBuilder {
 }
 
 export class GrammarError extends CompileError {
-  static at(row: number, message: string, index?: number): never {
-    throw new GrammarError([index === undefined ? { row, message } : sourceDiagnostic(row, index, message)]);
+  /** Throws an error of the row of `node`, which counts as found at `index` when ordered among other errors. */
+  static at(node: Node, message: string, index = node.startIndex): never {
+    throw new GrammarError([sourceDiagnostic(node.startPosition.row, index, message)]);
   }
 }
 

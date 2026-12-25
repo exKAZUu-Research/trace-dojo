@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
@@ -139,7 +139,7 @@ export abstract class ExpressionConverter {
       return convert();
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
-      if (error instanceof GrammarError) this.syntaxErrors.push(...locatedAt(node, error.diagnostics));
+      if (error instanceof GrammarError) this.syntaxErrors.push(...error.diagnostics);
       this.convertRest(node);
       return substitute;
     }
@@ -495,9 +495,9 @@ export abstract class ExpressionConverter {
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
       const error = stringPrefixError(prefix);
-      if (error) GrammarError.at(rowOf(string), error);
+      if (error) GrammarError.at(string, error);
       if (prefix.includes('t') !== isTemplate) {
-        GrammarError.at(rowOf(string), "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
+        GrammarError.at(string, "テンプレート文字列（t'...'）は、ほかの文字列のリテラルと続けて書けません。");
       }
       const isRaw = prefix.includes('r');
       if (prefix.includes('f')) isFormatted = true;
@@ -516,14 +516,14 @@ export abstract class ExpressionConverter {
   private bytesLiteral(node: Node, strings: Node[], prefixes: string[]): Expression {
     const isBytes = prefixes.map((prefix) => prefix.includes('b'));
     const mixed = strings.find((_, index) => isBytes[index] !== isBytes[0]);
-    if (mixed) GrammarError.at(rowOf(mixed), 'bytes のリテラルと str のリテラルは、続けて書けません。');
+    if (mixed) GrammarError.at(mixed, 'bytes のリテラルと str のリテラルは、続けて書けません。');
     const incompatible = strings.find((_, index) => /[fut]/.test(prefixes[index]));
     if (incompatible)
-      GrammarError.at(rowOf(incompatible), 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
+      GrammarError.at(incompatible, 'bytes のリテラルには、接頭辞 b と f・u・t を一緒に付けられません。');
     for (const [index, string] of strings.entries()) {
       const prefix = prefixes[index];
       const error = stringPrefixError(prefix);
-      if (error) GrammarError.at(rowOf(string), error);
+      if (error) GrammarError.at(string, error);
     }
     const parts: Uint8Array[] = [];
     for (const [index, string] of strings.entries()) {
@@ -531,8 +531,8 @@ export abstract class ExpressionConverter {
       const text = this.source.slice(nodes[0].endIndex, (nodes.at(-1) as Node).startIndex);
       // oxlint-disable-next-line eslint/no-control-regex -- Bytes literals may contain any ASCII character.
       if (!/^[\u0000-\u007F]*$/.test(text))
-        GrammarError.at(rowOf(string), 'bytes のリテラルには、ASCII の文字しか書けません。');
-      parts.push(decodeBytesEscapes(text, rowOf(string), prefixes[index].includes('r')));
+        GrammarError.at(string, 'bytes のリテラルには、ASCII の文字しか書けません。');
+      parts.push(decodeBytesEscapes(text, string, prefixes[index].includes('r')));
     }
     const value = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     let offset = 0;
@@ -549,12 +549,11 @@ export abstract class ExpressionConverter {
     const startNode = nodes[0];
     const endNode = nodes.at(-1) as Node;
     let position = startNode.endIndex;
-    const row = rowOf(string);
     const pushText = (end: number): void => {
       if (end <= position) return;
       const raw = this.source.slice(position, end);
       const text = /[ft]/.test(startNode.text.toLowerCase()) ? raw.replaceAll('{{', '{').replaceAll('}}', '}') : raw;
-      parts.push(isRaw ? text : decodeEscapes(text, row));
+      parts.push(isRaw ? text : decodeEscapes(text, string));
     };
     for (const child of nodes.slice(1, -1)) {
       if (child.type !== 'interpolation') continue;
@@ -570,7 +569,7 @@ export abstract class ExpressionConverter {
     const expressionNode = field(node, 'expression');
     const row = rowOf(node);
     if (hasUnbracketedLambda(expressionNode))
-      GrammarError.at(row, 'f-string の { } の中の lambda は、( ) で囲んでください。');
+      GrammarError.at(expressionNode, 'f-string の { } の中の lambda は、( ) で囲んでください。');
     const expression =
       expressionNode.type === 'expression_list' || expressionNode.type === 'pattern_list'
         ? { kind: 'tuple' as const, elements: namedChildren(expressionNode).map((child) => this.element(child)), row }
@@ -579,8 +578,11 @@ export abstract class ExpressionConverter {
     const specNode = node.childForFieldName('format_specifier');
     const equals = children(node).find((child) => child.type === '=');
     const conversionText = conversionNode?.text.slice(1);
-    if (conversionText !== undefined && !['r', 's', 'a'].includes(conversionText)) {
-      GrammarError.at(row, `f-string の変換 !${conversionText} は使えません。!r・!s・!a のどれかを書いてください。`);
+    if (conversionNode && conversionText !== undefined && !['r', 's', 'a'].includes(conversionText)) {
+      GrammarError.at(
+        conversionNode,
+        `f-string の変換 !${conversionText} は使えません。!r・!s・!a のどれかを書いてください。`
+      );
     }
     const expressionEnd = (equals ?? conversionNode ?? specNode ?? (children(node).at(-1) as Node)).startIndex;
     const value: FormattedValue = {
@@ -646,11 +648,7 @@ export abstract class ExpressionConverter {
       }
       const rights = clause.childrenForFieldName('right');
       if (rights.length > 1 || hasToken(clause, ',')) {
-        GrammarError.at(
-          rowOf(clause),
-          '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。',
-          clause.startIndex
-        );
+        GrammarError.at(rights.at(1) ?? clause, '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。');
       }
       // The first iterable is evaluated in the enclosing scope, before the comprehension starts.
       this.context = index === 0 ? outer : inner;
@@ -905,10 +903,10 @@ export abstract class ExpressionConverter {
       case 'true':
       case 'false':
       case 'none': {
-        return GrammarError.at(row, `${node.text} には代入できません。`);
+        return GrammarError.at(node, `${node.text} には代入できません。`);
       }
       default: {
-        return GrammarError.at(row, `${this.textOf(node)} には代入できません。`);
+        return GrammarError.at(node, `${this.textOf(node)} には代入できません。`);
       }
     }
   }
@@ -979,12 +977,4 @@ function comprehensionContext(
 function registered(comprehension: Extract<Expression, { kind: 'comprehension' }>): Expression {
   comprehensionsByScope.set(comprehension.scope, comprehension);
   return comprehension;
-}
-
-function locatedAt(node: Node, diagnostics: readonly SourceDiagnostic[]): SourceDiagnostic[] {
-  return diagnostics.map((diagnostic) =>
-    diagnosticIndex(diagnostic) === undefined
-      ? sourceDiagnostic(diagnostic.row, node.startIndex, diagnostic.message)
-      : diagnostic
-  );
 }
