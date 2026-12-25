@@ -1,0 +1,5 @@
+Derived1 overriding func()
+Base func()
+Base Destructor
+Derived2 Destructor
+Base Destructor

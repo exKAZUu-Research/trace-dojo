@@ -1,0 +1,35 @@
+Input: 
+a=1 
+b=-2 
+c=1 
+Expected output: 
+(1, 0), (1, 0)
+
+Input: 
+a=1 
+b=4 
+c=5 
+Expected output: 
+(-2, -1), (-2, 1)
+
+Input: 
+a=1 
+b=5 
+c=1 
+Expected output: 
+(-4.7912878475, 0), (-0.2087121525, 0)
+
+Input: 
+a=1 
+b=1 
+c=1 
+Expected output: 
+(-0.5, -0.8660254038), (-0.5, 0.8660254038)
+
+Exception test: 
+Input: 
+a=0 
+b=0 
+c=0
+Expected output: Exception thrown 
+Exception thrown successfully 

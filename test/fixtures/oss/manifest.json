@@ -54,5 +54,99 @@
     "commit": "0b0ef2a464671d258a020c7a15c467deddfe682e",
     "path": "src/desing_patterns/Bridge.cpp",
     "license": "MIT"
+  },
+  {
+    "name": "lru_cache",
+    "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
+    "commit": "b58abebbdbbdcd632280bd56fca862b0721a0788",
+    "path": "others/lru_cache.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "pure_virtual_destructor",
+    "repository": "https://github.com/portfoliocourses/cplusplus-example-code",
+    "commit": "cb1053a6022f6c590a5cbb21749e37df44b6eaec",
+    "path": "pure_virtual_destructor.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "do_while",
+    "repository": "https://github.com/Light-City/CPlusPlusThings",
+    "commit": "46bed7e98f1492ad8ef3d37f0fce9cab71c0c033",
+    "path": "basic_content/macro/do_while.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "lambda",
+    "repository": "https://github.com/Light-City/CPlusPlusThings",
+    "commit": "46bed7e98f1492ad8ef3d37f0fce9cab71c0c033",
+    "path": "cpp2.0/cpp11/lambda.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "ex10_34_35_36_37",
+    "repository": "https://github.com/pezy/CppPrimer",
+    "commit": "9aaadff38cd6d1d74231bc59d185090efea49798",
+    "path": "ch10/ex10_34_35_36_37.cpp",
+    "license": "CC0-1.0"
+  },
+  {
+    "name": "calc",
+    "repository": "https://github.com/PacktPublishing/Beginning-Cpp-Programming",
+    "commit": "7b5a39122cbbfaa0f72a2775eb3ba448a0dbbb14",
+    "path": "Chapter02/calc.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "bankingpraticeprogram_main",
+    "repository": "https://github.com/FujiwaraChoki/CPP-Course",
+    "commit": "ead5d8fdfc46180715792a04544b3410fa63994e",
+    "path": "BankingPraticeProgram/main.cpp",
+    "license": "MIT",
+    "stdin": "2\n100\n3\n30\n1\n4\n"
+  },
+  {
+    "name": "vigenere_cipher",
+    "repository": "https://github.com/mandliya/algorithms_and_data_structures",
+    "commit": "60f95dae236d13bd17f20df63268b524a776c8e1",
+    "path": "common_ds_algo_problems/vigenere_cipher.cpp",
+    "license": "GPL-2.0",
+    "stdin": "KEY\nHELLOWORLD\n"
+  },
+  {
+    "name": "observer_weak_ptr",
+    "repository": "https://github.com/Light-City/CPlusPlusThings",
+    "commit": "46bed7e98f1492ad8ef3d37f0fce9cab71c0c033",
+    "path": "design_pattern/observer/observer_weak_ptr.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "quadratic_equations_complex_numbers",
+    "repository": "https://github.com/TheAlgorithms/C-Plus-Plus",
+    "commit": "b58abebbdbbdcd632280bd56fca862b0721a0788",
+    "path": "math/quadratic_equations_complex_numbers.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "concepts_and_ranges",
+    "repository": "https://github.com/Light-City/CPlusPlusThings",
+    "commit": "46bed7e98f1492ad8ef3d37f0fce9cab71c0c033",
+    "path": "cpp2.0/cpp20/concepts_and_ranges.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "std_variant",
+    "repository": "https://github.com/Light-City/CPlusPlusThings",
+    "commit": "46bed7e98f1492ad8ef3d37f0fce9cab71c0c033",
+    "path": "cpp2.0/cpp17/std_variant.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "ex17_15",
+    "repository": "https://github.com/pezy/CppPrimer",
+    "commit": "9aaadff38cd6d1d74231bc59d185090efea49798",
+    "path": "ch17/ex17_15.cpp",
+    "license": "CC0-1.0",
+    "stdin": "receipt\nweird\nfriend\nq\n"
   }
 ]

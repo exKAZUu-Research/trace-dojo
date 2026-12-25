@@ -1,0 +1,4 @@
+
+calc arg1 op arg2
+     arg1 and arg2 are the arguments
+     op is an operator, one of + - / or *
