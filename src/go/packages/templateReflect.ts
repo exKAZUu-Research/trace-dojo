@@ -298,10 +298,13 @@ export function methodByName(value: RV, name: string): RV | undefined {
   if (typeKind(value.type) === 'interface') {
     return {
       type: selection.method.type,
-      value: nativeFunc((args) => {
-        if (!(receiver instanceof Iface)) stringPanic('reflect: Method on nil interface value');
-        return call(receiver.value, args);
-      }),
+      value: nativeFunc(
+        (args) => {
+          if (!(receiver instanceof Iface)) stringPanic('reflect: Method on nil interface value');
+          return call(receiver, args);
+        },
+        [receiver]
+      ),
     };
   }
   if (

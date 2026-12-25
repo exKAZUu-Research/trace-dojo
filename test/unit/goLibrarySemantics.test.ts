@@ -1249,6 +1249,29 @@ test('JSON IsZero handles direct nil value receivers and addressable nil fields'
   });
 });
 
+test('a method reflected from an interface variable runs on its dynamic value', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Greeter interface{ Greet() string }
+
+type Text string
+
+func (t Text) Greet() string { return string(t) }
+
+func main() {
+	var g Greeter = Text("hello")
+	v := reflect.ValueOf(&g).Elem()
+	fmt.Println(v.MethodByName("Greet").Call(nil)[0], v.Method(0).Call(nil)[0])
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'hello hello\n' });
+});
+
 test('misuse of reflect and flag panics so that the program can recover, as in Go', () => {
   const program = String.raw`package main
 
