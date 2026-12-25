@@ -1,7 +1,7 @@
 import { beforeEach, onTestFinished, vi } from 'vitest';
 
 import { LIMITS } from '../../src/interpreter/limits';
-import { threadCpuMilliseconds } from './cpuClock';
+import { threadCpuMilliseconds } from './cpuClock.mts';
 
 export function useStillExecutionClock(): void {
   beforeEach(stopExecutionClock);
