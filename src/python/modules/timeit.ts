@@ -1,6 +1,7 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `timeit.py` without its command line. The virtual clock makes every time it measures about 0 seconds.
+// CPython's `timeit.py` without its command line. The virtual clock advances only by sleeping, so the
+// time measured for any other statement is about 0 seconds, and `autorange` would never reach its 0.2 seconds.
 const SOURCE =
   String.raw`
 """Tool for measuring execution time of small code snippets.
@@ -200,6 +201,8 @@ class Timer:
             for j in 1, 2, 5:
                 number = i * j
                 time_taken = self.timeit(number)
+                if time_taken < 1e-6:
+                    _unsupported('timeit.Timer.autorange（時間を進めない処理の計測）')
                 if callback:
                     callback(number, time_taken)
                 if time_taken >= 0.2:
