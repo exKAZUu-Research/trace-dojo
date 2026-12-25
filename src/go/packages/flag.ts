@@ -14,6 +14,7 @@ import {
 } from '../native';
 import { quote } from '../quote';
 import { GoPanic, ProgramExit } from '../runtime';
+import { nilPointerPanic } from '../runtimeErrors';
 import { BASIC, ERROR_TYPE, type NamedType, pointerTo, sliceOf, type Type, typeString, underlying } from '../types';
 import { Cell, GoStruct, Iface, Pointer, Slice, type Value } from '../values';
 import { writeTo } from './fmt';
@@ -196,8 +197,8 @@ const FLAG_SET = opaqueType(
   namedType('flag', 'FlagSet', { kind: 'struct', fields: [{ name: 'Usage', type: NO_ARGS, embedded: false }] })
 );
 
-const flagFields = (flag: Pointer): [name: string, usage: string, value: Iface, defValue: string] =>
-  (flag.load() as GoStruct).fields as [string, string, Iface, string];
+const flagFields = (flag: Value): [name: string, usage: string, value: Iface | undefined, defValue: string] =>
+  receiverStruct(flag).fields as [string, string, Iface | undefined, string];
 
 class FlagSetState {
   name = '';
@@ -250,10 +251,11 @@ class FlagSetState {
       let text = `  -${name}${valueName === '' ? '' : ` ${valueName}`}`;
       text += text.length <= 4 ? '\t' : '\n    \t';
       text += usage.replaceAll('\n', '\n    \t');
+      if (!value) nilPointerPanic();
       const zero = zeroText(value, name);
       if ('error' in zero) errors.push(zero.error);
       else if (zero.text !== defValue) {
-        const isString = value.type.kind === 'pointer' && value.type.element === kindTypes.get(kindNamed('String'));
+        const isString = isOfKind(value, kindNamed('String'));
         text += ` (default ${isString ? quote(defValue) : defValue})`;
       }
       writeTo(this.writer(), `${text}\n`);
@@ -309,7 +311,7 @@ class FlagSetState {
   }
 
   /** Sets a flag to the text after its `=` or to the next argument, and returns what went wrong. */
-  private assign(name: string, target: Iface, inline: string | undefined): string | undefined {
+  private assign(name: string, target: Iface | undefined, inline: string | undefined): string | undefined {
     const isBool = isBoolFlag(target);
     const value = inline ?? (isBool ? 'true' : this.takeArgument());
     if (value === undefined) return `flag needs an argument: -${name}`;
@@ -354,19 +356,21 @@ function kindNamed(name: string): FlagKind {
   return KINDS.find((kind) => kind.name === name) as FlagKind;
 }
 
-function isBoolFlag(value: Iface): boolean {
+function isOfKind(value: Iface | undefined, kind: FlagKind): boolean {
+  return value?.type.kind === 'pointer' && value.type.element === kindTypes.get(kind);
+}
+
+function isBoolFlag(value: Iface | undefined): boolean {
   return implementsInterface(value, BOOL_FLAG) && callMethod(value, 'IsBoolFlag') === true;
 }
 
 /** The name of a flag's value and the usage text, where a back-quoted word of the text is the name. */
-function unquoteUsage(flag: Pointer): [string, string] {
+function unquoteUsage(flag: Value): [string, string] {
   const [, usage, value] = flagFields(flag);
   const quoted = /`([^`]*)`/.exec(usage);
   if (quoted) return [quoted[1], usage.replace(quoted[0], () => quoted[1])];
   if (isBoolFlag(value)) return ['', usage];
-  const kind = KINDS.find(
-    (candidate) => value.type.kind === 'pointer' && value.type.element === kindTypes.get(candidate)
-  );
+  const kind = KINDS.find((candidate) => isOfKind(value, candidate));
   return [kind?.usage ?? 'value', usage];
 }
 
@@ -456,7 +460,8 @@ const OPERATIONS: Record<string, Operation> = {
 for (const kind of KINDS) {
   const valueType = pointerTo(kindTypes.get(kind) as NamedType);
   const define = (state: FlagSetState, variable: Value, [name, value, usage]: Value[]): undefined => {
-    (variable as Pointer).store(value);
+    if (!(variable instanceof Pointer)) nilPointerPanic();
+    variable.store(value);
     return state.define(new Iface(valueType, variable), name as string, usage as string);
   };
   OPERATIONS[kind.name] = [
@@ -491,9 +496,7 @@ const members: Record<string, Entity> = {
     commandLine().parse(sliceOfValues(sliceValues(currentArgs()).slice(1)));
     return [];
   }),
-  UnquoteUsage: nativeFunction('UnquoteUsage', fn([FLAG_POINTER], [STRING, STRING]), ([flag]) =>
-    unquoteUsage(flag as Pointer)
-  ),
+  UnquoteUsage: nativeFunction('UnquoteUsage', fn([FLAG_POINTER], [STRING, STRING]), ([flag]) => unquoteUsage(flag)),
 };
 for (const [name, value] of Object.entries(HANDLING)) {
   members[name] = {

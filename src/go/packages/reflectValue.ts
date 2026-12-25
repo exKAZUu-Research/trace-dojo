@@ -440,7 +440,15 @@ const SETTERS: Record<string, [kinds: RegExp, params: Type[], next: (value: Refl
     (value, arg) => assignedTo(expectExported(unwrapValue(arg), 'Set'), value.type, 'reflect.Set'),
   ],
   SetBool: [/^Bool$/, [BOOL], (_value, arg) => arg],
-  SetBytes: [/^Slice$/, [BYTES], (_value, arg) => arg],
+  SetBytes: [
+    /^Slice$/,
+    [BYTES],
+    (value, arg) => {
+      const { element } = underlying(value.type) as SliceType;
+      if (kindNameOf(element) !== 'Uint8') stringPanic('reflect.Value.SetBytes of non-byte slice');
+      return arg;
+    },
+  ],
   SetComplex: [
     COMPLEX,
     [BASIC.complex128],
@@ -614,8 +622,8 @@ function newMapIterator(map: ReflectValue): Pointer {
 }
 
 function iteratorEntry(receiver: Value, method: string): [MapIterator, { key: Value; value: Value }] {
-  const iterator = receiverStruct(receiver).native?.iterator as MapIterator;
-  if (iterator.position < 0) stringPanic(`MapIter.${method} called before Next`);
+  const iterator = receiverStruct(receiver).native?.iterator as MapIterator | undefined;
+  if (!iterator || iterator.position < 0) stringPanic(`MapIter.${method} called before Next`);
   const entry = (iterator.map.value as GoMap | undefined)?.entries.get(iterator.keys[iterator.position]);
   if (!entry) stringPanic(`MapIter.${method} called on exhausted iterator`);
   return [iterator, entry];
@@ -626,7 +634,8 @@ addMethod(
   'Next',
   fn([], [BOOL]),
   (receiver) => {
-    const iterator = receiverStruct(receiver).native?.iterator as MapIterator;
+    const iterator = receiverStruct(receiver).native?.iterator as MapIterator | undefined;
+    if (!iterator) stringPanic('MapIter.Next called on an iterator that does not have an associated map Value');
     const map = iterator.map.value as GoMap | undefined;
     do iterator.position++;
     while (iterator.position < iterator.keys.length && !map?.entries.has(iterator.keys[iterator.position]));

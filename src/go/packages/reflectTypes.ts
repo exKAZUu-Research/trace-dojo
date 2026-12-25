@@ -203,6 +203,7 @@ function structFieldValue(type: Type, index: number[]): GoStruct {
   let offset = 0;
   for (const [position, at] of index.entries()) {
     if (position > 0 && underlying(owner).kind === 'pointer') owner = (underlying(owner) as { element: Type }).element;
+    underlyingAs(owner, 'struct', 'Field');
     const fields = structFieldsOf(owner);
     if (at < 0 || at >= fields.length) stringPanic('reflect: Field index out of bounds');
     field = fields[at];
@@ -330,14 +331,7 @@ const TYPE_METHODS: Record<string, TypeMethod> = {
   Comparable: [[], [BOOL], (type) => isComparable(type)],
   ConvertibleTo: [[REFLECT_TYPE], [BOOL], (type, [other]) => convertible(type, typeOfReflectType(other))],
   Elem: [[], [REFLECT_TYPE], (type) => reflectType(elementOf(type))],
-  Field: [
-    [INT],
-    [STRUCT_FIELD],
-    (type, [index]) => {
-      underlyingAs(type, 'struct', 'Field');
-      return structFieldValue(type, [Number(index as bigint)]);
-    },
-  ],
+  Field: [[INT], [STRUCT_FIELD], (type, [index]) => structFieldValue(type, [Number(index as bigint)])],
   FieldAlign: [[], [INT], (type) => BigInt(layoutOf(type).align)],
   FieldByIndex: [
     [INT_SLICE],

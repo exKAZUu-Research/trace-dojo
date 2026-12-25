@@ -1330,7 +1330,7 @@ function containsTypeParams(type: Type): boolean {
 }
 
 /**
- * Packages whose functions block, which only programs run by the scheduler can call; iter's Pull suspends the
+ * Packages whose functions block or start goroutines and timers, which needs the scheduler; iter's Pull suspends the
  * iterator it runs, which needs the statements that can wait too.
  */
 const BLOCKING_PACKAGES = new Set(['context', 'sync', 'time', 'iter', 'runtime']);

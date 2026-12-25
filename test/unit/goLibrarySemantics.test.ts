@@ -1248,3 +1248,46 @@ test('JSON IsZero handles direct nil value receivers and addressable nil fields'
     uncaughtException: undefined,
   });
 });
+
+test('misuse of reflect and flag panics so that the program can recover, as in Go', () => {
+  const program = String.raw`package main
+
+import (
+	"flag"
+	"fmt"
+	"reflect"
+)
+
+func try(misuse func()) {
+	defer func() { fmt.Println(recover()) }()
+	misuse()
+}
+
+func main() {
+	var iterator reflect.MapIter
+	try(func() { iterator.Next() })
+	try(func() { iterator.Key() })
+	try(func() { reflect.TypeOf(struct{ X int }{}).FieldByIndex([]int{0, 0}) })
+	var texts []string
+	try(func() { reflect.ValueOf(&texts).Elem().SetBytes([]byte{1}) })
+	try(func() { reflect.MapOf(reflect.TypeOf(texts), reflect.TypeOf(1)) })
+	var number *int
+	try(func() { flag.IntVar(number, "n", 0, "") })
+	try(func() { flag.UnquoteUsage(nil) })
+	try(func() { fmt.Println(flag.UnquoteUsage(&flag.Flag{Usage: "usage"})) })
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: `MapIter.Next called on an iterator that does not have an associated map Value
+MapIter.Key called before Next
+reflect: Field of non-struct type int
+reflect.Value.SetBytes of non-byte slice
+reflect.MapOf: invalid key type []string
+runtime error: invalid memory address or nil pointer dereference
+runtime error: invalid memory address or nil pointer dereference
+value usage
+<nil>
+`,
+  });
+});

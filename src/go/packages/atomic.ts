@@ -1,3 +1,4 @@
+// The scheduler never switches goroutines inside a native call, so the plain loads and stores below are atomic.
 import type { Entity } from '../entities';
 import { equalityOf } from '../equality';
 import {
@@ -26,7 +27,6 @@ import {
 import { type Iface, Pointer, type Value } from '../values';
 import { BOOL, receiverStruct, stringPanic } from './support';
 
-/** The scheduler never switches goroutines inside a native call, so a plain load and store are atomic here. */
 type Update = (current: bigint, operand: bigint) => bigint;
 
 const NO_COPY = blankField(namedType('atomic', 'noCopy', { kind: 'struct', fields: [] }));

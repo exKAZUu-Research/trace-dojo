@@ -16,6 +16,7 @@ import {
   EMPTY_INTERFACE,
   funcType,
   identical,
+  isComparable,
   pointerTo,
   sliceOf,
   type SliceType,
@@ -86,9 +87,11 @@ const members: Record<string, Entity> = {
   PointerTo: nativeFunction('PointerTo', TYPE_TO_TYPE, pointerToType),
   PtrTo: nativeFunction('PtrTo', TYPE_TO_TYPE, pointerToType),
   SliceOf: nativeFunction('SliceOf', TYPE_TO_TYPE, ([type]) => reflectType(sliceOf(typeOfReflectType(type)))),
-  MapOf: nativeFunction('MapOf', fn([REFLECT_TYPE, REFLECT_TYPE], [REFLECT_TYPE]), ([key, value]) =>
-    reflectType({ kind: 'map', key: typeOfReflectType(key), value: typeOfReflectType(value) })
-  ),
+  MapOf: nativeFunction('MapOf', fn([REFLECT_TYPE, REFLECT_TYPE], [REFLECT_TYPE]), ([key, value]) => {
+    const keyType = typeOfReflectType(key);
+    if (!isComparable(keyType)) stringPanic(`reflect.MapOf: invalid key type ${typeText(keyType)}`);
+    return reflectType({ kind: 'map', key: keyType, value: typeOfReflectType(value) });
+  }),
   MakeSlice: nativeFunction('MakeSlice', fn([REFLECT_TYPE, INT, INT], [REFLECT_VALUE]), ([reflected, len, cap]) => {
     const type = typeOfReflectType(reflected);
     const under = underlying(type);
