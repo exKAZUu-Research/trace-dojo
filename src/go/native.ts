@@ -74,6 +74,7 @@ const opaqueTypes = new WeakSet<Type>();
 /** Marks a library type whose fields are implementation details, which the trace does not show. */
 export function opaqueType(type: NamedType): NamedType {
   opaqueTypes.add(type);
+  type.underlying = withIdentity(type);
   return type;
 }
 
@@ -83,8 +84,17 @@ export function isOpaque(type: Type): boolean {
 
 export function namedType(pkg: string, name: string, underlyingType: Type): NamedType {
   const type: NamedType = { kind: 'named', name, pkg, underlying: underlyingType, methods: [] };
+  if (underlyingType.kind === 'struct' && underlyingType.fields.length === 0) type.underlying = withIdentity(type);
   if (underlyingType.kind === 'interface') CONSTRAINT_NAMES.set(underlyingType, type);
   return type;
+}
+
+/**
+ * The underlying type of a library type that keeps its state outside its declared fields. It differs from the struct
+ * type that a program writes with the same fields, since a value converted from that one would lack the state.
+ */
+function withIdentity({ pkg, name, underlying: type }: NamedType): Type {
+  return type.kind === 'struct' ? { ...type, libraryType: `${pkg}.${name}` } : type;
 }
 
 export function nativeFunc(call: GoFunc['call'], captured: readonly unknown[] = [], resume?: GoFunc['resume']): GoFunc {

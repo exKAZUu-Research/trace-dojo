@@ -52,6 +52,8 @@ export interface Field {
 
 export interface StructType {
   nativeIdentity?: string;
+  /** The library type that this one underlies, when its fields alone do not hold the state of a value. */
+  libraryType?: string;
   nonComparable?: boolean;
   kind: 'struct';
   fields: Field[];
@@ -461,6 +463,7 @@ export function identical(a: Type, b: Type, ignoreTags = false): boolean {
       const other = b as StructType;
       return (
         a.nativeIdentity === other.nativeIdentity &&
+        a.libraryType === other.libraryType &&
         a.fields.length === other.fields.length &&
         a.fields.every((field, index) => {
           const otherField = other.fields[index];
@@ -557,7 +560,7 @@ export function typeIdentityKey(type: Type, seen = new Set<Type>()): string {
             `${field.embedded ? '^' : ''}${JSON.stringify(field.name)}:${JSON.stringify(field.tag ?? '')}:${typeIdentityKey(field.type, seen)}`
         )
         .join(';');
-      return `struct${type.nativeIdentity ?? ''}{${fields}}`;
+      return `struct${type.nativeIdentity ?? ''}${type.libraryType ?? ''}{${fields}}`;
     }
     case 'func': {
       const params = type.params.map((param) => typeIdentityKey(param, seen)).join(',');
