@@ -26,8 +26,8 @@ interface GrammarProblem {
 }
 
 /**
- * The first error in a tree without error nodes that Python reports while parsing, before any error of a scope. The
- * parser accepts more than Python's grammar, so each kind of node has a check that needs no knowledge of the scopes.
+ * The first error that the checks below find in a tree, which Python reports while parsing, before any error of a scope.
+ * In a tree with error nodes, it covers the intact nodes and those of {@link PARTIAL_TYPES}.
  */
 export function firstGrammarError(root: Node): SourceDiagnostic | undefined {
   let first: GrammarProblem | undefined;
