@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type {
   Argument,
@@ -139,7 +139,7 @@ export abstract class ExpressionConverter {
       return convert();
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
-      if (error instanceof GrammarError) this.syntaxErrors.push(...error.diagnostics);
+      if (error instanceof GrammarError) this.syntaxErrors.push(...locatedAt(node, error.diagnostics));
       this.convertRest(node);
       return substitute;
     }
@@ -646,7 +646,11 @@ export abstract class ExpressionConverter {
       }
       const rights = clause.childrenForFieldName('right');
       if (rights.length > 1 || hasToken(clause, ',')) {
-        GrammarError.at(rowOf(clause), '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。');
+        GrammarError.at(
+          rowOf(clause),
+          '内包表記の in の後に複数の式を書くときは、( ) で囲んでください。',
+          clause.startIndex
+        );
       }
       // The first iterable is evaluated in the enclosing scope, before the comprehension starts.
       this.context = index === 0 ? outer : inner;
@@ -975,4 +979,12 @@ function comprehensionContext(
 function registered(comprehension: Extract<Expression, { kind: 'comprehension' }>): Expression {
   comprehensionsByScope.set(comprehension.scope, comprehension);
   return comprehension;
+}
+
+function locatedAt(node: Node, diagnostics: readonly SourceDiagnostic[]): SourceDiagnostic[] {
+  return diagnostics.map((diagnostic) =>
+    diagnosticIndex(diagnostic) === undefined
+      ? sourceDiagnostic(diagnostic.row, node.startIndex, diagnostic.message)
+      : diagnostic
+  );
 }

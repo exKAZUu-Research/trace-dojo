@@ -1,4 +1,4 @@
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, sourceDiagnostic } from '../interpreter/diagnostics';
 import type { NameRef, ScopeInfo } from './ast';
 
 type Declaration = 'global' | 'nonlocal';
@@ -74,8 +74,8 @@ export class ScopeBuilder {
 }
 
 export class GrammarError extends CompileError {
-  static at(row: number, message: string): never {
-    throw new GrammarError([{ row, message }]);
+  static at(row: number, message: string, index?: number): never {
+    throw new GrammarError([index === undefined ? { row, message } : sourceDiagnostic(row, index, message)]);
   }
 }
 

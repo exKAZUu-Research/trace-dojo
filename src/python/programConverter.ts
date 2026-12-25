@@ -1,7 +1,7 @@
 // code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
 import type { TraceOptions } from '../interpreter/traceAnnotations';
 import type {
   ClassDef,
@@ -88,7 +88,7 @@ export class ProgramConverter extends ExpressionConverter {
     } catch (error) {
       if (!(error instanceof CompileError)) throw error;
     }
-    const first = this.syntaxErrors.toSorted((left, right) => left.row - right.row).at(0);
+    const first = this.syntaxErrors.toSorted(byPosition).at(0);
     return first && [first];
   }
 
@@ -1267,6 +1267,10 @@ function expandTabs(text: string): string {
 /** Refuses an import whose names end with a comma outside parentheses, which only `from m import (a, b,)` allows. */
 function refuseTrailingComma(node: Node): void {
   if (children(node).at(-1)?.type === ',') GrammarError.at(rowOf(node), 'import する名前の後に「,」は書けません。');
+}
+
+function byPosition(left: SourceDiagnostic, right: SourceDiagnostic): number {
+  return (diagnosticIndex(left) ?? 0) - (diagnosticIndex(right) ?? 0);
 }
 
 function refuseDottedNames(node: Node): void {

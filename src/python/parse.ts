@@ -398,12 +398,10 @@ function python2Error(
   const { row } = token.startPosition;
   const grammar = firstGrammarSyntaxError(repairedRoot);
   const converted = convertedGrammarError(repairedRoot, repaired, futureFeatures);
-  if (converted && converted[0].row < Math.min(row, grammar?.node.startPosition.row ?? row)) return converted;
-  if (grammar && grammar.node.startIndex < token.startIndex) return grammarDiagnostics(grammar);
-  // On the line of the token, only the code before it can hold an earlier error.
-  const before = repaired.slice(0, token.startIndex);
-  const earlier = withPythonTree(before, (prefixRoot) => convertedGrammarError(prefixRoot, before, futureFeatures));
-  if (earlier) return earlier;
+  const convertedIndex = converted && diagnosticIndex(converted[0]);
+  const grammarIndex = grammar?.node.startIndex ?? Number.POSITIVE_INFINITY;
+  if (convertedIndex !== undefined && convertedIndex < Math.min(token.startIndex, grammarIndex)) return converted;
+  if (grammar && grammarIndex < token.startIndex) return grammarDiagnostics(grammar);
   // `!=` is an error under this feature, so replacing `<>` with it would not help.
   const isFlufl =
     message === INEQUALITY_ERROR &&

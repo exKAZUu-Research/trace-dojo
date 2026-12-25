@@ -385,13 +385,13 @@ test.each([
   ],
   [
     'an f-string error in a misplaced return and before other errors',
-    'return f"{x!q}"\nf(1, a=2, 3)\nprint "a"',
+    'return f"{x!q}"; f(1, a=2, 3)\nprint "a"',
     '1: f-string の変換 !q',
   ],
   [
     'two f-string errors in a comprehension and before a Python 2 statement',
-    'x = [\n  f"{a!q}"\n  for a in f"{b!z}"\n]\nprint "a"',
-    '2: f-string の変換 !q',
+    'x = [f"{a!q}" for a in f"{b!z}"]\nprint "a"',
+    '1: f-string の変換 !q',
   ],
   ['await as a name in backquotes', 'x = `await`', 'バッククォート'],
   ['await as a name and as an operator', 'async def f(await): print await g()', '1: await はキーワードなので'],
