@@ -178,18 +178,15 @@ function bindSlice(
   const group = binder.bindInstanceMember(sliced, method, undefined, position, context, true);
   if (group.kind !== 'methodGroup') return undefined;
   const length = memberValue(binder, sliced, countName, position, context);
-  const place = (end: Expression): BoundExpression => bindPlace(binder, end, length, context);
-  let start: BoundExpression;
-  let stop: BoundExpression;
-  if (range.kind === 'range') {
-    const zero: BoundExpression = { kind: 'constant', value: 0, type: intTypeOf(binder), row };
-    start = hold('start', range.start ? place(range.start) : zero);
-    stop = hold('end', range.end ? place(range.end) : length);
-  } else {
-    const held = hold('range', range);
-    start = hold('start', offsetOf(binder, memberValue(binder, held, 'Start', position, context), length));
-    stop = hold('end', offsetOf(binder, memberValue(binder, held, 'End', position, context), length));
-  }
+  const zero: BoundExpression = { kind: 'constant', value: 0, type: intTypeOf(binder), row };
+  const isWritten = range.kind === 'range';
+  const held = isWritten ? undefined : hold('range', range);
+  const place = (end: 'Start' | 'End', written: Expression | undefined, missing: BoundExpression): BoundExpression => {
+    if (held) return offsetOf(binder, memberValue(binder, held, end, position, context), length);
+    return written ? bindPlace(binder, written, length, context) : missing;
+  };
+  const start = hold('start', place('Start', isWritten ? range.start : undefined, zero));
+  const stop = hold('end', place('End', isWritten ? range.end : undefined, length));
   const args = [start, minus(binder, stop, start, row)].map((expression) => plainArgument(expression));
   const value = binder.invokeMethodGroup(group, args, position, context);
   return { kind: 'sequence', locals, sideEffects, value, type: value.type, row };
