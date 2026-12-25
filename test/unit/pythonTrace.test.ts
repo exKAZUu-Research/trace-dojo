@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { z } from 'zod';
 
 import { traceProgram } from '../../src/interpreter/program';
 import type { TraceItem } from '../../src/problems/trace';
+import { createNodeBundleRunner } from '../helpers/nodeBundleRunner';
+
+const runNodeBundle = createNodeBundleRunner();
 
 // The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
 beforeEach(() => {
@@ -427,11 +431,15 @@ test.each([
     `print "a"\nx${'.x'.repeat(30_000)}\n  pass`,
     'print は関数なので',
   ],
-  ['a wide assignment target before an indentation error', `(${'a,'.repeat(140_000)}) = ()\n    pass`, '2: '],
   ['a continued Python 2 print statement', 'print \\\n  12', 'print は関数なので'],
   ['a keyword as a parameter', 'def f(x, await): pass', 'await はキーワードなので'],
 ])('a model program with %s is rejected', (_, program, message) => {
   expect(() => traceProgram('python', program, program)).toThrow(message);
+});
+
+test('wide targets before an indentation error are rejected at the default stack size of Node.js', () => {
+  const messages = z.array(z.string()).parse(JSON.parse(runNodeBundle('test/helpers/pythonWideTargets.ts')));
+  expect(messages).toEqual([expect.stringContaining('2: '), expect.stringContaining('2: ')]);
 });
 
 test.each([
