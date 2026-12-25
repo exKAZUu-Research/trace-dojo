@@ -17,7 +17,10 @@ const ERROR_NUMBERS: Record<FileSystemErrorCode, bigint> = {
   ENOTEMPTY: 66n,
 };
 
-/** Runs an operation of the virtual file system, raising the OSError CPython raises where the operation fails. */
+/**
+ * Runs an operation of the virtual file system, raising the OSError CPython raises where the operation fails, which names
+ * the paths `fspath` gave.
+ */
 export function fileSystemCall<T>(operation: () => T, name: PyValue, target?: PyValue): T {
   try {
     return operation();
@@ -29,14 +32,14 @@ export function fileSystemCall<T>(operation: () => T, name: PyValue, target?: Py
 
 export function osError(code: bigint, name?: PyValue, target?: PyValue): PyError {
   const args: PyValue[] = [code, ERROR_MESSAGES[Number(code)]];
-  if (name !== undefined) args.push(fspath(name));
-  if (target !== undefined) args.push(None, fspath(target));
+  if (name !== undefined) args.push(name);
+  if (target !== undefined) args.push(None, target);
   return new PyError(callValue(exceptionClassNamed('OSError'), args) as PyInstance);
 }
 
-/** The path a str, bytes, or path-like object names. */
+/** The file a path `fspath` gave names. */
 export function filePathOf(value: PyValue): string {
-  const path = unbox(fspath(value));
+  const path = unbox(value);
   const text = path instanceof PyBytes ? decodeBytes(path.data, 'utf8', 'surrogateescape') : (path as string);
   if (text.includes('\0')) throw valueError('embedded null character in path');
   if (/^\/dev(?:\/|$)/.test(text)) throw new UnsupportedFeatureError(`デバイスのファイル（${text}）`);

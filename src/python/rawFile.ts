@@ -4,7 +4,7 @@ import { requireBytesLike } from './bytesValues';
 import { pyRepr } from './conversions';
 import { method } from './define';
 import { builtinClassesWithDict, ownDict } from './descriptors';
-import { filePathOf, fileSystemCall, osError } from './fileErrors';
+import { filePathOf, fileSystemCall, fspath, osError } from './fileErrors';
 import { defineNew } from './instances';
 import { clinicArgs, clinicMethod, type ClinicSpec } from './modules/clinicArgs';
 import { toIndex } from './numbers';
@@ -176,7 +176,8 @@ function openFile(runtime: Runtime, name: PyValue, mode: string): RawStream {
     truncate: action === 'w',
     append: false,
   };
-  const path = filePathOf(name);
+  const resolved = fspath(name);
+  const path = filePathOf(resolved);
   const handle = fileSystemCall(
     () =>
       runtime.io.files.openHandle(path, {
@@ -184,13 +185,12 @@ function openFile(runtime: Runtime, name: PyValue, mode: string): RawStream {
         write: writable ? access : undefined,
         allowDirectory: false,
       }) as FileHandle,
-    name
+    resolved
   );
   const appending = action === 'a';
   const file: OpenFile = { handle, position: appending ? handle.byteLength : 0, appending };
   return {
-    // CPython's FileIO names both 'w+' and 'r+' this way.
-    mode: { r: 'rb', w: 'wb', a: 'ab', x: 'xb' }[updating && action === 'w' ? 'r' : action] + (updating ? '+' : ''),
+    mode: { r: 'rb', w: 'wb', a: 'ab', x: 'xb' }[action] + (updating ? '+' : ''),
     closefd: true,
     readable,
     writable,

@@ -1,7 +1,7 @@
 import type { VirtualFileSystem } from '../../interpreter/programIo';
 import { defineAttribute } from '../attributeDescriptors';
 import { newBytes, PyBytes } from '../bytesValues';
-import { filePathOf, fileSystemCall, osError } from '../fileErrors';
+import { filePathOf, fileSystemCall, fspath, osError } from '../fileErrors';
 import { isTruthy } from '../objects';
 import { currentRuntime } from '../runtimeContext';
 import { builtinClass, newList, None, unbox } from '../types';
@@ -62,9 +62,9 @@ export function osFileFunctions(): [string, PyValue][] {
       ['name', 'mode', 'exist_ok'],
       1,
       ([path, , existOk = false]) => {
-        onFiles(path, (files, name) => {
+        onFiles(path, (files, name, resolved) => {
           if (files.kindOf(name) !== undefined && !(isTruthy(existOk) && files.kindOf(name) === 'directory')) {
-            throw osError(17n, path);
+            throw osError(17n, resolved);
           }
           files.createDirectory(name, true);
         });
@@ -105,31 +105,35 @@ function stat([path]: Arguments): PyValue {
   return new PyOpaque(
     statResultClass,
     'os.stat_result',
-    onFiles(path, (files, name) => {
+    onFiles(path, (files, name, resolved) => {
       const result = files.stat(name, 'propagate');
-      if (!result) throw osError(2n, path);
+      if (!result) throw osError(2n, resolved);
       return result;
     })
   );
 }
 
 function removeFile([path]: Arguments): PyValue {
-  onFiles(path, (files, name) => {
+  onFiles(path, (files, name, resolved) => {
     // macOS refuses to unlink a directory with EPERM.
-    if (files.kindOf(name) === 'directory') throw osError(1n, path);
+    if (files.kindOf(name) === 'directory') throw osError(1n, resolved);
     files.remove(name, 'file');
   });
   return None;
 }
 
 function renameFile([source, target]: Arguments): PyValue {
-  const from = filePathOf(source as PyValue);
-  const to = filePathOf(target as PyValue);
-  fileSystemCall(() => currentRuntime().io.files.rename(from, to), source as PyValue, target);
+  const paths = [fspath(source as PyValue), fspath(target as PyValue)] as const;
+  const [from, to] = [filePathOf(paths[0]), filePathOf(paths[1])];
+  fileSystemCall(() => currentRuntime().io.files.rename(from, to), ...paths);
   return None;
 }
 
-function onFiles<T>(path: PyValue | undefined, operation: (files: VirtualFileSystem, name: string) => T): T {
-  const name = filePathOf(path as PyValue);
-  return fileSystemCall(() => operation(currentRuntime().io.files, name), path as PyValue);
+function onFiles<T>(
+  path: PyValue | undefined,
+  operation: (files: VirtualFileSystem, name: string, resolved: PyValue) => T
+): T {
+  const resolved = fspath(path as PyValue);
+  const name = filePathOf(resolved);
+  return fileSystemCall(() => operation(currentRuntime().io.files, name, resolved), resolved);
 }
