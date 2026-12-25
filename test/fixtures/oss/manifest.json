@@ -60,14 +60,16 @@
     "repository": "https://github.com/shapeshed/golang-book-examples",
     "commit": "d2421999e73701994706d35e1a117526b103a619",
     "path": "hour16/example06.go",
-    "license": "MIT"
+    "license": "MIT",
+    "stdin": "John\n"
   },
   {
     "name": "go_scanln_inputs",
     "repository": "https://github.com/SimonWaldherr/golang-examples",
     "commit": "fae517d4b60e4ac016b539ec01f926c8d2e6b3b5",
     "path": "beginner/inputs.go",
-    "license": "MIT"
+    "license": "MIT",
+    "stdin": "Alice\n20\n"
   },
   {
     "name": "go_reflection_tag",
