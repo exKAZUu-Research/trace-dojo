@@ -152,7 +152,8 @@ class Timer:
         finally:
             if gcold:
                 gc.enable()
-        if timing < 1e-6 and getattr(self.timer, '__module__', None) == 'time':
+        microsecond = 1000 if isinstance(timing, int) else 1e-6
+        if timing < microsecond and getattr(self.timer, '__module__', None) == 'time':
             _unsupported('timeit による、時間を進めない処理の計測')
         return timing
 
