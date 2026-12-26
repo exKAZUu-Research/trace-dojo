@@ -234,3 +234,23 @@ test('Haskell locates an unfinished do-block conditional with and without module
     }
   }
 });
+
+test('Haskell do-block recovery points to the incomplete statement', () => {
+  for (const statement of ['print y)', 'x <- ', 'if y > 1 then putStrLn "a"']) {
+    const source = `import Data.List
+
+f :: Int -> Int
+f x = x + 1
+
+main :: IO ()
+main = do
+  let y = f 1
+  ${statement}
+  print y
+`;
+    expect(executeProgram('haskell', source), statement).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 8 }],
+    });
+  }
+});

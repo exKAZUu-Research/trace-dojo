@@ -1,3 +1,5 @@
+import type { Node } from '@willbooster/web-tree-sitter';
+
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import { convertModule } from './convert';
@@ -56,19 +58,26 @@ function parseModule(
     },
     {
       locateErrors: (root, errors) => {
-        // An incomplete conditional can leave the entire module in one ERROR, with the do tokens exposed.
         if (errors.length !== 1) return errors;
         const error = root.isError ? root : root.descendantsOfType('ERROR')[0];
         if (!error || error.startPosition.row !== errors[0].row) return errors;
-        const parts = error.children;
-        const block = parts.findLastIndex((child) => child.type === 'do');
-        const conditional = parts.findLastIndex((child) => child.type === 'if');
-        if (block === -1 || conditional <= block || parts.slice(conditional).some((child) => child.type === 'else'))
-          return errors;
-        return [{ ...errors[0], row: parts[conditional].startPosition.row }];
+        const location = doErrorLocation(error);
+        return location ? [{ ...errors[0], row: location.startPosition.row }] : errors;
       },
     }
   );
+}
+
+function doErrorLocation(error: Node): Node | undefined {
+  if (error.parent?.type === 'bind' && error.startIndex === error.endIndex) return error.parent;
+  if (error.parent?.type === 'do' && error.lastChild?.type === ')') return error.lastChild;
+  // Recovery can put the entire module in one ERROR and leave the unfinished conditional's tokens exposed.
+  const parts = error.children;
+  const block = parts.findLastIndex((child) => child.type === 'do');
+  const conditional = parts.findLastIndex((child) => child.type === 'if');
+  if (block === -1 || conditional <= block || parts.slice(conditional).some((child) => child.type === 'else'))
+    return undefined;
+  return parts[conditional];
 }
 
 /**
