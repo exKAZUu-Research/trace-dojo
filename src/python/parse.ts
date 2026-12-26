@@ -337,10 +337,13 @@ function invalidTypeParameter(root: Node, error: Node): boolean {
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, root.startIndex, root.endIndex);
   const start = tokens.findLastIndex(
-    (token) => token.startIndex <= error.startIndex && ['def', 'class', 'type'].includes(token.text)
+    (token, index) =>
+      token.startIndex <= error.startIndex &&
+      ['def', 'class', 'type'].includes(token.text) &&
+      tokens[index + 1]?.type === 'identifier' &&
+      tokens[index + 2]?.type === '['
   );
-  if (start === -1 || tokens[start + 1]?.type !== 'identifier' || tokens[start + 2]?.type !== '[') return false;
-  return hasUnnamedEntry(tokens, start + 3, error.startIndex);
+  return start !== -1 && hasUnnamedEntry(tokens, start + 3, error.startIndex);
 }
 
 function hasUnnamedEntry(tokens: Node[], first: number, errorIndex: number): boolean {
