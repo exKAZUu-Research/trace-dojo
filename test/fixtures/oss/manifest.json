@@ -620,5 +620,77 @@
     "path": "ch17/ex17_15.cpp",
     "license": "CC0-1.0",
     "stdin": "receipt\nweird\nfriend\nq\n"
+  },
+  {
+    "name": "cpp_calendar",
+    "repository": "https://github.com/actium/codeforces",
+    "commit": "66b25005db33f256b65f43cd4853b970cddd6618",
+    "path": "0600/10/611a.cpp",
+    "license": "Unlicense",
+    "stdin": "5 of week\n"
+  },
+  {
+    "name": "cpp_clock_shift",
+    "repository": "https://github.com/actium/codeforces",
+    "commit": "66b25005db33f256b65f43cd4853b970cddd6618",
+    "path": "0600/20/622b.cpp",
+    "license": "Unlicense",
+    "stdin": "23:55\n14\n"
+  },
+  {
+    "name": "cpp_power_half",
+    "repository": "https://github.com/Hiyabye/Baekjoon",
+    "commit": "94c3183a06263be1ceb974b4bb1730eed4334dad",
+    "path": "02xxx/02052.cpp",
+    "license": "MIT",
+    "stdin": "5\n"
+  },
+  {
+    "name": "cpp_berland_fair",
+    "repository": "https://github.com/heiseish/Competitive-Programming",
+    "commit": "c83e42c73175696dd8cddfd0c09c4aef6db35224",
+    "path": "cf/contest/E53/E53D_BIT.cpp",
+    "license": "MIT",
+    "stdin": "3 23\n2 3 5\n"
+  },
+  {
+    "name": "cpp_divisor_sum",
+    "repository": "https://github.com/sshockwave/Online-Judge-Solutions",
+    "commit": "9d0bc7fd68c3d1f661622929c1cb3752601881d3",
+    "path": "BZOJ/1968.cpp",
+    "license": "MIT",
+    "stdin": "12"
+  },
+  {
+    "name": "cpp_count_choices",
+    "repository": "https://github.com/sshockwave/Online-Judge-Solutions",
+    "commit": "9d0bc7fd68c3d1f661622929c1cb3752601881d3",
+    "path": "BZOJ/1008.cpp",
+    "license": "MIT",
+    "stdin": "5 3000000000\n"
+  },
+  {
+    "name": "cpp_sum_length",
+    "repository": "https://github.com/dipta007/Competitive-Programming",
+    "commit": "097d769544ba26fe578dd693345261444aaf2082",
+    "path": "OTHERS/kalboishakhi contest 1421/1.cpp",
+    "license": "MIT",
+    "stdin": "9 1\n-33 45\n500 900"
+  },
+  {
+    "name": "cpp_circle_distances",
+    "repository": "https://github.com/dipta007/Competitive-Programming",
+    "commit": "097d769544ba26fe578dd693345261444aaf2082",
+    "path": "UVA/UVA 12704.cpp",
+    "license": "MIT",
+    "stdin": "2\n3 4 9.5\n-1.5 2 3.5\n"
+  },
+  {
+    "name": "cpp_parenthesis_depth",
+    "repository": "https://github.com/lzyrapx/Competitive-Programming",
+    "commit": "c09ce6415f15d3347cce65bc3d92b5435886239e",
+    "path": "HDUOJ/1870.cpp",
+    "license": "Apache-2.0",
+    "stdin": "((B)())\n(B)\n"
   }
 ]

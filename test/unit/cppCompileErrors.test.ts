@@ -460,7 +460,6 @@ test.each([
   ['filesystem', 'namespace fs = std::filesystem;', 'ファイルシステム（std::filesystem）'],
   ['cstdio', 'fseek(stdout, 0, SEEK_END);', 'ファイルの読み書き（fseek）'],
   ['cstdio', 'fopen("a.txt", "r");', 'ファイルの読み書き（fopen）'],
-  ['cstdio', 'int x; scanf("%d", &x);', '標準入力（scanf）'],
   ['cstdio', 'ungetc(0, stdout);', '標準入力・ファイル（ungetc）'],
   ['iostream', "std::cin.putback('a');", 'std::istream::putback'],
   ['fstream', 'std::ifstream ifs("a.txt"); ifs.seekg(0);', 'std::ifstream::seekg'],

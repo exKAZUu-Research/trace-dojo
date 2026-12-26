@@ -22,9 +22,10 @@ import {
 } from '../types';
 import type { Ptr } from '../values';
 import { NULL_PTR } from '../values';
-import { formatPrintf, type PrintfArgument } from './formatting';
+import { type FormatArgument, formatPrintf } from './formatting';
 import { heapFunctions } from './heapMemory';
 import type { Library } from './registry';
+import { standardInputFunctions } from './standardInput';
 import {
   asNumber,
   checkByteWrite,
@@ -52,17 +53,23 @@ const CHARACTER_CLASSES: Record<string, (c: number) => boolean> = {
   isxdigit: (c) => /[\dA-Fa-f]/.test(String.fromCodePoint(c)),
 };
 
-/** Writes bytes into a `char` array, which must have room for them. */
-function writeBytes(target: Ptr, bytes: string): void {
-  for (let index = 0; index < bytes.length; index++) target.offset(index).write(signedChar(byteAt(bytes, index)));
-}
+type AddFunction = (fn: FunctionInfo) => void;
 
-/** The functions of the C library that C++ programs use, in `std` and in the global namespace alike. */
 export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
   const functions = new Map<string, FunctionInfo[]>();
   const add = (fn: FunctionInfo): void => {
     functions.set(fn.name, [...(functions.get(fn.name) ?? []), fn]);
   };
+  registerStdio(library, add);
+  registerStdlib(add);
+  registerCtype(add);
+  registerCstring(add);
+  return functions;
+}
+
+// code-gauge-allow functionNcss -- Keep the stdio registrations together because they share the FILE type of this library.
+function registerStdio(library: Library, add: AddFunction): void {
+  for (const fn of standardInputFunctions()) add(fn);
   add(
     native(
       'printf',
@@ -151,6 +158,9 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       }
     })
   );
+}
+
+function registerStdlib(add: AddFunction): void {
   add(
     native('rand', [], INT, (_args, { frame }) => {
       // macOS's rand: the "minimal standard" generator of Park and Miller, computed with Schrage's method.
@@ -171,6 +181,18 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       return;
     })
   );
+  add(native('atoi', [CONST_CHAR_PTR], INT, ([text], { frame }) => Number(parseDecimal(frame, text as Ptr, INT))));
+  add(native('atol', [CONST_CHAR_PTR], LONG, ([text], { frame }) => parseDecimal(frame, text as Ptr, LONG)));
+  add(
+    native('atof', [CONST_CHAR_PTR], DOUBLE, ([text], { frame }) => {
+      const parsed = parseFloatPrefix(byteArray(readCString(text as Ptr, frame.runtime)));
+      return parsed.isNegativeNaN ? NEGATIVE_NAN : parsed.value;
+    })
+  );
+  for (const fn of heapFunctions()) add(fn);
+}
+
+function registerCtype(add: AddFunction): void {
   for (const [name, test] of Object.entries(CHARACTER_CLASSES)) {
     add(
       native(name, [INT], INT, ([c]) => {
@@ -191,6 +213,9 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       return value >= 0x61 && value <= 0x7a ? value - 32 : value;
     })
   );
+}
+
+function registerCstring(add: AddFunction): void {
   add(
     native('strlen', [CONST_CHAR_PTR], SIZE_T, ([text], { frame }) =>
       BigInt(readCString(text as Ptr, frame.runtime).length)
@@ -233,16 +258,6 @@ export function cFunctions(library: Library): Map<string, FunctionInfo[]> {
       )
     );
   }
-  add(native('atoi', [CONST_CHAR_PTR], INT, ([text], { frame }) => Number(parseDecimal(frame, text as Ptr, INT))));
-  add(native('atol', [CONST_CHAR_PTR], LONG, ([text], { frame }) => parseDecimal(frame, text as Ptr, LONG)));
-  add(
-    native('atof', [CONST_CHAR_PTR], DOUBLE, ([text], { frame }) => {
-      const parsed = parseFloatPrefix(byteArray(readCString(text as Ptr, frame.runtime)));
-      return parsed.isNegativeNaN ? NEGATIVE_NAN : parsed.value;
-    })
-  );
-  for (const fn of heapFunctions()) add(fn);
-  return functions;
 }
 
 function copyCString(
@@ -266,6 +281,10 @@ function copyCString(
   return target;
 }
 
+function writeBytes(target: Ptr, bytes: string): void {
+  for (let index = 0; index < bytes.length; index++) target.offset(index).write(signedChar(byteAt(bytes, index)));
+}
+
 function printfToBuffer(
   frame: Frame,
   target: Ptr,
@@ -286,7 +305,7 @@ function printfToBuffer(
 
 function printf(frame: Frame, format: Ptr, args: unknown[], observeRead?: CStringReadObserver): string {
   const bytes = readCString(format, frame.runtime, undefined, observeRead);
-  return formatPrintf(bytes, args as PrintfArgument[], frame.runtime, observeRead);
+  return formatPrintf(bytes, args as FormatArgument[], frame.runtime, observeRead);
 }
 
 function parseDecimal(frame: Frame, text: Ptr, type: IntType): bigint {
