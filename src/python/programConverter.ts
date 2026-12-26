@@ -1,4 +1,3 @@
-// code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
@@ -21,6 +20,8 @@ import type {
 } from './ast';
 import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsupported } from './convertNodes';
 import { type Context, ExpressionConverter } from './expressionConverter';
+// code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
+import { GROUPED_PATTERN, innerNode, keywordPattern } from './grammarNodes';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
 import { literalKeyId } from './patternKeys';
 import { fail, resolveScopes, ScopeBuilder } from './scopes';
@@ -827,8 +828,8 @@ export class ProgramConverter extends ExpressionConverter {
       case 'union_pattern': {
         return this.orPattern(node, names);
       }
-      case 'parenthesized_pattern': {
-        return this.pattern(named[0], names);
+      case GROUPED_PATTERN: {
+        return this.pattern(innerNode(node), names);
       }
       case 'as_pattern': {
         const aliasNode = field(node, 'alias');
@@ -941,11 +942,11 @@ export class ProgramConverter extends ExpressionConverter {
     const keywords: string[] = [];
     const keywordPatterns: Pattern[] = [];
     for (const argument of argumentNodes) {
-      const inner = argument.type === 'case_pattern' ? namedChildren(argument)[0] : argument;
-      if (inner?.type === 'keyword_pattern') {
-        const [keywordNode, valueNode] = patternChildren(inner);
+      const keyword = keywordPattern(argument);
+      if (keyword) {
+        const { name: keywordNode, value: valueNode } = keyword;
         if (keywords.includes(keywordNode.text))
-          fail(rowOf(inner), `クラスのパターンで、${keywordNode.text} を2回書いています。`);
+          fail(rowOf(argument), `クラスのパターンで、${keywordNode.text} を2回書いています。`);
         keywords.push(keywordNode.text);
         keywordPatterns.push(this.patternOrLiteral(valueNode, names));
         continue;

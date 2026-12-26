@@ -2,6 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { children, hasToken, namedChildren, rowOf } from './convertNodes';
+import { ANNOTATION } from './grammarNodes';
 
 /** CPython's CO_MAXBLOCKS: the loops, `try` and `with` blocks, and inlined comprehensions one code object may nest. */
 const MAX_BLOCKS = 21;
@@ -42,7 +43,7 @@ function visitChildren(node: Node, depth: number): void {
 function visit(node: Node, depth: number): void {
   switch (node.type) {
     // Annotations and type parameters are compiled into their own lazily run scopes.
-    case 'type':
+    case ANNOTATION:
     case 'type_parameters':
     case 'type_alias_statement': {
       return;

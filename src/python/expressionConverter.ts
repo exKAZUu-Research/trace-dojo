@@ -1,4 +1,3 @@
-// code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
@@ -28,6 +27,8 @@ import {
   rowOf,
   unsupported,
 } from './convertNodes';
+// code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
+import { ANNOTATION, innerNode } from './grammarNodes';
 import { stringPrefix, stringSpans } from './literalSyntax';
 import { parseNumber } from './numberLiterals';
 import { convertParameters } from './parameterSyntax';
@@ -182,8 +183,8 @@ export abstract class ExpressionConverter {
       case 'comparison_operator': {
         return this.comparison(node);
       }
-      case 'type': {
-        return this.typeExpression(namedChildren(node)[0]);
+      case ANNOTATION: {
+        return this.typeExpression(innerNode(node));
       }
       case 'conditional_expression': {
         const [body, test, orelse] = namedChildren(node).map((child) => this.expression(child));
@@ -730,7 +731,7 @@ export abstract class ExpressionConverter {
 
   /** Converts a type annotation, which runs only when a program reads `__annotations__`. */
   protected annotation(node: Node): Expression {
-    const inner = node.type === 'type' ? namedChildren(node)[0] : node;
+    const inner = node.type === ANNOTATION ? innerNode(node) : node;
     if (node.descendantsOfType(['named_expression', 'yield']).length > 0) {
       fail(rowOf(node), '型ヒントの中では、代入式（:=）や yield を使えません。');
     }

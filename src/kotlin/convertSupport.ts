@@ -103,3 +103,22 @@ export function identifierName(node: Node): string {
   const { text } = node;
   return text.startsWith('`') ? text.slice(1, -1) : text;
 }
+
+export const NAVIGATION = 'navigation_expression';
+export const CALLABLE_REFERENCE = 'callable_reference';
+
+export function memberParts(node: Node): {
+  receiver: Node | undefined;
+  name: Node;
+  argumentsNode: Node | undefined;
+  nullable: boolean;
+} {
+  const parts = children(node);
+  const separator = parts.findIndex((part) => ['::', '.', '?.'].includes(part.type));
+  return {
+    receiver: separator > 0 ? parts[0] : undefined,
+    name: required(parts[separator + 1]),
+    argumentsNode: firstOfType(node, 'type_arguments'),
+    nullable: hasToken(node, '?'),
+  };
+}

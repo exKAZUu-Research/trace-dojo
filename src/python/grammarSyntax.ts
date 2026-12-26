@@ -13,6 +13,7 @@ import {
   namedChildren,
   rowOf,
 } from './convertNodes';
+import { keywordPattern } from './grammarNodes';
 import { MISSING_HANDLER } from './headerColons';
 import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError, stringSpans } from './literalSyntax';
@@ -323,7 +324,7 @@ function classPatternError(node: Node): GrammarProblem | undefined {
   for (const argument of namedChildren(node).slice(1)) {
     const inner = argument.type === 'case_pattern' ? namedChildren(argument).at(0) : argument;
     if (inner?.type === 'splat_pattern') return { node: inner, message: 'クラスのパターンには、* を書けません。' };
-    if (inner?.type === 'keyword_pattern') hasKeyword = true;
+    if (keywordPattern(argument)) hasKeyword = true;
     else if (hasKeyword) {
       return {
         node: argument,

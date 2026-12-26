@@ -22,12 +22,15 @@ import type {
   WhenEntry,
 } from './ast';
 import {
+  CALLABLE_REFERENCE,
   children,
   firstOfType,
   hasToken,
   identifierName,
+  memberParts,
   named,
   namedOfType,
+  NAVIGATION,
   required,
   rowOf,
   syntaxError,
@@ -117,18 +120,14 @@ export abstract class ExpressionConverter {
         const expression = this.convertExpression(required(parts.findLast((part) => part.type !== 'annotation')));
         return { ...expression, annotations: [...annotations, ...(expression.annotations ?? [])] };
       }
-      case 'callable_reference': {
-        const parts = children(node);
-        const separator = parts.findIndex((child) => child.type === '::');
-        const receiver = separator > 0 ? parts[0] : undefined;
-        const name = parts[separator + 1];
-        const argumentsNode = firstOfType(node, 'type_arguments');
+      case CALLABLE_REFERENCE: {
+        const { receiver, name, argumentsNode, nullable } = memberParts(node);
         return {
           kind: 'reference',
           row,
           receiver:
-            receiver && (argumentsNode || hasToken(node, '?'))
-              ? { kind: 'type', type: this.referenceType(receiver, argumentsNode, hasToken(node, '?')) }
+            receiver && (argumentsNode || nullable)
+              ? { kind: 'type', type: this.referenceType(receiver, argumentsNode, nullable) }
               : receiver
                 ? { kind: 'expression', expression: this.convertExpression(receiver) }
                 : undefined,
@@ -165,7 +164,7 @@ export abstract class ExpressionConverter {
       case 'parenthesized_expression': {
         return this.convertGrouping(node);
       }
-      case 'navigation_expression': {
+      case NAVIGATION: {
         return this.convertNavigation(node);
       }
       case 'call_expression': {
@@ -180,9 +179,9 @@ export abstract class ExpressionConverter {
   private referenceType(receiver: Node, argumentsNode: Node | undefined, nullable: boolean): NamedTypeRef {
     const names: Node[] = [];
     let current = receiver;
-    while (current.type === 'navigation_expression' && hasToken(current, '.')) {
-      const [prefix, name] = named(current);
-      names.push(required(name));
+    while (current.type === NAVIGATION && hasToken(current, '.')) {
+      const { receiver: prefix, name } = memberParts(current);
+      names.push(name);
       current = required(prefix);
     }
     names.push(current);
@@ -390,9 +389,9 @@ export abstract class ExpressionConverter {
   }
 
   private convertNavigation(node: Node): Expression {
-    const [receiverNode, nameNode] = named(node);
+    const { receiver, name: nameNode } = memberParts(node);
+    const receiverNode = required(receiver);
     const operator = children(node).find((child) => !child.isNamed && ['.', '?.'].includes(child.type));
-    if (!nameNode) throw syntaxError(node, '書き方に誤りがあります。');
     if (nameNode.type !== 'identifier') throw syntaxError(nameNode, '書き方に誤りがあります。');
     return intoRightOperand(this.convertExpression(receiverNode), (receiver) => ({
       kind: 'member',

@@ -1,5 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { ANNOTATION } from './grammarNodes';
+
 export const STARRED_TARGET_ERROR = '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。';
 
 /**
@@ -8,7 +10,7 @@ export const STARRED_TARGET_ERROR = '* を付けた代入先は、( ) や [ ] �
  */
 export function assignmentExpressionError(node: Node): string | undefined {
   for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
-    if (ancestor.type === 'type') return '型ヒントの中では := を使えません。';
+    if (ancestor.type === ANNOTATION) return '型ヒントの中では := を使えません。';
   }
   return unparenthesizedAssignmentError(node);
 }

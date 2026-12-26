@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { memberParts, NAVIGATION } from '../../../../kotlin/convertSupport';
 import { argumentListChanges } from '../../argumentListChanges';
 import type { Selector } from '../../types';
 import { alternatives, operatorFamily } from '../java/operators';
@@ -114,8 +115,8 @@ function logicalChanges(node: Node): string[] {
 
 /** Omitting `this.` matters only when a parameter or local of the same name shadows the property. */
 function shadowChanges(node: Node): string[] {
-  if (node.type !== 'navigation_expression') return [];
-  const [receiver, name] = meaningfulChildren(node);
+  if (node.type !== NAVIGATION) return [];
+  const { receiver, name } = memberParts(node);
   if (receiver?.type !== 'this_expression' || name?.type !== 'identifier') return [];
   return visibleNames(receiver).includes(name.text) ? [name.text] : [];
 }
