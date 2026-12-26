@@ -176,7 +176,7 @@
     "oxlint-tsgolint": "7.1.2000",
     "playwright": "1.66.0",
     "refractor": "5.0.0",
-    "semantic-release": "26.0.2",
+    "semantic-release": "26.0.3",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
     "wait-on": "9.5.1"
