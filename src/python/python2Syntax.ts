@@ -88,7 +88,9 @@ function candidateAt(
       return {
         message: `${text} は関数なので、${text}(...) のように ( ) を付けて呼び出してください。`,
         isInPlace: ({ parent, startIndex }) =>
-          parent?.type === 'expression_statement' && parent.startIndex === startIndex,
+          parent?.type === 'expression_list' &&
+          parent.parent?.type === 'expression_statement' &&
+          parent.startIndex === startIndex,
         replacements: [{ token, text: `${text.slice(0, -1)},` }],
       };
     }

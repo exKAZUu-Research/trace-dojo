@@ -101,7 +101,7 @@ function unsupportedBindings(scope: Node): Binding[] {
   const children =
     scope.type === 'catch_clause'
       ? scope.namedChildren
-      : scope.type === 'try_with_resources_statement'
+      : scope.type === 'try_statement'
         ? (scope.childForFieldName('resources')?.namedChildren ?? [])
         : [];
   return children.flatMap((child) => {

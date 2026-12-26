@@ -182,6 +182,7 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   protected orderedInitializers?: ReadonlySet<Expression>;
 
+  // code-gauge-allow functionCognitiveComplexity -- Keep result-type handling next to the expression it affects.
   compile(expression: Expression, resultType?: Type): TExpr {
     this.compilationBudget.spend();
     switch (expression.kind) {
@@ -212,11 +213,6 @@ export abstract class ExpressionCompiler extends SemaBase {
       }
       case 'identifier': {
         return this.identifier(expression.name, expression, expression.quotedName);
-      }
-      case 'builtinType': {
-        const type = primitiveType(expression.name);
-        if (!type) this.error(expression, `型「${expression.name}」は、この採点環境では使えません。`);
-        return known(TYPE, type, expression);
       }
       case 'enumLiteral': {
         return this.enumLiteral(expression.name, expression, resultType);
@@ -370,13 +366,10 @@ export abstract class ExpressionCompiler extends SemaBase {
   // Names -----------------------------------------------------------------------------------------------------------
 
   protected identifier(name: string, span: Span, quotedName = false): TExpr {
+    const primitive = quotedName ? undefined : primitiveType(name);
+    if (primitive) return known(TYPE, primitive, span);
     const binding = this.lookup(name);
-    if (!binding) {
-      // tree-sitter's grammar lacks some primitive type names, such as `f80`.
-      const primitive = primitiveType(name);
-      if (primitive && !quotedName) return known(TYPE, primitive, span);
-      return this.error(span, `「${name}」は宣言されていません。`);
-    }
+    if (!binding) return this.error(span, `「${name}」は宣言されていません。`);
     if (binding.kind === 'local') return this.localReference(binding, span);
     return this.resolveDecl(binding, span);
   }

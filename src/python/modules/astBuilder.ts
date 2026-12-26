@@ -113,8 +113,7 @@ export class AstBuilder extends AstPatternBuilder {
           ),
         ];
       }
-      case 'import_from_statement':
-      case 'future_import_statement': {
+      case 'import_from_statement': {
         return [this.importFrom(node, at)];
       }
       case 'if_statement': {
@@ -326,14 +325,11 @@ export class AstBuilder extends AstPatternBuilder {
     const clause = namedChildren(node).find((child) => child.type === 'with_clause') as Node;
     const items = namedChildren(clause).map((item) => {
       const value = field(item, 'value');
-      if (value.type === 'as_pattern') {
-        const target = namedChildren(field(value, 'alias'))[0];
-        return this.make('withitem', {
-          context_expr: this.expr(namedChildren(value)[0]),
-          optional_vars: this.expr(target, 'Store'),
-        });
-      }
-      return this.make('withitem', { context_expr: this.expr(value), optional_vars: None });
+      const target = item.childForFieldName('target');
+      return this.make('withitem', {
+        context_expr: this.expr(value),
+        optional_vars: target ? this.expr(target, 'Store') : None,
+      });
     });
     return this.make(
       isAsync ? 'AsyncWith' : 'With',
@@ -389,21 +385,13 @@ export class AstBuilder extends AstPatternBuilder {
   /** A `T`, `T: bound`, `*Ts` or `**P`, each with an optional `= default`. */
   private typeParam(parameter: Node): PyValue {
     const at = this.location(parameter);
-    const inner = parameter.type === 'type' ? namedChildren(parameter)[0] : parameter;
-    if (inner.type === 'constrained_type') {
-      const [name, bound] = namedChildren(inner);
-      return this.make('TypeVar', { name: identifier(name), bound: this.expr(bound), default_value: None }, at);
-    }
-    if (inner.type === 'identifier') {
-      return this.make('TypeVar', { name: identifier(inner), bound: None, default_value: None }, at);
-    }
-    const star = children(inner)[0].type;
-    const name = children(inner).find((child) => child.type === 'identifier') as Node;
-    const value = inner.childForFieldName('value');
+    const star = children(parameter)[0].type;
+    const name = field(parameter, 'name');
+    const value = parameter.childForFieldName('default');
     const defaultValue = value ? this.expr(value) : None;
     if (star === '*') return this.make('TypeVarTuple', { name: identifier(name), default_value: defaultValue }, at);
     if (star === '**') return this.make('ParamSpec', { name: identifier(name), default_value: defaultValue }, at);
-    const bound = inner.childForFieldName('bound');
+    const bound = parameter.childForFieldName('bound');
     return this.make(
       'TypeVar',
       { name: identifier(name), bound: bound ? this.expr(bound) : None, default_value: defaultValue },
@@ -412,12 +400,12 @@ export class AstBuilder extends AstPatternBuilder {
   }
 
   private typeAlias(node: Node, at: Location): PyValue {
-    const left = namedChildren(field(node, 'left'))[0];
-    const isGeneric = left.type === 'generic_type';
-    const nameNode = isGeneric ? namedChildren(left)[0] : left;
-    const name = this.expr(nameNode, 'Store' as Context);
-    const typeParams = this.typeParamList(isGeneric ? namedChildren(left)[1] : undefined);
-    return this.make('TypeAlias', { name, type_params: typeParams, value: this.expr(field(node, 'right')) }, at);
+    const name = this.expr(field(node, 'name'), 'Store' as Context);
+    return this.make(
+      'TypeAlias',
+      { name, type_params: this.typeParams(node), value: this.expr(field(node, 'value')) },
+      at
+    );
   }
 }
 

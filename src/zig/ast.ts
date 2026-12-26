@@ -226,7 +226,6 @@ export type Expression = Span &
     | { kind: 'return'; value?: Expression }
     | { kind: 'structInit'; type?: Expression; fields: FieldInit[] }
     | { kind: 'arrayInit'; type?: Expression; elements: Expression[] }
-    | { kind: 'builtinType'; name: string }
     | { kind: 'optionalType'; child: Expression }
     | ({
         kind: 'pointerType';

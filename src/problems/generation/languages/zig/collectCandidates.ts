@@ -62,8 +62,10 @@ const rules: Rule[] = [
   })),
   {
     selector: 'literal',
-    nodeTypes: ['integer', 'boolean'],
-    collect: (node, emit) => emit(node),
+    nodeTypes: ['number', 'identifier'],
+    collect: (node, emit) => {
+      if (node.type === 'number' || node.text === 'true' || node.text === 'false') emit(node);
+    },
   },
   {
     selector: 'variableReference',

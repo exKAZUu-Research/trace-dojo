@@ -169,6 +169,7 @@ export class ExpressionConverter {
         const convention = namedChildren(node).find((child) => child.type === 'calling_convention');
         if (convention && convention.text !== 'managed') unsupported(node, 'アンマネージ関数ポインター');
         const parameters = namedChildren(node).filter((child) => child.type === 'function_pointer_parameter');
+        const result = parameters.pop() as Node;
         return {
           kind: 'functionPointerType',
           parameters: parameters.map((child) => this.convertType(requiredField(child, 'type'))),
@@ -176,7 +177,7 @@ export class ExpressionConverter {
             const keyword = child.child(0)?.type;
             return keyword === 'ref' || keyword === 'in' || keyword === 'out' ? keyword : undefined;
           }),
-          returnType: this.convertType(requiredField(node, 'returns')),
+          returnType: this.convertType(requiredField(result, 'type')),
           isUnsafe: inUnsafeContext(node),
           ...position,
         };
@@ -678,7 +679,7 @@ export class ExpressionConverter {
     const position = positionOf(node);
     const expression = this.extendAccess(requiredField(node, 'left'), (target) => ({
       kind: 'assign',
-      operator: requiredField(node, 'operator').type,
+      operator: requiredField(node, 'operator').text,
       target,
       value: this.convertExpression(requiredField(node, 'right')),
       ...position,
@@ -883,7 +884,7 @@ export class ExpressionConverter {
   }
 
   private convertMemberInitializer(node: Node): MemberInitializer {
-    if (node.type !== 'assignment_expression' || requiredField(node, 'operator').type !== '=') {
+    if (node.type !== 'assignment_expression' || requiredField(node, 'operator').text !== '=') {
       throw new CompileError([{ row: node.startPosition.row, message: 'CS0747: 初期化子のメンバー宣言子が無効です' }]);
     }
     const left = requiredField(node, 'left');
@@ -1383,10 +1384,9 @@ export class ExpressionConverter {
       }
       case 'string_literal': {
         let value = '';
-        let isUtf8 = false;
+        const isUtf8 = /u8$/i.test(node.text);
         for (const part of namedChildren(node)) {
-          if (part.type === 'string_literal_encoding') isUtf8 = true;
-          else value += part.type === 'escape_sequence' ? unescape(part, part.text) : part.text;
+          value += part.type === 'escape_sequence' ? unescape(part, part.text) : part.text;
         }
         return { type: isUtf8 ? 'utf8' : 'string', value };
       }
@@ -1398,8 +1398,7 @@ export class ExpressionConverter {
       case 'raw_string_literal': {
         const isUtf8 = /u8$/i.test(node.text);
         const text = isUtf8 ? node.text.slice(0, -2) : node.text;
-        const content = namedChildren(node).find((part) => part.type === 'raw_string_content');
-        return { type: isUtf8 ? 'utf8' : 'string', value: rawStringValue(node, content?.text ?? '', text) };
+        return { type: isUtf8 ? 'utf8' : 'string', value: rawStringValue(node, text) };
       }
       case 'boolean_literal': {
         return { type: 'bool', value: node.text === 'true' };
@@ -1472,10 +1471,10 @@ function parseIntegerLiteral(node: Node): LiteralValue {
 }
 
 /** The value of a raw string literal, whose lines lose the indentation of its closing quotes. */
-function rawStringValue(node: Node, content: string, text: string): string {
+function rawStringValue(node: Node, text: string): string {
   const quotes = /^"+/.exec(text)?.[0] ?? '"""';
   const inner = text.slice(quotes.length, text.length - quotes.length);
-  if (!inner.includes('\n')) return content;
+  if (!inner.includes('\n')) return inner;
   return dedentRaw(node, inner);
 }
 

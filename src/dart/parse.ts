@@ -38,8 +38,20 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
     }));
   }
   const nodes = errorNodes(root, errors.length);
-  return errors.map((error, index) => {
-    const row = semicolonRow(nodes[index], tokens);
+  return errors.flatMap((error, index) => {
+    const node = nodes[index];
+    if (node.isError && node.parent?.type === 'pattern_assignment' && node.nextNamedSibling) {
+      const statements = node.namedChildren.filter((child) => child.type !== 'comment');
+      const following = [...statements.slice(1), node.nextNamedSibling];
+      if (
+        statements.length > 0 &&
+        statements.every(
+          (part, i) => part.endPosition.row < following[i].startPosition.row && isStatementWithSemicolon(part)
+        )
+      )
+        return statements.map((part) => ({ row: part.endPosition.row, message: '「;」が足りません。' }));
+    }
+    const row = semicolonRow(node, tokens);
     return row === undefined ? error : { row, message: '「;」が足りません。' };
   });
 }
@@ -49,14 +61,13 @@ function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
     return tokens.findLast((token) => token.endIndex <= node.endIndex)?.endPosition.row;
   }
   const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
-  if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
   const previous = tokens[index];
   if (!previous) return undefined;
-  if (joinsStatements) return previous.endPosition.row;
   if (previous.type === '}' && isRecoveredBodyLiteral(previous.parent)) {
     return tokens[recoveredBodyEnd(tokens, index - 1)].endPosition.row;
   }
+  if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   // Recovery inserts a missing `;` after the comments that follow the statement.
   if (node.isMissing) return previous.endPosition.row;
   if (previous.endPosition.row >= node.startPosition.row || STATEMENT_ENDS.has(previous.type)) {

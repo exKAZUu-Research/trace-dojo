@@ -433,7 +433,6 @@ export type Expression =
       constructorName: string | undefined;
       arguments: Arguments;
       isConst: boolean;
-      isSelectorCall: boolean;
     } & Span)
   | ({ kind: 'assign'; target: Expression; operator: string; value: Expression } & Span)
   | ({ kind: 'patternAssign'; pattern: Pattern; value: Expression } & Span)
@@ -456,8 +455,6 @@ export type Expression =
   /** `.red`, `.new(…)`, or `.parse(…)` with the type taken from the context. */
   | ({ kind: 'dotShorthand'; name: string; arguments: Arguments | undefined; isConst: boolean } & Span)
   | ({ kind: 'instantiation'; target: Expression; typeArguments: TypeSyntax[] } & Span)
-  /** `C.new` or `C.named` without a call. */
-  | ({ kind: 'constructorTearoff'; type: TypeSyntax; name: string | undefined } & Span)
   | ({ kind: 'parenthesized'; expression: Expression } & Span)
   | ({ kind: 'await'; value: Expression } & Span);
 

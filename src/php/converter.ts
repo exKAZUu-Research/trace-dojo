@@ -835,12 +835,15 @@ export class Converter extends DeclarationConverter {
     return [];
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The group prefix and import kind determine both the clause grammar and its diagnostics.
   private useDeclaration(node: Node): void {
     const kindNode = node.childForFieldName('type');
     const kind = kindNode ? lower(kindNode.text) : 'class';
     const group = node.childForFieldName('body');
     const prefix = group
-      ? this.nameText(node.namedChildren.find((child) => child.type === 'namespace_name') as Node).replace(/^\\/, '')
+      ? this.nameText(
+          node.namedChildren.find((child) => child.type === 'name' || child.type === 'qualified_name') as Node
+        ).replace(/^\\/, '')
       : '';
     const clauses = (group ?? node).namedChildren.filter((child) => child.type === 'namespace_use_clause');
     for (const clause of clauses) {
@@ -865,18 +868,22 @@ export class Converter extends DeclarationConverter {
       const alias = aliasNode ? this.declaredIdentifier(aliasNode) : (full.split('\\').at(-1) as string);
       if (effective === 'class' && isReservedClassName(alias))
         this.error(clause, `Cannot use ${full} as ${alias} because '${alias}' is a special class name`);
-      const imports = this.importsFor(effective);
-      const key = effective === 'const' ? alias : lower(alias);
-      const declared = this.declaredSymbols.get(effective)?.get(key);
-      const same = declared && (effective === 'const' ? declared === full : lower(declared) === lower(full));
-      if (imports.has(key) || (declared && !same)) {
-        this.error(
-          node,
-          `Cannot use ${effective === 'class' ? '' : `${effective} `}${full} as ${alias} because the name is already in use`
-        );
-      }
-      imports.set(key, full);
+      this.registerImport(node, effective, full, alias);
     }
+  }
+
+  private registerImport(node: Node, effective: string, full: string, alias: string): void {
+    const imports = this.importsFor(effective);
+    const key = effective === 'const' ? alias : lower(alias);
+    const declared = this.declaredSymbols.get(effective)?.get(key);
+    const same = declared && (effective === 'const' ? declared === full : lower(declared) === lower(full));
+    if (imports.has(key) || (declared && !same)) {
+      this.error(
+        node,
+        `Cannot use ${effective === 'class' ? '' : `${effective} `}${full} as ${alias} because the name is already in use`
+      );
+    }
+    imports.set(key, full);
   }
 
   private importsFor(kind: string): Map<string, string> {
@@ -1189,7 +1196,7 @@ export class Converter extends DeclarationConverter {
       }
       case 'augmented_assignment_expression': {
         const target = this.writable(node.childForFieldName('left') as Node);
-        const operator = (node.childForFieldName('operator') as Node).type;
+        const operator = (node.childForFieldName('operator') as Node).text;
         const right = node.childForFieldName('right') as Node;
         const value = this.expr(right);
         const assign = (value: Expr): Expr => ({ k: 'assignOp', op: operator.slice(0, -1), target, value, row });

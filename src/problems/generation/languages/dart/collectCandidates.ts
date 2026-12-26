@@ -103,7 +103,7 @@ const rules: Rule[] = [
   },
   {
     selector: 'variableDeclaration',
-    nodeTypes: ['initialized_identifier', 'static_final_declaration'],
+    nodeTypes: ['initialized_identifier'],
     collect: (node, emit) => {
       const declaration = node.parent?.parent;
       if (declaration) emit(declaration, 'statement');
@@ -211,7 +211,7 @@ export function collectDartCandidates(source: string, selectors: readonly Select
   return parseSource(parser, source, { identifier: '名前' }, (root) => {
     const candidates: Candidate[] = [];
     applyRules(root, enabled, emitter(source, candidates, selectors), (node) =>
-      ['comment', 'string_literal', 'import_or_export', 'annotation'].includes(node.type)
+      ['comment', 'string_literal', 'library_import', 'library_export', 'annotation'].includes(node.type)
     );
     return candidates;
   });

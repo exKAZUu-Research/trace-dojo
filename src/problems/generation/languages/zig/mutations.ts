@@ -90,8 +90,9 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
-  if (node.type === 'boolean') return [node.text === 'true' ? 'false' : 'true'];
-  return node.type === 'integer' ? integerChanges(node.text, learned) : [];
+  if (node.type === 'identifier' && (node.text === 'true' || node.text === 'false'))
+    return [node.text === 'true' ? 'false' : 'true'];
+  return node.type === 'number' ? integerChanges(node.text, learned) : [];
 }
 
 /** Dropping one side of `and`/`or`, or a `!`, tests Boolean reasoning. */

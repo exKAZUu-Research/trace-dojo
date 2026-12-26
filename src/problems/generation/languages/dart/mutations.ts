@@ -51,20 +51,12 @@ const ALTERNATIVES: Record<string, string[]> = {
   '++': ['--'],
   '--': ['++'],
 };
-const LOGICAL_NODES = new Set(['logical_and_expression', 'logical_or_expression']);
 export const OPERATOR_NODES = new Set([
-  'additive_expression',
-  'multiplicative_expression',
-  'relational_expression',
-  'equality_expression',
-  ...LOGICAL_NODES,
+  'binary_expression',
   'unary_expression',
   'postfix_expression',
   'assignment_expression',
 ]);
-/** The named nodes that the grammar wraps some operators in. */
-const OPERATOR_WRAPPERS = new Set(['relational_operator', 'prefix_operator', 'negate_operator']);
-
 export function operatorFamily(text: string): OperatorSelector | undefined {
   return (Object.keys(operatorFamilies) as OperatorSelector[]).find((key) =>
     (operatorFamilies[key] as readonly string[]).includes(text)
@@ -73,7 +65,7 @@ export function operatorFamily(text: string): OperatorSelector | undefined {
 
 export function operatorTokens(node: Node): Node[] {
   return node.children.filter(
-    (child): child is Node => !!child && (!child.isNamed || OPERATOR_WRAPPERS.has(child.type))
+    (child): child is Node => !!child && (!child.isNamed || child.type.endsWith('_operator'))
   );
 }
 
@@ -136,7 +128,8 @@ function otherCaseLabels(node: Node): string[] {
 /** Dropping one side of `&&`/`||`, or a `!`, tests Boolean reasoning. */
 function logicalChanges(node: Node): string[] {
   const parts = meaningfulChildren(node);
-  if (LOGICAL_NODES.has(node.type) && parts.length === 2) return parts.map((part) => part.text);
+  if (node.type === 'binary_expression' && ['and_operator', 'or_operator'].includes(parts[1]?.type))
+    return [parts[0].text, parts[2].text];
   return node.type === 'unary_expression' && parts[0].type === 'negate_operator' ? [parts[1].text] : [];
 }
 

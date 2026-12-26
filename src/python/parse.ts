@@ -4,7 +4,6 @@ import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic 
 import { isHostStackOverflow } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
-import { STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
 import { firstGrammarError } from './grammarSyntax';
@@ -119,6 +118,7 @@ export function checkPythonIndentation(
   throw new ErrorClass([indentationError.diagnostic]);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Keep grammar and nesting checks in diagnostic order around conversion.
 function parseSourceModule(
   source: string,
   trace: TraceOptions | undefined,
@@ -160,7 +160,7 @@ function parseSourceModule(
     {
       locateErrors: (root, visible) => {
         const joined = joinedStatement(root);
-        const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+        const errors = withJoinedStatement(joined, visible);
         return errors.length === 0 ? errors : earlierGrammarError(root, source, errors, joined, futureFeatures);
       },
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
@@ -259,7 +259,7 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
   return withPythonTree(text, (root) => {
     const joined = joinedStatement(root);
     const visible = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
-    const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+    const errors = withJoinedStatement(joined, visible);
     return earlierGrammarError(root, text, errors, joined, futureFeatures);
   });
 }
@@ -422,18 +422,6 @@ function firstVisibleErrorIndex(root: Node): number | undefined {
     if (!child) return node.isError || node.isMissing ? node.startIndex : undefined;
     node = child;
   }
-}
-
-function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  if (errors.length === 0) return errors;
-  const index = diagnosticIndex(errors[0]);
-  for (const node of root.descendantsOfType('pattern_list')) {
-    const comma = node.lastChild;
-    if (node.startIndex !== index && comma?.startIndex !== index) continue;
-    if (node.firstNamedChild?.type === 'list_splat_pattern' && comma?.isMissing && comma.type === ',')
-      return [sourceDiagnostic(node.startPosition.row, node.startIndex, STARRED_TARGET_ERROR)];
-  }
-  return errors;
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

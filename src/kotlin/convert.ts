@@ -596,6 +596,11 @@ export class Converter extends ExpressionConverter {
 
   protected convertStatement(node: Node): Statement {
     const row = rowOf(node);
+    if (node.type === 'annotated_expression') {
+      const inner = required(named(node).at(-1));
+      if (['for_statement', 'while_statement', 'do_while_statement'].includes(inner.type))
+        return this.convertStatement(inner);
+    }
     switch (node.type) {
       case 'class_declaration':
       case 'object_declaration':
@@ -651,7 +656,7 @@ export class Converter extends ExpressionConverter {
   }
 
   private loopAnnotations(node: Node): Annotation[] | undefined {
-    const nodes = namedOfType(node, 'annotation');
+    const nodes = namedOfType(node.parent?.type === 'annotated_expression' ? node.parent : node, 'annotation');
     return nodes.length > 0 ? nodes.flatMap((annotation) => this.convertAnnotationGroup(annotation)) : undefined;
   }
 
@@ -711,7 +716,14 @@ function labelOf(node: Node): string | undefined {
   return label ? label.text.slice(0, -1).replaceAll(/^`|`$/g, '') : undefined;
 }
 
-const TYPE_NODES = new Set(['user_type', 'nullable_type', 'function_type', 'parenthesized_type', 'non_nullable_type']);
+const TYPE_NODES = new Set([
+  'modified_type',
+  'user_type',
+  'nullable_type',
+  'function_type',
+  'parenthesized_type',
+  'non_nullable_type',
+]);
 
 function isTypeNode(node: Node): boolean {
   return TYPE_NODES.has(node.type);

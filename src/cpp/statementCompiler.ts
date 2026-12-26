@@ -32,6 +32,7 @@ import {
   BREAK,
   type Completion,
   CONTINUE,
+  endException,
   type Eval,
   type Exec,
   type Frame,
@@ -2308,22 +2309,6 @@ export function runHandler(
   exception.handlerCount--;
   endException(frame, exception);
   return completion;
-}
-
-/**
- * Destroys an exception object when the last handler running for it exits other than by rethrowing it
- * (C++20 [except.throw]).
- */
-export function endException(frame: Frame, exception: CppException): void {
-  if (exception.handlerCount > 0 || exception.references > 0 || exception.isDestroyed) return;
-  // An exception `std::rethrow_exception` throws again lives until a handler of the new throw ends.
-  if (frame.runtime.isUnwinding(exception)) return;
-  exception.isDestroyed = true;
-  if (exception.type.kind === 'class') {
-    const destroy = exception.type.cls.operations?.destroy;
-    if (destroy) holdValues(frame, [exception.value], () => destroy(frame, exception.value));
-  }
-  exception.endLifetime();
 }
 
 function structuredBinding(

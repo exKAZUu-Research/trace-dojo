@@ -166,10 +166,7 @@ export class ProgramConverter extends ExpressionConverter {
         return [this.importStatement(node)];
       }
       case 'import_from_statement': {
-        return [this.importFromStatement(node)];
-      }
-      case 'future_import_statement': {
-        return [this.futureImport(node)];
+        return [isFutureImport(node) ? this.futureImport(node) : this.importFromStatement(node)];
       }
       case 'lazy_import_statement': {
         return fail(row, 'lazy import は、この版の Python では使えません。');
@@ -499,15 +496,9 @@ export class ProgramConverter extends ExpressionConverter {
     const items: WithItem[] = [];
     const clause = namedChildren(node).find((child) => child.type === 'with_clause') as Node;
     for (const item of namedChildren(clause)) {
-      const valueNode = field(item, 'value');
-      if (valueNode.type === 'as_pattern') {
-        const [contextNode] = namedChildren(valueNode);
-        const context = this.expression(contextNode);
-        const targetNode = namedChildren(field(valueNode, 'alias'))[0];
-        items.push({ context, target: this.target(targetNode) });
-      } else {
-        items.push({ context: this.expression(valueNode) });
-      }
+      const context = this.expression(field(item, 'value'));
+      const target = item.childForFieldName('target');
+      items.push(target ? { context, target: this.target(target) } : { context });
     }
     const body = this.body(field(node, 'body'));
     const statement: Statement = { kind: 'with', items, body, stepRow: this.stepRowOf(node), row: rowOf(node) };
@@ -664,10 +655,9 @@ export class ProgramConverter extends ExpressionConverter {
   /** `type Name[T] = value`. */
   private typeAlias(node: Node): Statement {
     const row = rowOf(node);
-    const left = namedChildren(field(node, 'left'))[0];
-    const [nameNode, typeParamsNode] = left.type === 'generic_type' ? namedChildren(left) : [left];
-    if (nameNode.type !== 'identifier') fail(row, 'type 文の = の左には、名前を書いてください。');
-    const valueNode = field(node, 'right');
+    const nameNode = field(node, 'name');
+    const typeParamsNode = node.childForFieldName('type_parameters');
+    const valueNode = field(node, 'value');
     rejectInTypeParts(valueNode);
     const context = this.typeParamContext();
     const typeParams: TypeParams = typeParamsNode
@@ -836,6 +826,9 @@ export class ProgramConverter extends ExpressionConverter {
       }
       case 'union_pattern': {
         return this.orPattern(node, names);
+      }
+      case 'parenthesized_pattern': {
+        return this.pattern(named[0], names);
       }
       case 'as_pattern': {
         const aliasNode = field(node, 'alias');
@@ -1073,17 +1066,12 @@ interface TypeParamNodes {
 /** The parts of a type parameter as the grammar writes it: `T`, `T: bound`, `*Ts`, `**P`, or any of them with `= default`. */
 function typeParamParts(node: Node): TypeParamNodes {
   const kind = hasToken(node, '**') ? 'ParamSpec' : hasToken(node, '*') ? 'TypeVarTuple' : 'TypeVar';
-  if (node.type === 'default_type_parameter') {
-    const boundNode = node.childForFieldName('bound') ?? undefined;
-    return { kind, nameNode: field(node, 'name'), boundNode, defaultNode: field(node, 'value') };
-  }
-  if (node.type === 'splat_type') return { kind, nameNode: namedChildren(node)[0] };
-  const inner = node.type === 'type' ? namedChildren(node)[0] : node;
-  if (inner.type === 'constrained_type') {
-    const [nameType, boundNode] = namedChildren(inner);
-    return { kind, nameNode: namedChildren(nameType)[0] ?? nameType, boundNode };
-  }
-  return { kind, nameNode: inner };
+  return {
+    kind,
+    nameNode: field(node, 'name'),
+    boundNode: node.childForFieldName('bound') ?? undefined,
+    defaultNode: node.childForFieldName('default') ?? undefined,
+  };
 }
 
 /** Checks the rules CPython applies to a list of type parameters. */
@@ -1204,8 +1192,12 @@ export function leadingFutureFeatures(root: Node): string[] {
 function leadingFutureImports(root: Node): Node[] {
   const nodes = namedChildren(root);
   const start = isDocstring(nodes[0]) ? 1 : 0;
-  const end = nodes.findIndex((node, index) => index >= start && node.type !== 'future_import_statement');
+  const end = nodes.findIndex((node, index) => index >= start && !isFutureImport(node));
   return nodes.slice(start, end === -1 ? undefined : end);
+}
+
+function isFutureImport(node: Node): boolean {
+  return node.type === 'import_from_statement' && node.childForFieldName('module_name')?.text === '__future__';
 }
 
 function importedName(node: Node): string {

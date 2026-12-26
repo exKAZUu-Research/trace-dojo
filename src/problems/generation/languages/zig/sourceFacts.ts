@@ -23,10 +23,9 @@ export function isConstruction(call: Node): boolean {
   return type?.type === 'identifier' && typeNames(call).includes(type.text);
 }
 
-/** The arguments of a call, which the grammar places directly in the call rather than in an argument list node. */
 export function callArguments(call: Node): Node[] {
-  const callee = call.childForFieldName('function');
-  return meaningfulChildren(call).filter((child) => child.id !== callee?.id);
+  const args = meaningfulChildren(call).find((child) => child.type === 'arguments');
+  return args ? meaningfulChildren(args) : [];
 }
 
 /** Whether an identifier reads a local variable, parameter or capture of its function. */
@@ -52,11 +51,7 @@ export function isInLoop(node: Node): boolean {
   for (let scope = node.parent; scope; scope = scope.parent) {
     if (SCOPES.has(scope.type)) return false;
     if (['for_statement', 'while_statement'].includes(scope.type)) return true;
-    if (scope.type === 'block_expression' && scope.parent?.type === 'labeled_statement') {
-      const loop = scope.parent;
-      if (!meaningfulChildren(loop).some((child) => ['for_statement', 'while_statement'].includes(child.type)))
-        return false;
-    }
+    if (scope.type === 'block' && scope.firstNamedChild?.type === 'block_label') return false;
   }
   return false;
 }

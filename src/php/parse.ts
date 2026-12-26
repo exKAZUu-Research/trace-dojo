@@ -145,7 +145,11 @@ function locatePhpErrors(
   }
   for (const error of errors) {
     if (diagnostics[0].row !== error.startPosition.row) continue;
-    const diagnostic = reservedClassSyntax(error) ?? recoveredTraitModifier(root, error) ?? recoveredMatchError(error);
+    const diagnostic =
+      declarationSyntaxError(error) ??
+      reservedClassSyntax(error) ??
+      recoveredTraitModifier(root, error) ??
+      recoveredMatchError(error);
     if (diagnostic) return [diagnostic];
     const shifted = shiftPhpTagError(error, diagnostics);
     if (shifted) return shifted;
@@ -310,7 +314,10 @@ function qualifiedName(root: Node, name: Node): string {
     if (node.type === 'namespace_definition') {
       const body = node.childForFieldName('body');
       if (!body || body.endIndex > name.startIndex) namespace = node.childForFieldName('name')?.text;
-    } else if (node.parent?.type === 'ERROR' && node.nextSibling?.type === 'namespace_name') {
+    } else if (
+      node.parent?.type === 'ERROR' &&
+      (node.nextSibling?.type === 'qualified_name' || node.nextSibling?.type === 'name')
+    ) {
       namespace = node.nextSibling.text;
     }
   }
@@ -402,7 +409,14 @@ function creationClassDiagnostic(root: Node, expression: Node): SourceDiagnostic
   if (name?.type !== 'name') return undefined;
   if (name.isMissing) {
     const keyword = expression.children.find((child) => child.type === 'new');
-    return keyword && emptyNewClassDiagnostic(root, keyword, startsNewArgument(expression));
+    return (
+      keyword &&
+      emptyNewClassDiagnostic(
+        root,
+        keyword,
+        startsNewArgument(expression.parent?.type === 'binary_expression' ? expression.parent : expression)
+      )
+    );
   }
   const parent = expression.parent;
   const binary =
@@ -471,8 +485,7 @@ function recoveredNewName(root: Node, error: Node): SourceDiagnostic | undefined
     };
   for (const [index, child] of parts.entries()) {
     if (child.text.toLowerCase() !== 'new') continue;
-    const startsArgument =
-      index === 0 && parts.length === 1 ? startsNewArgument(error) : followsArgumentSeparator(parts, index, false);
+    const startsArgument = index === 0 ? startsNewArgument(error) : followsArgumentSeparator(parts, index, false);
     const name = parts[index + 1];
     const operatorNode = parts[index + 2];
     const operator = operatorNode?.text.toLowerCase();
@@ -573,6 +586,19 @@ function unexpectedNewName(name: Node, startsArgument: boolean): SourceDiagnosti
     row: name.startPosition.row,
     message: `syntax error, unexpected token "${token}", expecting "${expected}"`,
   };
+}
+
+function declarationSyntaxError(error: Node): SourceDiagnostic | undefined {
+  const row = error.startPosition.row;
+  if (error.parent?.type === 'program' && error.firstChild?.type === 'visibility_modifier')
+    return { row, message: `syntax error, unexpected token "${error.firstChild.text}", expecting end of file` };
+  if (error.parent?.type === 'formal_parameters' && ['abstract', 'static'].includes(error.text.toLowerCase()))
+    return { row, message: `Cannot use the ${error.text.toLowerCase()} modifier on a parameter` };
+  for (const part of error.children) {
+    if (part.previousSibling?.type !== '|') continue;
+    const reserved = reservedIdentifierToken(part.text);
+    if (reserved) return { row: part.startPosition.row, message: `syntax error, unexpected token "${reserved}"` };
+  }
 }
 
 function reservedClassSyntax(error: Node): SourceDiagnostic | undefined {
