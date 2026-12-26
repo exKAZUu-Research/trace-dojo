@@ -2,7 +2,7 @@ import { defineNatives, type NativeCall } from '../natives';
 import { unboxed } from '../objects';
 import type { NamedType } from '../types';
 import { type CsArray, CsStruct, freshString, type Value } from '../values';
-import { fail, libraryType, newArray, typeArgument } from './support';
+import { fail, failNull, libraryType, newArray, typeArgument } from './support';
 
 const INDEX = 'System.Index';
 const RANGE = 'System.Range';
@@ -119,6 +119,7 @@ defineNatives({
   },
   [`${RANGE}.ToString`]: (_call, receiver) => freshString(rangeText(receiver as CsStruct)),
   [`${RANGE}.SliceArray`]: (call, _receiver, [array, range]) => {
+    if (array === undefined) failNull('array');
     const { values } = array as CsArray;
     const [start, length] = offsetAndLength(range as Value, values.length);
     return newArray(call, typeArgument(call), values.slice(start, start + length));

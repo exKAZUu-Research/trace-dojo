@@ -1241,3 +1241,10 @@ test('a return inside a finally block whose try returns is reported instead of o
     diagnostics: [{ row: 0, message: 'CS0157: コントロールが finally 句の本体から出られません' }],
   });
 });
+
+test('a null array slice throws a catchable exception', () => {
+  const program = `int[] a = null;
+try { var b = a[..]; }
+catch (ArgumentNullException e) { Console.WriteLine(e.ParamName); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'array\n' });
+});
