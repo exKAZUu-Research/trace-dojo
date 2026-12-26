@@ -32,6 +32,47 @@ test('Dart variable blanks select reads in updates and patterns', () => {
   expect(reads.map(({ start, end }) => program.slice(start, end))).toEqual(['n', 'n', 'n', 'b', 'a', 'a', 'b', 'm']);
 });
 
+test('Go literal exercises flip predefined booleans but leave shadowed names alone', () => {
+  const program = `package main
+func main() {
+  true := true
+  println(true)
+}
+func other() { println(false) }`;
+  const candidates = collectGoCandidates(program, ['literal']);
+  expect(candidates.map(({ start, end, replacements }) => [start, program.slice(start, end), replacements])).toEqual([
+    [program.indexOf('true\n'), 'true', ['false']],
+    [program.indexOf('false'), 'false', ['true']],
+  ]);
+});
+
+test('a Go receive declaration only shadows a boolean in its own select case', () => {
+  const program = `package main
+func main() {
+  ch := make(chan bool)
+  select {case true := <-ch: println(true); default: println(true)}
+  println(true)
+}`;
+  const literals = collectGoCandidates(program, ['literal']);
+  expect(literals.map(({ start }) => start)).toEqual([
+    program.indexOf('true', program.indexOf('default')),
+    program.lastIndexOf('true'),
+  ]);
+});
+
+test('Go boolean map keys remain editable outside a shadowing type switch', () => {
+  const program = `package main
+func main() {
+  var x any = false
+  switch true := x.(type) { case bool: println(true); default: println(true) }
+  m := map[bool]any{true: x}
+  println(m)
+}`;
+  const literals = collectGoCandidates(program, ['literal']);
+  expect(literals.map(({ start }) => start)).toEqual([program.indexOf('false'), program.lastIndexOf('true')]);
+  expect(literals.at(-1)?.replacements).toContain('false');
+});
+
 test('Go exercises discard invalid struct field edits', () => {
   const program = `package main
 type Opt struct { true int }
