@@ -1282,3 +1282,10 @@ catch (OutOfMemoryException) { Console.WriteLine("full"); }
 struct Entry { public int a,b,c,d,e,f,g,h; }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'full\n' });
 });
+
+test('exact date parsing treats inherited property names as custom formats', () => {
+  const program = `try { Console.WriteLine(DateTime.ParseExact("2025-01-01", "constructor", null)); }
+catch (FormatException) { Console.WriteLine("caught"); }
+Console.WriteLine(DateOnly.TryParseExact("2025-01-01", "constructor", null, System.Globalization.DateTimeStyles.None, out var date));`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'caught\nFalse\n' });
+});

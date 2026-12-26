@@ -82,7 +82,7 @@ function dateInFormat(
   fixedPatterns: Readonly<Record<string, string>>
 ): ZonedTicks | string {
   call.frame.runtime.spend(Math.ceil((text.length + format.length) / 16));
-  const fixed = fixedPatterns[format];
+  const fixed = Object.hasOwn(fixedPatterns, format) ? fixedPatterns[format] : undefined;
   const reader = new ExactReader(text, fixed ?? patternOf(call, format, culture), fixed ? INVARIANT : culture);
   try {
     return dateOfFields(call, text, reader.read());
