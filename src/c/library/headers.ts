@@ -181,6 +181,7 @@ size_t strlcpy(char *dst, const char *src, size_t n);
 size_t strlcat(char *dst, const char *src, size_t n);
 char *strerror(int error);
 size_t strxfrm(char *dst, const char *src, size_t n);
+void *memccpy(void *dst, const void *src, int c, size_t n);
 void *memcpy(void *dst, const void *src, size_t n);
 void *memmove(void *dst, const void *src, size_t n);
 void *memset(void *s, int c, size_t n);
@@ -638,6 +639,7 @@ const HEADERS: Record<string, string> = {
   'inttypes.h': INTTYPES,
   'assert.h': ASSERT,
   'errno.h': ERRNO,
+  'sys/errno.h': ERRNO,
   'iso646.h': ISO646,
 };
 

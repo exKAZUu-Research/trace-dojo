@@ -41,6 +41,7 @@ export function runProgram(runtime: Runtime, program: CompiledProgram, onEnd?: (
     } catch (error) {
       if (!(error instanceof ProgramExit)) throw error;
     }
+    runtime.flushStreams();
   } catch (error) {
     uncaughtException = describeUncaught(error);
   }
@@ -69,15 +70,15 @@ function setUp(runtime: Runtime, program: CompiledProgram): void {
     block.name = global.name;
     return block;
   });
-  for (const name of ['stdin', 'stdout', 'stderr'] as const) {
-    const file = runtime.allocate(8, 'data');
-    file.isReadOnly = true;
-    runtime.streams[name] = file.base;
-  }
+  const files = {
+    stdin: runtime.addStream(runtime.standardStreams.stdin),
+    stdout: runtime.addStream(runtime.standardStreams.stdout),
+    stderr: runtime.addStream(runtime.standardStreams.stderr),
+  };
   for (const [index, global] of program.globals.entries()) {
     const block = runtime.globals[index];
-    if (global.name in runtime.streams && !global.isDefined) {
-      storeValue(runtime, block.base, global.type, runtime.streams[global.name as keyof Runtime['streams']]);
+    if (global.name in files && !global.isDefined) {
+      storeValue(runtime, block.base, global.type, files[global.name as keyof typeof files]);
     }
     if (global.name === 'errno' && !global.isDefined) runtime.errnoAddress = block.base;
   }

@@ -94,6 +94,7 @@ function findBytes(runtime: Runtime, text: Uint8Array, pattern: Uint8Array): num
 
 export const STRING_FUNCTIONS: Record<string, NativeFunction> = {
   strlen: (runtime, [s]) => BigInt(readCString(runtime, asAddress(s)).length),
+  strnlen: (runtime, [s, count]) => BigInt(readCString(runtime, asAddress(s), asSize(count)).length),
   strcpy: (runtime, [destination, source]) => {
     const bytes = readCString(runtime, asAddress(source));
     checkOverlap(asAddress(destination), asAddress(source), bytes.length + 1);
@@ -216,6 +217,21 @@ export const STRING_FUNCTIONS: Record<string, NativeFunction> = {
     validateWrite(runtime, asAddress(s), n);
     writeBytes(runtime, asAddress(s), new Uint8Array(n).fill(asNumber(c) & 0xff));
     return s;
+  },
+  memccpy: (runtime, [destination, source, c, count]) => {
+    const target = asNumber(c) & 0xff;
+    const n = asSize(count);
+    const read = loaderOf(UCHAR);
+    let length = 0;
+    let found = false;
+    while (length < n && !found) {
+      if (length % 64 === 0) runtime.spend();
+      found = read(runtime, asAddress(source) + length) === target;
+      length++;
+    }
+    checkOverlap(asAddress(destination), asAddress(source), length);
+    writeBytes(runtime, asAddress(destination), readBytes(runtime, asAddress(source), length));
+    return found ? asAddress(destination) + length : 0;
   },
   memcmp: (runtime, [a, b, count]) => {
     const n = asSize(count);
