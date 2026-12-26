@@ -1309,10 +1309,14 @@ class C { public int N; }`;
     diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
   });
 
-  for (const depth of [1, 2]) {
+  for (const [depth, parameters] of [
+    [1, ''],
+    [2, ''],
+    [2, 'int a, int b'],
+  ] as const) {
     const misplaced = `C? c = new();
 ${'E('.repeat(depth)}1 + c?.N = 1
-void G<T,U>() { }
+void G<T,U>(${parameters}) { }
 ${')'.repeat(depth)};
 class C { public int N; }`;
     expect(executeProgram('csharp', misplaced)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
@@ -1330,6 +1334,18 @@ class C { public int N; }`;
     kind: 'compileError',
     diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
   });
+});
+
+test('C# conditional assignment arguments can contain anonymous methods and local functions', () => {
+  for (const callback of ['delegate(int x) { return x; }', 'x => { int Id<T>(T v) => x; return Id(x); }']) {
+    const program = `using System;
+C? c = new();
+E(1 + c?.N = Run(${callback}), 3);
+static void E(int? a, int? b) => Console.WriteLine(a + b);
+static int Run(Func<int, int> f) => f(2);
+class C { public int N; }`;
+    expect(executeProgram('csharp', program), callback).toMatchObject({ kind: 'executed', stdout: '6\n' });
+  }
 });
 
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {

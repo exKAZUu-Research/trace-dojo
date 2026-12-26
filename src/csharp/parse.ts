@@ -5,7 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter, lateUsingErrors } from './convert';
-import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING } from './expressionRecovery';
+import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING, parsedGroups } from './expressionRecovery';
 import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
@@ -26,6 +26,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
   let extension: ExtensionErrors | undefined;
   let recovered: ReturnType<typeof groupRecoveredExpressions>;
   const parse = (input: string, inserted?: ReadonlySet<number>): CompilationUnit | undefined => {
+    const previousErrors = syntaxErrors;
     extension = undefined;
     syntaxErrors = [];
     try {
@@ -40,6 +41,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
         }),
         {
           locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
+            if (inserted && !parsedGroups(root, inserted)) return previousErrors;
             if (root.hasError && input === text) recovered = groupRecoveredExpressions(root, text);
             const located = roslynSyntaxErrors(root, errors, input);
             if (Array.isArray(located)) return located;

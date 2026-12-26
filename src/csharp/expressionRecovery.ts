@@ -39,6 +39,18 @@ export function groupRecoveredExpressions(
   return inserted.size > 0 ? { text: text + source.slice(start), inserted } : undefined;
 }
 
+// A malformed call can swallow a later declaration. Only trust a retry that parsed the inserted groups.
+export function parsedGroups(root: Node, inserted: ReadonlySet<number>): boolean {
+  if (!root.hasError) return true;
+  const matched = new Set<number>();
+  for (const group of root.descendantsOfType('parenthesized_expression')) {
+    if (group.hasError || !inserted.has(group.startIndex) || !inserted.has(group.endIndex - 1)) continue;
+    matched.add(group.startIndex);
+    matched.add(group.endIndex - 1);
+  }
+  return matched.size === inserted.size;
+}
+
 interface Delimiter {
   close: string;
   recovering: boolean;
@@ -99,7 +111,6 @@ const closingTokens = new Map([
 ]);
 
 function matchDelimiter(stack: Delimiter[], token: Node): boolean {
-  if (startsDeclaration(token) && stack.some((frame) => frame.recovering)) return false;
   const close = closingTokens.get(token.type);
   if (close) {
     const parent = token.parent;
@@ -107,13 +118,6 @@ function matchDelimiter(stack: Delimiter[], token: Node): boolean {
   } else if ([')', ']', '}'].includes(token.type)) return stack.pop()?.close === token.type;
   else if (token.type === ';' && stack.at(-1)?.recovering) return false;
   return true;
-}
-
-function startsDeclaration(token: Node): boolean {
-  if (token.type === '<') return token.parent?.type === 'type_parameter_list';
-  if (token.type !== '(') return false;
-  const parameters = token.parent;
-  return parameters?.type === 'parameter_list' && parameters.parent?.type !== 'lambda_expression';
 }
 
 function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
