@@ -4,6 +4,7 @@ import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic 
 import { isHostStackOverflow } from '../interpreter/limits';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { STARRED_TARGET_ERROR } from './assignmentExpressions';
 import type { Module } from './ast';
 import { findBlockNestingError } from './blockNesting';
 import { firstGrammarError } from './grammarSyntax';
@@ -307,9 +308,33 @@ function earlierGrammarError(
   joined: Node | undefined,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  const errorIndex = joined?.startIndex ?? firstVisibleErrorIndex(root);
+  const recovery = joined ? undefined : firstVisibleError(root);
+  const errorIndex = joined?.startIndex ?? recovery?.startIndex;
   const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
-  return cause ?? withGrammarError(root, errors);
+  const specific = recovery && recoveredSyntaxError(recovery);
+  return cause ?? withGrammarError(root, specific ? [specific] : errors);
+}
+
+function recoveredSyntaxError(error: Node): SourceDiagnostic | undefined {
+  const parent = error.parent;
+  if (!parent) return undefined;
+  if (
+    error.isMissing &&
+    error.type === ',' &&
+    parent.type === 'expression_list' &&
+    parent.parent?.childForFieldName('left')?.id === parent.id
+  ) {
+    const target = parent.firstNamedChild;
+    if (target?.type === 'list_splat' && parent.namedChildCount === 1)
+      return sourceDiagnostic(target.startPosition.row, target.startIndex, STARRED_TARGET_ERROR);
+  }
+  if (!error.isError) return undefined;
+  const definition = ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type);
+  if (
+    (definition && error.firstChild?.type === '[') ||
+    (parent.type === 'type_parameters' && ['|', '[', '.'].includes(error.firstChild?.type ?? ''))
+  )
+    return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
 }
 
 /** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */
@@ -411,15 +436,15 @@ function indexOf(diagnostic: SourceDiagnostic): number {
 }
 
 function firstErrorIndex(root: Node): number | undefined {
-  return joinedStatement(root)?.startIndex ?? firstVisibleErrorIndex(root);
+  return joinedStatement(root)?.startIndex ?? firstVisibleError(root)?.startIndex;
 }
 
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
-function firstVisibleErrorIndex(root: Node): number | undefined {
+function firstVisibleError(root: Node): Node | undefined {
   let node = root;
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
-    if (!child) return node.isError || node.isMissing ? node.startIndex : undefined;
+    if (!child) return node.isError || node.isMissing ? node : undefined;
     node = child;
   }
 }

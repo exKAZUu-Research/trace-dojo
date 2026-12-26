@@ -603,3 +603,21 @@ test('a Python try suite needs a handler before execution can start', () => {
     });
   }
 });
+
+test('Python points out invalid targets and type parameters when parsing recovers punctuation', () => {
+  for (const source of [
+    '*a = [1]',
+    'for *a in b: pass',
+    'def f[1](): pass',
+    'class C[int | str]: pass',
+    'type X[list[int]] = int',
+  ]) {
+    const message = source.includes('*')
+      ? '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。'
+      : '型引数には、名前を書いてください。';
+    expect(executeProgram('python', source), source).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message }],
+    });
+  }
+});
