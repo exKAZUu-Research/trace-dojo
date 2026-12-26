@@ -665,7 +665,14 @@ test('Python keeps a subscript on the next statement separate from type', () => 
 });
 
 test('Python does not treat type inside an expression as an alias keyword', () => {
-  for (const expression of ['print(type xs[0])', 'items = [type xs[0]]', 'print(type\n xs[0])']) {
+  for (const expression of [
+    'print(type xs[0])',
+    'items = [type xs[0]]',
+    'print(type\n xs[0])',
+    'f = lambda: type xs[0]',
+    'item: type xs[0]',
+    'if lambda: type xs[0]: pass',
+  ]) {
     const result = executeProgram('python', 'type = 0\nxs = [7]\n' + expression);
     expect(result.kind).toBe('compileError');
     if (result.kind === 'compileError') expect(result.diagnostics[0].message).not.toContain('型引数');
