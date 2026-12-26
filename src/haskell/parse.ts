@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import type { SourceDiagnostic } from '../interpreter/diagnostics';
+import { diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import { convertModule } from './convert';
@@ -62,11 +62,13 @@ function parseModule(
 }
 
 function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  if (errors.length !== 1) return errors;
-  const error = root.isError ? root : root.descendantsOfType('ERROR')[0];
-  if (!error || error.startPosition.row !== errors[0].row) return errors;
-  const location = doErrorLocation(error);
-  return location ? [{ ...errors[0], row: location.startPosition.row }] : errors;
+  if (errors.length === 0) return errors;
+  const nodes = root.isError ? [root] : root.descendantsOfType('ERROR');
+  return errors.map((error) => {
+    const node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
+    const location = node && doErrorLocation(node);
+    return location ? sourceDiagnostic(location.startPosition.row, location.startIndex, error.message) : error;
+  });
 }
 
 function doErrorLocation(error: Node): Node | undefined {
@@ -74,7 +76,8 @@ function doErrorLocation(error: Node): Node | undefined {
     if (error.parent?.type === 'bind') return error.parent;
     if (error.parent?.type === 'operator_chain') return error.previousNamedSibling ?? undefined;
   }
-  if (error.parent?.type === 'do' && error.lastChild?.type === ')') return error.lastChild;
+  if (error.parent?.type === 'do' && error.lastChild && [')', '->', '='].includes(error.lastChild.type))
+    return error.lastChild;
   // Recovery can put the entire module in one ERROR and leave the unfinished conditional's tokens exposed.
   const parts = error.children;
   const block = parts.findLastIndex((child) => child.type === 'do');

@@ -242,6 +242,8 @@ test('Haskell do-block recovery points to the incomplete statement', () => {
     'print y +',
     'print $',
     'print y `div`',
+    'print y ->',
+    'print y =',
     'if y > 1 then putStrLn "a"',
   ]) {
     const source = `import Data.List
@@ -260,4 +262,17 @@ main = do
       diagnostics: [{ row: 8 }],
     });
   }
+});
+
+test('Haskell reports each unfinished expression on its own line', () => {
+  const source = `main = do
+  print 1 +
+  print 2
+  print 3 -
+  print 4
+`;
+  expect(executeProgram('haskell', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1 }, { row: 3 }],
+  });
 });
