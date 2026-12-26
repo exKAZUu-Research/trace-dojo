@@ -1341,9 +1341,6 @@ export const OFFSETOF_MARKER = '__offsetof_is_declared';
 /** A name that stdarg.h declares, telling that the program included it and may use va_arg. */
 export const STDARG_MARKER = '__va_arg_is_declared';
 
-/**
- * Stops at a `va_arg` past the extra arguments, or of a type other than the argument's, which C leaves undefined.
- */
 function checkVararg(frame: Frame, address: number, type: CType): void {
   const runtime = frame.runtime;
   const block = runtime.memory.find(address) ?? runtime.memory.find(address - 1);
