@@ -89,15 +89,19 @@ function doErrorLocation(error: Node): Node | undefined {
     const fault = nestedFault(error);
     return fault.type === 'if' ? fault : undefined;
   }
-  const body = parts.slice(block + 1);
+  const body = parts.slice(block + 1).filter(isSignificant);
   if (body[0]?.type === '{') body.shift();
   return firstUnexpected(body.flatMap((child) => (child.isError ? child.children : [child])));
 }
 
+function isSignificant(node: Node): boolean {
+  return node.hasError || !node.isExtra;
+}
+
 function firstFragment(parts: Node[]): Node | undefined {
-  return parts.find(
-    (child) => child.hasError || (!child.isExtra && !['let', 'bind', 'exp', 'rec', ';'].includes(child.type))
-  );
+  return parts
+    .filter(isSignificant)
+    .find((child) => child.hasError || !['let', 'bind', 'exp', 'rec', ';'].includes(child.type));
 }
 
 function firstUnexpected(parts: Node[]): Node | undefined {
