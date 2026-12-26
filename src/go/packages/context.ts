@@ -286,7 +286,10 @@ function nodeOf(receiver: Value): ContextNode {
 
 function contextStruct(context: ContextNode): GoStruct {
   const { parent, entry, cancellation } = context;
-  return new GoStruct([], { context, roots: () => [parent, entry?.key, entry?.value, cancellation?.done] });
+  return new GoStruct([], {
+    context,
+    roots: () => [parent, entry?.key, entry?.value, cancellation?.done, cancellation?.error, cancellation?.cause],
+  });
 }
 
 function contextPointer(context: ContextNode): Pointer {
@@ -323,6 +326,7 @@ function deadlineContext(parent: Value, deadline: goTime.Time, cause?: Value): V
   let timer: ReturnType<typeof running.addTimer> | undefined;
   const cancellation = new Cancellation(() => {
     if (timer) running.removeTimer(timer);
+    timer = undefined;
   });
   const name = (): string => {
     const left = goTime.durationString(until(deadline));
@@ -333,7 +337,7 @@ function deadlineContext(parent: Value, deadline: goTime.Time, cause?: Value): V
   const delay = until(deadline);
   if (delay <= 0n) cancellation.cancel(DEADLINE_EXCEEDED, cause);
   else if (cancellation.error === undefined) {
-    timer = running.addTimer(delay, () => cancellation.cancel(DEADLINE_EXCEEDED, cause));
+    timer = running.addTimer(delay, () => cancellation.cancel(DEADLINE_EXCEEDED, cause), undefined, [cause]);
   }
   return [context, cancelFunction(cancellation)];
 }

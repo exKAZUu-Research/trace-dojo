@@ -1959,3 +1959,41 @@ func main() {
     stdout: 'true <nil>\ntrue 7\n{1 2} 3\n{1 2} 3\nmap[x:true y:7]\n{4 5}\n',
   });
 });
+
+test('turtles in cancellation causes occupy their squares while the cause is reachable', () => {
+  const program = `package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+type reason struct { turtle *Turtle }
+func (reason) Error() string { return "stopped" }
+
+func main() {
+	parent := context.Background()
+	ctx, cancel := context.WithCancelCause(parent)
+	cancel(reason{NewTurtle(0, 1)})
+	first := NewTurtle(0, 0)
+	fmt.Println(first.CanMoveForward(), context.Cause(ctx))
+
+	timed, stop := context.WithTimeoutCause(parent, time.Second, reason{NewTurtle(1, 1)})
+	defer stop()
+	second := NewTurtle(1, 0)
+	fmt.Println(second.CanMoveForward())
+	<-timed.Done()
+	fmt.Println(second.CanMoveForward(), context.Cause(timed))
+
+	early, abort := context.WithTimeoutCause(parent, time.Second, reason{NewTurtle(2, 1)})
+	third := NewTurtle(2, 0)
+	abort()
+	fmt.Println(third.CanMoveForward(), context.Cause(early))
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false stopped\nfalse\nfalse stopped\ntrue context canceled\n',
+  });
+});
