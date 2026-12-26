@@ -8,6 +8,7 @@ const SLOW_TEST_FILES = [
   'rustCourses',
   'haskellTrace',
   'phpExecution',
+  'productionWorker',
 ];
 
 /** Starts the slow files first, since by default a small file that takes long starts last and runs on alone. */
