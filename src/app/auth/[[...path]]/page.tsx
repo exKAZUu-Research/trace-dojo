@@ -8,7 +8,6 @@ import { EmailVerificationPreBuiltUI } from 'supertokens-auth-react/recipe/email
 import SuperTokens from 'supertokens-auth-react/ui';
 
 const AuthPage: NextPage = () => {
-  // if the user visits a page that is not handled by us (like /auth/random), then we redirect them back to the auth page.
   const routableComponents = [EmailPasswordPreBuiltUI, EmailVerificationPreBuiltUI];
   const canHandleRoute = SuperTokens.canHandleRoute(routableComponents);
 
@@ -20,7 +19,6 @@ const AuthPage: NextPage = () => {
 
   if (!canHandleRoute) return;
 
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-return
   return SuperTokens.getRoutingComponent(routableComponents);
 };
 
