@@ -1,12 +1,13 @@
 import type { Value } from '../arith';
 import { CRuntimeError } from '../errors';
-import { loaderOf, loadRecord, type NativeFunction, type Runtime } from '../runtime';
+import { loaderOf, loadRecord, type NativeFunction, type Runtime, storerOf } from '../runtime';
 import { CHAR_POINTER, type CType, SIZE_T, sizeOf } from '../types';
 import { unsupportedMessage } from '../unsupported';
 import { ERROR_NUMBERS } from './appleErrno';
 import { attempt, readPath } from './files';
 import { formatPrintf } from './printf';
 import { Scanner } from './scanner';
+import { reallocate } from './stdlibFunctions';
 import { FileStream, type InputStream, parseFileMode, type Stream } from './streams';
 import { errorMessage } from './stringFunctions';
 import { asAddress, asNumber, asSize, bytesToText, readBytes, readCString, readRaw, writeBytes } from './support';
@@ -149,6 +150,8 @@ export const STDIO_FUNCTIONS: Record<string, NativeFunction> = {
     input.unread(byte);
     return byte;
   },
+  getline: (runtime, [line, capacity, stream]) =>
+    getLine(runtime, asAddress(line), asAddress(capacity), streamOf(runtime, stream)),
   fgets: (runtime, [buffer, size, stream]) => {
     const count = asNumber(size);
     const input = inputOf(runtime, stream);
@@ -239,6 +242,32 @@ function requireStandardStream(runtime: Runtime, stream: Value | undefined, name
 function clearErrors(stream: Stream): void {
   stream.hasError = false;
   if (stream.input) stream.input.foundEnd = false;
+}
+
+function getLine(runtime: Runtime, line: number, capacity: number, stream: Stream): bigint {
+  if (!line || !capacity || !stream.input) {
+    runtime.errno = !line || !capacity ? ERROR_NUMBERS.EINVAL : ERROR_NUMBERS.EBADF;
+    stream.hasError = true;
+    return -1n;
+  }
+  let address = asAddress(loaderOf(CHAR_POINTER)(runtime, line));
+  const size = address === 0 ? 0 : asSize(loaderOf(SIZE_T)(runtime, capacity));
+  const bytes = stream.input.readLine(Number.POSITIVE_INFINITY);
+  if (size <= bytes.length) {
+    // Apple libc rounds the space for the line and its terminating NUL up to a power of two.
+    const next = 2 ** Math.ceil(Math.log2(bytes.length + 1));
+    address = reallocate(runtime, address, next);
+    if (!address) {
+      stream.hasError = true;
+      return -1n;
+    }
+    storerOf(CHAR_POINTER)(runtime, line, address);
+    storerOf(SIZE_T)(runtime, capacity, BigInt(next));
+  }
+  const terminated = new Uint8Array(bytes.length + 1);
+  terminated.set(bytes);
+  writeBytes(runtime, address, terminated);
+  return bytes.length > 0 ? BigInt(bytes.length) : -1n;
 }
 
 function scanInput(

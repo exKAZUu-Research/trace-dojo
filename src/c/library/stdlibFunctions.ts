@@ -26,6 +26,21 @@ function malloc(runtime: Runtime, size: number, alignment = 16): number {
   return block.base;
 }
 
+export function reallocate(runtime: Runtime, address: number, newSize: number): number {
+  if (address === 0) return malloc(runtime, newSize);
+  const block = runtime.memory.findBase(address);
+  if (!block?.isHeap) throw new CRuntimeError(runtime.memory.wasFreed(address) ? 'doubleFree' : 'invalidFree');
+  const result = malloc(runtime, newSize);
+  if (result === 0) return 0;
+  const copied = Math.min(block.size, newSize);
+  if (copied > 0) {
+    const snapshot = readRaw(runtime, block.base, copied);
+    writeBytes(runtime, result, snapshot.bytes, snapshot.initialized, snapshot.pointerBytes);
+  }
+  free(runtime, address);
+  return result;
+}
+
 export function free(runtime: Runtime, address: number): void {
   if (address === 0) return;
   const block = runtime.memory.findBase(address);
@@ -190,23 +205,7 @@ export const STDLIB_FUNCTIONS: Record<string, NativeFunction> = {
     }
     return address;
   },
-  realloc: (runtime, [pointer, size]) => {
-    const address = asAddress(pointer);
-    const newSize = asSize(size);
-    if (address === 0) return malloc(runtime, newSize);
-    const block = runtime.memory.findBase(address);
-    if (!block?.isHeap) throw new CRuntimeError(runtime.memory.wasFreed(address) ? 'doubleFree' : 'invalidFree');
-    const result = malloc(runtime, newSize);
-    if (result === 0) return 0;
-    const copied = Math.min(block.size, newSize);
-    const target = runtime.memory.findBase(result);
-    if (target && copied > 0) {
-      const snapshot = readRaw(runtime, block.base, copied);
-      writeBytes(runtime, result, snapshot.bytes, snapshot.initialized, snapshot.pointerBytes);
-    }
-    free(runtime, address);
-    return result;
-  },
+  realloc: (runtime, [pointer, size]) => reallocate(runtime, asAddress(pointer), asSize(size)),
   free: (runtime, [pointer]) => {
     free(runtime, asAddress(pointer));
     return;

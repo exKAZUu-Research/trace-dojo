@@ -77,8 +77,29 @@ export class InputStream {
 
   /** Reads through the next line feed, or `limit` bytes when it is farther. */
   readLine(limit: number): Uint8Array {
-    const lineFeed = this.peek(limit).subarray(0, limit).indexOf(LINE_FEED);
-    return this.readBytes(lineFeed === -1 ? limit : Math.min(lineFeed + 1, limit));
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    while (length < limit) {
+      const block = this.peek(1).subarray(0, limit - length);
+      if (block.length === 0) {
+        this.foundEnd = true;
+        break;
+      }
+      const end = block.indexOf(LINE_FEED);
+      const part = end === -1 ? block : block.subarray(0, end + 1);
+      this.position += part.length;
+      length += part.length;
+      if (chunks.length === 0 && (end !== -1 || length === limit)) return part;
+      chunks.push(part);
+      if (end !== -1) break;
+    }
+    const line = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      line.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return line;
   }
 
   skip(count: number): void {

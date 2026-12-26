@@ -416,6 +416,38 @@
     "license": "MIT"
   },
   {
+    "name": "longest_input_line",
+    "repository": "https://github.com/effedib/studying-C-language",
+    "commit": "56de847b78a672294fb2081bb9e3e3d6eb8ed3f7",
+    "path": "prog_1/getline_lib.c",
+    "license": "GPL-3.0",
+    "stdin": "a\nshort\nlonger than the previous lines\nfinal"
+  },
+  {
+    "name": "trim_lines",
+    "repository": "https://github.com/athas/EggsML",
+    "commit": "c2c096f2c09ce7f8680557fecd240d6593f5e2d1",
+    "path": "concieggs/compiled/trim.c",
+    "license": "AGPL-3.0",
+    "stdin": "  alpha  \n\tbeta\t\n\n gamma"
+  },
+  {
+    "name": "growing_input",
+    "repository": "https://github.com/athas/EggsML",
+    "commit": "c2c096f2c09ce7f8680557fecd240d6593f5e2d1",
+    "path": "concieggs/compiled/withSpaces.c",
+    "license": "AGPL-3.0",
+    "stdin": "One\na much longer line that needs a larger allocation.\nlast\n"
+  },
+  {
+    "name": "reuse_line",
+    "repository": "https://github.com/superjamie/snippets",
+    "commit": "6844c78ea6031ce5a596aee2aedf2025b7c396df",
+    "path": "C/userinput.c",
+    "license": "GPL-2.0",
+    "stdin": "one\ntwo\n"
+  },
+  {
     "name": "basic_chat_bot",
     "repository": "https://github.com/bocaletto-luca/C-Example",
     "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
