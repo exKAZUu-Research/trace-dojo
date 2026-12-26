@@ -69,6 +69,12 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
   return unit;
 }
 
+interface RecoveredRange {
+  start: number;
+  operandEnd?: number;
+  end: number;
+}
+
 // C# binds a conditional assignment inside a binary operand. Recovery can instead close the enclosing
 // argument list early. A bare switch expression also needs grouping to reach the statement check (CS0201).
 function groupRecoveredExpressions(root: Node, source: string): string | undefined {
@@ -78,13 +84,17 @@ function groupRecoveredExpressions(root: Node, source: string): string | undefin
     if (node.startIndex < start) continue;
     const range = recoveredExpressionRange(node);
     if (!range) continue;
-    parts.push(source.slice(start, range.start), '(', source.slice(range.start, range.end), ')');
+    const expression =
+      range.operandEnd === undefined
+        ? source.slice(range.start, range.end)
+        : `(${source.slice(range.start, range.operandEnd)})${source.slice(range.operandEnd, range.end)}`;
+    parts.push(source.slice(start, range.start), '(', expression, ')');
     start = range.end;
   }
   return start === 0 ? undefined : parts.join('') + source.slice(start);
 }
 
-function recoveredExpressionRange(node: Node): { start: number; end: number } | undefined {
+function recoveredExpressionRange(node: Node): RecoveredRange | undefined {
   if (node.isError) return recoveredSwitchRange(node);
   if (node.type !== 'assignment_expression' || !node.hasError) return undefined;
   const args = node.childForFieldName('left')?.childForFieldName('arguments');
@@ -95,21 +105,31 @@ function recoveredExpressionRange(node: Node): { start: number; end: number } | 
   return { start: target.startIndex, end: node.endIndex };
 }
 
-function recoveredSwitchRange(error: Node): { start: number; end: number } | undefined {
-  if (!error.children.some((token) => token.type === 'switch')) return undefined;
+function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
+  const keyword = error.children.find((token) => token.type === 'switch');
+  if (!keyword) return undefined;
   let statement = error;
-  while (statement.parent && !['block', 'compilation_unit'].includes(statement.parent.type))
+  while (
+    statement.parent &&
+    ![
+      'block',
+      'compilation_unit',
+      'if_statement',
+      'for_statement',
+      'foreach_statement',
+      'while_statement',
+      'do_statement',
+    ].includes(statement.parent.type)
+  )
     statement = statement.parent;
+  const operand = { start: statement.startIndex, operandEnd: keyword.startIndex };
   const tokens = leavesOf(statement).filter((token) => token.type !== 'comment' && !token.isMissing);
   const last = tokens.at(-1);
   const penultimate = tokens.at(-2);
   const following = nextStatement(statement);
-  if (last?.type === ';' && penultimate?.type === '}')
-    return { start: statement.startIndex, end: penultimate.endIndex };
-  if (last?.type === '}' && following?.type === 'empty_statement')
-    return { start: statement.startIndex, end: statement.endIndex };
-  if (last?.type === 'switch' && following?.type === 'block' && nextStatement(following)?.type === 'empty_statement')
-    return { start: statement.startIndex, end: following.endIndex };
+  if (last?.type === ';' && penultimate?.type === '}') return { ...operand, end: penultimate.endIndex };
+  if (last?.type === '}') return { ...operand, end: statement.endIndex };
+  if (last?.type === 'switch' && following?.type === 'block') return { ...operand, end: following.endIndex };
   return undefined;
 }
 
