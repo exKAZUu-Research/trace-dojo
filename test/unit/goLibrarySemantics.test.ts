@@ -1379,3 +1379,33 @@ func main() {
     stdout: 'true false true\n',
   });
 });
+
+test('a reflected pointer to an array aliases only the requested part of a slice', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	s := []int{3, 7}
+	v := reflect.ValueOf(s[1:])
+	one := reflect.TypeOf((*[1]int)(nil))
+	two := reflect.TypeOf((*[2]int)(nil))
+	fmt.Println(v.CanConvert(one), v.CanConvert(two))
+	p := v.Convert(one).Elem()
+	fmt.Println(p.Index(0).Int())
+	p.Index(0).SetInt(9)
+	fmt.Println(s)
+	zero := reflect.TypeOf((*[0]int)(nil))
+	fmt.Println(reflect.ValueOf([]int(nil)).Convert(zero).IsNil(), v.Convert(zero).IsNil())
+	defer func() { fmt.Println(recover() != nil) }()
+	v.Convert(two)
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true false\n7\n[3 9]\ntrue false\ntrue\n',
+  });
+});

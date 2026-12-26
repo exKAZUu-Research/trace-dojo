@@ -1,4 +1,4 @@
-import { convertible } from '../assignability';
+import { arrayConversionTarget, convertible } from '../assignability';
 import { conversion } from '../conversions';
 import { equalityOf, mapKeyOf } from '../equality';
 import { addressOf, Printer } from '../fmt';
@@ -507,9 +507,10 @@ const OTHER_METHODS: Record<
     [BOOL],
     (value, [type]) => {
       if (!value) valueErrorPanic('CanConvert', 'Invalid');
-      const to = underlying(typeOfReflectType(type));
-      if (!convertible(value.type, typeOfReflectType(type))) return false;
-      return !(underlying(value.type).kind === 'slice' && to.kind === 'array' && to.length > lengthOf(value));
+      const to = typeOfReflectType(type);
+      if (!convertible(value.type, to)) return false;
+      const array = arrayConversionTarget(to);
+      return !array || underlying(value.type).kind !== 'slice' || lengthOf(value) >= array.length;
     },
   ],
   CanFloat: [[], [BOOL], (value) => value !== undefined && FLOAT.test(kindNameOf(value.type))],

@@ -1,5 +1,6 @@
 import { type Constant, exactInteger, floatToRational, rationalToFloat, toRational } from './constants';
 import {
+  type ArrayType,
   effectiveTerms,
   identical,
   integerBits,
@@ -178,7 +179,6 @@ function everyTerm(type: TypeParamType, predicate: (term: Type) => boolean): boo
 }
 
 /** Whether an explicit conversion `T(x)` from one non-constant type to another is allowed. */
-// code-gauge-allow functionCognitiveComplexity -- The conversion rules of the specification, one per line.
 export function convertible(from: Type, to: Type): boolean {
   if (!assignFailure(from, to)) return true;
   const fromUnder = underlying(from);
@@ -200,17 +200,15 @@ export function convertible(from: Type, to: Type): boolean {
   if (isNumeric(from) && isNumeric(to)) return isComplex(from) === isComplex(to);
   if (isString(to) && (isInteger(from) || isByteOrRuneSlice(from))) return true;
   if (isString(from) && isByteOrRuneSlice(to)) return true;
-  if (fromUnder.kind === 'slice' && toUnder.kind === 'array' && identical(fromUnder.element, toUnder.element))
-    return true;
-  if (
-    fromUnder.kind === 'slice' &&
-    toUnder.kind === 'pointer' &&
-    underlying(toUnder.element).kind === 'array' &&
-    identical(fromUnder.element, (underlying(toUnder.element) as { element: Type }).element)
-  ) {
-    return true;
-  }
-  return false;
+  if (fromUnder.kind !== 'slice') return false;
+  const array = arrayConversionTarget(toUnder);
+  return array !== undefined && identical(fromUnder.element, array.element);
+}
+
+export function arrayConversionTarget(target: Type): ArrayType | undefined {
+  const type = underlying(target);
+  const array = type.kind === 'pointer' ? underlying(type.element) : type;
+  return array.kind === 'array' ? array : undefined;
 }
 
 /** The types a type parameter allows, or the type itself. */
