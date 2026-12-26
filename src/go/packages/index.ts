@@ -33,6 +33,7 @@ import { MATH_PACKAGE } from './math';
 import { RUNTIME_PACKAGE } from './misc';
 import { NET_PACKAGE } from './net';
 import { OS_PACKAGE } from './os';
+import { IOUTIL_PACKAGE } from './osFiles';
 import { FILEPATH_PACKAGE, PATH_PACKAGE } from './paths';
 import { RAND_PACKAGE, RAND_V2_PACKAGE } from './rand';
 import { REFLECT_PACKAGE } from './reflect';
@@ -75,6 +76,7 @@ const PACKAGES = new Map<string, GoPackage>(
     FLAG_PACKAGE,
     FMT_PACKAGE,
     IO_PACKAGE,
+    IOUTIL_PACKAGE,
     JSON_PACKAGE,
     LOG_PACKAGE,
     REFLECT_PACKAGE,

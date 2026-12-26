@@ -1,3 +1,4 @@
+import type { FileSystemErrorCode } from '../../interpreter/programIo';
 import type { Entity } from '../entities';
 import { newError } from '../errorValues';
 import { addMethod, fn, namedType, nativeFunction, typeEntity } from '../native';
@@ -39,6 +40,32 @@ const ERR_PERMISSION = newError('permission denied');
 const ERR_EXIST = newError('file already exists');
 const ERR_NOT_EXIST = newError('file does not exist');
 export const ERR_CLOSED = newError('file already closed');
+
+const ERRNO = namedType('syscall', 'Errno', BASIC.uintptr);
+const ERRORS = {
+  ENOENT: { number: 2n, message: 'no such file or directory' },
+  ENOTDIR: { number: 20n, message: 'not a directory' },
+  EISDIR: { number: 21n, message: 'is a directory' },
+  EINVAL: { number: 22n, message: 'invalid argument' },
+};
+addMethod(
+  ERRNO,
+  'Error',
+  fn([], [STRING]),
+  (code) => Object.values(ERRORS).find((error) => error.number === code)?.message ?? `errno ${code as bigint}`
+);
+addMethod(ERRNO, 'Is', fn([ERROR_TYPE], [BOOL]), (code, [target]) => matchesFileError(code, target));
+addMethod(ERRNO, 'Temporary', fn([], [BOOL]), () => false);
+addMethod(ERRNO, 'Timeout', fn([], [BOOL]), () => false);
+
+export function fileError(operation: string, name: string, code: FileSystemErrorCode): Value {
+  if (code === 'EEXIST' || code === 'ENOTEMPTY') return pathError(operation, name, ERR_EXIST);
+  return pathError(operation, name, new Iface(ERRNO, ERRORS[code].number));
+}
+
+function matchesFileError(code: Value, target: Value): boolean {
+  return code === ERRORS.ENOENT.number && sameError(target, ERR_NOT_EXIST);
+}
 
 /** `*poll.DeadlineExceededError`, which `os.ErrDeadlineExceeded` is. */
 const DEADLINE_EXCEEDED = namedType('internal/poll', 'DeadlineExceededError', { kind: 'struct', fields: [] });
@@ -104,7 +131,12 @@ function underlyingError(error: Value): Value {
 }
 
 function isFunction(name: string, target: Value): Entity {
-  return nativeFunction(name, fn([ERROR_TYPE], [BOOL]), ([error]) => sameError(underlyingError(error), target));
+  return nativeFunction(name, fn([ERROR_TYPE], [BOOL]), ([error]) => {
+    const cause = underlyingError(error);
+    return cause instanceof Iface && cause.type === ERRNO
+      ? matchesFileError(cause.value, target)
+      : sameError(cause, target);
+  });
 }
 
 // Expand ------------------------------------------------------------------------------------------------------------
