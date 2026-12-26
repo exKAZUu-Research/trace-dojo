@@ -98,7 +98,7 @@ int main(void) {
   });
 });
 
-test("va_arg of a type other than the argument's stops the program", () => {
+test('va_arg stops the program when it reads an int as a double', () => {
   const program = `#include <stdarg.h>
 double first(int n, ...) {
   va_list ap;
