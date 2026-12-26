@@ -203,6 +203,10 @@ function escapeValue(text: string, node: Node): number {
   }
 }
 
+export function isFloatText(text: string): boolean {
+  return text.startsWith('0x') ? /[.pP]/.test(text) : /[.eE]/.test(text);
+}
+
 /** An integer literal's value, rejecting what `std.zig.number_literal` rejects. */
 export function parseIntegerText(text: string, node: Node, budget: ExecutionBudget): bigint {
   budget.spend(text.length);

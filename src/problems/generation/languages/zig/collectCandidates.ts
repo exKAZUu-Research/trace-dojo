@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
+import { isFloatText } from '../../../../zig/literals';
 import { applyRules, type NodeRule } from '../../applyRules';
 import { trimmedRange } from '../../candidates';
 import { keywords, meaningfulChildren, operandStatement, type RangeEmitter } from '../../syntaxRanges';
@@ -64,7 +65,7 @@ const rules: Rule[] = [
     selector: 'literal',
     nodeTypes: ['number', 'identifier'],
     collect: (node, emit) => {
-      if (node.type === 'number' || isBooleanLiteral(node)) emit(node);
+      if (node.type === 'number' ? !isFloatText(node.text) : isBooleanLiteral(node)) emit(node);
     },
   },
   {

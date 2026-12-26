@@ -146,6 +146,12 @@ test('Python type hints stay out of indexing and member exercises', () => {
   expect(ranges.every(({ start }) => start > program.indexOf('return'))).toBe(true);
 });
 
+test('Zig integer exercises skip measurements and keep hexadecimal digits', () => {
+  const source = 'const data = [_]f32{0.75, 1e0, 0x1p2}; pub fn main() void { _ = data[0]; _ = 0x1e; }';
+  const edits = collectZigCandidates(source, ['literal']);
+  expect(edits.map(({ start, end }) => source.slice(start, end))).toEqual(['0', '0x1e']);
+});
+
 test('Zig literal edits keep enum tags and field names intact', () => {
   const source = `const E = enum { true, false };
 const S = struct { true: bool };

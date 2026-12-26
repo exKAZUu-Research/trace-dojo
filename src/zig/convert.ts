@@ -1,3 +1,5 @@
+// code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
+
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
@@ -34,12 +36,12 @@ import {
   docTargetError,
   inlineDocError,
   isComment,
+  isFloatText,
   LiteralDecoder,
   parseFloatText,
   parseIntegerText,
   validateCommentText,
 } from './literals';
-// code-gauge-allow-file fileNcss -- The file holds one layer of the compiler, whose parts share its private state.
 import { unavailableMessage } from './unavailable';
 
 /** Converts tree-sitter's tree of a file into the AST, rejecting the syntax this grader does not run. */
@@ -155,6 +157,7 @@ function atContainerStart(comment: Node, parent: Node): boolean {
   return !previous || previous.type === '{';
 }
 
+// code-gauge-allow functionNcss -- Field ordering and declaration dispatch share the source-order traversal.
 function containerBody(children: readonly Node[], containerKind?: Container['containerKind']): ContainerBody {
   const body: ContainerBody = { members: [], fields: [], tests: [], comptimeBlocks: [] };
   conversionBudget.spend(children.length);
@@ -613,7 +616,7 @@ export function expression(node: Node): Expression {
   switch (node.type) {
     case 'number': {
       const text = node.text;
-      if (text.startsWith('0x') ? /[.pP]/.test(text) : /[.eE]/.test(text)) {
+      if (isFloatText(text)) {
         parseFloatText(text, node, conversionBudget);
         return { kind: 'float', ...span, text };
       }
