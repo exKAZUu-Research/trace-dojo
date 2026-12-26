@@ -112,11 +112,12 @@ export const newTurtleCall: SpecialCall = (compiler, call, fn) => {
 /** `remove(turtle)` removes a turtle, and stdio's `remove(path)` a file. */
 export const removeCall: SpecialCall = (compiler, call, fn) => {
   const { row, args } = call;
-  if (args.length !== 1) compiler.error(row, 'remove には、亀（Turtle *）を1つ渡してください。');
+  const usage = 'remove には、ファイル名（char *）か亀（Turtle *）を1つ渡してください';
+  if (args.length !== 1) compiler.error(row, `${usage}。`);
   const operand = compiler.rvalue(args[0] as Expression);
   const type = operand.type;
   if (!isPath(type) && !(type.kind === 'pointer' && type.to.kind === 'record' && type.to.info.isTurtle)) {
-    compiler.error(row, `remove には、亀（Turtle *）を渡してください（${typeName(type)}）。`);
+    compiler.error(row, `${usage}（${typeName(type)}）。`);
   }
   return compiler.callOperand(
     { kind: 'function', ret: isPath(type) ? INT : fn.type.ret, params: [type], variadic: false },
