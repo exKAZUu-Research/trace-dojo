@@ -12,11 +12,9 @@ interface RecoveredRange {
 // argument list early. A bare switch expression also needs grouping to reach the statement check (CS0201).
 export function groupRecoveredExpressions(
   root: Node,
-  source: string,
-  previous?: ReadonlySet<number>
-): { text: string; inserted: Set<number> } | undefined {
+  source: string
+): { text: string; inserted: Set<number>; hasConditional: boolean } | undefined {
   if (!root.hasError) return undefined;
-  if (previous) return parsedGroups(root, source, previous);
   const inserted = new Set<number>();
   let text = '';
   let start = 0;
@@ -39,34 +37,9 @@ export function groupRecoveredExpressions(
     }
     insert(range.end, ')');
   }
-  return inserted.size > 0 ? { text: text + source.slice(start), inserted } : undefined;
-}
-
-// A malformed call can swallow a later declaration. Only trust a retry that parsed the inserted groups.
-function parsedGroups(
-  root: Node,
-  text: string,
-  inserted: ReadonlySet<number>
-): { text: string; inserted: Set<number> } | undefined {
-  const matched = new Set<number>();
-  for (const group of root.descendantsOfType('parenthesized_expression')) {
-    if (group.hasError || !inserted.has(group.startIndex) || !inserted.has(group.endIndex - 1)) continue;
-    matched.add(group.startIndex);
-    matched.add(group.endIndex - 1);
-  }
-  if (matched.size === inserted.size) return undefined;
-  let filtered = '';
-  let start = 0;
-  const retained = new Set<number>();
-  for (const position of inserted) {
-    if (matched.has(position)) {
-      retained.add(filtered.length + position - start);
-      continue;
-    }
-    filtered += text.slice(start, position);
-    start = position + 1;
-  }
-  return { text: filtered + text.slice(start), inserted: retained };
+  return inserted.size > 0
+    ? { text: text + source.slice(start), inserted, hasConditional: argumentsByStart.size > 0 }
+    : undefined;
 }
 
 interface Delimiter {
@@ -95,7 +68,6 @@ function statementArguments(statement: Node, targets: Set<number>): RecoveredRan
   const ranges: RecoveredRange[] = [];
   // Recovery can swallow later arguments. Match each target to the next source delimiter at its call depth.
   const stack: Delimiter[] = [];
-  let confirmed = 0;
   let previous = '';
   for (const token of leavesOf(statement)) {
     if (!isSourceToken(token)) continue;
@@ -111,11 +83,9 @@ function statementArguments(statement: Node, targets: Set<number>): RecoveredRan
       call.start = undefined;
     }
     if (!matchDelimiter(stack, token)) break;
-    if (token.type === ')' && !stack.some((frame) => frame.recovering)) confirmed = ranges.length;
     previous = token.type;
   }
-  // With an unclosed call, even a later declaration can supply a false argument separator.
-  return ranges.slice(0, confirmed);
+  return ranges;
 }
 
 function endsArgument(token: Node): boolean {

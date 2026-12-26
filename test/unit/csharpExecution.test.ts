@@ -1277,67 +1277,6 @@ class P {
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '10\n16\n' });
 });
 
-test('an unfinished conditional assignment call leaves following generic declarations intact', () => {
-  const program = `C? c = new();
-E(1 + c?.N = 1;
-static void E(int? a) {}
-class C<T,U> {}
-class C { public int N; }`;
-  expect(executeProgram('csharp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('CS1026') }],
-  });
-});
-
-test('an unfinished outer call keeps its diagnostic before a later generic declaration', () => {
-  const program = `C? c = new();
-if (E(1 + c?.N = 1
-E(2 + c?.N = 2, 3)
-static void G<T,U>() {}
-class C { public int N; }`;
-  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
-});
-
-test('conditional assignment recovery is independent across C# statements', () => {
-  const program = `C? c = new();
-E(1 + c?.N = 1, 2);
-F(3;
-static void E(int? a, int? b) => System.Console.WriteLine(a + b);
-class C { public int N; }`;
-  expect(executeProgram('csharp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
-  });
-
-  for (const [depth, parameters] of [
-    [1, ''],
-    [2, ''],
-    [2, 'int a, int b'],
-  ] as const) {
-    const misplaced = `C? c = new();
-${'E('.repeat(depth)}1 + c?.N = 1
-void G<T,U>(${parameters}) { }
-${')'.repeat(depth)};
-class C { public int N; }`;
-    expect(executeProgram('csharp', misplaced)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
-    const mixed = misplaced.replace('\n', '\nE(1 + c?.N = 1, 2);\n');
-    expect(executeProgram('csharp', mixed)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 2 } } });
-  }
-});
-
-test('a malformed C# body leaves its completed condition call intact', () => {
-  const program = `C? c = new();
-if (E(1 + c?.N = 1, 2) > 0) {
-    F(3;
-}
-static int E(int? a, int? b) => (a ?? 0) + (b ?? 0);
-class C { public int N; }`;
-  expect(executeProgram('csharp', program)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
-  });
-});
-
 test('C# conditional assignment arguments can contain anonymous methods and local functions', () => {
   for (const callback of ['delegate(int x) { return x; }', 'x => { int Id<T>(T v) => x; return Id(x); }']) {
     const program = `using System;

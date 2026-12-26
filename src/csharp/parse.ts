@@ -2,7 +2,7 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
+import { commentTokens, isExplainedError, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter, lateUsingErrors } from './convert';
 import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING } from './expressionRecovery';
@@ -27,7 +27,6 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
   let recovered: ReturnType<typeof groupRecoveredExpressions>;
   const parse = (input: string, inserted?: ReadonlySet<number>): CompilationUnit | undefined => {
     const previousErrors = syntaxErrors;
-    recovered = undefined;
     extension = undefined;
     syntaxErrors = [];
     try {
@@ -42,8 +41,13 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
         }),
         {
           locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
-            recovered = groupRecoveredExpressions(root, input, inserted);
-            if (inserted && recovered) return previousErrors;
+            if (!inserted) recovered = groupRecoveredExpressions(root, input);
+            else if (
+              recovered?.hasConditional &&
+              root.hasError &&
+              !isExplainedError(root, isNullForgivingInsertedInStatement)
+            )
+              return previousErrors;
             const located = roslynSyntaxErrors(root, errors, input);
             if (Array.isArray(located)) return located;
             // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
@@ -60,7 +64,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     }
   };
   let unit = parse(text);
-  while (!unit && recovered?.inserted.size) unit = parse(recovered.text, recovered.inserted);
+  if (!unit && recovered) unit = parse(recovered.text, recovered.inserted);
   if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
     unit = undefined;
     syntaxErrors = extension.errors;
