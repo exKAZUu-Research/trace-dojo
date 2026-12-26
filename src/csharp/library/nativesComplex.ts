@@ -78,7 +78,10 @@ defineNatives({
   [`${COMPLEX}.Sqrt`]: (call, _, [value]) => {
     const [x, y] = parts(value);
     if (y === 0) return x < 0 ? complex(call, 0, Math.sqrt(-x)) : complex(call, Math.sqrt(x), 0);
-    const t = Math.sqrt((magnitude(x, y) + Math.abs(x)) / 2);
+    if (Math.abs(y) === Number.POSITIVE_INFINITY) return complex(call, Number.POSITIVE_INFINITY, y);
+    // Scaling the components by a square of two keeps both the norm and the sum representable.
+    const scale = Math.max(Math.abs(x), Math.abs(y)) >= Number.MAX_VALUE / (Math.SQRT2 + 1) ? 4 : 1;
+    const t = Math.sqrt((magnitude(x / scale, y / scale) + Math.abs(x) / scale) / 2) * Math.sqrt(scale);
     return x >= 0 ? complex(call, t, y / (2 * t)) : complex(call, Math.abs(y) / (2 * t), y < 0 ? -t : t);
   },
   [`${COMPLEX}.ToString`]: (call, receiver, args) => {
