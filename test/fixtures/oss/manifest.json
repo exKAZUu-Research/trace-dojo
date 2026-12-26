@@ -91,6 +91,20 @@
     "license": "CC0-1.0"
   },
   {
+    "name": "new_malloc_calloc",
+    "repository": "https://github.com/subhm2004/System-Design",
+    "commit": "95c0563402c079e56f26d845e3d61caa3a58c4b9",
+    "path": "LLD/L2 OOPS_1/C++ Code/12_New_Malloc_Calloc.cpp",
+    "license": "MIT"
+  },
+  {
+    "name": "memoriaDinamicaRealloc",
+    "repository": "https://github.com/yehohnathan/ie0217",
+    "commit": "5fe6521343bf12a99ac4221189df1f7a89eeea10",
+    "path": "TrabajosPrevios/Sesion5/3.memoriaDinamicaRealloc.cpp",
+    "license": "MIT"
+  },
+  {
     "name": "atoi_atof",
     "repository": "https://github.com/valentinogrande/code",
     "commit": "45dd7f19a22d32a9141550e2b72d04221350a3f2",
