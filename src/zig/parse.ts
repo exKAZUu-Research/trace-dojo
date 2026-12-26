@@ -73,7 +73,8 @@ function zigSyntaxErrors(
   if (repetition) return [repetition];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
-  const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
+  const targeted =
+    missingReturnType(node) ?? recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   if (node.isError && node.parent?.type === 'errdefer_statement' && node.text.startsWith('|'))
     return [{ row: node.startPosition.row, message: 'errdefer の後には、値を受け取る |err| を書けません。' }];
@@ -94,6 +95,15 @@ function zigSyntaxErrors(
     return [{ row: beforeBreak.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+function missingReturnType(node: Node): SourceDiagnostic | undefined {
+  if (!node.isMissing || node.type !== ';') return undefined;
+  const declaration = node.parent;
+  if (declaration?.type !== 'function_declaration' || declaration.childForFieldName('type')?.type !== 'block')
+    return undefined;
+  const parameters = declaration.childForFieldName('parameters');
+  if (parameters) return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };
 }
 
 /** The first `**` at or before the first parse error, which its operand can cause. */

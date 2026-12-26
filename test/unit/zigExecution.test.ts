@@ -11736,3 +11736,15 @@ test.each([
     diagnostics: [{ row: 2, message: expect.stringContaining(message) }],
   });
 });
+
+test('Zig reports a missing return type at the function signature', () => {
+  const source = `const std = @import("std");
+pub fn main() {
+    std.debug.print("hi", .{});
+}
+`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('戻り値の型') }],
+  });
+});
