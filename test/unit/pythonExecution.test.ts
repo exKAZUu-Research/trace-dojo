@@ -610,6 +610,8 @@ test('Python points out invalid targets and type parameters when parsing recover
     'for *a in b: pass',
     'def f[1](): pass',
     'def f[T, *](): pass',
+    'def f[T, :](): pass',
+    'def f[T, =](): pass',
     'def f[T, 1](): pass',
     'def f[T, "s"](): pass',
     'def f["s"](): pass',

@@ -336,7 +336,8 @@ function recoveredSyntaxError(root: Node, error: Node): SourceDiagnostic | undef
 function invalidTypeParameter(root: Node, error: Node): boolean {
   const parent = error.parent;
   if (!parent) return false;
-  if (parent.type === 'type_parameters' && error.isError) return ![':', '='].includes(error.firstChild?.type ?? '');
+  if (parent.type === 'type_parameters' && error.isError)
+    return error.previousSibling?.type !== 'type_parameter' || ![':', '='].includes(error.firstChild?.type ?? '');
   if (
     error.firstChild?.type === '[' &&
     ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type)
