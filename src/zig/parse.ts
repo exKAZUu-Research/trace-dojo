@@ -84,7 +84,10 @@ function locateSyntaxError(
   if (repetition) return [repetition];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
-  const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
+  const targeted =
+    misplacedContainerStatement(node) ??
+    recoveredDocumentationError(node, source) ??
+    initializerSuffixError(token, source);
   if (targeted) return [targeted];
   if (node.isError && node.parent?.type === 'errdefer_statement' && node.text.startsWith('|'))
     return [{ row: node.startPosition.row, message: 'errdefer の後には、値を受け取る |err| を書けません。' }];
@@ -105,6 +108,21 @@ function locateSyntaxError(
     return [{ row: beforeBreak.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
+}
+
+function misplacedContainerStatement(node: Node): SourceDiagnostic | undefined {
+  const previous = node.previousNamedSibling;
+  const block = node.parent;
+  const misplaced =
+    (node.parent?.type === 'source_file' && node.firstChild?.type === '{') ||
+    (block?.type === 'block' &&
+      block.parent?.type === 'container_field' &&
+      block.parent.childForFieldName('name')?.id === block.id);
+  if (misplaced)
+    return { row: (block?.type === 'block' ? block : node).startPosition.row, message: '書き方に誤りがあります。' };
+  if (node.parent?.type !== 'source_file' || previous?.type !== 'container_field') return undefined;
+  const name = previous.childForFieldName('name');
+  if (name && name.type !== 'identifier') return { row: name.startPosition.row, message: '書き方に誤りがあります。' };
 }
 
 function missingReturnType(root: Node): SourceDiagnostic | undefined {

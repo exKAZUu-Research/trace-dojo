@@ -11764,3 +11764,11 @@ pub fn main() void {}`;
     diagnostics: [{ row: 2, message: expect.stringContaining('戻り値の型') }],
   });
 });
+
+test.each([
+  ['fn f() void {}\nif (true) {\n    _ = 1;\n}\npub fn main() void {}', 1],
+  ['const n = 1; {\nfn f() void {}\npub fn main() void {}', 0],
+  ['const P = struct {\n    x: i32, {\n    y: i32,\n};\npub fn main() void {}', 1],
+] as const)('Zig points to a misplaced statement or block in a container in %s', (source, row) => {
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
+});
