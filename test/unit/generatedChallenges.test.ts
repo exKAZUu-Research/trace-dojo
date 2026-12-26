@@ -8,6 +8,7 @@ import { generateJavaExercise } from '../../src/problems/generation/languages/ja
 import { collectKotlinCandidates } from '../../src/problems/generation/languages/kotlin/collectCandidates';
 import { collectPhpCandidates } from '../../src/problems/generation/languages/php/collectCandidates';
 import { collectPythonCandidates } from '../../src/problems/generation/languages/python/collectCandidates';
+import { collectZigCandidates } from '../../src/problems/generation/languages/zig/collectCandidates';
 import type { GenerationRule, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -85,6 +86,12 @@ test('Python type hints stay out of indexing and member exercises', () => {
   const ranges = collectPythonCandidates(program, ['array', 'member']);
   expect(ranges.some(({ start, end }) => program.slice(start, end) === 'xs[0]')).toBe(true);
   expect(ranges.every(({ start }) => start > program.indexOf('return'))).toBe(true);
+});
+
+test('Zig assignment exercises skip declarations and deliberate discards', () => {
+  const program = 'pub fn main() void { var n: u8 = 0; _ = n; n = 1; }';
+  const edits = collectZigCandidates(program, ['assignment', 'assignmentOperator']);
+  expect(edits.map(({ start, end }) => program.slice(start, end)).toSorted()).toEqual(['1', '=', 'n', 'n = 1']);
 });
 
 test('PHP exercise repairs replace the entire compound assignment operator', () => {

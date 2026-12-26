@@ -53,9 +53,9 @@ const rules: Rule[] = [
   },
   ...(Object.keys(operatorFamilies) as OperatorSelector[]).map((selector) => ({
     selector,
-    nodeTypes: ['binary_expression', 'unary_expression', 'assignment_expression', 'variable_declaration'],
+    nodeTypes: ['binary_expression', 'unary_expression', 'assignment_expression'],
     collect: (node: Node, emit: Emit) => {
-      if (isDeclaration(node) || isDiscard(node)) return;
+      if (isDiscard(node)) return;
       for (const child of node.children)
         if (child && !child.isNamed && operatorFamily(child.text) === selector) emit(child, 'operator');
     },
@@ -78,16 +78,16 @@ const rules: Rule[] = [
     selector: 'variableDeclaration',
     nodeTypes: ['variable_declaration'],
     collect: (node, emit) => {
-      if (!isDeclaration(node) || !inFunction(node)) return;
+      if (!inFunction(node)) return;
       emit(node, 'statement');
       emit(initializer(node));
     },
   },
   {
     selector: 'assignment',
-    nodeTypes: ['variable_declaration', 'assignment_expression'],
+    nodeTypes: ['assignment_expression'],
     collect: (node, emit) => {
-      if (isDeclaration(node) || isDiscard(node)) return;
+      if (isDiscard(node)) return;
       const parts = meaningfulChildren(node);
       emit(node, 'statement', node.startIndex, parts.at(-1)?.endIndex);
       for (const part of parts) emit(part);
@@ -192,15 +192,9 @@ function headerParts(node: Node, emit: Emit): void {
   }
 }
 
-function isDeclaration(node: Node): boolean {
-  return (
-    node.type === 'variable_declaration' && node.children.some((child) => ['const', 'var'].includes(child?.type ?? ''))
-  );
-}
-
 /** `_ = value;` only tells the compiler that a value is used on purpose. */
 function isDiscard(node: Node): boolean {
-  return node.type === 'variable_declaration' && meaningfulChildren(node)[0]?.text === '_';
+  return node.type === 'assignment_expression' && meaningfulChildren(node)[0]?.text === '_';
 }
 
 function inFunction(node: Node): boolean {
