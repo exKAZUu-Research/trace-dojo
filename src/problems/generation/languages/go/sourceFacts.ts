@@ -147,17 +147,34 @@ function literalType(body: Node | null | undefined): Node | undefined {
         : 'element';
     type = outer?.childForFieldName(field) ?? undefined;
   }
-  if (type?.type !== 'identifier' && type?.type !== 'type_identifier') return type;
-  const root = rootOf(container);
-  const specs = [...descendants(root, 'type_spec'), ...descendants(root, 'type_alias')];
-  const seen = new Set<string>();
-  while (type?.type === 'identifier' || type?.type === 'type_identifier') {
-    const name: string = type.text;
-    if (seen.has(name)) return undefined;
-    seen.add(name);
-    type = specs.find((spec) => spec.childForFieldName('name')?.text === name)?.childForFieldName('type') ?? undefined;
+  return underlyingType(type);
+}
+
+function underlyingType(type: Node | undefined): Node | undefined {
+  const seen = new Set<number>();
+  while (type && !seen.has(type.id)) {
+    seen.add(type.id);
+    if (type.type === 'pointer_type' || type.type === 'parenthesized_type') type = meaningfulChildren(type)[0];
+    else if (type.type === 'identifier' || type.type === 'type_identifier') type = declaredType(type);
+    else return type;
   }
-  return type;
+  return undefined;
+}
+
+function declaredType(reference: Node): Node | undefined {
+  for (let scope = reference.parent; scope; scope = scope.parent) {
+    if (scope.type !== 'statement_list' && scope.type !== 'source_file') continue;
+    const specs = scope.namedChildren
+      .filter((child) => child.type === 'type_declaration')
+      .flatMap((decl) => decl.namedChildren);
+    const spec = specs.find(
+      (candidate) =>
+        (scope?.type === 'source_file' || candidate.startIndex <= reference.startIndex) &&
+        candidate.childForFieldName('name')?.text === reference.text
+    );
+    if (spec) return spec.childForFieldName('type') ?? undefined;
+  }
+  return undefined;
 }
 
 /**

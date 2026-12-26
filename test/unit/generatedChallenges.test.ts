@@ -78,15 +78,28 @@ type Flags map[bool]int
 type Alias = Flags
 type Options struct { true int }
 func main() {
+  { type Flags struct{ true bool } }
   _ = Flags{true: 1}
   _ = Alias{false: 2}
   _ = map[rune]map[bool]int{'x': {true: 3}}
   _ = Options{true: 4}
-}`;
+  _ = []*Flags{{true: 5}}
+  _ = map[int]*map[bool]int{1: {false: 6}}
+  _ = []*map[bool]int{{true: 7}}
+  { type Flags struct{ true int }; _ = Flags{true: 8} }
+}
+func other() { type Flags struct{ true bool }; type Options map[bool]int }`;
   const edits = collectGoCandidates(program, ['literal']).filter(
     ({ replacements }) => replacements.includes('true') || replacements.includes('false')
   );
-  expect(edits.map(({ start, end }) => program.slice(start, end))).toEqual(['true', 'false', 'true']);
+  expect(edits.map(({ start, end }) => program.slice(start, end))).toEqual([
+    'true',
+    'false',
+    'true',
+    'true',
+    'false',
+    'true',
+  ]);
 });
 
 test('Kotlin exercise selectors distinguish a callable member from local references', () => {
