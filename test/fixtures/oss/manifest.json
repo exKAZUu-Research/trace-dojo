@@ -241,6 +241,14 @@
     "stdin": "1\n0\n-2.5e307+-2.5e307i\n"
   },
   {
+    "name": "complex_decimal_roots",
+    "repository": "https://github.com/bu1th4nh/TALENTED-K64MI",
+    "commit": "2e3aaec54d28cc46ce1952da71b454de19695868",
+    "path": "MI3310/08.cs",
+    "license": "GPL-3.0",
+    "stdin": "1\n0\n-0.4+0.7i\n"
+  },
+  {
     "name": "complex_arithmetic",
     "repository": "https://github.com/katheroine/languagium",
     "commit": "aacb264026d6fb48772f056ac0d02d2d184e9c67",
