@@ -7,6 +7,7 @@ import { collectJavaCandidates } from '../../src/problems/generation/languages/j
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
 import { collectKotlinCandidates } from '../../src/problems/generation/languages/kotlin/collectCandidates';
 import { collectPhpCandidates } from '../../src/problems/generation/languages/php/collectCandidates';
+import { collectPythonCandidates } from '../../src/problems/generation/languages/python/collectCandidates';
 import type { GenerationRule, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -63,6 +64,14 @@ test('Kotlin exercise selectors distinguish a callable member from local referen
     collectKotlinCandidates(program, [selector]).map(({ start, end }) => program.slice(start, end));
   expect(texts('member')).toEqual(['String::length', 'String', 'length']);
   expect(texts('variableReference')).not.toContain('length');
+});
+
+test('Python type hints stay out of indexing and member exercises', () => {
+  const program = `def first(xs: list[int], d: dict[str, int]) -> pkg.Value:
+    return xs[0].value`;
+  const ranges = collectPythonCandidates(program, ['array', 'member']);
+  expect(ranges.some(({ start, end }) => program.slice(start, end) === 'xs[0]')).toBe(true);
+  expect(ranges.every(({ start }) => start > program.indexOf('return'))).toBe(true);
 });
 
 test('PHP exercise repairs replace the entire compound assignment operator', () => {

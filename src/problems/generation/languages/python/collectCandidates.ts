@@ -167,7 +167,7 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
       root,
       enabled,
       emitter(source, candidates, selectors),
-      (node) => node.type === 'comment' || node.type === 'string'
+      (node) => node.type === 'comment' || node.type === 'string' || node.type === 'type'
     );
     return candidates;
   });
