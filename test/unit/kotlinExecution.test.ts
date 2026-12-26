@@ -15538,3 +15538,17 @@ fun main() {
 ])('keeps strict nullability checks for %s', (_label, source) => {
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError' });
 });
+
+test('Kotlin loop labels direct jumps past nested loops', () => {
+  const source = `fun main() {
+    outer@ for (i in 1..3) {
+      for (j in 1..3) {
+        if (j == 2) continue@outer
+        println("$i$j")
+      }
+    }
+    w@ while (true) { while (true) { break@w } }
+    d@ do { while (true) { break@d } } while (true)
+  }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '11\n21\n31\n' });
+});
