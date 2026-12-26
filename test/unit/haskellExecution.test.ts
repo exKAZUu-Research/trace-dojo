@@ -244,6 +244,8 @@ test('Haskell do-block recovery points to the incomplete statement', () => {
     'print y `div`',
     'print y ->',
     'print y =',
+    'print y =\n  print y =',
+    'print y)\n  print y +',
     'if y > 1 then putStrLn "a"',
   ]) {
     const source = `import Data.List

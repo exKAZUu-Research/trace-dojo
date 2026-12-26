@@ -76,8 +76,10 @@ function doErrorLocation(error: Node): Node | undefined {
     if (error.parent?.type === 'bind') return error.parent;
     if (error.parent?.type === 'operator_chain') return error.previousNamedSibling ?? undefined;
   }
-  if (error.parent?.type === 'do' && error.lastChild && [')', '->', '='].includes(error.lastChild.type))
-    return error.lastChild;
+  if (error.parent?.type === 'do') {
+    const unexpected = error.children.find((child) => !['let', 'bind', 'exp', 'comment'].includes(child.type));
+    if (unexpected) return unexpected;
+  }
   // Recovery can put the entire module in one ERROR and leave the unfinished conditional's tokens exposed.
   const parts = error.children;
   const block = parts.findLastIndex((child) => child.type === 'do');
