@@ -1248,3 +1248,12 @@ try { var b = a[..]; }
 catch (ArgumentNullException e) { Console.WriteLine(e.ParamName); }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'array\n' });
 });
+
+test('addition cannot grow a BigInteger past the storage limit', () => {
+  const program = `using System.Numerics;
+var n = BigInteger.One << 3999999;
+var sum = n + n;`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});

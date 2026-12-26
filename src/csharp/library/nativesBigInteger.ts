@@ -23,8 +23,11 @@ function bigOf(value: unknown): bigint {
 
 /** A `BigInteger`, whose making is charged by the words it holds. */
 function newBig(call: NativeCall, value: bigint): CsStruct {
-  if (value > 0xff_ff_ff_ff_ff_ff_ffn || value < -0xff_ff_ff_ff_ff_ff_ffn)
-    call.frame.runtime.spend(Math.ceil(bitLength(value) / 4096));
+  if (value > 0xff_ff_ff_ff_ff_ff_ffn || value < -0xff_ff_ff_ff_ff_ff_ffn) {
+    const bits = bitLength(value);
+    checkSize(call, bits);
+    call.frame.runtime.spend(Math.ceil(bits / 4096));
+  }
   return new CsStruct(libraryType(call, BIG), [value]);
 }
 
@@ -35,8 +38,12 @@ function bitLength(value: bigint): number {
 
 /** Charges work in proportion to the product of two sizes, and rejects a result of too many bits. */
 function chargeWork(call: NativeCall, left: number, right: number, resultBits: number): void {
-  if (resultBits > MAX_BITS) unsupportedCall(call, `${MAX_BITS} ビットを超える BigInteger`);
+  checkSize(call, resultBits);
   call.frame.runtime.spend(Math.floor((left * right) / 4096 / 64));
+}
+
+function checkSize(call: NativeCall, bits: number): void {
+  if (bits > MAX_BITS) unsupportedCall(call, `${MAX_BITS} ビットを超える BigInteger`);
 }
 
 function multiplied(call: NativeCall, a: bigint, b: bigint): bigint {
