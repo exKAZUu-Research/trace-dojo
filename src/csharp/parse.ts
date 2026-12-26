@@ -5,7 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter, lateUsingErrors } from './convert';
-import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING, parsedGroups } from './expressionRecovery';
+import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING } from './expressionRecovery';
 import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
@@ -16,7 +16,7 @@ interface ExtensionErrors {
   contains: (row: number) => boolean;
 }
 
-// code-gauge-allow functionCognitiveComplexity -- Both parse attempts share the same precedence rules for directive, extension and syntax errors.
+// code-gauge-allow functionCognitiveComplexity -- Parse attempts share the same precedence rules for directive, extension and syntax errors.
 // code-gauge-allow functionNcss -- Keep the retry and its diagnostics together.
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
   const { text, options, lineMap, diagnostics } = isLibrary
@@ -27,6 +27,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
   let recovered: ReturnType<typeof groupRecoveredExpressions>;
   const parse = (input: string, inserted?: ReadonlySet<number>): CompilationUnit | undefined => {
     const previousErrors = syntaxErrors;
+    recovered = undefined;
     extension = undefined;
     syntaxErrors = [];
     try {
@@ -41,8 +42,8 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
         }),
         {
           locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
-            if (inserted && !parsedGroups(root, inserted)) return previousErrors;
-            if (root.hasError && input === text) recovered = groupRecoveredExpressions(root, text);
+            recovered = groupRecoveredExpressions(root, input, inserted);
+            if (inserted && recovered) return previousErrors;
             const located = roslynSyntaxErrors(root, errors, input);
             if (Array.isArray(located)) return located;
             // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
@@ -59,7 +60,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     }
   };
   let unit = parse(text);
-  if (!unit && recovered) unit = parse(recovered.text, recovered.inserted);
+  while (!unit && recovered?.inserted.size) unit = parse(recovered.text, recovered.inserted);
   if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
     unit = undefined;
     syntaxErrors = extension.errors;

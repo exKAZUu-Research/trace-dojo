@@ -1320,6 +1320,8 @@ void G<T,U>(${parameters}) { }
 ${')'.repeat(depth)};
 class C { public int N; }`;
     expect(executeProgram('csharp', misplaced)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
+    const mixed = misplaced.replace('\n', '\nE(1 + c?.N = 1, 2);\n');
+    expect(executeProgram('csharp', mixed)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 2 } } });
   }
 });
 

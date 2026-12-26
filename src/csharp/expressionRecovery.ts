@@ -12,8 +12,11 @@ interface RecoveredRange {
 // argument list early. A bare switch expression also needs grouping to reach the statement check (CS0201).
 export function groupRecoveredExpressions(
   root: Node,
-  source: string
+  source: string,
+  previous?: ReadonlySet<number>
 ): { text: string; inserted: Set<number> } | undefined {
+  if (!root.hasError) return undefined;
+  if (previous) return parsedGroups(root, source, previous);
   const inserted = new Set<number>();
   let text = '';
   let start = 0;
@@ -40,15 +43,30 @@ export function groupRecoveredExpressions(
 }
 
 // A malformed call can swallow a later declaration. Only trust a retry that parsed the inserted groups.
-export function parsedGroups(root: Node, inserted: ReadonlySet<number>): boolean {
-  if (!root.hasError) return true;
+function parsedGroups(
+  root: Node,
+  text: string,
+  inserted: ReadonlySet<number>
+): { text: string; inserted: Set<number> } | undefined {
   const matched = new Set<number>();
   for (const group of root.descendantsOfType('parenthesized_expression')) {
     if (group.hasError || !inserted.has(group.startIndex) || !inserted.has(group.endIndex - 1)) continue;
     matched.add(group.startIndex);
     matched.add(group.endIndex - 1);
   }
-  return matched.size === inserted.size;
+  if (matched.size === inserted.size) return undefined;
+  let filtered = '';
+  let start = 0;
+  const retained = new Set<number>();
+  for (const position of inserted) {
+    if (matched.has(position)) {
+      retained.add(filtered.length + position - start);
+      continue;
+    }
+    filtered += text.slice(start, position);
+    start = position + 1;
+  }
+  return { text: filtered + text.slice(start), inserted: retained };
 }
 
 interface Delimiter {
