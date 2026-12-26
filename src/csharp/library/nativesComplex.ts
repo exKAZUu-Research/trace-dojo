@@ -57,6 +57,14 @@ defineNatives({
   [`${COMPLEX}.Subtract`]: subtract,
   [`${COMPLEX}.Multiply`]: multiply,
   [`${COMPLEX}.Divide`]: divide,
+  [`${COMPLEX}.op_Implicit`]: (call, _, [value]) => complex(call, value as number, 0),
+  [`${COMPLEX}.op_UnaryPlus`]: (_, __, [value]) => value as Value,
+  [`${COMPLEX}.op_UnaryNegation`]: (call, _, [value]) => {
+    const [x, y] = parts(value);
+    return complex(call, -x, -y);
+  },
+  [`${COMPLEX}.op_Equality`]: (_, __, [left, right]) => equal(left, right),
+  [`${COMPLEX}.op_Inequality`]: (_, __, [left, right]) => !equal(left, right),
   [`${COMPLEX}.op_Addition`]: add,
   [`${COMPLEX}.op_Subtraction`]: subtract,
   [`${COMPLEX}.op_Multiply`]: multiply,
@@ -87,6 +95,12 @@ defineNatives({
 export function formatComplex(value: CsStruct, format: string | undefined, culture: Culture): string {
   const [x, y] = parts(value);
   return `<${formatNumber(x, 'double', format, culture)}; ${formatNumber(y, 'double', format, culture)}>`;
+}
+
+function equal(left: unknown, right: unknown): boolean {
+  const [a, b] = parts(left);
+  const [c, d] = parts(right);
+  return a === c && b === d;
 }
 
 function parts(value: unknown): [number, number] {

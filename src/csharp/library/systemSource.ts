@@ -1821,6 +1821,11 @@ namespace System.Numerics {
     public static Complex Divide(Complex dividend, Complex divisor);
     public static Complex Pow(Complex value, double power);
     public static Complex Sqrt(Complex value);
+    public static implicit operator Complex(double value);
+    public static Complex operator +(Complex value);
+    public static Complex operator -(Complex value);
+    public static bool operator ==(Complex left, Complex right);
+    public static bool operator !=(Complex left, Complex right);
     public static Complex operator +(Complex left, Complex right);
     public static Complex operator -(Complex left, Complex right);
     public static Complex operator *(Complex left, Complex right);
