@@ -5,6 +5,7 @@ import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAn
 import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter, lateUsingErrors } from './convert';
+import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING } from './expressionRecovery';
 import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
@@ -68,107 +69,6 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     throw lineMap ? lineMap.remap(error) : error;
   }
   return unit;
-}
-
-interface RecoveredRange {
-  start: number;
-  operandEnd?: number;
-  end: number;
-}
-
-// C# binds a conditional assignment inside a binary operand. Recovery can instead close the enclosing
-// argument list early. A bare switch expression also needs grouping to reach the statement check (CS0201).
-function groupRecoveredExpressions(root: Node, source: string): { text: string; inserted: Set<number> } | undefined {
-  const inserted = new Set<number>();
-  let text = '';
-  let start = 0;
-  const insert = (position: number, token: '(' | ')'): void => {
-    text += source.slice(start, position);
-    inserted.add(text.length);
-    text += token;
-    start = position;
-  };
-  for (const node of root.descendantsOfType(['assignment_expression', 'ERROR'])) {
-    if (node.startIndex < start) continue;
-    const range = recoveredExpressionRange(node);
-    if (!range) continue;
-    insert(range.start, '(');
-    if (range.operandEnd !== undefined) {
-      insert(range.start, '(');
-      insert(range.operandEnd, ')');
-    }
-    insert(range.end, ')');
-  }
-  return inserted.size > 0 ? { text: text + source.slice(start), inserted } : undefined;
-}
-
-function recoveredExpressionRange(node: Node): RecoveredRange | undefined {
-  if (node.isError) return recoveredSwitchRange(node);
-  if (node.type !== 'assignment_expression' || !node.hasError) return undefined;
-  const args = node.childForFieldName('left')?.childForFieldName('arguments');
-  if (!args?.lastChild?.isMissing) return undefined;
-  const binary = args.lastNamedChild?.lastNamedChild;
-  const target = binary?.childForFieldName('right');
-  if (binary?.type !== 'binary_expression' || target?.type !== 'conditional_access_expression') return undefined;
-  return { start: target.startIndex, end: node.endIndex };
-}
-
-function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
-  const keyword = error.children.find((token) => token.type === 'switch');
-  if (!keyword) return undefined;
-  const statement = enclosingStatement(error);
-  // The arms may extend into the following block or share a recovery node with a later case.
-  const tokens = leavesOf(statement.parent ?? statement).filter(
-    (token) => token.startIndex >= statement.startIndex && isSourceToken(token)
-  );
-  const index = tokens.findIndex((token) => token.id === keyword.id);
-  if (index === -1) return undefined;
-  // A recovered case body can share an ERROR with the enclosing switch statement.
-  const start = switchOperandStart(tokens, index);
-  if (start === undefined || start >= keyword.startIndex) return undefined;
-  const operand = { start, operandEnd: keyword.startIndex };
-  if (tokens[index + 1]?.type !== '{') return undefined;
-  let depth = 0;
-  for (const token of tokens.slice(index + 1)) {
-    if (token.type === '{') depth++;
-    if (token.type === '}' && --depth === 0) return { ...operand, end: token.endIndex };
-  }
-  return undefined;
-}
-
-function isSourceToken(token: Node): boolean {
-  return !token.isMissing && token.type !== 'comment';
-}
-
-function switchOperandStart(tokens: Node[], index: number): number | undefined {
-  let depth = 0;
-  for (let i = index - 1; i >= 0; i--) {
-    const token = tokens[i];
-    if (depth === 0 && isStatementBoundary(token)) return tokens[i + 1].startIndex;
-    depth -= NESTING[token.type] ?? 0;
-  }
-  return tokens[0]?.startIndex;
-}
-
-function isStatementBoundary(token: Node): boolean {
-  return (
-    token.type === ';' ||
-    (token.type === '}' && ['block', 'switch_body'].includes(token.parent?.type ?? '')) ||
-    ((token.type === ':' || token.type === ')') && (token.parent?.isError || token.parent?.type === 'switch_section'))
-  );
-}
-
-function enclosingStatement(error: Node): Node {
-  let statement = error;
-  while (statement.parent && !['block', 'compilation_unit', 'switch_section'].includes(statement.parent.type)) {
-    if (
-      statement.parent.type.endsWith('_statement') &&
-      [')', 'else', 'do', ':'].includes(statement.previousSibling?.type ?? '')
-    )
-      break;
-    statement = statement.parent;
-  }
-  return statement;
 }
 
 function isNullForgivingInsertedInStatement(node: Node): boolean {
@@ -490,8 +390,6 @@ function skippedDeclarationErrors(root: Node, row: number): SourceDiagnostic[] {
   return unmatchedBraces(root, skip.opened, diagnostics);
 }
 
-const NESTING: Record<string, number> = { '(': 1, '[': 1, ')': -1, ']': -1 };
-
 /**
  * Where the skip from a token ends: at the `;` or `}` outside parentheses, with the `{` it passes; or undefined when it
  * meets a `:` or `,` first, or none.
@@ -659,17 +557,6 @@ const OPERATORS = new Set([
   '|',
   '^',
 ]);
-
-function leavesOf(node: Node): Node[] {
-  const stack = [node];
-  const leaves: Node[] = [];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (current.childCount === 0) leaves.push(current);
-    else for (const child of current.children.toReversed()) stack.push(child);
-  }
-  return leaves;
-}
 
 function lastLeafOf(node: Node): Node {
   return leavesOf(node).at(-1) ?? node;

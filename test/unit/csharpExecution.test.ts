@@ -1249,6 +1249,20 @@ class C { public int N; }`;
   });
 });
 
+test('consecutive conditional assignments in binary operands each evaluate once', () => {
+  const program = `class C { public int N; }
+class P {
+  static void E(int? v) => System.Console.WriteLine(v);
+  static void Main() {
+    C? c = new();
+    int n = 3;
+    E(1 + c?.N = ++n);
+    E(2 + c?.N = ++n);
+  }
+}`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '5\n7\n' });
+});
+
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
   const program = `int n = 40;
 C? c = new();
