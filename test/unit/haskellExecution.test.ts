@@ -222,3 +222,18 @@ main = case Box 42 of Box x -> print x`;
     diagnostics: [{ row: 4 }],
   });
 });
+
+test('Haskell locates an unfinished do-block conditional after imports and declarations', () => {
+  const source = `import Data.List
+
+f :: Int -> Int
+f x = x + 1
+
+main :: IO ()
+main = do
+  let y = f 1
+  if y > 1 then putStrLn "a"
+  print y
+`;
+  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 8 }] });
+});

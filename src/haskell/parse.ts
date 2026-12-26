@@ -53,6 +53,18 @@ function parseModule(
       return run && features.allows('splices')
         ? convertWithSplices(root, extensions, defaultName, run)
         : { module: convertModule(root, extensions, defaultName), printed: '', printedError: '' };
+    },
+    {
+      locateErrors: (root, errors) => {
+        // An incomplete conditional can leave the entire module in one ERROR, with the do tokens exposed.
+        if (errors.length !== 1 || !root.isError) return errors;
+        const parts = root.children;
+        const block = parts.findLastIndex((child) => child.type === 'do');
+        const conditional = parts.findLastIndex((child) => child.type === 'if');
+        if (block === -1 || conditional <= block || parts.slice(conditional).some((child) => child.type === 'else'))
+          return errors;
+        return [{ ...errors[0], row: parts[conditional].startPosition.row }];
+      },
     }
   );
 }
