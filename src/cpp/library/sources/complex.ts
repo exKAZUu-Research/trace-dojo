@@ -1,7 +1,6 @@
 import type { LibrarySource } from '../librarySources';
 import { TYPE_TRAITS } from './typeTraits';
 
-/** The operators of two operands besides `*` and `/` of two complex numbers, as the compound assignments do them. */
 const ARITHMETIC = ['+', '-', '*', '/']
   .map(
     (op) => `
