@@ -13,6 +13,7 @@ import {
   namedChildren,
   rowOf,
 } from './convertNodes';
+import { MISSING_HANDLER } from './headerColons';
 import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError, stringSpans } from './literalSyntax';
 import { numberSyntaxError } from './numberLiterals';
@@ -235,10 +236,15 @@ function raiseError(node: Node): GrammarProblem | undefined {
 }
 
 function handlersError(node: Node): GrammarProblem | undefined {
-  const handlers = namedChildren(node).filter((clause) => clause.type === 'except_clause');
+  const clauses = namedChildren(node);
+  const handlers = clauses.filter((clause) => clause.type === 'except_clause');
   if (handlers.length === 0) {
-    const alternative = namedChildren(node).find((child) => child.type === 'else_clause');
+    const alternative = clauses.find((child) => child.type === 'else_clause');
     if (alternative) return { node: alternative, message: 'except のない try 文に else は書けません。' };
+    if (!clauses.some((child) => child.type === 'finally_clause')) {
+      const next = node.nextNamedSibling ?? node;
+      return { node: next, index: node.endIndex, message: MISSING_HANDLER };
+    }
   }
   const isGroup = handlers.map((handler) =>
     children(handler).some((child) => child.type === '*' || child.text === 'except*')

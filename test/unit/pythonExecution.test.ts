@@ -591,3 +591,15 @@ test.each([
   expect(counts.slice(counts.indexOf(1))).not.toContain(0);
   expect(trace.finalTurtles).toHaveLength(1);
 });
+
+test('a Python try suite needs a handler before execution can start', () => {
+  for (const [tail, row] of [
+    ['print(x)', 2],
+    ['', 1],
+  ] as const) {
+    expect(executeProgram('python', 'try:\n    x = 1\n' + tail)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row, message: 'try 文には、except か finally の節が必要です。' }],
+    });
+  }
+});
