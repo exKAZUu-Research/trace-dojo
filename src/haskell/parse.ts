@@ -74,7 +74,7 @@ function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[
 function doErrorLocation(error: Node): Node | undefined {
   if (error.startIndex === error.endIndex) {
     if (error.parent?.type === 'bind') return error.parent;
-    if (error.parent?.type === 'operator_chain') return error.previousNamedSibling ?? undefined;
+    if (error.parent?.type === 'operator_chain') return previousToken(error);
   }
   const range =
     error.parent?.type === 'do' ? error : error.descendantsOfType('ERROR').find((node) => node.parent?.type === 'do');
@@ -133,8 +133,14 @@ function nestedFault(node: Node): Node {
     if (!inner) break;
     fault = inner;
   }
-  if (fault.isMissing || fault.parent?.type === 'operator_chain') return fault.previousSibling ?? fault;
+  if (fault.isMissing || fault.parent?.type === 'operator_chain') return previousToken(fault) ?? fault;
   return fault;
+}
+
+function previousToken(node: Node): Node | undefined {
+  let previous = node.previousSibling;
+  while (previous && !isSignificant(previous)) previous = previous.previousSibling;
+  return previous ?? undefined;
 }
 
 /**
