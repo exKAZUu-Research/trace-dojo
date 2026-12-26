@@ -17,6 +17,7 @@ import { BASIC, ERROR_TYPE, pointerTo, sliceOf } from '../types';
 import { Cell, GoStruct, Iface, Pointer, Slice, type Value } from '../values';
 import { EOF, IO_READER, libraryVariable, sameError } from './io';
 import { ERR_CLOSED, ERR_INVALID, OS_ERROR_MEMBERS, pathError } from './osErrors';
+import { FILE_FUNCTIONS } from './osFiles';
 import { bytesOf, callMethod, STRING, writeStderr, writeStdout } from './support';
 
 const ERR_BAD_DESCRIPTOR = newError('bad file descriptor');
@@ -209,6 +210,7 @@ export function currentArgs(): Slice | undefined {
 
 const members: Record<string, Entity> = {
   ...OS_ERROR_MEMBERS,
+  ...FILE_FUNCTIONS,
   File: typeEntity(FILE),
   Stdin: STDIN,
   Stdout: STDOUT,
@@ -223,8 +225,6 @@ export const OS_PACKAGE = definePackage('os', members, [
   'Open',
   'OpenFile',
   'Create',
-  'ReadFile',
-  'WriteFile',
   'Remove',
   'RemoveAll',
   'Mkdir',
