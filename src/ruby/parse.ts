@@ -1,8 +1,6 @@
-import type { Node } from '@willbooster/web-tree-sitter';
-
-import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, locateUnexpectedClosers, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
 import { Converter } from './converter';
 
@@ -39,24 +37,8 @@ export function parseRuby(source: string, trace?: TraceOptions): Program {
       }
       return program;
     },
-    { locateErrors }
+    { locateErrors: locateUnexpectedClosers }
   );
-}
-
-function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  if (errors.length === 0) return errors;
-  const nodes = root.descendantsOfType('ERROR');
-  return errors.map((error) => {
-    let node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
-    while (node) {
-      const inner = node.children.find((child) => child.hasError);
-      if (!inner) break;
-      node = inner;
-    }
-    const token = node?.children.find((child) => !child.isNamed);
-    if (!token || !['}', ')', ']'].includes(token.type)) return error;
-    return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
-  });
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

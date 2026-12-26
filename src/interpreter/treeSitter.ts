@@ -9,7 +9,7 @@ import {
 
 import { readWasm } from '#interpreterWasm';
 
-import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
 
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
@@ -199,6 +199,22 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
   } finally {
     cursor.delete();
   }
+}
+
+export function locateUnexpectedClosers(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  const nodes = root.descendantsOfType('ERROR');
+  return errors.map((error) => {
+    let node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
+    while (node) {
+      const inner = node.children.find((child) => child.hasError);
+      if (!inner) break;
+      node = inner;
+    }
+    const token = node?.children.find((child) => !child.isNamed);
+    if (!token || !['}', ')', ']'].includes(token.type)) return error;
+    return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
+  });
 }
 
 /**

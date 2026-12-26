@@ -15560,3 +15560,21 @@ test('Kotlin callable references retain the type arguments of a nested class', (
   }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[b, a]\n' });
 });
+
+test('Kotlin points to a stray closer after a complete loop', () => {
+  const source = `fun main() {
+    val a = listOf(3, 1, 2)
+    var sum = 0
+    for (x in a) {
+        sum += x
+    } )
+    val m = mutableMapOf("a" to 1)
+    println("sum=$sum")
+    when (sum) {
+        6 -> println("six")
+        else -> println("other")
+    }
+    println(m["a"])
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 5 }] });
+});

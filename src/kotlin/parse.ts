@@ -1,5 +1,5 @@
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { loadParser, parseSource } from '../interpreter/treeSitter';
+import { loadParser, locateUnexpectedClosers, parseSource } from '../interpreter/treeSitter';
 import type { KotlinFile, KotlinSourceSet } from './ast';
 import { Converter } from './convert';
 
@@ -14,10 +14,16 @@ const MISSING_TOKEN_NAMES = { identifier: '名前' };
  * interpreter implements.
  */
 export function parseKotlin(source: string, isLibrary = false, sourceSet?: KotlinSourceSet): KotlinFile {
-  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => ({
-    ...new Converter(isLibrary, sourceSet).convertFile(root),
-    sourceSet,
-  }));
+  return parseSource(
+    parser,
+    source,
+    MISSING_TOKEN_NAMES,
+    (root) => ({
+      ...new Converter(isLibrary, sourceSet).convertFile(root),
+      sourceSet,
+    }),
+    { locateErrors: locateUnexpectedClosers }
+  );
 }
 
 /** The `// atomic` annotations of a file, read from its line comments. */
