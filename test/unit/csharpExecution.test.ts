@@ -1272,3 +1272,13 @@ try { Console.WriteLine(e.Current); }
 catch (IndexOutOfRangeException) { Console.WriteLine("caught"); }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'caught\n' });
 });
+
+test('bulk span writes account for retained struct fields', () => {
+  const program = `Span<Entry?> a = new Entry?[60000];
+Span<Entry?> b = new Entry?[60000];
+a.Fill(new Entry());
+try { a.CopyTo(b); }
+catch (OutOfMemoryException) { Console.WriteLine("full"); }
+struct Entry { public int a,b,c,d,e,f,g,h; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'full\n' });
+});

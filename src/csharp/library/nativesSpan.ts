@@ -146,12 +146,14 @@ function elementReference(call: NativeCall, view: SpanView, index: number): Valu
   const offset = view.start + index;
   const reference = new Reference(
     () => values[offset],
-    (value) => {
-      call.frame.runtime.chargeStore(values[offset], value);
-      values[offset] = value;
-    }
+    (value) => storeElement(call, values, offset, value)
   );
   return reference as unknown as Value;
+}
+
+function storeElement(call: NativeCall, values: Value[], index: number, value: Value): void {
+  call.frame.runtime.chargeStore(values[index], value);
+  values[index] = value;
 }
 
 /** The text of a span of characters. */
@@ -178,14 +180,16 @@ defineNatives({
   [`${SPAN}.Fill`]: (call, receiver, [value]) => {
     const { values, start, length } = viewOf(receiver);
     chargeElements(call, length);
-    for (let index = start; index < start + length; index++) values[index] = copyValue(value as Value);
+    for (let index = start; index < start + length; index++)
+      storeElement(call, values, index, copyValue(value as Value));
     return;
   },
   [`${SPAN}.Clear`]: (call, receiver) => {
     const { values, start, length } = viewOf(receiver);
     chargeElements(call, length);
     const element = typeArgument(call);
-    for (let index = start; index < start + length; index++) values[index] = evaluatorOf(call).defaultOf(element);
+    for (let index = start; index < start + length; index++)
+      storeElement(call, values, index, evaluatorOf(call).defaultOf(element));
     return;
   },
   [`${SPAN}.CopyTo`]: (call, receiver, [destination]) => {
@@ -193,7 +197,7 @@ defineNatives({
     checkRoom(viewOf(receiver), target);
     chargeElements(call, viewOf(receiver).length);
     for (const [index, value] of elements(viewOf(receiver)).entries())
-      target.values[target.start + index] = copyValue(value);
+      storeElement(call, target.values, target.start + index, copyValue(value));
     return;
   },
   'System.String.op_Implicit': (call, _receiver, [text]) =>
