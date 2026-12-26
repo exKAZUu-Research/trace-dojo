@@ -42,6 +42,20 @@ func other() { println(false) }`;
   ]);
 });
 
+test('a Go receive declaration only shadows a boolean in its own select case', () => {
+  const program = `package main
+func main() {
+  ch := make(chan bool)
+  select {case true := <-ch: println(true); default: println(true)}
+  println(true)
+}`;
+  const literals = collectGoCandidates(program, ['literal']);
+  expect(literals.map(({ start }) => start)).toEqual([
+    program.indexOf('true', program.indexOf('default')),
+    program.lastIndexOf('true'),
+  ]);
+});
+
 test('PHP exercise repairs replace the entire compound assignment operator', () => {
   const program = '<?php $x = 1; $x += 2;';
   const edits = collectPhpCandidates(program, ['assignmentOperator', 'arithmeticOperator']).flatMap(

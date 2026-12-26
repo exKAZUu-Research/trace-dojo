@@ -15,7 +15,18 @@ const DECLARING_PARENTS = new Set([
   'dec_statement',
 ]);
 /** The constructs whose declarations a reference outside them cannot see. */
-const ENCLOSING = new Set(['block', 'for_statement', 'if_statement', 'expression_switch_statement', 'func_literal']);
+const ENCLOSING = new Set([
+  'block',
+  'for_statement',
+  'if_statement',
+  'expression_switch_statement',
+  'type_switch_statement',
+  'communication_case',
+  'expression_case',
+  'type_case',
+  'default_case',
+  'func_literal',
+]);
 
 function rootOf(node: Node): Node {
   let root = node;
