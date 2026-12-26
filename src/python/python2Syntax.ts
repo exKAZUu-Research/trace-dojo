@@ -226,7 +226,7 @@ export function hasClosedBrackets(root: Node, { start, end }: { start: number; e
 }
 
 /** The tokens in a range in source order, without comments, the insides of strings, and what error recovery inserts. */
-function leafTokens(root: Node, start: number, end: number): Node[] {
+export function leafTokens(root: Node, start: number, end: number): Node[] {
   const tokens: Node[] = [];
   // Code can be nested more deeply than the host's stack allows a recursive visit.
   const pending = [root];

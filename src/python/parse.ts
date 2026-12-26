@@ -15,6 +15,7 @@ import { leadingFutureFeatures, ProgramConverter } from './programConverter';
 import {
   hasClosedBrackets,
   INEQUALITY_ERROR,
+  leafTokens,
   type Python2Candidate,
   python2Candidates,
   repairedSource,
@@ -311,11 +312,11 @@ function earlierGrammarError(
   const recovery = joined ? undefined : firstVisibleError(root);
   const errorIndex = joined?.startIndex ?? recovery?.startIndex;
   const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
-  const specific = recovery && recoveredSyntaxError(recovery);
+  const specific = recovery && recoveredSyntaxError(root, recovery);
   return cause ?? withGrammarError(root, specific ? [specific] : errors);
 }
 
-function recoveredSyntaxError(error: Node): SourceDiagnostic | undefined {
+function recoveredSyntaxError(root: Node, error: Node): SourceDiagnostic | undefined {
   const parent = error.parent;
   if (!parent) return undefined;
   if (
@@ -328,26 +329,29 @@ function recoveredSyntaxError(error: Node): SourceDiagnostic | undefined {
     if (target?.type === 'list_splat' && parent.namedChildCount === 1)
       return sourceDiagnostic(target.startPosition.row, target.startIndex, STARRED_TARGET_ERROR);
   }
-  if (invalidTypeParameter(error))
+  if (invalidTypeParameter(root, error))
     return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
 }
 
-function invalidTypeParameter(error: Node): boolean {
+function invalidTypeParameter(root: Node, error: Node): boolean {
   const parent = error.parent;
   if (!parent) return false;
   if (parent.type === 'type_parameters' && error.isError) return ![':', '='].includes(error.firstChild?.type ?? '');
-  if (['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type))
-    return error.firstChild?.type === '[';
-  // Recovery can fold the last parameter and the following argument list into a call.
-  for (let header: Node | null = error; header; header = header.parent) {
-    if (!header.isError || !['def', 'class', 'type'].includes(header.firstChild?.type ?? '')) continue;
-    const params = header.children.find((child) => child.type === '[' || child.type === 'type_parameters');
-    if (
-      params &&
-      params.startIndex < error.startIndex &&
-      header.text.indexOf(']') >= error.startIndex - header.startIndex
-    )
-      return true;
+  if (
+    error.firstChild?.type === '[' &&
+    ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type)
+  )
+    return true;
+  // Recovery may split the header across statements or insert a closing bracket before a call.
+  const tokens = leafTokens(root, root.startIndex, root.endIndex);
+  const start = tokens.findLastIndex(
+    (token) => token.startIndex <= error.startIndex && ['def', 'class', 'type'].includes(token.text)
+  );
+  if (start === -1 || tokens[start + 1]?.type !== 'identifier' || tokens[start + 2]?.type !== '[') return false;
+  let depth = 0;
+  for (const token of tokens.slice(start + 2)) {
+    if (token.type === '[') depth++;
+    if (token.type === ']' && --depth === 0) return error.startIndex <= token.startIndex;
   }
   return false;
 }
