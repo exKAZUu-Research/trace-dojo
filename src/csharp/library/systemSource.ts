@@ -1806,6 +1806,35 @@ namespace System.Runtime.CompilerServices {
 }
 
 namespace System.Numerics {
+  public readonly struct Complex : IFormattable {
+    private double _real;
+    private double _imaginary;
+    public Complex(double real, double imaginary);
+    public double Real { get; }
+    public double Imaginary { get; }
+    public double Magnitude { get; }
+    public double Phase { get; }
+    public static Complex FromPolarCoordinates(double magnitude, double phase);
+    public static Complex Add(Complex left, Complex right);
+    public static Complex Subtract(Complex left, Complex right);
+    public static Complex Multiply(Complex left, Complex right);
+    public static Complex Divide(Complex dividend, Complex divisor);
+    public static Complex Pow(Complex value, double power);
+    public static Complex Sqrt(Complex value);
+    public static implicit operator Complex(double value);
+    public static Complex operator +(Complex value);
+    public static Complex operator -(Complex value);
+    public static bool operator ==(Complex left, Complex right);
+    public static bool operator !=(Complex left, Complex right);
+    public static Complex operator +(Complex left, Complex right);
+    public static Complex operator -(Complex left, Complex right);
+    public static Complex operator *(Complex left, Complex right);
+    public static Complex operator /(Complex left, Complex right);
+    public override string ToString();
+    public string ToString(string format);
+    public string ToString(IFormatProvider provider);
+    public string ToString(string format, IFormatProvider provider);
+  }
   public readonly struct BigInteger : IComparable, IComparable<BigInteger>, IEquatable<BigInteger>, IFormattable {
     private long _value;
     public BigInteger(int value);

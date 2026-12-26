@@ -6,7 +6,8 @@ import { enumText, flagsText, stringOf, unboxed } from '../objects';
 import type { Frame } from '../runtime';
 import { allInterfacesOf, type NamedType, nullableUnderlying, type Type } from '../types';
 import { CsBox, type CsString, CsStruct, stringText, type Value } from '../values';
-import { formatBigInteger, isBigInteger } from './nativesBigInteger';
+import { formatBigInteger } from './nativesBigInteger';
+import { formatComplex } from './nativesComplex';
 import { formatDateOnly } from './nativesDateOnly';
 import { formatDateTime, formatTimeSpan } from './nativesTime';
 
@@ -62,21 +63,25 @@ export function formatValue(
       return formatNumber(inner as number, kind, format, culture, special ? (INTEGER_BITS[special] ?? 32) : 32);
     }
     if (actualType.symbol.kind === 'enum' && format !== undefined) return formatEnum(actualType, inner, format);
-    if (isBigInteger(inner))
-      return formatBigInteger({ frame }, inner, format, providerCulture(evaluator.runtime, provider, 'number'));
-    const time = inner instanceof CsStruct ? formatTime(evaluator, inner, format, provider) : undefined;
-    if (time !== undefined) return time;
+    if (inner instanceof CsStruct) {
+      const text = formatStruct(evaluator, inner, format, provider, frame);
+      if (text !== undefined) return text;
+    }
   }
   return stringOf(evaluator, value, type, frame);
 }
 
-/** The text of a DateTime, a DateOnly, or a TimeSpan in a format, undefined for another struct. */
-function formatTime(
+function formatStruct(
   evaluator: Evaluator,
   value: CsStruct,
   format: string | undefined,
-  provider: Value
+  provider: Value,
+  frame: Frame
 ): string | undefined {
+  if (value.type.symbol.fullName === 'System.Numerics.Complex')
+    return formatComplex(value, format, providerCulture(evaluator.runtime, provider, 'number'));
+  if (value.type.symbol.fullName === 'System.Numerics.BigInteger')
+    return formatBigInteger({ frame }, value, format, providerCulture(evaluator.runtime, provider, 'number'));
   const culture = providerCulture(evaluator.runtime, provider, 'dateTime');
   switch (value.type.symbol.fullName) {
     case 'System.DateTime': {
