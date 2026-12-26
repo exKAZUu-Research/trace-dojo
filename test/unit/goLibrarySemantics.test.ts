@@ -1409,3 +1409,26 @@ func main() {
     stdout: 'true false\n7\n[3 9]\ntrue false\ntrue\n',
   });
 });
+
+test('reflection diagnoses custom Type implementations after calling their promoted methods', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Wrapped struct{ reflect.Type }
+
+func main() {
+	t := &Wrapped{reflect.TypeOf(0)}
+	fmt.Println(t.Kind())
+	reflect.New(t)
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'int\n',
+    uncaughtException: expect.stringContaining('は、この採点環境では使えません。'),
+  });
+});

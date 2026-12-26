@@ -9,6 +9,7 @@ import {
   BASIC,
   type Field,
   type FuncType,
+  identical,
   type InterfaceMethod,
   type InterfaceType,
   isComparable,
@@ -92,6 +93,8 @@ export const REFLECT_TYPE = namedType('reflect', 'Type', { kind: 'interface', me
 REFLECT_TYPE.unsupported = new Set(['CanSeq', 'CanSeq2', 'FieldByNameFunc', 'Fields', 'Ins', 'Methods', 'Outs']);
 const RTYPE = opaqueType(namedType('reflect', 'rtype', { kind: 'struct', fields: [] }));
 
+const RTYPE_POINTER = pointerTo(RTYPE);
+
 const structFields = (fields: Record<string, Type>): StructType => ({
   kind: 'struct',
   fields: Object.entries(fields).map(([name, type]) => ({ name, type, embedded: false })),
@@ -166,7 +169,7 @@ export function reflectType(type: Type | undefined): Value {
   const key = typeIdentityKey(type);
   let found = pointers.get(key);
   if (!found) {
-    found = new Iface(pointerTo(RTYPE), new Pointer(new Cell(new GoStruct([], { type })), 'v'));
+    found = new Iface(RTYPE_POINTER, new Pointer(new Cell(new GoStruct([], { type })), 'v'));
     pointers.set(key, found);
   }
   return found;
@@ -174,7 +177,13 @@ export function reflectType(type: Type | undefined): Value {
 
 /** The type that a non-nil `reflect.Type` value stands for. */
 export function typeOfReflectType(value: Value): Type {
-  return typeOfPointer((value as Iface | undefined)?.value);
+  const descriptor = value as Iface | undefined;
+  if (descriptor && !identical(descriptor.type, RTYPE_POINTER)) {
+    throw new GoFatal(
+      `型 ${typeString(descriptor.type)} を reflect.Type として渡すことは、この採点環境では使えません。`
+    );
+  }
+  return typeOfPointer(descriptor?.value);
 }
 
 function typeOfPointer(pointer: Value): Type {
