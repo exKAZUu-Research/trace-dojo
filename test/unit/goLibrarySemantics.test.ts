@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 
+import { executeGoProgram } from '../../src/go/execute';
+import { ExecutionBudget } from '../../src/interpreter/limits';
 import { executeProgram } from '../../src/interpreter/program';
 
 test('slice iterators read live elements while retaining their initial lengths', () => {
@@ -1337,7 +1339,10 @@ func main() {
 	fmt.Println(ctx.Err())
 }
 `;
-  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'root <nil>\ncontext canceled\n' });
+  expect(executeGoProgram(program, undefined, new ExecutionBudget(10_000))).toMatchObject({
+    kind: 'executed',
+    stdout: 'root <nil>\ncontext canceled\n',
+  });
 });
 
 test('reflect.DeepEqual compares lists deeper than the host stack, and cyclic ones', () => {
@@ -1367,5 +1372,8 @@ func main() {
 	fmt.Println(reflect.DeepEqual(list(1), list(1)), reflect.DeepEqual(list(1), list(2)), reflect.DeepEqual(a, b))
 }
 `;
-  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'true false true\n' });
+  expect(executeGoProgram(program, undefined, new ExecutionBudget(10_000))).toMatchObject({
+    kind: 'executed',
+    stdout: 'true false true\n',
+  });
 });
