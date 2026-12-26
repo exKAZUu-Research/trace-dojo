@@ -4,6 +4,7 @@ import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { collectGoCandidates } from '../../src/problems/generation/languages/go/collectCandidates';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
+import { collectPhpCandidates } from '../../src/problems/generation/languages/php/collectCandidates';
 import type { GenerationRule, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -24,6 +25,14 @@ func other() { println(false) }`;
     [program.indexOf('true\n'), 'true', ['false']],
     [program.indexOf('false'), 'false', ['true']],
   ]);
+});
+
+test('PHP exercise repairs replace the entire compound assignment operator', () => {
+  const program = '<?php $x = 1; $x += 2;';
+  const edits = collectPhpCandidates(program, ['assignmentOperator', 'arithmeticOperator']).flatMap(
+    ({ start, end, replacements }) => replacements.map((value) => program.slice(0, start) + value + program.slice(end))
+  );
+  expect(edits).toContain('<?php $x = 1; $x -= 2;');
 });
 
 test('overlapping selectors do not multiply ranges or change seeded selection', () => {
