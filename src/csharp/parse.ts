@@ -85,11 +85,7 @@ function groupRecoveredExpressions(root: Node, source: string): string | undefin
 }
 
 function recoveredExpressionRange(node: Node): { start: number; end: number } | undefined {
-  if (node.isError && node.lastChild?.type === 'switch') {
-    const block = node.nextNamedSibling;
-    if (block?.firstNamedChild?.type === 'block' && block.nextNamedSibling?.firstNamedChild?.type === 'empty_statement')
-      return { start: node.startIndex, end: block.endIndex };
-  }
+  if (node.isError) return recoveredSwitchRange(node);
   if (node.type !== 'assignment_expression' || !node.hasError) return undefined;
   const args = node.childForFieldName('left')?.childForFieldName('arguments');
   if (!args?.lastChild?.isMissing) return undefined;
@@ -97,6 +93,28 @@ function recoveredExpressionRange(node: Node): { start: number; end: number } | 
   const target = binary?.childForFieldName('right');
   if (binary?.type !== 'binary_expression' || target?.type !== 'conditional_access_expression') return undefined;
   return { start: target.startIndex, end: node.endIndex };
+}
+
+function recoveredSwitchRange(error: Node): { start: number; end: number } | undefined {
+  if (!error.children.some((token) => token.type === 'switch')) return undefined;
+  let statement = error;
+  while (statement.parent && !['block', 'compilation_unit'].includes(statement.parent.type))
+    statement = statement.parent;
+  const tokens = leavesOf(statement).filter((token) => token.type !== 'comment' && !token.isMissing);
+  const last = tokens.at(-1);
+  const penultimate = tokens.at(-2);
+  const following = statement.nextNamedSibling;
+  if (last?.type === ';' && penultimate?.type === '}')
+    return { start: statement.startIndex, end: penultimate.endIndex };
+  if (last?.type === '}' && following?.type === 'empty_statement')
+    return { start: statement.startIndex, end: statement.endIndex };
+  if (
+    last?.type === 'switch' &&
+    following?.firstNamedChild?.type === 'block' &&
+    following.nextNamedSibling?.firstNamedChild?.type === 'empty_statement'
+  )
+    return { start: statement.startIndex, end: following.endIndex };
+  return undefined;
 }
 
 function isNullForgivingInsertedInStatement(node: Node): boolean {

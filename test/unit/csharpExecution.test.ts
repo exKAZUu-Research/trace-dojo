@@ -166,14 +166,18 @@ test.each([
     expected: { row: 2, message: 'CS1513: } が必要です' },
   },
   { program: 'int x = 3 +;\n', expected: { row: 0, message: "CS1525: ';' は無効です" } },
-  ...['x switch { _ => 1 };', 'x.ToString;'].map((statement) => ({
-    program: `int x = 1, y = 2;\n${statement}\n`,
-    expected: {
-      row: 1,
-      message:
-        'CS0201: 代入、呼び出し、インクリメント、デクリメント、新しいオブジェクトの式のみがステートメントとして使用できます',
-    },
-  })),
+  ...['x switch { _ => 1 };', 'x switch { 1 => 2, _ => 3 };', 'x.ToString;'].flatMap((statement) =>
+    [`int x = 1, y = 2;\n${statement}\n`, `class P { static void Main() { int x = 1;\n${statement}\n} }`].map(
+      (program) => ({
+        program,
+        expected: {
+          row: 1,
+          message:
+            'CS0201: 代入、呼び出し、インクリメント、デクリメント、新しいオブジェクトの式のみがステートメントとして使用できます',
+        },
+      })
+    )
+  ),
 ])('a syntax error is reported as Roslyn reports it: $expected.message', ({ program, expected }) => {
   expect(executeProgram('csharp', program)).toEqual({ kind: 'compileError', diagnostics: [expected] });
 });
