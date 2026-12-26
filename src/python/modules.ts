@@ -217,7 +217,8 @@ function recordFunctionModules(module: PyModule): void {
 function loadAccelerators(runtime: Runtime, module: PyModule): void {
   for (const [name, functions] of acceleratedFunctions(module)) {
     if (runtime.modules.has(name)) continue;
-    if (!isRegisteredModule(name)) {
+    // Each run has functions of its own, so a partial module holds those of the run that imports it.
+    if (!isRegisteredModule(name) || partialAccelerators.has(name)) {
       registerModule(name, () => new Map(functions));
       partialAccelerators.add(name);
     }

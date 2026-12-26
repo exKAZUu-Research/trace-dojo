@@ -137,7 +137,7 @@ p.Parse('<!DOCTYPE r [' + ''.join(entities) + '%e8;]><r/>', True)`;
 });
 
 test.each([
-  ['unsupported file access', "open('file')", 'ファイルの読み書き（open()）は、この採点環境では使えません。'],
+  ['unsupported device access', "open('/dev/null')", 'デバイスのファイル（/dev/null）は、この採点環境では使えません。'],
   [
     'deadlock',
     'lock=threading.Lock(); lock.acquire(); lock.acquire()',

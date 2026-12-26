@@ -1,6 +1,6 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `wave.py`; opening a file by its name goes through open(), which this grader does not support.
+// CPython's `wave.py`, which opens a file by its name through open().
 
 const SOURCE = String.raw`"""Stuff to parse WAVE files.
 

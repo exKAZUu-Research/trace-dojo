@@ -1,6 +1,6 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `pathlib/_os.py`, which imports `io.TextIOWrapper` and `io.text_encoding` only when it opens a file and takes `os.stat_result` to have `st_flags` as on macOS, since this grader's `io` and `os` lack file objects and stat results.
+// CPython's `pathlib/_os.py`, which imports `io.TextIOWrapper` and `io.text_encoding` only when it opens a file and always defines `_bsd_flags`, as on macOS, though the grader refuses `st_flags`.
 const SOURCE = String.raw`
 """
 Low-level OS functionality wrappers used by pathlib.
@@ -376,7 +376,7 @@ class _PathInfoBase:
         """Return the modify time in nanoseconds."""
         return self._stat(follow_symlinks=follow_symlinks).st_mtime_ns
 
-    if True:  # os.stat_result has st_flags on macOS.
+    if True:  # As on macOS; the grader refuses st_flags.
         def _bsd_flags(self, *, follow_symlinks=True):
             """Return the flags."""
             return self._stat(follow_symlinks=follow_symlinks).st_flags
