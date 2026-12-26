@@ -54023,3 +54023,14 @@ test.each(nativeMatchOperatorVisibilityCases)(
     expect(run(source)).toMatchObject({ kind: 'executed', stdout, uncaughtException: undefined });
   }
 );
+
+test('Ruby reports a stray closing delimiter after complete statements before a conditional', () => {
+  for (const line of ['puts 2 }', 'x = 5 )']) {
+    const source = `puts 1
+${line}
+if true
+  puts 3
+end`;
+    expect(executeProgram('ruby', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+  }
+});

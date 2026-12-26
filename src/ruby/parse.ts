@@ -1,4 +1,6 @@
-import { CompileError } from '../interpreter/diagnostics';
+import type { Node } from '@willbooster/web-tree-sitter';
+
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
@@ -24,13 +26,31 @@ export const misplacedRubyAtomicMessage =
  */
 export function parseRuby(source: string, trace?: TraceOptions): Program {
   const atomicRows = new Set(trace?.atomicAnnotations.keys());
-  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => {
-    const converter = new Converter(source, atomicRows);
-    const program = converter.convertProgram(root);
-    for (const row of atomicRows) {
-      if (!converter.claimedAtomicRows.has(row)) throw new CompileError([{ row, message: misplacedRubyAtomicMessage }]);
-    }
-    return program;
+  return parseSource(
+    parser,
+    source,
+    MISSING_TOKEN_NAMES,
+    (root) => {
+      const converter = new Converter(source, atomicRows);
+      const program = converter.convertProgram(root);
+      for (const row of atomicRows) {
+        if (!converter.claimedAtomicRows.has(row))
+          throw new CompileError([{ row, message: misplacedRubyAtomicMessage }]);
+      }
+      return program;
+    },
+    { locateErrors }
+  );
+}
+
+function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length === 0) return errors;
+  const nodes = root.descendantsOfType('ERROR');
+  return errors.map((error) => {
+    const node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
+    const token = node?.children.find((child) => child.hasError || !child.isNamed);
+    if (!token || !['}', ')', ']'].includes(token.type)) return error;
+    return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
   });
 }
 
