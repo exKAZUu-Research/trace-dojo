@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
+import { collectGoCandidates } from '../../src/problems/generation/languages/go/collectCandidates';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
 import type { GenerationRule, Selector } from '../../src/problems/generation/types';
@@ -10,6 +11,20 @@ const wrap = (body: string): string => `class Main { public static void main(Str
 const source = wrap('Turtle 亀 = new Turtle(); for (int i = 0; i < 3; i++) { 亀.前に進む(); }');
 
 const rules = (...selectors: Selector[]): GenerationRule[] => selectors.map((selector) => ({ selector }));
+
+test('Go literal exercises flip predefined booleans but leave shadowed names alone', () => {
+  const program = `package main
+func main() {
+  true := true
+  println(true)
+}
+func other() { println(false) }`;
+  const candidates = collectGoCandidates(program, ['literal']);
+  expect(candidates.map(({ start, end, replacements }) => [start, program.slice(start, end), replacements])).toEqual([
+    [program.indexOf('true\n'), 'true', ['false']],
+    [program.indexOf('false'), 'false', ['true']],
+  ]);
+});
 
 test('overlapping selectors do not multiply ranges or change seeded selection', () => {
   const selectors: Selector[] = [
