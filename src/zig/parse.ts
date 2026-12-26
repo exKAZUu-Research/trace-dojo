@@ -80,14 +80,11 @@ function locateSyntaxError(
 ): SourceDiagnostic[] {
   const node = firstErrorNode(root);
   if (!node) return [first];
-  const repetition = repetitionError(root, node.startIndex);
-  if (repetition) return [repetition];
+  const specific = misplacedContainerStatement(node) ?? repetitionError(root, node.startIndex);
+  if (specific) return [specific];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
-  const targeted =
-    misplacedContainerStatement(node) ??
-    recoveredDocumentationError(node, source) ??
-    initializerSuffixError(token, source);
+  const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   if (node.isError && node.parent?.type === 'errdefer_statement' && node.text.startsWith('|'))
     return [{ row: node.startPosition.row, message: 'errdefer の後には、値を受け取る |err| を書けません。' }];
@@ -111,18 +108,20 @@ function locateSyntaxError(
 }
 
 function misplacedContainerStatement(node: Node): SourceDiagnostic | undefined {
-  const previous = node.previousNamedSibling;
-  const block = node.parent;
-  const misplaced =
-    (node.parent?.type === 'source_file' && node.firstChild?.type === '{') ||
-    (block?.type === 'block' &&
-      block.parent?.type === 'container_field' &&
-      block.parent.childForFieldName('name')?.id === block.id);
-  if (misplaced)
-    return { row: (block?.type === 'block' ? block : node).startPosition.row, message: '書き方に誤りがあります。' };
-  if (node.parent?.type !== 'source_file' || previous?.type !== 'container_field') return undefined;
-  const name = previous.childForFieldName('name');
-  if (name && name.type !== 'identifier') return { row: name.startPosition.row, message: '書き方に誤りがあります。' };
+  // An early closing brace can turn the entire following statement into a field name.
+  let misplaced = fieldStatement(node.previousNamedSibling);
+  for (let part: Node | null = node; part; part = part.parent) {
+    misplaced =
+      part.parent?.type === 'source_file' && part.firstChild?.type === '{' ? part : (fieldStatement(part) ?? misplaced);
+  }
+  if (misplaced) return { row: misplaced.startPosition.row, message: '書き方に誤りがあります。' };
+}
+
+function fieldStatement(field: Node | null): Node | undefined {
+  if (field?.type !== 'container_field') return undefined;
+  const name = field.childForFieldName('name');
+  if (!name || name.type === 'identifier') return undefined;
+  return name.type === 'block' || field.parent?.type === 'source_file' ? name : undefined;
 }
 
 function missingReturnType(root: Node): SourceDiagnostic | undefined {

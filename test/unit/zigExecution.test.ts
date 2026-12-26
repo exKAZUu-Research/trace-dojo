@@ -11773,6 +11773,8 @@ pub fn main() void {}`;
 
 test.each([
   ['fn f() void {}\nif (true) {\n    _ = 1;\n}\npub fn main() void {}', 1],
+  ['fn f() void {}\nwhile (true) {\n    break;\n}\nstd.debug.print("done", .{});\n}', 1],
+  ['const n = 1; {\nconst P = struct { x: i32 };\npub fn main() void {}', 0],
   ['const n = 1; {\nfn f() void {}\npub fn main() void {}', 0],
   ['const P = struct {\n    x: i32, {\n    y: i32,\n};\npub fn main() void {}', 1],
 ] as const)('Zig points to a misplaced statement or block in a container in %s', (source, row) => {
