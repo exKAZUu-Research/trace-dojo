@@ -140,15 +140,30 @@
     }
   },
   {
-    "name": "python_traverse_directories",
-    "repository": "https://github.com/realpython/materials",
-    "commit": "6f3166535cdf78dcaf0f93dfd94751bee87cb6c6",
-    "path": "working-with-files-in-python/traverse_directories.py",
+    "name": "python_rename_files",
+    "repository": "https://github.com/realpython/python-scripts",
+    "commit": "cb448c2dc3593dbfbe1ca47b49193b320115aae5",
+    "path": "scripts/04_rename_with_slice.py",
     "license": "MIT",
     "files": {
-      "walk_directory/notes.txt": "",
-      "walk_directory/src/main.py": "",
-      "walk_directory/src/lib/helper.py": ""
+      "/Users/mikeherman/repos/bugs/se-platform/se/core/permissions/report123456.json": "ok"
+    },
+    "finalFiles": {
+      "Users/mikeherman/repos/bugs/se-platform/se/core/permissions/report.json": "ok"
+    }
+  },
+  {
+    "name": "python_generate_headers",
+    "repository": "https://github.com/ydb-platform/ydb",
+    "commit": "9f6edd789c66a40700f9a51d27273b1240a877a8",
+    "path": "contrib/libs/python/gen_includes.py",
+    "license": "Apache-2.0",
+    "files": {
+      "contrib/tools/python3/Include/sub/three.h": ""
+    },
+    "finalFiles": {
+      "contrib/libs/python/Include/sub/three.h": "#pragma once\n\n#ifdef USE_PYTHON3\n#include <contrib/tools/python3/Include/sub/three.h>\n#else\n#error \"No <sub/three.h> in Python2\"\n#endif\n",
+      "contrib/tools/python3/Include/sub/three.h": ""
     }
   },
   {

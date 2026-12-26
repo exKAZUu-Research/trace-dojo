@@ -80,3 +80,23 @@ print(open("child/note.txt").read())`;
     uncaughtException: undefined,
   });
 });
+
+test('a bottom-up walk can remove each directory after its children', () => {
+  const program = `import os
+from pathlib import Path
+
+Path("top/inner/leaf").mkdir(parents=True)
+for root, dirs, files in Path("top").walk(top_down=False):
+    print(root)
+    root.rmdir()
+errors = []
+print(list(os.walk("top", onerror=errors.append)), errors[0].filename)`;
+  expect(executeProgram('python', program)).toMatchObject({
+    stdout: `top/inner/leaf
+top/inner
+top
+[] top
+`,
+    uncaughtException: undefined,
+  });
+});
