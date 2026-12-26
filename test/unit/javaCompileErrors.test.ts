@@ -1617,3 +1617,17 @@ test('Java rejects a bodyless declaration with no return type', () => {
     expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
   }
 });
+
+test('Java points past a complete method when a stray brace leaves statements in the class', () => {
+  const source = `public class Main {
+  public static void main(String[] args) {
+    int sum = 0;
+    }
+    System.out.println(sum);
+    for (int i = 0; i < 3; i++) {
+      sum += i;
+    }
+  }
+}`;
+  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
+});

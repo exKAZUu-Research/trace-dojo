@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { loadParser, parseSource } from '../interpreter/treeSitter';
 import type { ClassDeclaration, CompilationUnit, ImportDeclaration, MemberDeclaration } from './ast';
 import { checkAnnotations } from './parseAnnotations';
@@ -15,8 +15,22 @@ export function parseJava(source: string): CompilationUnit {
     parser,
     source,
     { identifier: '名前', pattern_required_for_switch_guard: 'when の前の case パターン' },
-    convertProgram
+    convertProgram,
+    { locateErrors }
   );
+}
+
+function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  return errors.map((error) => {
+    const index = diagnosticIndex(error);
+    const header = root.children.find((child) => child.isError && child.startIndex === index);
+    if (!header || !header.children.some((child) => child.type === 'class')) return error;
+    const members = namedChildren(header);
+    const last = members.findLastIndex((child) => child.type.endsWith('_declaration') && !child.hasError);
+    if (last === -1 || !header.nextNamedSibling?.type.endsWith('_statement')) return error;
+    const misplaced = members[last + 1] ?? header.nextNamedSibling;
+    return sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, error.message);
+  });
 }
 
 function convertProgram(root: Node): CompilationUnit {
