@@ -119,11 +119,11 @@ class Buffer:
 class Raw(io.RawIOBase):
     def readable(self): return True
     def readinto(self, view):
-        open('file')
+        open('/dev/null')
 io.BufferedReader(Raw()).readinto(Buffer())`;
   expect(executeProgram('python', program)).toMatchObject({
     kind: 'executed',
     stdout: '',
-    uncaughtException: 'ファイルの読み書き（open()）は、この採点環境では使えません。',
+    uncaughtException: 'デバイスのファイル（/dev/null）は、この採点環境では使えません。',
   });
 });

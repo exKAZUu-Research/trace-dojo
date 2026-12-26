@@ -81,7 +81,7 @@ function parseModule(
     optimize?: number;
   }
 ): Module {
-  const source = library ? original : normalizeIdentifiers(original);
+  const source = library ? original : normalizeIdentifiers(original.replaceAll(/\r\n?/g, '\n'));
   const scanned = library ? { lines: [] } : logicalLines(source);
   if (!library) checkPythonIndentation(source, futureFeatures, scanned);
   const prefixErrors = (text: string): SourceDiagnostic[] => syntaxErrorsOf(text, futureFeatures);
