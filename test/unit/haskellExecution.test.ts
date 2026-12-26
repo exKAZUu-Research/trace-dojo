@@ -246,6 +246,18 @@ test.each([
   });
 });
 
+test.each([
+  ['1 -> if x > 0 then print x\n    2 -> print x', 3],
+  ['1 -> print x\n    2 -> if x > 0 then print x', 4],
+] as const)('Haskell points to the incomplete conditional inside a case arm: %s', (arms, row) => {
+  const source = `main = do
+  let x = 1
+  case x of
+    ${arms}
+`;
+  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row } } });
+});
+
 test('Haskell do-block recovery points to the incomplete statement', () => {
   for (const statement of [
     'print y)',

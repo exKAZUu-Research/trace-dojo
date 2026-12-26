@@ -83,7 +83,9 @@ function doErrorLocation(error: Node): Node | undefined {
   const parts = error.children;
   const block = parts.findLastIndex((child) => child.type === 'do');
   if (block === -1) return undefined;
-  return firstUnexpected(parts.slice(block + 1).flatMap((child) => (child.isError ? child.children : [child])));
+  const fault = parts.slice(block + 1).find((child) => child.hasError || child.type === 'if');
+  if (!fault) return undefined;
+  return firstUnexpected(fault.isError ? fault.children : [fault]);
 }
 
 function firstUnexpected(parts: Node[]): Node | undefined {
