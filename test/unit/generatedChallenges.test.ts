@@ -46,6 +46,20 @@ func other() { println(false) }`;
   ]);
 });
 
+test('Go variable exercises distinguish predefined nil from a local binding', () => {
+  const program = `package main
+func absent() *int { return nil }
+func main() {
+  n := 1
+  nil := &n
+  if absent() == nil { println(n) }
+}`;
+  const reads = collectGoCandidates(program, ['variableReference']);
+  expect(reads.filter(({ start, end }) => program.slice(start, end) === 'nil').map(({ start }) => start)).toEqual([
+    program.lastIndexOf('nil'),
+  ]);
+});
+
 test('a Go receive declaration only shadows a boolean in its own select case', () => {
   const program = `package main
 func main() {

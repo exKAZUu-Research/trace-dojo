@@ -25,7 +25,6 @@ const ENCLOSING = new Set([
   'expression_case',
   'type_case',
   'default_case',
-  'func_literal',
 ]);
 
 function rootOf(node: Node): Node {
@@ -91,8 +90,19 @@ function packageNames(node: Node): Set<string> {
 }
 
 export function isBooleanLiteral(node: Node): boolean {
-  if (node.type !== 'identifier' || (node.text !== 'true' && node.text !== 'false') || !isRead(node, true))
-    return false;
+  return (
+    node.type === 'identifier' &&
+    (node.text === 'true' || node.text === 'false') &&
+    isRead(node, true) &&
+    isPredefined(node)
+  );
+}
+
+export function isVariableUse(node: Node): boolean {
+  return isRead(node) && !(['true', 'false', 'nil'].includes(node.text) && isPredefined(node));
+}
+
+function isPredefined(node: Node): boolean {
   for (let scope = node.parent; scope; scope = scope.parent) {
     if (
       (scope.type === 'type_case' || scope.type === 'default_case') &&
@@ -105,11 +115,6 @@ export function isBooleanLiteral(node: Node): boolean {
       return false;
   }
   return true;
-}
-
-/** Whether an identifier reads a variable, as opposed to declaring or assigning one, or naming a function or package. */
-export function isVariableUse(node: Node): boolean {
-  return isRead(node) && !isBooleanLiteral(node);
 }
 
 function isRead(node: Node, allowKey = false): boolean {
