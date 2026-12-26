@@ -174,7 +174,7 @@ function containerBody(children: readonly Node[], containerKind?: Container['con
         break;
       }
       case 'variable_declaration': {
-        body.members.push(containerVariable(child));
+        body.members.push(variableDeclaration(child));
         break;
       }
       case 'container_field': {
@@ -302,17 +302,10 @@ function parameters(node: Node): Parameter[] {
   return result;
 }
 
-function containerVariable(node: Node): VariableDeclaration {
+function variableDeclaration(node: Node): VariableDeclaration {
   rejectExtern(node);
-  const declaration = variableHeader(node);
-  if (!declaration) fail(node, '書き方に誤りがあります。');
-  return declaration;
-}
-
-/** A declaration `const x: T = v;`, or undefined for a statement that assigns (tree-sitter calls both alike). */
-function variableHeader(node: Node): VariableDeclaration | undefined {
   const keyword = node.children.find((child) => child.type === 'const' || child.type === 'var');
-  if (!keyword) return undefined;
+  if (!keyword) fail(node, '書き方に誤りがあります。');
   const nameNode = node.namedChildren.find((child) => child.type === 'identifier');
   if (!nameNode) fail(node, '名前がありません。');
   const typeNode = node.childForFieldName('type');
@@ -484,32 +477,16 @@ function rejectSemicolonAfterBlock(node: Node): void {
 }
 
 function variableStatement(node: Node): Statement {
-  rejectExtern(node);
   const equals = node.children.findIndex((child) => child.type === '=');
   const commas = node.children.filter((child) => child.type === ',');
   if (
     commas.length > 0 &&
     (equals === -1 || commas.some((comma) => comma.startIndex < node.children[equals].startIndex))
   ) {
+    rejectExtern(node);
     return destructure(node, equals);
   }
-  const declaration = variableHeader(node);
-  if (declaration) return declaration;
-  // `target op value;`
-  const operatorIndex = node.children.findIndex((child) => !child.isNamed && ASSIGN_OPERATORS.has(child.type));
-  const parts = expressionChildren(node);
-  if (operatorIndex === -1 || parts.length !== 2) fail(node, '書き方に誤りがあります。');
-  return {
-    kind: 'expression',
-    ...spanOf(node),
-    expression: {
-      kind: 'assign',
-      ...spanOf(node),
-      operator: node.children[operatorIndex].type as AssignOperator,
-      targets: [expression(parts[0])],
-      value: expression(parts[1]),
-    },
-  };
+  return variableDeclaration(node);
 }
 
 export const ASSIGN_OPERATORS: ReadonlySet<string> = new Set<string>([
@@ -1018,7 +995,7 @@ function ifExpression(node: Node, span: Span): Expression {
     capture,
     consequent: expression(thenNode),
     elseCapture,
-    otherwise: otherwiseNode ? elseBranch(otherwiseNode) : undefined,
+    otherwise: otherwiseNode ? expression(otherwiseNode) : undefined,
   };
 }
 
@@ -1069,7 +1046,7 @@ function whileExpression(node: Node, span: Span): Expression {
     continueExpression,
     body: expression(bodyNode),
     elseCapture,
-    otherwise: otherwiseNode ? elseBranch(otherwiseNode) : undefined,
+    otherwise: otherwiseNode ? expression(otherwiseNode) : undefined,
   };
 }
 
@@ -1129,19 +1106,8 @@ function forExpression(node: Node, span: Span): Expression {
     operands,
     captures: payload(payloadNode),
     body: expression(bodyNode),
-    otherwise: otherwiseNode ? elseBranch(otherwiseNode) : undefined,
+    otherwise: otherwiseNode ? expression(otherwiseNode) : undefined,
   };
-}
-
-/**
- * The expression after `else`. tree-sitter's grammar parses an assignment there, as in `else x = 2;`, as a variable
- * declaration without `var`, the node it uses for assignment statements.
- */
-function elseBranch(node: Node): Expression {
-  if (node.type !== 'variable_declaration') return expression(node);
-  const converted = variableStatement(node);
-  if (converted.kind !== 'expression') fail(node, '書き方に誤りがあります。');
-  return converted.expression;
 }
 
 function payload(node: Node): Capture[] {
