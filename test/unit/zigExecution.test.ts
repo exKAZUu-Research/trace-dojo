@@ -11748,3 +11748,17 @@ pub fn main() {
     diagnostics: [{ row: 1, message: expect.stringContaining('戻り値の型') }],
   });
 });
+
+test('Zig recognizes a missing method return type inside a container', () => {
+  const source = `const P = struct {
+    x: i32,
+    fn sum(self: P) {
+        return self.x;
+    }
+};
+pub fn main() void {}`;
+  expect(executeProgram('zig', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('戻り値の型') }],
+  });
+});

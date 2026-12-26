@@ -65,16 +65,26 @@ function zigSyntaxErrors(
   errors: SourceDiagnostic[],
   budget: ExecutionBudget
 ): SourceDiagnostic[] {
-  if (errors.length === 0) return errors;
   const first = errors.toSorted((a, b) => a.row - b.row)[0];
+  const missing = missingReturnType(root);
+  if (missing && (errors.length === 0 || missing.row <= first.row)) return [missing];
+  if (errors.length === 0) return errors;
+  return locateSyntaxError(root, source, first, budget);
+}
+
+function locateSyntaxError(
+  root: Node,
+  source: string,
+  first: SourceDiagnostic,
+  budget: ExecutionBudget
+): SourceDiagnostic[] {
   const node = firstErrorNode(root);
   if (!node) return [first];
   const repetition = repetitionError(root, node.startIndex);
   if (repetition) return [repetition];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
-  const targeted =
-    missingReturnType(node) ?? recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
+  const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
   if (targeted) return [targeted];
   if (node.isError && node.parent?.type === 'errdefer_statement' && node.text.startsWith('|'))
     return [{ row: node.startPosition.row, message: 'errdefer の後には、値を受け取る |err| を書けません。' }];
@@ -97,13 +107,14 @@ function zigSyntaxErrors(
   return [first];
 }
 
-function missingReturnType(node: Node): SourceDiagnostic | undefined {
-  if (!node.isMissing || node.type !== ';') return undefined;
-  const declaration = node.parent;
-  if (declaration?.type !== 'function_declaration' || declaration.childForFieldName('type')?.type !== 'block')
-    return undefined;
-  const parameters = declaration.childForFieldName('parameters');
-  if (parameters) return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };
+function missingReturnType(root: Node): SourceDiagnostic | undefined {
+  // A method without a return type can be recovered as a field with a named function signature.
+  for (const declaration of root.descendantsOfType(['function_declaration', 'function_signature'])) {
+    if (declaration.childForFieldName('type')?.type !== 'block' || declaration.childForFieldName('body')) continue;
+    if (declaration.type === 'function_signature' && !declaration.childForFieldName('name')) continue;
+    const parameters = declaration.childForFieldName('parameters');
+    if (parameters) return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };
+  }
 }
 
 /** The first `**` at or before the first parse error, which its operand can cause. */
