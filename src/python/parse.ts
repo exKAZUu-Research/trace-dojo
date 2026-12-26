@@ -119,6 +119,7 @@ export function checkPythonIndentation(
   throw new ErrorClass([indentationError.diagnostic]);
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Keep grammar and nesting checks in diagnostic order around conversion.
 function parseSourceModule(
   source: string,
   trace: TraceOptions | undefined,
@@ -160,7 +161,7 @@ function parseSourceModule(
     {
       locateErrors: (root, visible) => {
         const joined = joinedStatement(root);
-        const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+        const errors = withJoinedStatement(joined, visible);
         return errors.length === 0 ? errors : earlierGrammarError(root, source, errors, joined, futureFeatures);
       },
       maxNestingDepth: library ? Number.POSITIVE_INFINITY : 24_000,
@@ -259,7 +260,7 @@ function syntaxErrorsOf(text: string, futureFeatures: readonly string[]): Source
   return withPythonTree(text, (root) => {
     const joined = joinedStatement(root);
     const visible = collectSyntaxErrors(root, MISSING_TOKEN_NAMES, true);
-    const errors = locateStarredTargetError(root, withJoinedStatement(joined, visible));
+    const errors = withJoinedStatement(joined, visible);
     return earlierGrammarError(root, text, errors, joined, futureFeatures);
   });
 }
@@ -307,9 +308,33 @@ function earlierGrammarError(
   joined: Node | undefined,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  const errorIndex = joined?.startIndex ?? firstVisibleErrorIndex(root);
+  const recovery = joined ? undefined : firstVisibleError(root);
+  const errorIndex = joined?.startIndex ?? recovery?.startIndex;
   const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
-  return cause ?? withGrammarError(root, errors);
+  const specific = recovery && recoveredSyntaxError(recovery);
+  return cause ?? withGrammarError(root, specific ? [specific] : errors);
+}
+
+function recoveredSyntaxError(error: Node): SourceDiagnostic | undefined {
+  const parent = error.parent;
+  if (!parent) return undefined;
+  if (
+    error.isMissing &&
+    error.type === ',' &&
+    parent.type === 'expression_list' &&
+    parent.parent?.childForFieldName('left')?.id === parent.id
+  ) {
+    const target = parent.firstNamedChild;
+    if (target?.type === 'list_splat' && parent.namedChildCount === 1)
+      return sourceDiagnostic(target.startPosition.row, target.startIndex, STARRED_TARGET_ERROR);
+  }
+  if (!error.isError) return undefined;
+  const definition = ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type);
+  if (
+    (definition && error.firstChild?.type === '[') ||
+    (parent.type === 'type_parameters' && ['|', '[', '.'].includes(error.firstChild?.type ?? ''))
+  )
+    return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
 }
 
 /** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */
@@ -411,29 +436,17 @@ function indexOf(diagnostic: SourceDiagnostic): number {
 }
 
 function firstErrorIndex(root: Node): number | undefined {
-  return joinedStatement(root)?.startIndex ?? firstVisibleErrorIndex(root);
+  return joinedStatement(root)?.startIndex ?? firstVisibleError(root)?.startIndex;
 }
 
 /** Where the first error is, which an error node around a whole statement holds as a nested one. */
-function firstVisibleErrorIndex(root: Node): number | undefined {
+function firstVisibleError(root: Node): Node | undefined {
   let node = root;
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
-    if (!child) return node.isError || node.isMissing ? node.startIndex : undefined;
+    if (!child) return node.isError || node.isMissing ? node : undefined;
     node = child;
   }
-}
-
-function locateStarredTargetError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  if (errors.length === 0) return errors;
-  const index = diagnosticIndex(errors[0]);
-  for (const node of root.descendantsOfType('pattern_list')) {
-    const comma = node.lastChild;
-    if (node.startIndex !== index && comma?.startIndex !== index) continue;
-    if (node.firstNamedChild?.type === 'list_splat_pattern' && comma?.isMissing && comma.type === ',')
-      return [sourceDiagnostic(node.startPosition.row, node.startIndex, STARRED_TARGET_ERROR)];
-  }
-  return errors;
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

@@ -4,14 +4,7 @@ import { meaningfulChildren } from '../../syntaxRanges';
 
 const FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'function_expression']);
 /** The parents whose identifier child declares, assigns or matches a name instead of reading a variable. */
-const NAMING_PARENTS = new Set([
-  'assignable_expression',
-  'catch_clause',
-  'constant_pattern',
-  'constructor_param',
-  'label',
-  'super_formal_parameter',
-]);
+const NAMING_PARENTS = new Set(['catch_clause', 'constructor_param', 'label', 'super_formal_parameter']);
 /** The constructs whose declarations a reference outside them cannot see. */
 const ENCLOSING = new Set([
   'block',
@@ -96,6 +89,19 @@ export function isVariableUse(node: Node): boolean {
   const parent = node.parent;
   if (
     !parent ||
+    node.text === '_' ||
+    parent.type.endsWith('_pattern') ||
+    (['postfix_expression', 'unary_expression'].includes(parent.type) &&
+      parent.namedChildren.some((child) => child.type === 'increment_operator')) ||
+    ([
+      'switch_expression_case',
+      'switch_statement_case',
+      'if_case_clause',
+      'pattern_assignment',
+      'pattern_variable_declaration',
+    ].includes(parent.type) &&
+      meaningfulChildren(parent)[0]?.id === node.id) ||
+    (parent.type === 'assignment_expression' && isField(parent, 'left', node)) ||
     (NAMING_PARENTS.has(parent.type) && !isField(parent, 'object', node) && !isField(parent, 'index', node))
   )
     return false;
@@ -111,7 +117,7 @@ function isField(parent: Node, field: string, node: Node): boolean {
 function namesNamespace(node: Node): boolean {
   return (
     classes(node).some((declaration) => nameOf(declaration) === node.text) ||
-    descendants(rootOf(node), 'import_specification').some(
+    descendants(rootOf(node), 'library_import').some(
       (specification) => specification.childForFieldName('alias')?.text === node.text
     )
   );
@@ -135,7 +141,7 @@ export function visibleNames(node: Node): string[] {
 function topLevelVariables(node: Node): string[] {
   return meaningfulChildren(rootOf(node))
     .filter((child) => child.type === 'top_level_variable_declaration')
-    .flatMap((declaration) => descendants(declaration, 'static_final_declaration', 'initialized_identifier'))
+    .flatMap((declaration) => descendants(declaration, 'initialized_identifier'))
     .map((declaration) => nameOf(declaration));
 }
 
@@ -148,7 +154,7 @@ function fieldNames(declaration: Node | undefined): string[] {
   if (!declaration) return [];
   const parentName = declaration.childForFieldName('superclass')?.childForFieldName('type')?.text;
   return [
-    ...descendants(declaration, 'static_final_declaration', 'initialized_identifier').map((field) => nameOf(field)),
+    ...descendants(declaration, 'initialized_identifier').map((field) => nameOf(field)),
     ...fieldNames(classes(declaration).find((candidate) => nameOf(candidate) === parentName)),
   ];
 }

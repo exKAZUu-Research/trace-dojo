@@ -591,3 +591,33 @@ test.each([
   expect(counts.slice(counts.indexOf(1))).not.toContain(0);
   expect(trace.finalTurtles).toHaveLength(1);
 });
+
+test('a Python try suite needs a handler before execution can start', () => {
+  for (const [tail, row] of [
+    ['print(x)', 2],
+    ['', 1],
+  ] as const) {
+    expect(executeProgram('python', 'try:\n    x = 1\n' + tail)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row, message: 'try 文には、except か finally の節が必要です。' }],
+    });
+  }
+});
+
+test('Python points out invalid targets and type parameters when parsing recovers punctuation', () => {
+  for (const source of [
+    '*a = [1]',
+    'for *a in b: pass',
+    'def f[1](): pass',
+    'class C[int | str]: pass',
+    'type X[list[int]] = int',
+  ]) {
+    const message = source.includes('*')
+      ? '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。'
+      : '型引数には、名前を書いてください。';
+    expect(executeProgram('python', source), source).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message }],
+    });
+  }
+});

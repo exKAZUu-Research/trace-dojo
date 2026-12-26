@@ -16,8 +16,9 @@ export function unsupported(node: Node, feature: string): never {
   throw new CompileError([{ row: node.startPosition.row, message: `${feature}は、この採点環境では使えません。` }]);
 }
 
-export function namedChildren(node: Node): Node[] {
-  return node.namedChildren.filter((child) => !isComment(child));
+export function namedChildren(node: Node, fieldName?: string): Node[] {
+  const children = fieldName ? node.childrenForFieldName(fieldName) : node.namedChildren;
+  return children.filter((child) => child.isNamed && !isComment(child));
 }
 
 export function isComment(node: Node): boolean {
@@ -58,7 +59,6 @@ function applyModifier(modifiers: Modifiers, child: Node): void {
       applyKeywordModifier(modifiers, child);
       break;
     }
-    case 'marker_annotation':
     case 'annotation': {
       const name = (child.childForFieldName('name')?.text ?? '').replace(/^java\.lang\./, '');
       if (Object.hasOwn(checkedAnnotations, name)) modifiers[checkedAnnotations[name]] = true;
@@ -102,7 +102,7 @@ function applyKeywordModifier(modifiers: Modifiers, child: Node): void {
 }
 
 export function isAnnotation(node: Node): boolean {
-  return node.type === 'marker_annotation' || node.type === 'annotation';
+  return node.type === 'annotation';
 }
 
 export function countDimensions(node: Node): number {
@@ -189,12 +189,7 @@ export function convertPattern(node: Node): Pattern {
   if (node.type === 'pattern') return convertPattern(namedChildren(node)[0]);
   if (node.type === 'record_pattern') {
     const [typeNode, body] = namedChildren(node);
-    // The grammar writes a record pattern's type as an identifier rather than a type.
-    const names = typeNode.text.split('.').map((part) => part.trim());
-    const type: TypeSyntax =
-      typeNode.type === 'identifier' || typeNode.type === 'scoped_identifier'
-        ? { kind: 'named', name: names.at(-1) as string, qualifier: names.slice(0, -1), ...span(typeNode) }
-        : convertType(typeNode);
+    const type = convertType(typeNode);
     return {
       kind: 'recordPattern',
       type,
@@ -202,11 +197,8 @@ export function convertPattern(node: Node): Pattern {
       ...span(node),
     };
   }
-  if (node.type === 'record_pattern_component' && namedChildren(node)[0]?.type === 'record_pattern') {
-    return convertPattern(namedChildren(node)[0]);
-  }
   const parts = namedChildren(node).filter((child) => child.type !== 'modifiers');
-  const name = parts.at(-1) as Node;
+  const name = node.type === 'underscore_pattern' ? node : (parts.at(-1) as Node);
   const typeNode = parts.length > 1 ? parts[0] : undefined;
   return {
     kind: 'typePattern',

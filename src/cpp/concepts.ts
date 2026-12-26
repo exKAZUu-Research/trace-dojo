@@ -2,7 +2,6 @@ import { isBaseAccessible } from './access';
 import type { Compiler } from './compiler';
 import { UnsupportedFeatureError } from './errors';
 import type { Expr } from './expr';
-import { parseExpressionAt } from './parse';
 import {
   isSubstitutionFailure,
   type ProgramTemplate,
@@ -292,17 +291,12 @@ export function requirementsHold(compiler: Compiler, node: Syntax): boolean {
 
 function requirementHolds(compiler: Compiler, requirement: Syntax): boolean {
   switch (requirement.type) {
+    case 'nested_requirement': {
+      return evaluateConstraint(compiler, fieldOf(requirement, 'constraint') as Syntax);
+    }
     case 'simple_requirement': {
       const expression = requirement.children[0];
       if (!expression) return true;
-      // The grammar reads a nested requirement (`requires sizeof(T) >= 4;`) as an expression starting with a clause.
-      const nested = /^requires\b([\s\S]*);$/.exec(requirement.text.trim());
-      if (nested) {
-        const constraint = parseExpressionAt(nested[1], requirement);
-        if (!constraint)
-          return compiler.error(requirement.row, `requires の後の条件 ${nested[1].trim()} を読めません。`);
-        return evaluateConstraint(compiler, constraint);
-      }
       return compiles(compiler, () => compiler.compileExpression(expression));
     }
     case 'type_requirement': {

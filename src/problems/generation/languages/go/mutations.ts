@@ -5,6 +5,7 @@ import type { Selector } from '../../types';
 import {
   constructorNames,
   declaredCallables,
+  isBooleanLiteral,
   isConstruction,
   isInLoop,
   isVariableUse,
@@ -103,7 +104,7 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
-  if (node.type === 'true' || node.type === 'false') return [node.type === 'true' ? 'false' : 'true'];
+  if (isBooleanLiteral(node)) return [node.text === 'true' ? 'false' : 'true'];
   return node.type === 'int_literal' ? integerChanges(node.text, learned) : [];
 }
 

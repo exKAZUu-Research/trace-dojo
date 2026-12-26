@@ -76,6 +76,7 @@ export function isVariableUse(node: Node): boolean {
     ].includes(parent.type)
   )
     return false;
+  if (parent.type === 'callable_reference') return meaningfulChildren(parent).at(-1)?.id !== node.id;
   if (parent.type === 'navigation_expression') return meaningfulChildren(parent)[0]?.id === node.id;
   if (parent.type === 'call_expression') return calleeOf(parent)?.id !== node.id;
   // The middle operand of `0 until n` is the infix function's name.

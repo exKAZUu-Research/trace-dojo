@@ -26,7 +26,17 @@ export function parseJavaScript(source: string, trace?: TraceOptions): Program {
 
 /** Rejects expression statements that start with a declaration, such as `function () {}()`, which the grammar accepts. */
 function rejectDeclarationsInExpressions(root: Node): void {
-  for (const statement of root.descendantsOfType('expression_statement')) {
+  for (const statement of root.descendantsOfType([
+    'function_declaration',
+    'generator_function_declaration',
+    'class_declaration',
+    'expression_statement',
+  ])) {
+    if (statement.type !== 'expression_statement') {
+      if (!statement.childForFieldName('name'))
+        fail(statement, '文として書く function や class には、名前が必要です。');
+      continue;
+    }
     const definition = leadingDefinition(statement);
     if (!definition) continue;
     if (!definition.childForFieldName('name'))
@@ -58,6 +68,8 @@ function scriptSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagn
   if (errors.length === 0) return errors;
   let node: Node | undefined = root;
   while (node && !node.isError) node = node.children.find((child) => child.hasError);
+  if (node?.text === '(' && node.previousNamedSibling?.type === 'variable_declarator')
+    return [{ row: node.startPosition.row, message: '「)」が足りません。' }];
   const keyword = node?.firstChild?.text;
   if (node && (keyword === 'import' || keyword === 'export') && isStatementPosition(node)) {
     return [{ row: node.startPosition.row, message: 'import や export は、この採点環境では使えません。' }];

@@ -103,10 +103,12 @@ export class Converter extends ExpressionConverter {
     let pendingAnnotations: Annotation[] = [];
     for (const node of namedOf(root)) {
       switch (node.type) {
-        case 'import_or_export': {
-          const inner = requireNode(namedOf(node)[0], node);
-          if (inner.type === 'library_export') exports.push(this.convertExport(inner));
-          else imports.push(this.convertImport(inner));
+        case 'library_export': {
+          exports.push(this.convertExport(node));
+          break;
+        }
+        case 'library_import': {
+          imports.push(this.convertImport(node));
           break;
         }
         case 'library_name':
@@ -127,12 +129,15 @@ export class Converter extends ExpressionConverter {
           pendingAnnotations.push(this.convertAnnotation(node));
           break;
         }
-        case 'external_variable_declaration': {
-          declarations.push(...this.convertExternalVariables(node));
-          pendingAnnotations = [];
-          break;
-        }
         default: {
+          if (
+            node.type === 'top_level_variable_declaration' &&
+            namedOf(node).some((child) => child.type === 'external')
+          ) {
+            declarations.push(...this.convertExternalVariables(node));
+            pendingAnnotations = [];
+            break;
+          }
           const declaration = this.convertTopLevel(node);
           if (declaration) {
             if ('annotations' in declaration) declaration.annotations.push(...pendingAnnotations);
@@ -152,11 +157,7 @@ export class Converter extends ExpressionConverter {
     return { uri, ...spanOf(node) };
   }
 
-  private convertImport(inner: Node): ImportDirective {
-    const specification = requireNode(
-      namedOf(inner).find((child) => child.type === 'import_specification'),
-      inner
-    );
+  private convertImport(specification: Node): ImportDirective {
     const uriNode = requireNode(fieldOf(specification, 'uri'), specification);
     const uri = this.selectedUri(uriNode);
     if (!uri.startsWith('dart:')) return unsupported(uriNode, `import '${uri}'（標準ライブラリ以外の読み込み）`);
@@ -173,7 +174,7 @@ export class Converter extends ExpressionConverter {
       show,
       hide,
       isDeferred: hasToken(specification, 'deferred'),
-      ...spanOf(inner.parent ?? inner),
+      ...spanOf(specification),
     };
   }
 
@@ -244,17 +245,8 @@ export class Converter extends ExpressionConverter {
       case 'function_declaration': {
         return this.convertFunctionDeclaration(node);
       }
-      case 'getter_declaration':
-      case 'setter_declaration': {
-        return this.convertTopLevelAccessor(node);
-      }
       case 'top_level_variable_declaration': {
         return this.convertTopLevelVariables(node);
-      }
-      case 'external_function_declaration':
-      case 'external_getter_declaration':
-      case 'external_setter_declaration': {
-        return this.convertExternalTopLevel(node);
       }
       default: {
         return syntaxError(node, '書き方に誤りがあります。');
@@ -269,7 +261,7 @@ export class Converter extends ExpressionConverter {
     const selector = children.find((child) => child.type === 'identifier' && child.id !== target.id);
     if (selector) names.push(selector.text);
     const types = children.find((child) => child.type === 'type_arguments');
-    const args = children.find((child) => child.type === 'arguments' || child.type === 'annotation_arguments');
+    const args = children.find((child) => child.type === 'arguments');
     return {
       names,
       typeArguments: types ? this.convertTypeArguments(types) : [],
@@ -590,9 +582,7 @@ export class Converter extends ExpressionConverter {
     // Fields.
     const typeNode = children.find((child) => child.type === 'type');
     if (typeNode && children.some((child) => child.type === 'var')) return syntaxError(inner, VAR_WITH_TYPE);
-    const list = children.find((child) =>
-      ['initialized_identifier_list', 'static_final_declaration_list', 'identifier_list'].includes(child.type)
-    );
+    const list = children.find((child) => child.type === 'initialized_identifier_list');
     if (!list) return syntaxError(inner, '書き方に誤りがあります。');
     const variables: VariableDeclarator[] = namedOf(list).map((child) => {
       if (child.type === 'identifier') return { name: child.text, initializer: undefined, ...spanOf(child) };
@@ -641,7 +631,6 @@ export class Converter extends ExpressionConverter {
     const span = { ...spanOf(declaration), row: signature.startPosition.row };
     const headerEndRow = body ? body.row : declaration.endPosition.row;
     const initializersNode = parts.find((child) => child.type === 'initializers');
-    const redirection = parts.find((child) => child.type === 'redirection');
     switch (signature.type) {
       case 'constructor_signature':
       case 'constant_constructor_signature':
@@ -650,7 +639,7 @@ export class Converter extends ExpressionConverter {
         const nameParts = fieldsOf(signature, 'name');
         const name = constructorName(nameParts.length >= 3 ? nameParts[2].text : undefined);
         const initializers = this.convertInitializers(initializersNode);
-        if (redirection) initializers.push(this.convertRedirection(redirection));
+        const redirection = initializers.some((entry) => entry.kind === 'this');
         const isRedirectingFactory = signature.type === 'redirecting_factory_constructor_signature';
         const isFactory = signature.type === 'factory_constructor_signature';
         const target = isRedirectingFactory ? requireNode(fieldOf(signature, 'target'), signature) : undefined;
@@ -778,15 +767,6 @@ export class Converter extends ExpressionConverter {
       });
   }
 
-  private convertRedirection(node: Node): ConstructorInitializer {
-    const name = constructorName(namedOf(node).find((child) => child.type === 'identifier')?.text);
-    const args = requireNode(
-      namedOf(node).find((child) => child.type === 'arguments'),
-      node
-    );
-    return { kind: 'this', name, arguments: this.convertArguments(args), ...spanOf(node) };
-  }
-
   private assertionParts(node: Node): [Expression, Expression | undefined] {
     const expressions = this.expressionChildren(childrenOf(node)).map((child) => child.expression);
     if (expressions.length === 0 || expressions.length > 2) return syntaxError(node, '書き方に誤りがあります。');
@@ -797,8 +777,14 @@ export class Converter extends ExpressionConverter {
 
   private convertFunctionDeclaration(node: Node): FunctionDeclaration {
     const signature = requireNode(fieldOf(node, 'signature'), node);
-    const body = this.convertFunctionBody(requireNode(fieldOf(node, 'body'), node));
-    return this.functionFromSignature(signature, body, 'function', this.annotationsOf(node), spanOf(node), false);
+    const kind =
+      signature.type === 'getter_signature' ? 'getter' : signature.type === 'setter_signature' ? 'setter' : 'function';
+    const bodyNode = fieldOf(node, 'body');
+    const external = namedOf(node).some((child) => child.type === 'external');
+    if (!bodyNode && !external) return syntaxError(node, '関数・ゲッター・セッターには本体を書いてください。');
+    const body = bodyNode ? this.convertFunctionBody(bodyNode) : undefined;
+    if (kind === 'setter') requireSyncBody({ kind: 'topLevelSetter' }, body);
+    return this.functionFromSignature(signature, body, kind, this.annotationsOf(node), spanOf(node), external);
   }
 
   private functionFromSignature(
@@ -827,27 +813,6 @@ export class Converter extends ExpressionConverter {
     };
   }
 
-  private convertTopLevelAccessor(node: Node): FunctionDeclaration {
-    const signature = requireNode(fieldOf(node, 'signature'), node);
-    const body = this.convertFunctionBody(requireNode(fieldOf(node, 'body'), node));
-    const kind = node.type === 'getter_declaration' ? 'getter' : 'setter';
-    if (kind === 'setter') requireSyncBody({ kind: 'topLevelSetter' }, body);
-    return this.functionFromSignature(signature, body, kind, this.annotationsOf(node), spanOf(node), false);
-  }
-
-  private convertExternalTopLevel(node: Node): TopLevelDeclaration {
-    const signature = requireNode(fieldOf(node, 'signature'), node);
-    if (fieldOf(node, 'modifier')?.type !== 'external')
-      return syntaxError(node, '関数・ゲッター・セッターには本体を書いてください。');
-    const kind =
-      node.type === 'external_getter_declaration'
-        ? 'getter'
-        : node.type === 'external_setter_declaration'
-          ? 'setter'
-          : 'function';
-    return this.functionFromSignature(signature, undefined, kind, this.annotationsOf(node), spanOf(node), true);
-  }
-
   /** `external int v;`, which declares a getter and, unless final, a setter. */
   private convertExternalVariables(node: Node): FunctionDeclaration[] {
     const span = spanOf(node);
@@ -856,7 +821,7 @@ export class Converter extends ExpressionConverter {
     const isFinal = childrenOf(node).some((child) => child.type === 'final');
     const names = namedOf(
       requireNode(
-        namedOf(node).find((child) => child.type === 'identifier_list'),
+        namedOf(node).find((child) => child.type === 'initialized_identifier_list'),
         node
       )
     );
@@ -866,7 +831,7 @@ export class Converter extends ExpressionConverter {
     return names.flatMap((identifier, index) => {
       const base = {
         kind: 'function' as const,
-        name: identifier.text,
+        name: requireNode(fieldOf(identifier, 'name'), identifier).text,
         isExternal: true,
         typeParameters: [],
         body: undefined,
@@ -903,22 +868,19 @@ export class Converter extends ExpressionConverter {
   }
 
   private convertTopLevelVariables(node: Node): VariableDeclaration {
-    const modifier = fieldOf(node, 'modifier')?.type;
     const children = childrenOf(node);
     const tokens = new Set(children.filter((child) => !child.isNamed).map((child) => child.type));
     const typeNode = children.find((child) => child.type === 'type');
     if (typeNode && tokens.has('var')) return syntaxError(node, VAR_WITH_TYPE);
     const list = requireNode(
-      children.find(
-        (child) => child.type === 'initialized_identifier_list' || child.type === 'static_final_declaration_list'
-      ),
+      children.find((child) => child.type === 'initialized_identifier_list'),
       node
     );
     return {
       kind: 'variables',
-      isFinal: modifier === 'final' || tokens.has('final'),
-      isConst: modifier === 'const' || tokens.has('const'),
-      isLate: modifier === 'late' || tokens.has('late'),
+      isFinal: tokens.has('final'),
+      isConst: tokens.has('const'),
+      isLate: tokens.has('late'),
       type: typeNode ? this.convertType(typeNode) : undefined,
       variables: namedOf(list).map((child) => {
         const value = fieldsOf(child, 'value');

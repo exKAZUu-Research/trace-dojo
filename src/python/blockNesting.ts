@@ -43,7 +43,7 @@ function visit(node: Node, depth: number): void {
   switch (node.type) {
     // Annotations and type parameters are compiled into their own lazily run scopes.
     case 'type':
-    case 'type_parameter':
+    case 'type_parameters':
     case 'type_alias_statement': {
       return;
     }

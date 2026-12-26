@@ -53,6 +53,9 @@ export abstract class AstPatternBuilder extends AstExpressionBuilder {
       return this.make('MatchValue', { value: this.make('UnaryOp', { op: this.singleton('USub'), operand }, at) }, at);
     }
     switch (node.type) {
+      case 'parenthesized_pattern': {
+        return this.pattern(namedChildren(node)[0]);
+      }
       case 'case_pattern': {
         return this.pattern(node);
       }
@@ -171,11 +174,9 @@ export abstract class AstPatternBuilder extends AstExpressionBuilder {
     const attributes: string[] = [];
     const keywordPatterns: PyValue[] = [];
     for (const argument of arguments_) {
-      const inner = namedChildren(argument)[0];
-      if (inner?.type === 'keyword_pattern') {
-        const [name, ...rest] = children(inner);
-        attributes.push(identifier(name));
-        keywordPatterns.push(this.patternOf(rest.slice(1)));
+      if (argument.type === 'keyword_pattern') {
+        attributes.push(identifier(field(argument, 'name')));
+        keywordPatterns.push(this.pattern(field(argument, 'value')));
       } else {
         positional.push(this.pattern(argument));
       }

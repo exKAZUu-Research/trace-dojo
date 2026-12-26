@@ -256,9 +256,8 @@ function convertFieldAccess(node: Node): Expression {
     if (!qualifier) return unsupported(node, '修飾された this');
     return { kind: 'this', qualifier, ...span(node) };
   }
-  // `Outer.super.field` writes the type where the object goes and `super` after it.
-  if (node.children.some((child) => child.type === 'super' && child.startIndex !== object.startIndex)) {
-    const superQualifier = expressionAsTypeSyntax(object) ?? unsupported(node, '修飾された super');
+  const superQualifier = qualifiedSuper(object);
+  if (superQualifier) {
     return { kind: 'fieldAccess', object: 'super', superQualifier, name: name.text, ...span(node) };
   }
   return {
@@ -279,18 +278,7 @@ function expressionAsTypeSyntax(node: Node): TypeSyntax | undefined {
 function convertMethodInvocation(node: Node): Expression {
   const typeArgs = node.childForFieldName('type_arguments');
   const object = node.childForFieldName('object');
-  // `Type.super.m()` writes the type where the object goes and `super` after it.
-  const superQualifier =
-    object && node.children.some((child) => child.type === 'super' && child.startIndex !== object.startIndex)
-      ? expressionAsTypeSyntax(object)
-      : undefined;
-  if (
-    object &&
-    !superQualifier &&
-    node.children.some((child) => child.type === 'super' && child.startIndex !== object.startIndex)
-  ) {
-    unsupported(node, '修飾された super');
-  }
+  const superQualifier = object ? qualifiedSuper(object) : undefined;
   return {
     kind: 'call',
     object: superQualifier
@@ -306,6 +294,11 @@ function convertMethodInvocation(node: Node): Expression {
     typeArgs: typeArgs ? namedChildren(typeArgs).map((type) => convertType(type)) : undefined,
     ...span(node),
   };
+}
+
+function qualifiedSuper(object: Node): TypeSyntax | undefined {
+  if (object.type !== 'field_access' || field(object, 'field').type !== 'super') return;
+  return expressionAsTypeSyntax(field(object, 'object')) ?? unsupported(object, '修飾された super');
 }
 
 function convertObjectCreation(node: Node): Expression {
@@ -331,7 +324,7 @@ function convertObjectCreation(node: Node): Expression {
 function convertArrayCreation(node: Node): Expression {
   const dimensionLengths: Expression[] = [];
   let extraDimensions = 0;
-  for (const dimension of node.childrenForFieldName('dimensions')) {
+  for (const dimension of namedChildren(node, 'dimensions')) {
     if (dimension.type === 'dimensions_expr') {
       const expression = namedChildren(dimension).find((child) => !isAnnotation(child)) as Node;
       dimensionLengths.push(convertExpression(expression));
@@ -364,7 +357,7 @@ function convertUpdate(node: Node): Expression {
 }
 
 function convertCast(node: Node): Expression {
-  const [type, ...additionalBounds] = node.childrenForFieldName('type').map((child) => convertType(child));
+  const [type, ...additionalBounds] = namedChildren(node, 'type').map((child) => convertType(child));
   return {
     kind: 'cast',
     type,

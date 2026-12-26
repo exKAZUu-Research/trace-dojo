@@ -13,6 +13,7 @@ import {
   namedChildren,
   rowOf,
 } from './convertNodes';
+import { MISSING_HANDLER } from './headerColons';
 import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError, stringSpans } from './literalSyntax';
 import { numberSyntaxError } from './numberLiterals';
@@ -50,6 +51,7 @@ const PARTIAL_TYPES = new Set([
   'generator_expression',
   'lambda',
   'named_expression',
+  'raise_statement',
   'string',
 ]);
 
@@ -72,17 +74,19 @@ const checks = new Map<string, Check>([
   ['for_in_clause', (node) => iterableError(node) ?? targetError(field(node, 'left'))],
   ['for_statement', (node) => targetError(field(node, 'left'))],
   ['assignment', (node) => (node.childForFieldName('type') ? undefined : targetError(field(node, 'left')))],
-  ['as_pattern_target', (node) => targetError(namedChildren(node)[0])],
+  [
+    'with_item',
+    (node) => {
+      const target = node.childForFieldName('target');
+      return target ? targetError(target) : undefined;
+    },
+  ],
   ['delete_statement', deletionError],
   ['assert_statement', assertionError],
   ['raise_statement', raiseError],
   ['try_statement', handlersError],
   ['import_statement', trailingCommaError],
   ['import_from_statement', (node) => dottedNameError(node) ?? trailingCommaError(node)],
-  ['future_import_statement', (node) => dottedNameError(node) ?? trailingCommaError(node)],
-  ['function_definition', definitionParameterError],
-  ['class_definition', definitionParameterError],
-  ['type_alias_statement', aliasParameterError],
   ['splat_pattern', splatPatternError],
   ['dict_pattern', mappingPatternError],
   ['class_pattern', classPatternError],
@@ -175,7 +179,6 @@ const TARGET_SEQUENCES = new Set([
   'list_splat',
   'list_splat_pattern',
   'parenthesized_expression',
-  'pattern_list',
   'tuple',
   'tuple_pattern',
 ]);
@@ -227,12 +230,22 @@ function raiseError(node: Node): GrammarProblem | undefined {
   const cause = node.childForFieldName('cause');
   const exception = namedChildren(node).find((child) => child.id !== cause?.id);
   if (cause && !exception) return { node, message: 'raise from の前に、送出する例外を書いてください。' };
-  if (exception?.type !== 'expression_list') return undefined;
+  if (!node.namedChildren.some((child) => child.isError && children(child).some((token) => token.type === ',')))
+    return undefined;
   return { node, message: 'raise 例外, 値 の書き方は Python 3 では使えません。raise 例外(値) と書いてください。' };
 }
 
 function handlersError(node: Node): GrammarProblem | undefined {
-  const handlers = namedChildren(node).filter((clause) => clause.type === 'except_clause');
+  const clauses = namedChildren(node);
+  const handlers = clauses.filter((clause) => clause.type === 'except_clause');
+  if (handlers.length === 0) {
+    const alternative = clauses.find((child) => child.type === 'else_clause');
+    if (alternative) return { node: alternative, message: 'except のない try 文に else は書けません。' };
+    if (!clauses.some((child) => child.type === 'finally_clause')) {
+      const next = node.nextNamedSibling ?? node;
+      return { node: next, index: node.endIndex, message: MISSING_HANDLER };
+    }
+  }
   const isGroup = handlers.map((handler) =>
     children(handler).some((child) => child.type === '*' || child.text === 'except*')
   );
@@ -257,24 +270,6 @@ function dottedNameError(node: Node): GrammarProblem | undefined {
     return imported.text.includes('.');
   });
   return dotted && { node: dotted, message: 'from ... import の後の名前には . を書けません。' };
-}
-
-function aliasParameterError(node: Node): GrammarProblem | undefined {
-  const name = namedChildren(field(node, 'left'))[0];
-  return name.type === 'generic_type' ? typeParameterError(namedChildren(name)[1]) : undefined;
-}
-
-function definitionParameterError(node: Node): GrammarProblem | undefined {
-  const parameters = node.childForFieldName('type_parameters');
-  return parameters ? typeParameterError(parameters) : undefined;
-}
-
-function typeParameterError(parameters: Node): GrammarProblem | undefined {
-  const unnamed = namedChildren(parameters).find((child) => {
-    const inner = child.type === 'type' ? namedChildren(child)[0] : child;
-    return !['constrained_type', 'default_type_parameter', 'identifier', 'splat_type'].includes(inner.type);
-  });
-  return unnamed && { node: unnamed, message: '型引数には、名前を書いてください。' };
 }
 
 /** Checks where a star pattern (`*rest`) stands; the checks of mapping and class patterns cover their own. */

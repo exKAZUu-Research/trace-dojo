@@ -15,39 +15,47 @@ interface ExtensionErrors {
   contains: (row: number) => boolean;
 }
 
-/** Parses a C# source file, throwing a `CompileError` for invalid or unsupported syntax. */
+// code-gauge-allow functionCognitiveComplexity -- Both parse attempts share the same precedence rules for directive, extension and syntax errors.
+// code-gauge-allow functionNcss -- Keep the retry and its diagnostics together.
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
   const { text, options, lineMap, diagnostics } = isLibrary
     ? { text: source, options: undefined, lineMap: undefined, diagnostics: [] as SourceDiagnostic[] }
     : preprocess(source);
-  let unit: CompilationUnit | undefined;
   let syntaxErrors: SourceDiagnostic[] = [];
   let extension: ExtensionErrors | undefined;
-  try {
-    unit = parseSource(
-      parser,
-      maskWithCalls(text),
-      MISSING_TOKEN_NAMES,
-      (root) => ({
-        ...new Converter(isLibrary, text, options?.allowUnsafe ?? false).convertCompilationUnit(root),
-        options,
-        lineMap,
-      }),
-      {
-        locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
-          const located = roslynSyntaxErrors(root, errors, text);
-          if (Array.isArray(located)) return located;
-          // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
-          extension = located;
-          return [];
-        },
-        isBenignError: isNullForgivingInsertedInStatement,
-      }
-    );
-  } catch (error) {
-    if (!(error instanceof CompileError)) throw error;
-    syntaxErrors = error.diagnostics;
-  }
+  let recovered: string | undefined;
+  const parse = (input: string): CompilationUnit | undefined => {
+    extension = undefined;
+    try {
+      return parseSource(
+        parser,
+        maskWithCalls(input),
+        MISSING_TOKEN_NAMES,
+        (root) => ({
+          ...new Converter(isLibrary, input, options?.allowUnsafe ?? false).convertCompilationUnit(root),
+          options,
+          lineMap,
+        }),
+        {
+          locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
+            if (root.hasError && input === text) recovered = groupRecoveredExpressions(root, text);
+            const located = roslynSyntaxErrors(root, errors, input);
+            if (Array.isArray(located)) return located;
+            // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
+            extension = located;
+            return [];
+          },
+          isBenignError: isNullForgivingInsertedInStatement,
+        }
+      );
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      syntaxErrors = error.diagnostics;
+      return undefined;
+    }
+  };
+  let unit = parse(text);
+  if (!unit && recovered) unit = parse(recovered);
   if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
     unit = undefined;
     syntaxErrors = extension.errors;
@@ -59,6 +67,36 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     throw lineMap ? lineMap.remap(error) : error;
   }
   return unit;
+}
+
+// C# binds a conditional assignment inside a binary operand. Recovery can instead close the enclosing
+// argument list early. A bare switch expression also needs grouping to reach the statement check (CS0201).
+function groupRecoveredExpressions(root: Node, source: string): string | undefined {
+  const parts: string[] = [];
+  let start = 0;
+  for (const node of root.descendantsOfType(['assignment_expression', 'ERROR'])) {
+    if (node.startIndex < start) continue;
+    const range = recoveredExpressionRange(node);
+    if (!range) continue;
+    parts.push(source.slice(start, range.start), '(', source.slice(range.start, range.end), ')');
+    start = range.end;
+  }
+  return start === 0 ? undefined : parts.join('') + source.slice(start);
+}
+
+function recoveredExpressionRange(node: Node): { start: number; end: number } | undefined {
+  if (node.isError && node.lastChild?.type === 'switch') {
+    const block = node.nextNamedSibling;
+    if (block?.firstNamedChild?.type === 'block' && block.nextNamedSibling?.firstNamedChild?.type === 'empty_statement')
+      return { start: node.startIndex, end: block.endIndex };
+  }
+  if (node.type !== 'assignment_expression' || !node.hasError) return undefined;
+  const args = node.childForFieldName('left')?.childForFieldName('arguments');
+  if (!args?.lastChild?.isMissing) return undefined;
+  const binary = args.lastNamedChild?.lastNamedChild;
+  const target = binary?.childForFieldName('right');
+  if (binary?.type !== 'binary_expression' || target?.type !== 'conditional_access_expression') return undefined;
+  return { start: target.startIndex, end: node.endIndex };
 }
 
 function isNullForgivingInsertedInStatement(node: Node): boolean {

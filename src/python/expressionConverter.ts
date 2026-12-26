@@ -183,7 +183,6 @@ export abstract class ExpressionConverter {
         return this.comparison(node);
       }
       case 'type': {
-        // The grammar wraps the elements of a tuple or a list written in an annotation as types.
         return this.typeExpression(namedChildren(node)[0]);
       }
       case 'conditional_expression': {
@@ -494,7 +493,7 @@ export abstract class ExpressionConverter {
     const expressionNode = field(node, 'expression');
     const row = rowOf(node);
     const expression =
-      expressionNode.type === 'expression_list' || expressionNode.type === 'pattern_list'
+      expressionNode.type === 'expression_list'
         ? { kind: 'tuple' as const, elements: namedChildren(expressionNode).map((child) => this.element(child)), row }
         : this.expression(expressionNode);
     const conversionNode = node.childForFieldName('type_conversion');
@@ -750,32 +749,7 @@ export abstract class ExpressionConverter {
   private typeExpression(node: Node): Expression {
     const row = rowOf(node);
     switch (node.type) {
-      case 'generic_type': {
-        const [base, parameters] = namedChildren(node);
-        const args = namedChildren(parameters).map((argument) => this.typeArgument(argument));
-        const [only] = args;
-        const index: Expression =
-          args.length === 1 && only.kind !== 'starred' && !hasToken(parameters, ',')
-            ? only
-            : { kind: 'tuple', elements: args, row };
-        return { kind: 'subscript', object: this.typeExpression(base), index, row };
-      }
-      case 'union_type': {
-        const [left, right] = namedChildren(node).map((child) => this.typeExpression(child));
-        return { kind: 'binary', operator: '|', left, right, row };
-      }
-      case 'member_type': {
-        const [object, name] = namedChildren(node);
-        return { kind: 'attribute', object: this.typeExpression(object), name: name.text, row };
-      }
-      case 'type': {
-        return this.typeExpression(namedChildren(node)[0]);
-      }
-      case 'list': {
-        // A bracketed list of types, as Callable[[int], int] takes its parameters, which may also unpack iterables.
-        return { kind: 'list', elements: namedChildren(node).map((element) => this.typeListElement(element)), row };
-      }
-      case 'splat_type': {
+      case 'list_splat': {
         // `*args: *Ts` annotates with the one item that unpacking `Ts` gives, `typing.Unpack[Ts]`.
         const value = this.typeExpression(namedChildren(node)[0]);
         const unpacked: Expression = { kind: 'list', elements: [{ kind: 'starred', value, row }], row };
@@ -792,38 +766,9 @@ export abstract class ExpressionConverter {
     }
   }
 
-  /** An element of a bracketed list in a type position: a type, or a `*` that unpacks one. */
-  private typeListElement(node: Node): Element {
-    if (node.type === 'list_splat') {
-      return { kind: 'starred', value: this.typeExpression(namedChildren(node)[0]), row: rowOf(node) };
-    }
-    return node.type === 'type' ? this.typeExpression(namedChildren(node)[0]) : this.element(node);
-  }
-
-  /** An index of a subscript the grammar reads as a generic type, such as `x[a:b]` or `x[*a]`. */
-  private typeArgument(node: Node): Element {
-    const row = rowOf(node);
-    switch (node.type) {
-      case 'type': {
-        return this.typeArgument(namedChildren(node)[0]);
-      }
-      case 'constrained_type': {
-        const [lower, upper] = namedChildren(node).map((child) => this.typeExpression(child));
-        return { kind: 'slice', lower, upper, row };
-      }
-      case 'splat_type': {
-        return { kind: 'starred', value: this.typeExpression(namedChildren(node)[0]), row };
-      }
-      default: {
-        return this.typeExpression(node);
-      }
-    }
-  }
-
   // Targets ---------------------------------------------------------------------------------------------------------
 
   /** Converts what an assignment stores into, binding its names with `bind`. */
-  // code-gauge-allow functionNcss -- One case per kind of assignment target node.
   protected target(node: Node, bind: (nameNode: Node) => NameRef = (nameNode) => this.bindName(nameNode)): Target {
     const row = rowOf(node);
     switch (node.type) {
@@ -839,7 +784,6 @@ export abstract class ExpressionConverter {
       case 'parenthesized_expression': {
         return this.target(namedChildren(node)[0], bind);
       }
-      case 'pattern_list':
       case 'expression_list':
       case 'tuple_pattern':
       case 'tuple':
