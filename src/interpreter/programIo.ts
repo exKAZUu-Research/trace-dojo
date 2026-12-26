@@ -14,11 +14,11 @@ export interface ProgramOutput {
   /** Original stdout when it cannot be recovered from the UTF-8 display text. */
   stdoutBytes?: Uint8Array;
   stderr: string;
-  /** The files that exist when the program ends, by path relative to the working directory, in path order. */
+  /** The files that exist when the program ends, by path relative to the virtual filesystem root, in path order. */
   finalFiles: Record<string, string>;
 }
 
-/** The working directory, which relative paths start from. */
+/** The initial working directory for each run. */
 export const WORKING_DIRECTORY = '/';
 export type StandardStreamName = 'stdin' | 'stdout' | 'stderr';
 export const UTF8_ENCODER = new TextEncoder();
@@ -1078,7 +1078,7 @@ export class VirtualFileSystem {
     if (existing) this.release(existing);
   }
 
-  /** The files by path relative to the working directory, in path order, decoded as UTF-8. */
+  /** The files by path relative to the virtual filesystem root, in path order, decoded as UTF-8. */
   snapshot(): Record<string, string> {
     const files: [string, string][] = [];
     // An explicit stack, since a program may nest directories deeper than the host's call stack.
