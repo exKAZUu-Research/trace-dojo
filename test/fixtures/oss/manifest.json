@@ -604,5 +604,13 @@
     "path": "UVA/UVA 12704.cpp",
     "license": "MIT",
     "stdin": "2\n3 4 9.5\n-1.5 2 3.5\n"
+  },
+  {
+    "name": "cpp_parenthesis_depth",
+    "repository": "https://github.com/lzyrapx/Competitive-Programming",
+    "commit": "c09ce6415f15d3347cce65bc3d92b5435886239e",
+    "path": "HDUOJ/1870.cpp",
+    "license": "Apache-2.0",
+    "stdin": "((B)())\n(B)\n"
   }
 ]

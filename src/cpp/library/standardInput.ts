@@ -4,7 +4,7 @@ import { CppRuntimeError, unsupportedMessage } from '../errors';
 import { NEGATIVE_NAN } from '../floatSign';
 import type { Runtime } from '../runtime';
 import { CHAR, type FloatType, type FunctionInfo, INT, type IntType, sameType } from '../types';
-import { Ptr } from '../values';
+import { type ArrayStore, Ptr } from '../values';
 import type { FormatArgument } from './formatting';
 import { checkByteWrite, CONST_CHAR_PTR, native, readCString, signedChar } from './support';
 
@@ -73,8 +73,13 @@ class Scanner extends FormatScanner {
   private nextPointer(target: IntType | FloatType): Ptr {
     const arg = this.args[this.argument++];
     if (!arg) throw new CppRuntimeError('formatArgumentMissing');
-    if (arg.type.kind !== 'pointer' || !sameType(arg.type.to, target) || !(arg.value instanceof Ptr))
-      throw new CppRuntimeError('formatArgumentType');
-    return arg.value;
+    if (arg.type.kind === 'pointer' && arg.value instanceof Ptr) {
+      const { to } = arg.type;
+      if (sameType(to, target)) return arg.value;
+      // clang accepts scanf("%s", &array) with a warning. The bytes start at the first element.
+      if (target === CHAR && to.kind === 'array' && sameType(to.of, CHAR))
+        return new Ptr(arg.value.read() as ArrayStore, 0);
+    }
+    throw new CppRuntimeError('formatArgumentType');
   }
 }
