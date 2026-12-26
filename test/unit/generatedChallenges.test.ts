@@ -5,6 +5,7 @@ import { collectDartCandidates } from '../../src/problems/generation/languages/d
 import { collectGoCandidates } from '../../src/problems/generation/languages/go/collectCandidates';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
+import { collectKotlinCandidates } from '../../src/problems/generation/languages/kotlin/collectCandidates';
 import { collectPhpCandidates } from '../../src/problems/generation/languages/php/collectCandidates';
 import type { GenerationRule, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
@@ -54,6 +55,14 @@ func main() {
     program.indexOf('true', program.indexOf('default')),
     program.lastIndexOf('true'),
   ]);
+});
+
+test('Kotlin exercise selectors distinguish a callable member from local references', () => {
+  const program = 'fun main() { val r = 1; println(listOf("a").map(String::length)); println(r) }';
+  const texts = (selector: Selector): string[] =>
+    collectKotlinCandidates(program, [selector]).map(({ start, end }) => program.slice(start, end));
+  expect(texts('member')).toEqual(['String::length', 'String', 'length']);
+  expect(texts('variableReference')).not.toContain('length');
 });
 
 test('PHP exercise repairs replace the entire compound assignment operator', () => {

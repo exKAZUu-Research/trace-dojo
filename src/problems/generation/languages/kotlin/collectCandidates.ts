@@ -145,11 +145,11 @@ const rules: Rule[] = [
   },
   {
     selector: 'member',
-    nodeTypes: ['navigation_expression'],
+    nodeTypes: ['navigation_expression', 'callable_reference'],
     collect: (node, emit) => {
       if (node.parent?.type === 'call_expression' && calleeOf(node.parent)?.id === node.id) return;
       emit(node);
-      for (const child of meaningfulChildren(node)) emit(child);
+      for (const child of meaningfulChildren(node)) if (child.type !== 'type_arguments') emit(child);
     },
   },
   {
