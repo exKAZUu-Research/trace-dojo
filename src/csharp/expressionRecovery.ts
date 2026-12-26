@@ -40,21 +40,36 @@ export function groupRecoveredExpressions(
 function recoveredExpressionRange(node: Node, source: string): RecoveredRange | undefined {
   if (node.isError) return recoveredSwitchRange(node);
   if (!/^\s*(?:[+*/%&|^-]|<<|>>>?|\?\?)?=(?!=|>)/u.test(source.slice(node.endIndex))) return undefined;
-  let binary = node.parent;
-  while (binary && binary.type !== 'binary_expression') {
-    if (binary.type === 'argument_list') return undefined;
-    binary = binary.parent;
+  // A recovered assignment can swallow later arguments, including their commas.
+  const tokens = leavesOf(enclosingStatement(node)).filter(isSourceToken);
+  const start = tokens.findIndex((token) => token.startIndex === node.startIndex);
+  if (start < 1 || !isRecoveredOperand(tokens, start)) return undefined;
+  let depth = 0;
+  for (const token of tokens.slice(start)) {
+    if (depth === 0 && (token.type === ')' || (token.type === ',' && token.parent?.type !== 'type_argument_list')))
+      return { start: node.startIndex, end: token.startIndex };
+    depth += delimiterDepth(token);
   }
-  if (!binary || node.startIndex < (binary.childForFieldName('left')?.endIndex ?? Infinity)) return undefined;
-  const args = binary.parent?.parent;
-  if (args?.type !== 'argument_list' || !args.hasError) return undefined;
-  // Recovery can either close the call before the operator or keep the assignment in the argument list.
-  const close = args.children.find((child) => child.startIndex >= node.endIndex && [',', ')'].includes(child.type));
-  if (!close) return undefined;
-  if (!close.isMissing) return { start: node.startIndex, end: close.startIndex };
-  const assignment = args.parent?.parent;
-  if (assignment?.type !== 'assignment_expression') return undefined;
-  return { start: node.startIndex, end: assignment.endIndex };
+  return undefined;
+}
+
+function isRecoveredOperand(tokens: Node[], start: number): boolean {
+  if (!/^(?:[+*/%&|^-]|<<|>>>?|\?\?|&&|\|\||[<>]=?|[!=]=)$/u.test(tokens[start - 1].type)) return false;
+  let depth = 0;
+  for (let i = start - 1; i >= 0; i--) {
+    depth -= delimiterDepth(tokens[i]);
+    if (depth < 0) {
+      const args = tokens[i].parent;
+      return args?.type === 'argument_list' && args.hasError;
+    }
+  }
+  return false;
+}
+
+function delimiterDepth(token: Node): number {
+  if (token.type === '{') return 1;
+  if (token.type === '}') return -1;
+  return NESTING[token.type] ?? 0;
 }
 
 function recoveredSwitchRange(error: Node): RecoveredRange | undefined {

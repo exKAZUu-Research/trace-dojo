@@ -1263,6 +1263,20 @@ class P {
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '5\n7\n' });
 });
 
+test('a conditional assignment ends before the next argument even when both arguments assign', () => {
+  const program = `class C { public int N; }
+class P {
+  static void E(int? a, int? b) => System.Console.WriteLine(a + b);
+  static void Main() {
+    C? c = new();
+    int n = 3;
+    E(1 + c?.N = ++n, n + 1);
+    E(2 + c?.N = ++n, 3 + c?.N = ++n);
+  }
+}`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '10\n16\n' });
+});
+
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
   const program = `int n = 40;
 C? c = new();
