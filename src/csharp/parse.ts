@@ -142,6 +142,7 @@ function switchOperandStart(tokens: Node[], index: number): number | undefined {
 function isStatementBoundary(token: Node): boolean {
   return (
     token.type === ';' ||
+    (token.type === '}' && token.parent?.type === 'block') ||
     ((token.type === ':' || token.type === ')') && (token.parent?.isError || token.parent?.type === 'switch_section'))
   );
 }
