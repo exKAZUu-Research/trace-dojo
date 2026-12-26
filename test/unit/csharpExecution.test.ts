@@ -1257,3 +1257,11 @@ var sum = n + n;`;
     diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません。') }],
   });
 });
+
+test('BigInteger hex padding respects the string limit before allocation', () => {
+  const program = `using System.Numerics;
+Console.WriteLine(BigInteger.MinusOne.ToString("X4"));
+try { Console.WriteLine(BigInteger.One.ToString("x999999999999999999999999999999999")); }
+catch (OutOfMemoryException) { Console.WriteLine("caught"); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'FFFF\ncaught\n' });
+});

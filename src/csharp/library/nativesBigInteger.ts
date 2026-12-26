@@ -173,24 +173,19 @@ export function formatBigInteger(
 ): string {
   const big = bigOf(value);
   const { runtime } = call.frame;
-  runtime.allocateString(Math.ceil(bitLength(big) * 0.302));
   const specifier = /^([A-Za-z])(\d*)$/.exec(format ?? '');
+  if (specifier && /[Xx]/.test(specifier[1])) {
+    const digits = Math.floor(bitLength(big < 0n ? -big - 1n : big) / 4) + 1;
+    const width = Math.max(digits, Number(specifier[2]));
+    runtime.allocateString(width);
+    const text = BigInt.asUintN(digits * 4, big)
+      .toString(16)
+      .padStart(width, big < 0n ? 'f' : '0');
+    return specifier[1] === 'x' ? text : text.toUpperCase();
+  }
+  runtime.allocateString(Math.ceil(bitLength(big) * 0.302));
   if (specifier && /[GRgr]/.test(specifier[1])) return formatNumber(big, 'integer', `D${specifier[2]}`, culture);
-  if (specifier && /[Xx]/.test(specifier[1])) return hexText(big, specifier[1] === 'x', Number(specifier[2]));
   return formatNumber(big, 'integer', format, culture);
-}
-
-/** The two's complement digits of a number, as few as show its sign in the highest bit. */
-function hexText(value: bigint, isLower: boolean, minimum: number): string {
-  const digits = Math.floor(bitLength(value < 0n ? -value - 1n : value) / 4) + 1;
-  const shown =
-    value === 0n
-      ? '0'
-      : BigInt.asUintN(digits * 4, value)
-          .toString(16)
-          .padStart(digits, '0');
-  const text = shown.padStart(minimum, value < 0n ? 'f' : '0');
-  return isLower ? text : text.toUpperCase();
 }
 
 function parsed(call: NativeCall, args: unknown[]): bigint | undefined {
