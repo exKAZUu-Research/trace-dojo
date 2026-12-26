@@ -211,10 +211,25 @@ export function locateUnexpectedClosers(root: Node, errors: SourceDiagnostic[]):
       if (!inner) break;
       node = inner;
     }
-    const token = node?.children.find((child) => !child.isNamed);
-    if (!token || !['}', ')', ']'].includes(token.type)) return error;
+    const token = node && unexpectedCloser(node);
+    if (!token) return error;
     return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
   });
+}
+
+function unexpectedCloser(node: Node): Node | undefined {
+  const pairs = new Map([
+    ['(', ')'],
+    ['[', ']'],
+    ['{', '}'],
+  ]);
+  const expected: string[] = [];
+  for (const child of node.children) {
+    if (child.isNamed) continue;
+    const close = pairs.get(child.type);
+    if (close) expected.push(close);
+    else if ([')', ']', '}'].includes(child.type) && expected.pop() !== child.type) return child;
+  }
 }
 
 /**

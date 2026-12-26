@@ -54036,11 +54036,13 @@ end`;
 });
 
 test('Ruby locates an unexpected closer inside a method header in a recovered class', () => {
-  const source = `class Counter
+  for (const body of ['@n = 0', '1']) {
+    const source = `class Counter
   def initialize }
-    @n = 0
+    ${body}
   end
 end
 puts 1`;
-  expect(executeProgram('ruby', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+    expect(executeProgram('ruby', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+  }
 });
