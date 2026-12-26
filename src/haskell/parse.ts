@@ -57,8 +57,10 @@ function parseModule(
     {
       locateErrors: (root, errors) => {
         // An incomplete conditional can leave the entire module in one ERROR, with the do tokens exposed.
-        if (errors.length !== 1 || !root.isError) return errors;
-        const parts = root.children;
+        if (errors.length !== 1) return errors;
+        const error = root.isError ? root : root.descendantsOfType('ERROR')[0];
+        if (!error || error.startPosition.row !== errors[0].row) return errors;
+        const parts = error.children;
         const block = parts.findLastIndex((child) => child.type === 'do');
         const conditional = parts.findLastIndex((child) => child.type === 'if');
         if (block === -1 || conditional <= block || parts.slice(conditional).some((child) => child.type === 'else'))

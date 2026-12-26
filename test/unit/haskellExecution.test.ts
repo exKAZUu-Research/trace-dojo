@@ -223,17 +223,14 @@ main = case Box 42 of Box x -> print x`;
   });
 });
 
-test('Haskell locates an unfinished do-block conditional after imports and declarations', () => {
-  const source = `import Data.List
-
-f :: Int -> Int
-f x = x + 1
-
-main :: IO ()
-main = do
-  let y = f 1
-  if y > 1 then putStrLn "a"
-  print y
-`;
-  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 8 }] });
+test('Haskell locates an unfinished do-block conditional with and without module imports', () => {
+  for (const prefix of ['', 'main :: IO ()\n', 'f :: Int -> Int\nf x = x\n\n', 'import Data.List\n\nmain :: IO ()\n']) {
+    for (const tail of ['', '  print x\n']) {
+      const source = prefix + 'main = do\n  let x = 1\n  if x > 0 then print x\n' + tail;
+      expect(executeProgram('haskell', source), source).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [{ row: prefix.split('\n').length + 1 }],
+      });
+    }
+  }
 });
