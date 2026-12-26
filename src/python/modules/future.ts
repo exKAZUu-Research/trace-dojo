@@ -1,11 +1,13 @@
 import { pyRepr } from '../conversions';
 import { method } from '../define';
+import { builtinClassesWithDict } from '../descriptors';
 import { registerModule } from '../modules';
 import { builtinClass, newList, newTuple, None } from '../types';
 import { PyInstance, type PyValue } from '../values';
 
 const featureClass = builtinClass('_Feature');
 featureClass.module = '__future__';
+builtinClassesWithDict.add(featureClass);
 
 type Release = [number, number, number, string, number];
 

@@ -174,6 +174,7 @@ export const SUPPORTED_MODULES: ReadonlySet<string> = new Set([
   'this',
   'threading',
   'time',
+  'timeit',
   'token',
   'tokenize',
   'tomllib',

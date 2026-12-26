@@ -56,6 +56,118 @@
     "license": "MIT"
   },
   {
+    "name": "python_unpacking_comprehensions",
+    "repository": "https://github.com/ArjanCodes/examples",
+    "commit": "49b9296b280aa5c56e3c9a23f3a3e77d39e9abdd",
+    "path": "2026/py315/04_unpacking_comprehensions.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_argparse_custom_action",
+    "repository": "https://github.com/realpython/materials",
+    "commit": "0dacddf81d8f5ba336b36fc89e03907fcda45975",
+    "path": "python-argparse/custom_action.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_jaro_winkler",
+    "repository": "https://github.com/TheAlgorithms/Python",
+    "commit": "9059f70e80e3be3c987b9e7c20d63f5053b0d440",
+    "path": "strings/jaro_winkler.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_file_greeting",
+    "repository": "https://github.com/realpython/materials",
+    "commit": "0dacddf81d8f5ba336b36fc89e03907fcda45975",
+    "path": "python-lbyl-vs-eafp/greeting.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_pickle_dict_file",
+    "repository": "https://github.com/ArjanCodes/examples",
+    "commit": "49b9296b280aa5c56e3c9a23f3a3e77d39e9abdd",
+    "path": "2024/python15/05_pickle.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_file_side_effects_map",
+    "repository": "https://github.com/ArjanCodes/examples",
+    "commit": "49b9296b280aa5c56e3c9a23f3a3e77d39e9abdd",
+    "path": "2025/map/side_effects_map.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_operator_serialize",
+    "repository": "https://github.com/realpython/materials",
+    "commit": "0dacddf81d8f5ba336b36fc89e03907fcda45975",
+    "path": "python-operator-module/perform_operation_serialize.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_binomial_distribution_crlf",
+    "repository": "https://github.com/TheAlgorithms/Python",
+    "commit": "9059f70e80e3be3c987b9e7c20d63f5053b0d440",
+    "path": "maths/binomial_distribution.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_two_sum_annotations",
+    "repository": "https://github.com/TheAlgorithms/Python",
+    "commit": "9059f70e80e3be3c987b9e7c20d63f5053b0d440",
+    "path": "maths/two_sum.py",
+    "license": "MIT"
+  },
+  {
+    "name": "python_file_merger",
+    "repository": "https://github.com/AleksandraBabkina/File_merger_and_splitter",
+    "commit": "c5e98a69049e19026d9d28066a0da73e6b758371",
+    "path": "File_merger_and_splitter.py",
+    "license": "MIT",
+    "files": {
+      "/path/to/files/f00.txt": "x\n",
+      "/path/to/files/f01.txt": "x\n",
+      "/path/to/files/f02.txt": "x\n",
+      "/path/to/files/f03.txt": "x\n",
+      "/path/to/files/f04.txt": "x\n",
+      "/path/to/files/f05.txt": "x\n",
+      "/path/to/files/f06.txt": "x\n",
+      "/path/to/files/f07.txt": "x\n",
+      "/path/to/files/f08.txt": "x\n",
+      "/path/to/files/f09.txt": "x\n",
+      "/path/to/files/f10.txt": "x\n",
+      "/path/to/files/f11.txt": "x\n",
+      "/path/to/files/f12.txt": "x\n",
+      "/path/to/files/f13.txt": "x\n",
+      "/path/to/files/f14.txt": "x\n",
+      "/path/to/files/f15.txt": "x\n",
+      "/path/to/files/f16.txt": "x\n",
+      "/path/to/files/f17.txt": "x\n",
+      "/path/to/files/f18.txt": "x\n",
+      "/path/to/files/f19.txt": "x\n",
+      "/path/to/files/f20.txt": "x\n",
+      "/path/to/files/f21.txt": "x\n",
+      "/path/to/files/f22.txt": "x\n",
+      "/path/to/files/f23.txt": "x\n",
+      "/path/to/files/f24.txt": "x\n",
+      "/path/to/files/f25.txt": "x\n",
+      "/path/to/files/f26.txt": "x\n",
+      "/path/to/files/f27.txt": "x\n",
+      "/path/to/files/f28.txt": "x\n",
+      "/path/to/files/f29.txt": "x\n",
+      "/path/to/files/f30.txt": "x\n",
+      "/path/to/files/f31.txt": "x\n",
+      "/path/to/files/f32.txt": "x\n",
+      "/path/to/files/f33.txt": "x\n",
+      "/path/to/files/f34.txt": "x\n",
+      "/path/to/files/f35.txt": "x\n",
+      "/path/to/files/f36.txt": "x\n",
+      "/path/to/files/f37.txt": "x\n",
+      "/path/to/files/f38.txt": "x\n",
+      "/path/to/files/f39.txt": "x\n"
+    }
+  },
+  {
     "name": "basic_chat_bot",
     "repository": "https://github.com/bocaletto-luca/C-Example",
     "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",

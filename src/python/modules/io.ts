@@ -4,11 +4,12 @@ import { bytesLikeData, newByteArray, newBytes } from '../bytesValues';
 import { addressOf, pyRepr } from '../conversions';
 import { method } from '../define';
 import { builtinClassesWithDict } from '../descriptors';
-import { createFileIOClass } from '../inputStream';
+import { openFunction, setOpenImplementation } from '../fileOpen';
 import { viewOf } from '../memoryview';
 import { argument, checkArgs } from '../nativeArgs';
 import { toIndex } from '../numbers';
 import { callValue, getAttribute, isTruthy, iterate, lookupSpecial } from '../objects';
+import { createFileIOClass } from '../rawFile';
 import { currentRuntime } from '../runtimeContext';
 import { registerSourceModule } from '../sourceModules';
 import { iterStr } from '../strings';
@@ -459,8 +460,6 @@ function underlyingClosed(self: PyInstance, text: boolean): PyValue {
   return getAttribute(stream, 'closed');
 }
 
-const FILE_FEATURE = 'ファイルの読み書き';
-
 registerSourceModule(
   'io',
   IO_SOURCE,
@@ -494,10 +493,17 @@ registerSourceModule(
       ['SEEK_END', 2n],
       ['DEFAULT_BUFFER_SIZE', 131_072n],
       ['_file_class', nativeFunction('_file_class', ([base]) => createFileIOClass(currentRuntime(), base as PyClass))],
+      [
+        '_open_function',
+        nativeFunction('_open_function', ([implementation]) => {
+          setOpenImplementation(currentRuntime(), implementation);
+          return openFunction;
+        }),
+      ],
       ...ioCodecNatives(),
     ]),
   {
     nativeImplementation: true,
-    unsupported: Object.fromEntries(['open', 'open_code'].map((name) => [name, `io.${name}（${FILE_FEATURE}）`])),
+    unsupported: { open_code: 'io.open_code（ファイルの読み書き）' },
   }
 );

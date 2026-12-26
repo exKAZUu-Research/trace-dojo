@@ -461,6 +461,12 @@ export class FileHandle {
     this.bytePosition = position;
   }
 
+  /** Cuts the file to a byte length, or extends it with NUL bytes. */
+  truncateBytes(length: number): void {
+    this.requireCompleteByteWrite();
+    this.files.truncateBytes(this.node, length);
+  }
+
   seekBytesToEnd(): void {
     this.requireCompleteByteWrite();
     this.bytePosition = this.node.content.byteLength;
@@ -899,6 +905,12 @@ export class VirtualFileSystem {
     this.budget.spend(Math.ceil((written + 1) / 64));
     const decoder = strictOverwrite && position < oldLength ? STRICT_UTF8_DECODER : UTF8_DECODER;
     this.splice(node, position, Math.min(position + bytes.length, oldLength), bytes, written, decoder);
+  }
+
+  truncateBytes(node: FileNode, length: number): void {
+    const oldLength = node.content.byteLength;
+    this.budget.spend(Math.ceil((Math.max(length - oldLength, 0) + 1) / 64));
+    this.splice(node, length, oldLength, EMPTY_BYTES, Math.max(length - oldLength, 0));
   }
 
   private splice(
