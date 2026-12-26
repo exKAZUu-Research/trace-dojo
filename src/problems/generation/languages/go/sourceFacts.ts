@@ -131,14 +131,14 @@ function isRead(node: Node): boolean {
   return true;
 }
 
-function literalType(body: Node | null | undefined): Node | undefined {
+function literalType(body: Node | null | undefined, bindings = new Map<string, Node>()): Node | undefined {
   const container = body?.parent;
   if (!container) return undefined;
   let type = container.childForFieldName('type') ?? undefined;
   if (container.type === 'literal_element') {
     const element = container.parent;
     const keyed = element?.type === 'keyed_element';
-    const outer = literalType(keyed ? element.parent : element);
+    const outer = literalType(keyed ? element.parent : element, bindings);
     const field =
       outer?.type === 'map_type'
         ? element?.childForFieldName('key')?.id === container.id
@@ -147,18 +147,35 @@ function literalType(body: Node | null | undefined): Node | undefined {
         : 'element';
     type = outer?.childForFieldName(field) ?? undefined;
   }
-  return underlyingType(type);
+  return underlyingType(type, bindings);
 }
 
-function underlyingType(type: Node | undefined): Node | undefined {
+function underlyingType(type: Node | undefined, bindings: Map<string, Node>): Node | undefined {
   const seen = new Set<number>();
   while (type && !seen.has(type.id)) {
     seen.add(type.id);
     if (type.type === 'pointer_type' || type.type === 'parenthesized_type') type = meaningfulChildren(type)[0];
-    else if (type.type === 'identifier' || type.type === 'type_identifier') type = declaredType(type);
+    else if (type.type === 'generic_type' || type.type === 'index_expression') type = instantiatedType(type, bindings);
+    else if (type.type === 'identifier' || type.type === 'type_identifier')
+      type = bindings.get(type.text) ?? declaredType(type);
     else return type;
   }
   return undefined;
+}
+
+function instantiatedType(type: Node, bindings: Map<string, Node>): Node | undefined {
+  const base = type.childForFieldName(type.type === 'generic_type' ? 'type' : 'operand');
+  const declared = base && declaredType(base);
+  const parameters = declared?.parent?.childForFieldName('type_parameters');
+  if (!parameters) return declared ?? undefined;
+  const list = type.childForFieldName('type_arguments');
+  const args = list ? meaningfulChildren(list) : type.childrenForFieldName('index').filter((child) => child.isNamed);
+  const names = meaningfulChildren(parameters).flatMap((param) =>
+    param.childrenForFieldName('name').filter((child) => child.isNamed)
+  );
+  const values = args.map((arg) => bindings.get(arg.text) ?? arg);
+  for (const [index, name] of names.entries()) if (values[index]) bindings.set(name.text, values[index]);
+  return declared ?? undefined;
 }
 
 function declaredType(reference: Node): Node | undefined {

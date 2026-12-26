@@ -102,6 +102,23 @@ func other() { type Flags struct{ true bool }; type Options map[bool]int }`;
   ]);
 });
 
+test('Go exercises recognize boolean keys through generic instantiation', () => {
+  const program = `package main
+type Flags[V any] map[bool]V
+type IntFlags = Flags[int]
+type Wrap[V any] []V
+func main() {
+  _ = Flags[int]{true: 1}
+  _ = IntFlags{false: 2}
+  _ = []*Flags[int]{{true: 3}}
+  _ = Wrap[map[bool]int]{{false: 4}}
+}`;
+  const edits = collectGoCandidates(program, ['literal']);
+  expect(
+    edits.filter(({ replacements }) => replacements.includes('true') || replacements.includes('false'))
+  ).toHaveLength(4);
+});
+
 test('Kotlin exercise selectors distinguish a callable member from local references', () => {
   const program = 'fun main() { val r = 1; println(listOf("a").map(String::length)); println(r) }';
   const texts = (selector: Selector): string[] =>
