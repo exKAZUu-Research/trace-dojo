@@ -250,7 +250,7 @@ function scanInput(
   if (!input) return EOF;
   const scanner = new Scanner(
     runtime,
-    input.unreadBytes,
+    input.peek(Number.POSITIVE_INFINITY),
     readCString(runtime, asAddress(format)),
     args,
     types.slice(1)
