@@ -128,7 +128,6 @@ const UNSUPPORTED: [string, string[]][] = [
   [
     'ファイルやディレクトリの操作',
     [
-      'DirEntry',
       'chflags',
       'chroot',
       'closerange',
@@ -162,7 +161,6 @@ const UNSUPPORTED: [string, string[]][] = [
       'sendfile',
       'set_blocking',
       'set_inheritable',
-      'stat_result',
       'statvfs',
       'statvfs_result',
       'supports_dir_fd',

@@ -4,8 +4,13 @@ import { currentRuntime } from './runtimeContext';
 import { newTuple, None } from './types';
 import { PyDict, PyList, PyObject, PyTuple, type PyValue } from './values';
 
+/**
+ * The tuple an iterator over a dict's items keeps, which decides when the objects in it are freed: CPython reuses it for
+ * the next item unless the program holds it. A new tuple takes its place here instead of a changed one, so that a
+ * holder the check misses still sees its own item.
+ */
 export class DictItemTuple {
-  private readonly tuple = newTuple([None, None]);
+  private tuple = newTuple([None, None]);
   private checking = false;
 
   constructor() {
@@ -31,15 +36,13 @@ export class DictItemTuple {
       this.checking = false;
     }
     if (shared) return newTuple([entry.key, entry.value]);
-    // CPython mutates the iterator's cached tuple only while no Python reference reaches it.
-    const items = this.tuple.items as PyValue[];
-    const dropped = [...items];
-    items[0] = entry.key;
-    items[1] = entry.value;
-    this.tuple.hash = undefined;
-    runtime.finalizer.locals.own(entry.key, this.tuple);
-    runtime.finalizer.locals.own(entry.value, this.tuple);
-    runtime.finalizer.release(dropped, [this.tuple]);
+    const dropped = this.tuple;
+    const { locals } = runtime.finalizer;
+    this.tuple = newTuple([entry.key, entry.value]);
+    locals.bornItemTuple(this.tuple, dropped);
+    locals.own(entry.key, this.tuple);
+    locals.own(entry.value, this.tuple);
+    runtime.finalizer.release([dropped], [this.tuple]);
     return this.tuple;
   }
 }

@@ -1,4 +1,4 @@
-// CPython 3.14's `Lib/tokenize.py`, reading files only through open(), which this grader lacks.
+// CPython 3.14's `Lib/tokenize.py`, reading files through open().
 export const TOKENIZE_SOURCE = String.raw`"""Tokenization help for Python programs.
 
 tokenize(readline) is a generator that breaks a stream of bytes into
@@ -29,6 +29,7 @@ from builtins import open as _builtin_open
 from codecs import lookup, BOM_UTF8
 import collections
 import functools
+from io import TextIOWrapper
 import itertools as _itertools
 import re
 import sys

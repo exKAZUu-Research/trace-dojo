@@ -1,8 +1,8 @@
 // The parts of CPython's `_pyio.py` written in Python here: the base classes of `_io` (`_IOBase`, `_RawIOBase`,
 // `_BufferedIOBase`, and `_TextIOBase`, whose behavior follows the C ones where `_pyio` differs), under the abstract
-// classes of `io.py`, the buffered readers and writers, TextIOWrapper, and IncrementalNewlineDecoder, which work on the
-// in-memory streams. Small stand-ins take the place of the modules they use: `codecs` for the incremental codecs of
-// ioCodecs.ts, and `os` and `errno` for two constants.
+// classes of `io.py`, the buffered readers and writers, TextIOWrapper, IncrementalNewlineDecoder, and `open`. Small
+// stand-ins take the place of the modules they use: `codecs` for the incremental codecs of ioCodecs.ts, and `os` and
+// `errno` for two constants.
 export const IO_SOURCE = String.raw`import abc
 import sys
 from _thread import allocate_lock as Lock
@@ -1582,8 +1582,8 @@ class TextIOWrapper(_TextIOBase):
         'Write data, where s is a str'
         self._checkCClosed()
         if not isinstance(s, str):
-            raise TypeError("can't write %s to text stream" %
-                            s.__class__.__name__)
+            raise TypeError("write() argument must be str, not %s" %
+                            ("None" if s is None else s.__class__.__name__))
         length = len(s)
         haslf = (self._writetranslate or self._line_buffering) and "\n" in s
         if haslf and self._writetranslate and self._writenl != "\n":
@@ -1609,11 +1609,15 @@ class TextIOWrapper(_TextIOBase):
         return length
 
     def _get_encoder(self):
+        if not self.buffer.writable():
+            raise UnsupportedOperation("not writable")
         make_encoder = codecs.getincrementalencoder(self._encoding)
         self._encoder = make_encoder(self._errors)
         return self._encoder
 
     def _get_decoder(self):
+        if not self.buffer.readable():
+            raise UnsupportedOperation("not readable")
         make_decoder = codecs.getincrementaldecoder(self._encoding)
         decoder = make_decoder(self._errors)
         if self._readuniversal:
@@ -1824,6 +1828,8 @@ class TextIOWrapper(_TextIOBase):
     def seek(self, cookie, whence=0):
         def _reset_encoder(position):
             """Reset the encoder (merely useful for proper BOM handling)"""
+            if not self.writable():
+                return
             try:
                 encoder = self._encoder or self._get_encoder()
             except LookupError:
@@ -1897,7 +1903,8 @@ class TextIOWrapper(_TextIOBase):
 
     def read(self, size=None):
         self._checkCClosed()
-        self._checkReadable()
+        if not self.readable():
+            raise UnsupportedOperation("not readable")
         if size is None:
             size = -1
         else:
@@ -2050,6 +2057,82 @@ for klass in (BytesIO, BufferedReader, BufferedWriter, BufferedRandom, BufferedR
 for klass in (StringIO, TextIOWrapper):
     TextIOBase.register(klass)
 del klass
+
+
+def _open(file, mode="r", buffering=-1, encoding=None, errors=None,
+         newline=None, closefd=True, opener=None):
+    for name, value in (("mode", mode), ("encoding", encoding), ("errors", errors), ("newline", newline)):
+        if not isinstance(value, str) and (name == "mode" or value is not None):
+            expected = "str" if name == "mode" else "str or None"
+            given = "None" if value is None else type(value).__name__
+            raise TypeError(f"open() argument '{name}' must be {expected}, not {given}")
+    modes = set(mode)
+    if modes - set("axrwb+t") or len(mode) > len(modes):
+        raise ValueError("invalid mode: %r" % mode)
+    creating = "x" in modes
+    reading = "r" in modes
+    writing = "w" in modes
+    appending = "a" in modes
+    updating = "+" in modes
+    text = "t" in modes
+    binary = "b" in modes
+    if text and binary:
+        raise ValueError("can't have text and binary mode at once")
+    if creating + reading + writing + appending > 1:
+        raise ValueError("must have exactly one of create/read/write/append mode")
+    if not (creating or reading or writing or appending):
+        raise ValueError("Must have exactly one of create/read/write/append mode and at most one plus")
+    if binary and encoding is not None:
+        raise ValueError("binary mode doesn't take an encoding argument")
+    if binary and errors is not None:
+        raise ValueError("binary mode doesn't take an errors argument")
+    if binary and newline is not None:
+        raise ValueError("binary mode doesn't take a newline argument")
+    if binary and buffering == 1:
+        import warnings
+        warnings.warn("line buffering (buffering=1) isn't supported in binary "
+                      "mode, the default buffer size will be used",
+                      RuntimeWarning, 2)
+    raw = FileIO(file,
+                 (creating and "x" or "") +
+                 (reading and "r" or "") +
+                 (writing and "w" or "") +
+                 (appending and "a" or "") +
+                 (updating and "+" or ""),
+                 closefd, opener=opener)
+    result = raw
+    try:
+        line_buffering = False
+        if buffering == 1:
+            buffering = -1
+            line_buffering = True
+        if buffering < 0:
+            buffering = DEFAULT_BUFFER_SIZE
+        if buffering == 0:
+            if binary:
+                return result
+            raise ValueError("can't have unbuffered text I/O")
+        if updating:
+            buffer = BufferedRandom(raw, buffering)
+        elif creating or writing or appending:
+            buffer = BufferedWriter(raw, buffering)
+        else:
+            buffer = BufferedReader(raw, buffering)
+        result = buffer
+        if binary:
+            return result
+        encoding = text_encoding(encoding)
+        text = TextIOWrapper(buffer, encoding, errors, newline, line_buffering)
+        result = text
+        text.mode = mode
+        return result
+    except:
+        result.close()
+        raise
+
+
+open = _open_function(_open)
+del _open, _open_function
 
 
 class Reader(metaclass=abc.ABCMeta):

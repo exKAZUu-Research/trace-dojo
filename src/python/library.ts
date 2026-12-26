@@ -75,6 +75,7 @@ import './modules/io';
 import './modules/textwrap';
 import './modules/datetime';
 import './modules/time';
+import './modules/timeit';
 import './modules/calendar';
 import './modules/types';
 import './modules/keyword';

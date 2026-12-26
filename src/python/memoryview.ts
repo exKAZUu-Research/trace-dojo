@@ -375,7 +375,8 @@ method(
     if (view.nbytes % info.size !== 0) throw typeError('memoryview: length is not a multiple of itemsize');
     const count = view.nbytes / info.size;
     const shape = argument(args, kwargs, 1, 'shape');
-    if (view.count === 0) throw typeError('memoryview: cannot cast view with zeros in shape or strides');
+    if (view.count === 0 && (shape !== undefined || view.shape))
+      throw typeError('memoryview: cannot cast view with zeros in shape or strides');
     const dimensions = shape === undefined ? undefined : shapeOf(shape);
     if (view.shape && dimensions !== undefined && dimensions.length !== 1) {
       throw typeError('memoryview: cast must be 1D -> ND or ND -> 1D');

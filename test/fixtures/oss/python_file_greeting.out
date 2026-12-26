@@ -1,0 +1,6 @@
+write_with_side_effect
+index = 0: 'Good\nmorning!'
+index = 3: 'Good\n'
+write_without_side_effect
+index = 0: 'Good\nmorning!'
+index = 3: ''
