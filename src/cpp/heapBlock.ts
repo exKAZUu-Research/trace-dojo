@@ -26,8 +26,7 @@ export class HeapBlock extends ArrayStore {
     return this.elementType;
   }
 
-  /** The type of the elements, which is `target` when none is decided yet. */
-  typeAs(target: Type): Type {
+  typeAs(target: Type, retained: readonly Value[] = []): Type {
     if (this.elementType) return this.elementType;
     this.checkAlive();
     const type = unqualified(target);
@@ -35,7 +34,9 @@ export class HeapBlock extends ArrayStore {
     this.elementType = type;
     this.bindElementType(type);
     const count = Math.floor(this.byteLength / size);
-    for (let index = 0; index < count; index++)
+    const kept = Math.min(retained.length, count);
+    for (let index = 0; index < kept; index++) this.values.push(retained[index]);
+    for (let index = kept; index < count; index++)
       this.values.push(this.createElement(type, this.location(index), (index + 1) * size <= this.zeroBytes));
     return type;
   }
