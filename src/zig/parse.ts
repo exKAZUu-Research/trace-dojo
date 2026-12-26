@@ -110,7 +110,9 @@ function locateSyntaxError(
 function missingReturnType(root: Node): SourceDiagnostic | undefined {
   // A method without a return type can be recovered as a field with a named function signature.
   for (const declaration of root.descendantsOfType(['function_declaration', 'function_signature'])) {
-    if (declaration.childForFieldName('type')?.type !== 'block' || declaration.childForFieldName('body')) continue;
+    const type = declaration.childForFieldName('type');
+    if (type?.type !== 'block') continue;
+    if (declaration.childForFieldName('body') && !nextCodeSibling(type.nextSibling)?.isError) continue;
     if (declaration.type === 'function_signature' && !declaration.childForFieldName('name')) continue;
     const parameters = declaration.childForFieldName('parameters');
     if (parameters) return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };

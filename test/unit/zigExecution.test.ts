@@ -11743,10 +11743,12 @@ pub fn main() {
     std.debug.print("hi", .{});
 }
 `;
-  expect(executeProgram('zig', source)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: expect.stringContaining('戻り値の型') }],
-  });
+  for (const suffix of ['', 'fn f() void { const x = ; }']) {
+    expect(executeProgram('zig', source + suffix)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: expect.stringContaining('戻り値の型') }],
+    });
+  }
 });
 
 test('Zig recognizes a missing method return type inside a container', () => {
