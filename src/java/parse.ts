@@ -20,16 +20,12 @@ export function parseJava(source: string): CompilationUnit {
   );
 }
 
+const MISPLACED_STATEMENT = '文はクラスの外ではなく、メソッドの中に書いてください。';
+
 function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   const located = locateNestedSyntaxErrors(root, errors).map((error) => {
-    const index = diagnosticIndex(error);
-    const header = root.children.find((child) => child.isError && child.startIndex === index);
-    if (!header || !header.children.some((child) => child.type === 'class')) return error;
-    const members = namedChildren(header);
-    const last = members.findLastIndex((child) => child.type.endsWith('_declaration') && !child.hasError);
-    if (last === -1 || !header.nextNamedSibling?.type.endsWith('_statement')) return error;
-    const misplaced = members[last + 1] ?? header.nextNamedSibling;
-    return sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, error.message);
+    const misplaced = misplacedStatement(root, diagnosticIndex(error));
+    return misplaced ? sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, MISPLACED_STATEMENT) : error;
   });
   for (const node of root.descendantsOfType(['type_arguments', 'try_statement'])) {
     if (node.hasError) continue;
@@ -37,6 +33,21 @@ function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[
     if (message) located.push(sourceDiagnostic(node.startPosition.row, node.startIndex, message));
   }
   return located.toSorted((a, b) => a.row - b.row);
+}
+
+function misplacedStatement(root: Node, index: number | undefined): Node | undefined {
+  const parts = namedChildren(root);
+  for (const [i, header] of parts.entries()) {
+    const statement = parts[i + 1];
+    if (!statement?.type.endsWith('_statement')) continue;
+    const close = header.childForFieldName('body')?.lastChild;
+    if (close?.type === '}' && close.isMissing && close.startIndex === index) return statement;
+    if (!header.isError || header.startIndex !== index || !header.children.some((child) => child.type === 'class'))
+      continue;
+    const members = namedChildren(header);
+    const last = members.findLastIndex((child) => child.type.endsWith('_declaration') && !child.hasError);
+    if (last !== -1) return members[last + 1] ?? statement;
+  }
 }
 
 function syntaxProblem(node: Node): string | undefined {
@@ -93,9 +104,7 @@ function convertProgram(root: Node): CompilationUnit {
       }
       // Java accepts only declarations outside classes, so a statement there needs a method around it.
       default: {
-        throw new CompileError([
-          { row: child.startPosition.row, message: '文はクラスの外ではなく、メソッドの中に書いてください。' },
-        ]);
+        throw new CompileError([{ row: child.startPosition.row, message: MISPLACED_STATEMENT }]);
       }
     }
   }
