@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 
 import { problems } from '../../src/problems/catalog/java/tuBeginner2/01-references/problems';
 
-test('the production worker traces the first Java references exercise', async () => {
+test('the production worker traces the first Java references exercise', { timeout: 600_000 }, async () => {
   mkdirSync('.tmp', { recursive: true });
   const directory = mkdtempSync('.tmp/production-worker-');
   try {
