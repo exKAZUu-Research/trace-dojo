@@ -54023,26 +54023,3 @@ test.each(nativeMatchOperatorVisibilityCases)(
     expect(run(source)).toMatchObject({ kind: 'executed', stdout, uncaughtException: undefined });
   }
 );
-
-test('Ruby reports a stray closing delimiter after complete statements before a conditional', () => {
-  for (const line of ['puts 2 }', 'x = 5 )']) {
-    const source = `puts 1
-${line}
-if true
-  puts 3
-end`;
-    expect(executeProgram('ruby', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
-  }
-});
-
-test('Ruby locates an unexpected closer inside a method header in a recovered class', () => {
-  for (const body of ['@n = 0', '1']) {
-    const source = `class Counter
-  def initialize }
-    ${body}
-  end
-end
-puts 1`;
-    expect(executeProgram('ruby', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
-  }
-});

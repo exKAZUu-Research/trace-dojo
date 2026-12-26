@@ -329,6 +329,8 @@ function containerField(node: Node, tupleElement = false): ContainerField {
   const { alignment } = attributesOf(node);
   const isComptime = hasToken(node, 'comptime');
   const nameNode = node.childForFieldName('name');
+  if (nameNode?.type === 'function_signature' && nameNode.childForFieldName('type')?.type === 'block')
+    fail(nameNode, '関数の戻り値の型が足りません。');
   const typeNode = node.childForFieldName('type');
   const equals = node.children.findIndex((child) => child.type === '=');
   const valueNode = equals === -1 ? undefined : node.children.slice(equals + 1).find((c) => isExpressionNode(c));

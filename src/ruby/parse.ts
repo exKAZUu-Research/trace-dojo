@@ -1,6 +1,6 @@
 import { CompileError } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, locateNestedSyntaxErrors, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
 import { Converter } from './converter';
 
@@ -24,21 +24,14 @@ export const misplacedRubyAtomicMessage =
  */
 export function parseRuby(source: string, trace?: TraceOptions): Program {
   const atomicRows = new Set(trace?.atomicAnnotations.keys());
-  return parseSource(
-    parser,
-    source,
-    MISSING_TOKEN_NAMES,
-    (root) => {
-      const converter = new Converter(source, atomicRows);
-      const program = converter.convertProgram(root);
-      for (const row of atomicRows) {
-        if (!converter.claimedAtomicRows.has(row))
-          throw new CompileError([{ row, message: misplacedRubyAtomicMessage }]);
-      }
-      return program;
-    },
-    { locateErrors: locateNestedSyntaxErrors }
-  );
+  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => {
+    const converter = new Converter(source, atomicRows);
+    const program = converter.convertProgram(root);
+    for (const row of atomicRows) {
+      if (!converter.claimedAtomicRows.has(row)) throw new CompileError([{ row, message: misplacedRubyAtomicMessage }]);
+    }
+    return program;
+  });
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */

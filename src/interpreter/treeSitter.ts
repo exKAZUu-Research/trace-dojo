@@ -9,7 +9,7 @@ import {
 
 import { readWasm } from '#interpreterWasm';
 
-import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from './diagnostics';
 
 const runtimeWasm = await readWasm('@willbooster/web-tree-sitter/web-tree-sitter.wasm');
 await Parser.init({ wasmBinary: runtimeWasm.buffer });
@@ -199,32 +199,6 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
   } finally {
     cursor.delete();
   }
-}
-
-export function locateNestedSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  if (errors.length === 0) return errors;
-  const nodes = root.descendantsOfType('ERROR');
-  return errors.map((error) => {
-    const node = innermostFault(nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error)));
-    if (node?.isMissing && node.type === '}') return ownError(node, {}) ?? error;
-    if (!node?.isError) return error;
-    const punctuation = node.children.find((child) => !child.isNamed && !/^\w/u.test(child.type));
-    const token =
-      punctuation?.previousSibling?.isNamed &&
-      (punctuation.id === node.lastChild?.id || ['}', ')', ']'].includes(punctuation.type))
-        ? punctuation
-        : node;
-    return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
-  });
-}
-
-function innermostFault(node: Node | undefined): Node | undefined {
-  while (node) {
-    const inner = node.children.find((child) => child.hasError);
-    if (!inner) break;
-    node = inner;
-  }
-  return node;
 }
 
 /**

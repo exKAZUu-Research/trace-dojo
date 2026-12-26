@@ -1,7 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
-import { loadParser, locateNestedSyntaxErrors, parseSource } from '../interpreter/treeSitter';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
+import { loadParser, parseSource } from '../interpreter/treeSitter';
 import type { ClassDeclaration, CompilationUnit, ImportDeclaration, MemberDeclaration } from './ast';
 import { checkAnnotations } from './parseAnnotations';
 import { convertTopLevelMember, convertTypeDeclaration } from './parseDeclarations';
@@ -16,44 +16,18 @@ export function parseJava(source: string): CompilationUnit {
     source,
     { identifier: '名前', pattern_required_for_switch_guard: 'when の前の case パターン' },
     convertProgram,
-    { locateErrors }
+    { locateErrors: checkSyntax }
   );
 }
 
-const MISPLACED_STATEMENT = '文はクラスの外ではなく、メソッドの中に書いてください。';
-
-function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const switches = errors.length > 0 ? root.descendantsOfType('switch_block') : [];
-  const located = locateNestedSyntaxErrors(root, errors).map((error) => {
-    const index = diagnosticIndex(error);
-    const block = switches.find((body) => body.lastChild?.isMissing && body.endIndex === index);
-    const statement = block?.parent?.nextNamedSibling;
-    if (statement?.type.endsWith('_statement'))
-      return sourceDiagnostic(statement.startPosition.row, statement.startIndex, '書き方に誤りがあります。');
-    const misplaced = misplacedStatement(root, index);
-    return misplaced ? sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, MISPLACED_STATEMENT) : error;
-  });
+function checkSyntax(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const diagnostics = [...errors];
   for (const node of root.descendantsOfType(['type_arguments', 'try_statement', 'constructor_declaration'])) {
     if (node.hasError) continue;
     const message = syntaxProblem(node);
-    if (message) located.push(sourceDiagnostic(node.startPosition.row, node.startIndex, message));
+    if (message) diagnostics.push(sourceDiagnostic(node.startPosition.row, node.startIndex, message));
   }
-  return located.toSorted((a, b) => a.row - b.row);
-}
-
-function misplacedStatement(root: Node, index: number | undefined): Node | undefined {
-  const parts = namedChildren(root);
-  for (const [i, header] of parts.entries()) {
-    const statement = parts[i + 1];
-    if (!statement?.type.endsWith('_statement') && statement?.type !== 'switch_expression') continue;
-    const close = header.childForFieldName('body')?.lastChild;
-    if (close?.type === '}' && close.isMissing && close.startIndex === index) return statement;
-    if (!header.isError || header.startIndex !== index || !header.children.some((child) => child.type === 'class'))
-      continue;
-    const members = namedChildren(header);
-    const last = members.findLastIndex((child) => child.type.endsWith('_declaration') && !child.hasError);
-    if (last !== -1) return members[last + 1] ?? statement;
-  }
+  return diagnostics.toSorted((a, b) => a.row - b.row);
 }
 
 function syntaxProblem(node: Node): string | undefined {
@@ -112,7 +86,9 @@ function convertProgram(root: Node): CompilationUnit {
       }
       // Java accepts only declarations outside classes, so a statement there needs a method around it.
       default: {
-        throw new CompileError([{ row: child.startPosition.row, message: MISPLACED_STATEMENT }]);
+        throw new CompileError([
+          { row: child.startPosition.row, message: '文はクラスの外ではなく、メソッドの中に書いてください。' },
+        ]);
       }
     }
   }

@@ -1618,20 +1618,6 @@ test('Java rejects a bodyless declaration with no return type', () => {
   }
 });
 
-test('Java points past a complete method when a stray brace leaves statements in the class', () => {
-  const source = `public class Main {
-  public static void main(String[] args) {
-    int sum = 0;
-    }
-    System.out.println(sum);
-    for (int i = 0; i < 3; i++) {
-      sum += i;
-    }
-  }
-}`;
-  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
-});
-
 test('Java reports a try without a handler before a detached catch', () => {
   const source = `public class Main {
   public static void main(String[] args) {
@@ -1644,50 +1630,4 @@ test('Java reports a try without a handler before a detached catch', () => {
   }
 }`;
   expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 2 } } });
-});
-
-test('Java locates a detached case even when recovery spans the class', () => {
-  const source = `class Main {
-  void f() {
-    switch (1) {}
-    case 3: break;
-    default: break;
-    }
-    Map<String, Integer> m = new HashMap<>();
-    m.put("a", 1);
-    for (int x : m) {}
-  }
-}`;
-  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 3 } } });
-});
-
-test.each(['try {} finally {}', 'foo();', 'switch (i) { case 3: break; }'])(
-  'Java locates %s after an extra brace',
-  (statement) => {
-    const source = `public class Main {
-  public static void main(String[] args) {
-    int i = 0;
-    i++;
-  }
-    ${statement}
-  }
-}`;
-    expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 5 } } });
-  }
-);
-
-test('Java locates a statement before the first switch label', () => {
-  const source = `public class Main {
-  public static void main(String[] args) {
-    int i = 3;
-    switch (i) {
-      System.out.println("three");
-      break;
-      default:
-        break;
-    }
-    System.out.println(i);
-  }
-}`;
-  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
 });

@@ -65,23 +65,12 @@ function zigSyntaxErrors(
   errors: SourceDiagnostic[],
   budget: ExecutionBudget
 ): SourceDiagnostic[] {
-  const first = errors.toSorted((a, b) => a.row - b.row)[0];
-  const missing = missingReturnType(root);
-  if (missing && (errors.length === 0 || missing.row <= first.row)) return [missing];
   if (errors.length === 0) return errors;
-  return locateSyntaxError(root, source, first, budget);
-}
-
-function locateSyntaxError(
-  root: Node,
-  source: string,
-  first: SourceDiagnostic,
-  budget: ExecutionBudget
-): SourceDiagnostic[] {
+  const first = errors.toSorted((a, b) => a.row - b.row)[0];
   const node = firstErrorNode(root);
   if (!node) return [first];
-  const specific = misplacedContainerStatement(node) ?? repetitionError(root, node.startIndex);
-  if (specific) return [specific];
+  const repetition = repetitionError(root, node.startIndex);
+  if (repetition) return [repetition];
   const token = previousCodeToken(node);
   if (token && separatesStatements(node, token)) return [{ ...first, row: token.endPosition.row }];
   const targeted = recoveredDocumentationError(node, source) ?? initializerSuffixError(token, source);
@@ -105,32 +94,6 @@ function locateSyntaxError(
     return [{ row: beforeBreak.endPosition.row, message: '「;」が足りません。' }];
   }
   return [first];
-}
-
-function misplacedContainerStatement(node: Node): SourceDiagnostic | undefined {
-  // An early closing brace can turn the entire following statement into a field name.
-  let misplaced = fieldStatement(node.previousNamedSibling);
-  for (let part: Node | null = node; part; part = part.parent) {
-    misplaced =
-      part.parent?.type === 'source_file' && part.firstChild?.type === '{' ? part : (fieldStatement(part) ?? misplaced);
-  }
-  if (misplaced) return { row: misplaced.startPosition.row, message: '書き方に誤りがあります。' };
-}
-
-function fieldStatement(field: Node | null): Node | undefined {
-  if (field?.type !== 'container_field') return undefined;
-  const name = field.childForFieldName('name');
-  if (!name || name.type === 'identifier') return undefined;
-  return name.type === 'block' || field.parent?.type === 'source_file' ? name : undefined;
-}
-
-function missingReturnType(root: Node): SourceDiagnostic | undefined {
-  // The grammar can attach the function body to a declaration, a container field or an ERROR.
-  for (const parameters of root.descendantsOfType('parameters')) {
-    const next = nextCodeSibling(parameters.nextSibling);
-    if (next?.type === '{' || (next?.type === 'block' && next.firstChild?.type === '{'))
-      return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };
-  }
 }
 
 /** The first `**` at or before the first parse error, which its operand can cause. */
