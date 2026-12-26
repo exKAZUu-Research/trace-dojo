@@ -219,6 +219,9 @@ function withNamedSyntaxErrors(root: Node, source: string, errors: SourceDiagnos
 
 function namedSyntaxError(node: Node, source: string): string | undefined {
   if (node.text === 'await') return unparsedAwaitMessage(node);
+  const operand = node.previousNamedSibling;
+  if (node.firstChild?.type === '=' && operand && assignmentOperandParentTypes.has(operand.type))
+    return "';' が必要です。";
   if (source.startsWith('<!--', node.startIndex)) return '型が必要です。';
   if (
     source.startsWith('-->', node.startIndex) ||
