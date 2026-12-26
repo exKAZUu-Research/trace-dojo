@@ -1,3 +1,1 @@
-Type something: 51 characters were read.
-You typed: 'This input outgrows the original thirty-two bytes.
-'
+One a much longer line that needs a larger allocation. last

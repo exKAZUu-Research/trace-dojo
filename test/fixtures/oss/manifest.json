@@ -353,11 +353,11 @@
   },
   {
     "name": "growing_input",
-    "repository": "https://github.com/XabierFernandez/MyClangProjects",
-    "commit": "85f812fa040e6a763054b7ae9e33255e4dc5bc0f",
-    "path": "getLineExample.c",
-    "license": "GPL-3.0",
-    "stdin": "This input outgrows the original thirty-two bytes.\n"
+    "repository": "https://github.com/athas/EggsML",
+    "commit": "c2c096f2c09ce7f8680557fecd240d6593f5e2d1",
+    "path": "concieggs/compiled/withSpaces.c",
+    "license": "AGPL-3.0",
+    "stdin": "One\na much longer line that needs a larger allocation.\nlast\n"
   },
   {
     "name": "reuse_line",
