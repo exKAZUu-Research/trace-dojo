@@ -2739,6 +2739,7 @@ test.each([
   ],
   ['class A{readonly function f(){}}', 'Cannot use the readonly modifier on a method'],
   ['class A{function __construct(static $x){}}', 'Cannot use the static modifier on a parameter'],
+  ['function f(abstract $a) {}', 'Cannot use the abstract modifier on a parameter'],
   ['class A{function __construct(abstract $x){}}', 'Cannot use the abstract modifier on a parameter'],
   ['class A{var static $x;}', 'expecting variable'],
   [String.raw`use Project\Item as self;`, "because 'self' is a special class name"],

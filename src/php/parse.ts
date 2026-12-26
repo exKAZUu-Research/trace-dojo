@@ -592,8 +592,17 @@ function declarationSyntaxError(error: Node): SourceDiagnostic | undefined {
   const row = error.startPosition.row;
   if (error.parent?.type === 'program' && error.firstChild?.type === 'visibility_modifier')
     return { row, message: `syntax error, unexpected token "${error.firstChild.text}", expecting end of file` };
-  if (error.parent?.type === 'formal_parameters' && ['abstract', 'static'].includes(error.text.toLowerCase()))
-    return { row, message: `Cannot use the ${error.text.toLowerCase()} modifier on a parameter` };
+  const modifier =
+    error.parent?.type === 'formal_parameters'
+      ? error
+      : error.firstChild?.type === 'function'
+        ? error.namedChildren.find((child) => child.type === 'abstract_modifier' || child.type === 'static_modifier')
+        : undefined;
+  if (modifier && ['abstract', 'static'].includes(modifier.text.toLowerCase()))
+    return {
+      row: modifier.startPosition.row,
+      message: `Cannot use the ${modifier.text.toLowerCase()} modifier on a parameter`,
+    };
   for (const part of error.children) {
     if (part.previousSibling?.type !== '|') continue;
     const reserved = reservedIdentifierToken(part.text);
