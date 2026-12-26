@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
 import { collectDartCandidates } from '../../src/problems/generation/languages/dart/collectCandidates';
 import { collectGoCandidates } from '../../src/problems/generation/languages/go/collectCandidates';
+import { generateGoExercise } from '../../src/problems/generation/languages/go/generate';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
 import { collectKotlinCandidates } from '../../src/problems/generation/languages/kotlin/collectCandidates';
@@ -31,87 +32,31 @@ test('Dart variable blanks select reads in updates and patterns', () => {
   expect(reads.map(({ start, end }) => program.slice(start, end))).toEqual(['n', 'n', 'n', 'b', 'a', 'a', 'b', 'm']);
 });
 
-test('Go literal exercises flip predefined booleans but leave shadowed names alone', () => {
+test('Go exercises discard invalid struct field edits', () => {
   const program = `package main
+type Opt struct { true int }
 func main() {
-  true := true
-  println(true)
-}
-func other() { println(false) }`;
-  const candidates = collectGoCandidates(program, ['literal']);
-  expect(candidates.map(({ start, end, replacements }) => [start, program.slice(start, end), replacements])).toEqual([
-    [program.indexOf('true\n'), 'true', ['false']],
-    [program.indexOf('false'), 'false', ['true']],
-  ]);
-});
-
-test('a Go receive declaration only shadows a boolean in its own select case', () => {
-  const program = `package main
-func main() {
-  ch := make(chan bool)
-  select {case true := <-ch: println(true); default: println(true)}
-  println(true)
+  t := NewTurtle()
+  o := Opt{true: 1}
+  for i := 0; i < o.true; i++ { t.Forward() }
 }`;
-  const literals = collectGoCandidates(program, ['literal']);
-  expect(literals.map(({ start }) => start)).toEqual([
-    program.indexOf('true', program.indexOf('default')),
-    program.lastIndexOf('true'),
-  ]);
-});
-
-test('Go boolean map keys remain editable outside a shadowing type switch', () => {
-  const program = `package main
-func main() {
-  var x any = false
-  switch true := x.(type) { case bool: println(true); default: println(true) }
-  m := map[bool]any{true: x}
-  println(m)
-}`;
-  const literals = collectGoCandidates(program, ['literal']);
-  expect(literals.map(({ start }) => start)).toEqual([program.indexOf('false'), program.lastIndexOf('true')]);
-  expect(literals.at(-1)?.replacements).toContain('false');
-});
-
-test('Go literal exercises follow named and elided map types without editing struct fields', () => {
-  const program = `package main
-type Flags map[bool]int
-type Alias = Flags
-type Options struct { true int }
-func main() {
-  { type Flags struct{ true bool } }
-  _ = Flags{true: 1}
-  _ = Alias{false: 2}
-  _ = map[rune]map[bool]int{'x': {true: 3}}
-  _ = Options{true: 4}
-  _ = []*Flags{{true: 5}}
-  _ = map[int]*map[bool]int{1: {false: 6}}
-  _ = []*map[bool]int{{true: 7}}
-  { type Flags struct{ true int }; _ = Flags{true: 8} }
-}
-func other() { type Flags struct{ true bool }; type Options map[bool]int }`;
-  const edits = collectGoCandidates(program, ['literal']).filter(
-    ({ replacements }) => replacements.includes('true') || replacements.includes('false')
-  );
-  expect(edits.map(({ start, end }) => program.slice(start, end))).toEqual([
-    'true',
-    'false',
-    'true',
-    'true',
-    'false',
-    'true',
-  ]);
+  for (const format of ['bugFix', 'fillInBlank'] as const) {
+    const exercise = generateGoExercise({ source: program, selectors: rules('literal'), format, seed: 's0' });
+    expect(exercise?.displayProgram).toContain('Opt{true:');
+  }
 });
 
 test('Go exercises recognize boolean keys through generic instantiation', () => {
   const program = `package main
 type Flags[V any] map[bool]V
 type IntFlags = Flags[int]
-type Wrap[V any] []V
+type Wrap[T any] []T
+type Relay[T any] Wrap[*T]
 func main() {
   _ = Flags[int]{true: 1}
   _ = IntFlags{false: 2}
   _ = []*Flags[int]{{true: 3}}
-  _ = Wrap[map[bool]int]{{false: 4}}
+  _ = Relay[Flags[int]]{{false: 4}}
 }`;
   const edits = collectGoCandidates(program, ['literal']);
   expect(

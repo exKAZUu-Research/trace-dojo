@@ -91,7 +91,8 @@ function packageNames(node: Node): Set<string> {
 }
 
 export function isBooleanLiteral(node: Node): boolean {
-  if (node.type !== 'identifier' || (node.text !== 'true' && node.text !== 'false') || !isRead(node)) return false;
+  if (node.type !== 'identifier' || (node.text !== 'true' && node.text !== 'false') || !isRead(node, true))
+    return false;
   for (let scope = node.parent; scope; scope = scope.parent) {
     if (
       (scope.type === 'type_case' || scope.type === 'default_case') &&
@@ -111,12 +112,12 @@ export function isVariableUse(node: Node): boolean {
   return isRead(node) && !isBooleanLiteral(node);
 }
 
-function isRead(node: Node): boolean {
+function isRead(node: Node, allowKey = false): boolean {
   const parent = node.parent;
   if (!parent || NOT_VARIABLES.has(node.text)) return false;
   if (DECLARING_PARENTS.has(parent.type)) return false;
   if (parent.type === 'literal_element' && parent.parent?.childForFieldName('key')?.id === parent.id) {
-    return literalType(parent.parent.parent)?.type === 'map_type';
+    return allowKey;
   }
   if (parent.type === 'call_expression') return parent.childForFieldName('function')?.id !== node.id;
   if (parent.type === 'selector_expression') return !packageNames(node).has(node.text);
@@ -129,69 +130,6 @@ function isRead(node: Node): boolean {
     return !isTarget;
   }
   return true;
-}
-
-function literalType(body: Node | null | undefined, bindings = new Map<string, Node>()): Node | undefined {
-  const container = body?.parent;
-  if (!container) return undefined;
-  let type = container.childForFieldName('type') ?? undefined;
-  if (container.type === 'literal_element') {
-    const element = container.parent;
-    const keyed = element?.type === 'keyed_element';
-    const outer = literalType(keyed ? element.parent : element, bindings);
-    const field =
-      outer?.type === 'map_type'
-        ? element?.childForFieldName('key')?.id === container.id
-          ? 'key'
-          : 'value'
-        : 'element';
-    type = outer?.childForFieldName(field) ?? undefined;
-  }
-  return underlyingType(type, bindings);
-}
-
-function underlyingType(type: Node | undefined, bindings: Map<string, Node>): Node | undefined {
-  const seen = new Set<number>();
-  while (type && !seen.has(type.id)) {
-    seen.add(type.id);
-    if (type.type === 'pointer_type' || type.type === 'parenthesized_type') type = meaningfulChildren(type)[0];
-    else if (type.type === 'generic_type' || type.type === 'index_expression') type = instantiatedType(type, bindings);
-    else if (type.type === 'identifier' || type.type === 'type_identifier')
-      type = bindings.get(type.text) ?? declaredType(type);
-    else return type;
-  }
-  return undefined;
-}
-
-function instantiatedType(type: Node, bindings: Map<string, Node>): Node | undefined {
-  const base = type.childForFieldName(type.type === 'generic_type' ? 'type' : 'operand');
-  const declared = base && declaredType(base);
-  const parameters = declared?.parent?.childForFieldName('type_parameters');
-  if (!parameters) return declared ?? undefined;
-  const list = type.childForFieldName('type_arguments');
-  const args = list ? meaningfulChildren(list) : type.childrenForFieldName('index').filter((child) => child.isNamed);
-  const names = meaningfulChildren(parameters).flatMap((param) =>
-    param.childrenForFieldName('name').filter((child) => child.isNamed)
-  );
-  const values = args.map((arg) => bindings.get(arg.text) ?? arg);
-  for (const [index, name] of names.entries()) if (values[index]) bindings.set(name.text, values[index]);
-  return declared ?? undefined;
-}
-
-function declaredType(reference: Node): Node | undefined {
-  for (let scope = reference.parent; scope; scope = scope.parent) {
-    if (scope.type !== 'statement_list' && scope.type !== 'source_file') continue;
-    const specs = scope.namedChildren
-      .filter((child) => child.type === 'type_declaration')
-      .flatMap((decl) => decl.namedChildren);
-    const spec = specs.find(
-      (candidate) =>
-        (scope?.type === 'source_file' || candidate.startIndex <= reference.startIndex) &&
-        candidate.childForFieldName('name')?.text === reference.text
-    );
-    if (spec) return spec.childForFieldName('type') ?? undefined;
-  }
-  return undefined;
 }
 
 /**
