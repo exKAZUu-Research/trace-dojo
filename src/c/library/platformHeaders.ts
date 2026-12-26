@@ -34,12 +34,10 @@ int __vsprintf_chk(char *, int, size_t, const char *, char *);
 int asprintf(char **, const char *, ...);
 char *ctermid(char *);
 char *ctermid_r(char *);
-int dprintf(int, const char *, ...);
 FILE *fdopen(int, const char *);
 char *fgetln(FILE *, size_t *);
 int fileno(FILE *);
 void flockfile(FILE *);
-FILE *fmemopen(void *, size_t, const char *);
 const char *fmtcheck(const char *, const char *);
 int fpurge(FILE *);
 int fseeko(FILE *, long long, int);
@@ -49,23 +47,27 @@ void funlockfile(FILE *);
 FILE *funopen(const void *, int (* )(void *, char *, int), int (* )(void *, const char *, int), fpos_t (* )(void *, fpos_t, int), int (* )(void *));
 int getc_unlocked(FILE *);
 int getchar_unlocked(void);
-long getdelim(char **, size_t *, int, FILE *);
-long getline(char **, size_t *, FILE *);
 int getw(FILE *);
-FILE *open_memstream(char **, size_t *);
 int pclose(FILE *);
 FILE *popen(const char *, const char *);
 int putc_unlocked(int, FILE *);
 int putchar_unlocked(int);
 int putw(int, FILE *);
-int renameat(int, const char *, int, const char *);
 int renameatx_np(int, const char *, int, const char *, unsigned int);
 int renamex_np(const char *, const char *, unsigned int);
 void setbuffer(FILE *, char *, int);
 int setlinebuf(FILE *);
 char *tempnam(const char *, const char *);
 int vasprintf(char **, const char *, char *);
+#if defined(_DARWIN_C_SOURCE) || !defined(_POSIX_C_SOURCE) || _POSIX_C_SOURCE >= 200809L
+int dprintf(int, const char *, ...);
+FILE *fmemopen(void *, size_t, const char *);
+long getdelim(char **, size_t *, int, FILE *);
+long getline(char **, size_t *, FILE *);
+FILE *open_memstream(char **, size_t *);
+int renameat(int, const char *, int, const char *);
 int vdprintf(int, const char *, char *);
+#endif
 `,
   'stdlib.h': `
 struct __darwin_mcontext64;
@@ -259,7 +261,6 @@ int fls(int);
 int flsl(long);
 int flsll(long long);
 char *index(const char *, int);
-void *memccpy(void *, const void *, int, size_t);
 void *memmem(const void *, size_t, const void *, size_t);
 void memset_pattern16(void *, const void *, size_t);
 void memset_pattern4(void *, const void *, size_t);
@@ -409,8 +410,6 @@ int __trace_platform_bcopy();
 #define bcopy(...) __trace_platform_bcopy(__VA_ARGS__)
 int __trace_platform_bzero();
 #define bzero(...) __trace_platform_bzero(__VA_ARGS__)
-int __trace_platform_memccpy();
-#define memccpy(...) __trace_platform_memccpy(__VA_ARGS__)
 int __trace_platform_stpcpy();
 #define stpcpy(...) __trace_platform_stpcpy(__VA_ARGS__)
 int __trace_platform_stpncpy();

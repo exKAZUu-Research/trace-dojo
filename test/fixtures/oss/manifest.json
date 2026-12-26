@@ -166,5 +166,103 @@
       "/path/to/files/f38.txt": "x\n",
       "/path/to/files/f39.txt": "x\n"
     }
+  },
+  {
+    "name": "basic_chat_bot",
+    "repository": "https://github.com/bocaletto-luca/C-Example",
+    "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
+    "path": "Example/19_BasicChatBot.c",
+    "license": "GPL-3.0",
+    "stdin": "hello\nhow are you\nbye\n"
+  },
+  {
+    "name": "minprintf",
+    "repository": "https://github.com/ptdecker/cbasics",
+    "commit": "3a95b39093ee2555c61fb015c6cc93fa3a49ad2f",
+    "path": "src/chapter07/minprintf.c",
+    "license": "GPL-3.0"
+  },
+  {
+    "name": "longestline",
+    "repository": "https://github.com/ptdecker/cbasics",
+    "commit": "3a95b39093ee2555c61fb015c6cc93fa3a49ad2f",
+    "path": "src/chapter01/longestline.c",
+    "license": "GPL-3.0",
+    "stdin": "short\nthe longest line\nmiddle one\n"
+  },
+  {
+    "name": "function_like_macros",
+    "repository": "https://github.com/portfoliocourses/c-example-code",
+    "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
+    "path": "function_like_macros.c",
+    "license": "MIT"
+  },
+  {
+    "name": "palindrome_checker",
+    "repository": "https://github.com/ELEC2645/2_4_Strings2",
+    "commit": "2f5aa355d8ae96538a1b680fda023e0a98e4190c",
+    "path": "main.c",
+    "license": "Apache-2.0",
+    "stdin": "Never odd\n"
+  },
+  {
+    "name": "memccpy_sample",
+    "repository": "https://github.com/getiot/linux-c",
+    "commit": "b3f9994bc31e731f1464cadbf8a954bb9d8fbb7b",
+    "path": "string/memccpy_sample.c",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "username_input",
+    "repository": "https://github.com/farinap5/Learning-C",
+    "commit": "45eb83d7cecc38ca297039ec505c424f796cb20e",
+    "path": "Basic/input.c",
+    "license": "MIT",
+    "stdin": "alice\n"
+  },
+  {
+    "name": "file_io",
+    "repository": "https://github.com/bocaletto-luca/C-Example",
+    "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
+    "path": "Example/7_FileIO.c",
+    "license": "GPL-3.0",
+    "stdin": "hello file\nmore\n"
+  },
+  {
+    "name": "student_records",
+    "repository": "https://github.com/bocaletto-luca/C-Example",
+    "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",
+    "path": "Example/16_StudentRecordManagementSystem.c",
+    "license": "GPL-3.0",
+    "stdin": "2\n1\n1\nAnn Lee\n90.5\n1\n2\nBob\n70\n1\n3\nCy\n55.25\n2\n3\n2\n4\n2\nBobby\n75\n5\n1\n5\n9\n2\n6\n"
+  },
+  {
+    "name": "words_alphabetical",
+    "repository": "https://github.com/TheAlgorithms/C",
+    "commit": "e5dad3fa8def3726ec850ca66a7f51521f8ad393",
+    "path": "data_structures/binary_trees/words_alphabetical.c",
+    "license": "GPL-3.0"
+  },
+  {
+    "name": "fseek",
+    "repository": "https://github.com/portfoliocourses/c-example-code",
+    "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
+    "path": "fseek.c",
+    "license": "MIT"
+  },
+  {
+    "name": "missing_file",
+    "repository": "https://github.com/portfoliocourses/c-example-code",
+    "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
+    "path": "errno.c",
+    "stderr": "Errno after: 2\nError msg: No such file or directory\nError msg: No such file or directory\n",
+    "license": "MIT"
+  },
+  {
+    "name": "open_close_string",
+    "repository": "https://github.com/PacktPublishing/Learn-C-Programming",
+    "commit": "82c406056ec45e53f0462fb6031c55a4784a64d5",
+    "path": "Chapter22/open_close_string.c",
+    "license": "MIT"
   }
 ]

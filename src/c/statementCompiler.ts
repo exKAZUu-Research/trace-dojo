@@ -1,11 +1,11 @@
 import type { Scalar, Value } from './arith';
 import { convertScalar } from './arith';
 import type { Compound, Declaration, Expression, Statement, StaticAssert } from './ast';
-import type { Entity, FunctionContext, LabelInfo, SwitchContext } from './compilerBase';
+import type { Entity, FunctionContext, LabelInfo, Operand, SwitchContext } from './compilerBase';
 import { ExpressionCompiler } from './expressionCompiler';
-import { evaluate } from './pointerBounds';
+import { evaluate, evaluatorOf, resultOperand } from './pointerBounds';
 import { Completion, type Exec, type Frame, type LocalInfo } from './runtime';
-import { type CType, isInteger, isVariablyModified, promote, typeName, unqualified } from './types';
+import { type CType, isInteger, isVariablyModified, promote, typeName, unqualified, VOID } from './types';
 
 /** A compiled statement and the labels inside it, where a `goto` or `switch` may enter it. */
 export interface Compiled {
@@ -79,6 +79,28 @@ export abstract class StatementCompiler extends ExpressionCompiler {
       }
     };
     return { exec, labels };
+  }
+
+  protected statementExpression({ body, row }: Extract<Expression, { kind: 'statements' }>): Operand {
+    if (!this.fn) this.error(row, '文の式（({ ... })）は、関数の中にしか書けません。');
+    return this.withScope(() => this.withoutSteps(() => this.statementExpressionInScope(body)));
+  }
+
+  private statementExpressionInScope({ items }: Compound): Operand {
+    const last = items.at(-1);
+    const result = last?.kind === 'expression' ? last.expression : undefined;
+    const execs = (result ? items.slice(0, -1) : items).map((item) => this.statementOrDeclaration(item).exec);
+    const operand = result && this.rvalue(result);
+    const locals = this.scopeLocals();
+    return resultOperand(operand?.type ?? VOID, (frame) => {
+      frame.enterScope(locals);
+      try {
+        for (const exec of execs) exec(frame);
+        return operand ? evaluate(evaluatorOf(operand), frame) : { value: 0 };
+      } finally {
+        frame.exitScope(locals);
+      }
+    });
   }
 
   private scopeLocals(): LocalInfo[] {
