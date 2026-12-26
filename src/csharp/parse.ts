@@ -103,18 +103,21 @@ function recoveredSwitchRange(error: Node): { start: number; end: number } | und
   const tokens = leavesOf(statement).filter((token) => token.type !== 'comment' && !token.isMissing);
   const last = tokens.at(-1);
   const penultimate = tokens.at(-2);
-  const following = statement.nextNamedSibling;
+  const following = nextStatement(statement);
   if (last?.type === ';' && penultimate?.type === '}')
     return { start: statement.startIndex, end: penultimate.endIndex };
   if (last?.type === '}' && following?.type === 'empty_statement')
     return { start: statement.startIndex, end: statement.endIndex };
-  if (
-    last?.type === 'switch' &&
-    following?.firstNamedChild?.type === 'block' &&
-    following.nextNamedSibling?.firstNamedChild?.type === 'empty_statement'
-  )
+  if (last?.type === 'switch' && following?.type === 'block' && nextStatement(following)?.type === 'empty_statement')
     return { start: statement.startIndex, end: following.endIndex };
   return undefined;
+}
+
+function nextStatement(node: Node): Node | undefined {
+  const statement = node.parent?.type === 'global_statement' ? node.parent : node;
+  let next = statement.nextNamedSibling;
+  while (next?.type === 'comment') next = next.nextNamedSibling;
+  return (next?.type === 'global_statement' ? next.firstNamedChild : next) ?? undefined;
 }
 
 function isNullForgivingInsertedInStatement(node: Node): boolean {
