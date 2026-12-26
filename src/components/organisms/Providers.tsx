@@ -7,7 +7,7 @@ import { type PropsWithChildren, Suspense, use } from 'react';
 import { browser } from 'react-dom';
 import { SuperTokensWrapper } from 'supertokens-auth-react';
 
-import { ChakraProvider, useTheme } from '@/infrastructures/useClient/chakra';
+import { ChakraProvider } from '@/infrastructures/useClient/chakra';
 import { theme } from '@/theme';
 
 import { appInfo } from '../../infrastructures/supertokens/appInfo';
@@ -23,17 +23,13 @@ export const Providers: React.FC<{ children: React.ReactNode }> = ({ children })
   setRouter(useRouter(), pathname);
   const { websiteBasePath } = appInfo;
   const isAuth = pathname === websiteBasePath || pathname.startsWith(`${websiteBasePath}/`);
-  const page = (
-    <ChakraProvider theme={theme}>
-      <PageTransitionProgressBar />
-      {children}
-    </ChakraProvider>
-  );
+  const page = <ChakraProvider theme={theme}>{children}</ChakraProvider>;
 
   return (
     <SuperTokensWrapper>
       <backendTrpcReact.Provider client={backendTrpcReactClient} queryClient={queryClient}>
         <QueryClientProvider client={queryClient}>
+          <NextTopLoader color={theme.colors.brand[500]} shadow={false} showSpinner={false} />
           {isAuth ? (
             <Suspense>
               <BrowserAuthPage>{page}</BrowserAuthPage>
@@ -51,10 +47,4 @@ export const Providers: React.FC<{ children: React.ReactNode }> = ({ children })
 const BrowserAuthPage: React.FC<PropsWithChildren> = ({ children }) => {
   use(browser('SuperTokens is initialized in the browser.'));
   return children;
-};
-
-const PageTransitionProgressBar: React.FC = () => {
-  const theme = useTheme() as { colors: { brand: Record<number, string> } };
-
-  return <NextTopLoader color={theme.colors.brand[500]} shadow={false} showSpinner={false} />;
 };
