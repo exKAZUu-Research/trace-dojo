@@ -1289,6 +1289,15 @@ class C { public int N; }`;
   });
 });
 
+test('an unfinished outer call keeps its diagnostic before a later generic declaration', () => {
+  const program = `C? c = new();
+if (E(1 + c?.N = 1
+E(2 + c?.N = 2, 3)
+static void G<T,U>() {}
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+});
+
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
   const program = `int n = 40;
 C? c = new();

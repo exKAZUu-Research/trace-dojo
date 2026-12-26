@@ -39,8 +39,9 @@ export function groupRecoveredExpressions(
   return inserted.size > 0 ? { text: text + source.slice(start), inserted } : undefined;
 }
 
-interface PendingCall {
-  statementEnd: number;
+interface Delimiter {
+  close: string;
+  recovering: boolean;
   start?: number;
 }
 
@@ -49,30 +50,26 @@ function recoveredArguments(root: Node, candidates: Node[], source: string): Map
   const targets = conditionalTargets(candidates, source);
   if (targets.size === 0) return ranges;
   // Recovery can swallow later arguments. Match each target to the next source delimiter at its call depth.
-  const stack: (PendingCall | undefined)[] = [];
+  const stack: Delimiter[] = [];
   let previous = '';
   for (const token of leavesOf(root)) {
     if (!isSourceToken(token)) continue;
-    const call = pendingCall(stack, token);
-    if (call && targets.has(token.startIndex) && /^(?:[+*/%&|^-]|<<|>>>?|\?\?|&&|\|\||[<>]=?|[!=]=)$/u.test(previous))
+    const call = stack.at(-1);
+    if (
+      call?.recovering &&
+      targets.has(token.startIndex) &&
+      /^(?:[+*/%&|^-]|<<|>>>?|\?\?|&&|\|\||[<>]=?|[!=]=)$/u.test(previous)
+    )
       call.start ??= token.startIndex;
     if (call?.start !== undefined && endsArgument(token)) {
       ranges.set(call.start, { start: call.start, end: token.startIndex });
       call.start = undefined;
     }
-    updateCallStack(stack, token);
+    if (!matchDelimiter(stack, token)) return new Map();
     previous = token.type;
   }
-  return ranges;
-}
-
-function pendingCall(stack: (PendingCall | undefined)[], token: Node): PendingCall | undefined {
-  const call = stack.at(-1);
-  if (call && (token.startIndex >= call.statementEnd || token.type === ';')) {
-    stack.pop();
-    return undefined;
-  }
-  return call;
+  // With an unclosed call, even a later declaration can supply a false argument separator.
+  return stack.length === 0 ? ranges : new Map();
 }
 
 function conditionalTargets(candidates: Node[], source: string): Set<number> {
@@ -88,22 +85,20 @@ function endsArgument(token: Node): boolean {
   return token.type === ')' || (token.type === ',' && token.parent?.type !== 'type_argument_list');
 }
 
-function updateCallStack(stack: (PendingCall | undefined)[], token: Node): void {
-  const depth = delimiterDepth(token);
-  if (depth > 0) {
-    const parent = token.parent;
-    stack.push(
-      parent?.type === 'argument_list' && parent.hasError
-        ? { statementEnd: enclosingStatement(parent).endIndex }
-        : undefined
-    );
-  } else if (depth < 0) stack.pop();
-}
+const closingTokens = new Map([
+  ['(', ')'],
+  ['[', ']'],
+  ['{', '}'],
+]);
 
-function delimiterDepth(token: Node): number {
-  if (token.type === '{') return 1;
-  if (token.type === '}') return -1;
-  return NESTING[token.type] ?? 0;
+function matchDelimiter(stack: Delimiter[], token: Node): boolean {
+  const close = closingTokens.get(token.type);
+  if (close) {
+    const parent = token.parent;
+    stack.push({ close, recovering: parent?.type === 'argument_list' && parent.hasError });
+  } else if ([')', ']', '}'].includes(token.type)) return stack.pop()?.close === token.type;
+  else if (token.type === ';' && stack.at(-1)?.recovering) return false;
+  return true;
 }
 
 function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
