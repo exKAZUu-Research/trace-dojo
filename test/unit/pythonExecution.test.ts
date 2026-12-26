@@ -636,8 +636,8 @@ test('Python points out invalid targets and type parameters when parsing recover
   }
 });
 
-test('Python distinguishes a missing type bound or default from a missing parameter name', () => {
-  for (const source of ['def f[T:](): pass', 'class C[T = ]: pass']) {
+test('Python reserves the missing type parameter name hint for unnamed entries', () => {
+  for (const source of ['def f[T:](): pass', 'class C[T = ]: pass', 'def f[T]: pass', 'def f[T:int]: pass']) {
     expect(executeProgram('python', source)).toMatchObject({
       kind: 'compileError',
       diagnostics: [{ row: 0, message: '書き方に誤りがあります。' }],

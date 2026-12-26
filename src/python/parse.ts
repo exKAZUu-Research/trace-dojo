@@ -343,6 +343,7 @@ function invalidTypeParameter(root: Node, error: Node): boolean {
     ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type)
   )
     return true;
+  if (error.children.some((child) => child.type === 'type_parameters' && !child.hasError)) return false;
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, root.startIndex, root.endIndex);
   const start = tokens.findLastIndex(
