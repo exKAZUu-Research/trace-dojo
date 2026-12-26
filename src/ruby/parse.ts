@@ -47,8 +47,13 @@ function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[
   if (errors.length === 0) return errors;
   const nodes = root.descendantsOfType('ERROR');
   return errors.map((error) => {
-    const node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
-    const token = node?.children.find((child) => child.hasError || !child.isNamed);
+    let node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
+    while (node) {
+      const inner = node.children.find((child) => child.hasError);
+      if (!inner) break;
+      node = inner;
+    }
+    const token = node?.children.find((child) => !child.isNamed);
     if (!token || !['}', ')', ']'].includes(token.type)) return error;
     return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
   });
