@@ -595,9 +595,11 @@ function declarationSyntaxError(error: Node): SourceDiagnostic | undefined {
   const modifier =
     error.parent?.type === 'formal_parameters'
       ? error
-      : error.firstChild?.type === 'function'
-        ? error.namedChildren.find((child) => child.type === 'abstract_modifier' || child.type === 'static_modifier')
-        : undefined;
+      : error.children.find(
+          (part) =>
+            (part.type === 'abstract_modifier' || part.type === 'static_modifier') &&
+            (part.previousSibling?.type === '(' || part.previousSibling?.type === ',')
+        );
   if (modifier && ['abstract', 'static'].includes(modifier.text.toLowerCase()))
     return {
       row: modifier.startPosition.row,
