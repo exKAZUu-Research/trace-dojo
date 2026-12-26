@@ -30,7 +30,7 @@ export type TypeSpecifier =
   | ({ kind: 'typedefName'; name: string } & Span)
   | ({ kind: 'struct' | 'union'; tag?: string; fields?: FieldDeclaration[] } & Span)
   | ({ kind: 'enum'; tag?: string; enumerators?: Enumerator[] } & Span)
-  /** `__typeof__(x)` or `__typeof__(T)`. */
+  /** `typeof(x)` or `typeof(T)`, also spelled `__typeof__`. */
   | ({ kind: 'typeof'; operand?: Expression; typeName?: TypeName } & Span);
 
 export interface FieldDeclaration extends Span {
@@ -187,6 +187,8 @@ export type Expression = (
   | ({ kind: 'subscript'; array: Expression; index: Expression } & Span)
   | ({ kind: 'member'; object: Expression; field: string; arrow: boolean } & Span)
   | ({ kind: 'paren'; expression: Expression } & Span)
+  /** GNU's `({ ... })`, whose value is that of its last expression statement. */
+  | ({ kind: 'statements'; body: Compound } & Span)
   | ({ kind: 'offsetof'; typeName: TypeName; member: string } & Span)
   /** `va_arg(ap, T)`, which tree-sitter parses as an expression of its own. */
   | ({ kind: 'vaArg'; operand: Expression; typeName: TypeName } & Span)

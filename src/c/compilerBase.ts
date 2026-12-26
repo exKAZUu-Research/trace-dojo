@@ -306,7 +306,7 @@ export abstract class CompilerBase {
         return this.enumType(specifier);
       }
       case 'typeof': {
-        // __typeof__ names the type of its operand without evaluating it.
+        // typeof names the type of its operand without evaluating it.
         return specifier.typeName
           ? this.typeOfName(specifier.typeName)
           : this.typeOfExpression(specifier.operand as Expression);

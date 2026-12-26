@@ -98,7 +98,7 @@ int main(void) {
   });
 });
 
-test("va_arg of a type other than the argument's stops the program", () => {
+test('va_arg stops the program when it reads an int as a double', () => {
   const program = `#include <stdarg.h>
 double first(int n, ...) {
   va_list ap;
@@ -182,14 +182,65 @@ test('output before an assertion failure is kept, and the failure goes to standa
   });
 });
 
+test('a program reads standard input by numbers, words, characters, and lines, and finds its end', () => {
+  const program = String.raw`#include <stdio.h>
+int main(void) {
+  int count, c;
+  char name[8], line[8];
+  int read = scanf("%d", &count);
+  printf("%d %d", read, count);
+  scanf("%7s", &name);
+  printf(" %s", name);
+  while ((c = getchar()) != '\n') printf(" [%c]", c);
+  printf(" [%c]\n", ungetc(getchar(), stdin));
+  while (fgets(line, sizeof line, stdin)) printf("<%s>", line);
+  printf(" %d %d\n", feof(stdin) != 0, scanf("%d", &count));
+}`;
+  expect(executeProgram('c', program, { stdin: '12\n  Alice!?!\nlong line\nend' })).toMatchObject({
+    kind: 'executed',
+    stdout: '1 12 Alice!? [!] [l]\n<long li><ne\n><end> 1 -1\n',
+    uncaughtException: undefined,
+  });
+});
+
+test('a program moves in a file, reads what it wrote, and shows buffered text to others only after a flush', () => {
+  const program = String.raw`#include <stdio.h>
+int main(void) {
+  char line[16];
+  int number;
+  FILE *in = fopen("in.txt", "r"), *out = fopen("out.txt", "w+"), *other = fopen("out.txt", "r");
+  fscanf(in, "%d ", &number);
+  while (fgets(line, sizeof line, in)) fprintf(out, "%d:%s", number++, line);
+  printf("%d %d %ld", feof(in) != 0, fputs("x", in), ftell(out));
+  printf(" %d", getc(other));
+  clearerr(other);
+  fflush(out);
+  printf(" %c", getc(other));
+  fseek(out, -4, SEEK_END);
+  printf(" %c %ld", ungetc(getc(out), out), ftell(out));
+  rewind(out);
+  printf(" %s", fgets(line, sizeof line, out));
+  fseek(out, 0, SEEK_END);
+  fputs("end", out);
+  printf("%d ", remove("temp.txt"));
+  printf("%d %d", remove("temp.txt"), rename("in.txt", "moved.txt"));
+}`;
+  const result = executeProgram('c', program, { files: { 'in.txt': '7 one\ntwo\n', 'temp.txt': 'x' } });
+  expect(result).toMatchObject({
+    kind: 'executed',
+    stdout: '1 -1 12 -1 7 t 8 7:one\n0 -1 0',
+    uncaughtException: undefined,
+  });
+  expect(result.kind === 'executed' && result.finalFiles).toEqual({
+    'moved.txt': '7 one\ntwo\n',
+    'out.txt': '7:one\n8:two\nend',
+  });
+});
+
 test.each([
   [
-    '#include <stdio.h>\nint main(void) {\n  int x;\n  scanf("%d", &x);\n}',
-    '標準入力（scanf）は、この採点環境では使えません。',
-  ],
-  [
-    '#include <stdio.h>\nint main(void) {\n  FILE *f = fopen("a.txt", "r");\n}',
-    'ファイルの読み書き（fopen）は、この採点環境では使えません。',
+    '#include <stdio.h>\nint main(void) {\n  FILE *f = freopen("a.txt", "r", stdin);\n}',
+    'ファイルの読み書き（freopen）は、この採点環境では使えません。',
   ],
   [
     '#include "mine.h"\nint main(void) { return 0; }',
@@ -238,5 +289,19 @@ int main(void) {
     kind: 'executed',
     uncaughtException: undefined,
     stdout: '1 1 1\n42\ndone\n',
+  });
+});
+
+test('strnlen reads a fixed-width field without requiring a terminator', () => {
+  const program = String.raw`#include <stdio.h>
+#include <string.h>
+int main(void) {
+  char field[3] = {'a', 'b', 'c'};
+  printf("%zu %zu %zu", strnlen(field, 2), strnlen(field, sizeof field), strnlen("a", 3));
+}`;
+  expect(executeProgram('c', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '2 3 1',
+    uncaughtException: undefined,
   });
 });

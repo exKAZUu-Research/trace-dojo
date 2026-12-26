@@ -6,7 +6,7 @@ import { CRuntimeError } from '../errors';
 import type { ExpressionCompiler, SpecialCall } from '../expressionCompiler';
 import type { Frame, FunctionInfo, NativeFunction, Runtime } from '../runtime';
 import { CHAR_POINTER, type CType, INT, isCharType, isInteger, typeName } from '../types';
-import { unsupported } from '../unsupported';
+import { attempt, readPath } from './files';
 import { asAddress, asNumber, bytesToText, readCString } from './support';
 
 function turtleOf(runtime: Runtime, value: Value | undefined): TurtleState {
@@ -32,8 +32,16 @@ export const TURTLE_FUNCTIONS: Record<string, NativeFunction> = {
     block.isReadOnly = true;
     return block.base;
   },
-  remove: (runtime, [turtle]) => {
-    runtime.world.remove(turtleOf(runtime, turtle));
+  remove: (runtime, [target], [type]) => {
+    if (isPath(type)) {
+      return (
+        attempt(runtime, () => {
+          runtime.io.files.remove(readPath(runtime, target));
+          return 0;
+        }) ?? -1
+      );
+    }
+    runtime.world.remove(turtleOf(runtime, target));
     return;
   },
 };
@@ -101,18 +109,18 @@ export const newTurtleCall: SpecialCall = (compiler, call, fn) => {
   );
 };
 
-/** `remove(turtle)` removes a turtle; stdio's `remove(path)`, which deletes a file, is no feature of the interpreter. */
+/** `remove(turtle)` removes a turtle, and stdio's `remove(path)` a file. */
 export const removeCall: SpecialCall = (compiler, call, fn) => {
   const { row, args } = call;
-  if (args.length !== 1) compiler.error(row, 'remove には、亀（Turtle *）を1つ渡してください。');
+  const usage = 'remove には、ファイル名（char *）か亀（Turtle *）を1つ渡してください';
+  if (args.length !== 1) compiler.error(row, `${usage}。`);
   const operand = compiler.rvalue(args[0] as Expression);
   const type = operand.type;
-  if (type.kind === 'pointer' && isCharType(type.to)) unsupported(row, 'ファイルの削除（remove）');
-  if (!(type.kind === 'pointer' && type.to.kind === 'record' && type.to.info.isTurtle)) {
-    compiler.error(row, `remove には、亀（Turtle *）を渡してください（${typeName(type)}）。`);
+  if (!isPath(type) && !(type.kind === 'pointer' && type.to.kind === 'record' && type.to.info.isTurtle)) {
+    compiler.error(row, `${usage}（${typeName(type)}）。`);
   }
   return compiler.callOperand(
-    { kind: 'function', ret: fn.type.ret, params: [type], variadic: false },
+    { kind: 'function', ret: isPath(type) ? INT : fn.type.ret, params: [type], variadic: false },
     () => 0,
     fn,
     [operand.value],
@@ -120,5 +128,9 @@ export const removeCall: SpecialCall = (compiler, call, fn) => {
     row
   );
 };
+
+function isPath(type: CType): boolean {
+  return type.kind === 'pointer' && isCharType(type.to);
+}
 
 export type { ExpressionCompiler, Frame, FunctionInfo, Operand };
