@@ -23,9 +23,11 @@ export function groupRecoveredExpressions(
     text += token;
     start = position;
   };
-  for (const node of root.descendantsOfType(['conditional_access_expression', 'ERROR'])) {
+  const candidates = root.descendantsOfType(['conditional_access_expression', 'ERROR']);
+  const argumentsByStart = recoveredArguments(root, candidates, source);
+  for (const node of candidates) {
     if (node.startIndex < start) continue;
-    const range = recoveredExpressionRange(node, source);
+    const range = node.isError ? recoveredSwitchRange(node) : argumentsByStart.get(node.startIndex);
     if (!range) continue;
     insert(range.start, '(');
     if (range.operandEnd !== undefined) {
@@ -37,33 +39,51 @@ export function groupRecoveredExpressions(
   return inserted.size > 0 ? { text: text + source.slice(start), inserted } : undefined;
 }
 
-function recoveredExpressionRange(node: Node, source: string): RecoveredRange | undefined {
-  if (node.isError) return recoveredSwitchRange(node);
-  if (!/^\s*(?:[+*/%&|^-]|<<|>>>?|\?\?)?=(?!=|>)/u.test(source.slice(node.endIndex))) return undefined;
-  // A recovered assignment can swallow later arguments, including their commas.
-  const tokens = leavesOf(enclosingStatement(node)).filter(isSourceToken);
-  const start = tokens.findIndex((token) => token.startIndex === node.startIndex);
-  if (start < 1 || !isRecoveredOperand(tokens, start)) return undefined;
-  let depth = 0;
-  for (const token of tokens.slice(start)) {
-    if (depth === 0 && (token.type === ')' || (token.type === ',' && token.parent?.type !== 'type_argument_list')))
-      return { start: node.startIndex, end: token.startIndex };
-    depth += delimiterDepth(token);
-  }
-  return undefined;
+interface PendingCall {
+  start?: number;
 }
 
-function isRecoveredOperand(tokens: Node[], start: number): boolean {
-  if (!/^(?:[+*/%&|^-]|<<|>>>?|\?\?|&&|\|\||[<>]=?|[!=]=)$/u.test(tokens[start - 1].type)) return false;
-  let depth = 0;
-  for (let i = start - 1; i >= 0; i--) {
-    depth -= delimiterDepth(tokens[i]);
-    if (depth < 0) {
-      const args = tokens[i].parent;
-      return args?.type === 'argument_list' && args.hasError;
+function recoveredArguments(root: Node, candidates: Node[], source: string): Map<number, RecoveredRange> {
+  const ranges = new Map<number, RecoveredRange>();
+  const targets = conditionalTargets(candidates, source);
+  if (targets.size === 0) return ranges;
+  // Recovery can swallow later arguments. Match each target to the next source delimiter at its call depth.
+  const stack: (PendingCall | undefined)[] = [];
+  let previous = '';
+  for (const token of leavesOf(root)) {
+    if (!isSourceToken(token)) continue;
+    const call = stack.at(-1);
+    if (call && targets.has(token.startIndex) && /^(?:[+*/%&|^-]|<<|>>>?|\?\?|&&|\|\||[<>]=?|[!=]=)$/u.test(previous))
+      call.start ??= token.startIndex;
+    if (call?.start !== undefined && endsArgument(token)) {
+      ranges.set(call.start, { start: call.start, end: token.startIndex });
+      call.start = undefined;
     }
+    updateCallStack(stack, token);
+    previous = token.type;
   }
-  return false;
+  return ranges;
+}
+
+function conditionalTargets(candidates: Node[], source: string): Set<number> {
+  const targets = new Set<number>();
+  for (const node of candidates) {
+    if (!node.isError && /^\s*(?:[+*/%&|^-]|<<|>>>?|\?\?)?=(?!=|>)/u.test(source.slice(node.endIndex)))
+      targets.add(node.startIndex);
+  }
+  return targets;
+}
+
+function endsArgument(token: Node): boolean {
+  return token.type === ')' || (token.type === ',' && token.parent?.type !== 'type_argument_list');
+}
+
+function updateCallStack(stack: (PendingCall | undefined)[], token: Node): void {
+  const depth = delimiterDepth(token);
+  if (depth > 0) {
+    const parent = token.parent;
+    stack.push(parent?.type === 'argument_list' && parent.hasError ? {} : undefined);
+  } else if (depth < 0) stack.pop();
 }
 
 function delimiterDepth(token: Node): number {
