@@ -39,16 +39,9 @@ export function perRun<T>(create: () => T): () => T {
   };
 }
 
-const libraryCells = new WeakMap<Runtime, Map<VarEntity, Cell>>();
-
 /** The storage of a library variable in the running program, which assignments to the variable change. */
 export function libraryCell(entity: VarEntity): Cell {
-  const runtime = currentRuntime();
-  let cells = libraryCells.get(runtime);
-  if (!cells) {
-    cells = new Map();
-    libraryCells.set(runtime, cells);
-  }
+  const cells = currentRuntime().libraryCells;
   let cell = cells.get(entity);
   if (!cell) {
     cell = new Cell((entity.library as () => Value)());

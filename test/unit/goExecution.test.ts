@@ -1997,3 +1997,28 @@ func main() {
     stdout: 'false stopped\nfalse\nfalse stopped\ntrue context canceled\n',
   });
 });
+
+test('callbacks in flag package variables retain turtles until the variables are replaced', () => {
+  const program = `package main
+
+import (
+	"flag"
+	"fmt"
+)
+
+func register(a, b *Turtle) {
+	flag.Func("move", "", func(string) error { a.Forward(); return nil })
+	flag.Usage = func() { b.Forward() }
+}
+
+func main() {
+	register(NewTurtle(0, 1), NewTurtle(1, 1))
+	a, b := NewTurtle(0, 0), NewTurtle(1, 0)
+	fmt.Println(a.CanMoveForward(), b.CanMoveForward())
+	flag.CommandLine = flag.NewFlagSet("new", flag.ContinueOnError)
+	flag.Usage = nil
+	fmt.Println(a.CanMoveForward(), b.CanMoveForward())
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'false false\ntrue true\n' });
+});
