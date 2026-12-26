@@ -1,6 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError, diagnosticIndex, type SourceDiagnostic } from '../interpreter/diagnostics';
+import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { collectSyntaxErrors, commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { File } from './ast';
@@ -11,17 +11,9 @@ const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm
 
 /** Parses a source file, throwing a `CompileError` for invalid or unsupported syntax. */
 export function parseGo(source: string): File {
-  return parseSource(
-    parser,
-    source,
-    MISSING_TOKEN_NAMES,
-    (root) => {
-      const newlineErrors = findMisplacedNewlines(root);
-      if (newlineErrors.length > 0) throw new CompileError(newlineErrors);
-      return new Converter().convertFile(root);
-    },
-    { locateErrors: (root, errors) => literalEscapeErrors(root, source, errors) }
-  );
+  return parseSource(parser, source, MISSING_TOKEN_NAMES, (root) => new Converter().convertFile(root), {
+    locateErrors: (root, errors) => locateNewlineErrors(root, literalEscapeErrors(root, source, errors)),
+  });
 }
 
 function literalEscapeErrors(root: Node, source: string, errors: SourceDiagnostic[]): SourceDiagnostic[] {
@@ -130,29 +122,45 @@ const SWITCH_STATEMENTS = new Set(['expression_switch_statement', 'type_switch_s
  * lacking the lexer's rule, accepts: a `{` or `else` on the next line, or a list of arguments or elements whose line
  * ends without a comma.
  */
-function findMisplacedNewlines(root: Node): SourceDiagnostic[] {
+function locateNewlineErrors(root: Node, syntax: SourceDiagnostic[]): SourceDiagnostic[] {
+  const { leaves, argumentEnds } = newlineTokens(root);
+  const errors: SourceDiagnostic[] = [];
+  for (let index = 0; index + 1 < leaves.length; index++) {
+    const token = leaves[index];
+    const next = leaves[index + 1];
+    if (next.startPosition.row <= token.endPosition.row || !triggersSemicolon(token)) continue;
+    if (syntax.length > 0 && (next.type !== '{' || token.endPosition.row > syntax[0].row)) continue;
+    const container = commonAncestor(token, next);
+    if (container && SEMICOLON_LISTS.has(container.type) && !beforeBody(container, next)) continue;
+    errors.push({ row: token.endPosition.row, message: newlineMessage(next) });
+    if (errors.length >= 5) break;
+  }
+  if (errors.length > 0) return errors;
+  return syntax.map((error) => {
+    const index = diagnosticIndex(error);
+    const row = index === undefined ? undefined : argumentEnds.get(index);
+    return row === undefined || index === undefined ? error : sourceDiagnostic(row, index, error.message);
+  });
+}
+
+function newlineTokens(root: Node): { leaves: Node[]; argumentEnds: Map<number, number> } {
+  // An invalid_expression can absorb the newline after an argument, so recovery starts at the next token.
+  const argumentEnds = new Map<number, number>();
   const leaves: Node[] = [];
   const collect = (node: Node): void => {
-    if (node.type === 'comment') return;
+    if (node.type === 'comment' || node.isMissing) return;
     // A string's content may hold newlines (raw strings), but only its closing quote ends a token.
     if (node.childCount === 0 || node.type.endsWith('string_literal') || node.type === 'rune_literal') {
       leaves.push(node);
       return;
     }
     for (const child of node.children) collect(child);
+    const last = leaves.at(-1);
+    if (node.type === 'invalid_expression' && last && last.endPosition.row < node.endPosition.row)
+      argumentEnds.set(node.endIndex, last.endPosition.row);
   };
   collect(root);
-  const errors: SourceDiagnostic[] = [];
-  for (let index = 0; index + 1 < leaves.length; index++) {
-    const token = leaves[index];
-    const next = leaves[index + 1];
-    if (next.startPosition.row <= token.endPosition.row || !triggersSemicolon(token)) continue;
-    const container = commonAncestor(token, next);
-    if (container && SEMICOLON_LISTS.has(container.type) && !beforeBody(container, next)) continue;
-    errors.push({ row: token.endPosition.row, message: newlineMessage(next) });
-    if (errors.length >= 5) break;
-  }
-  return errors;
+  return { leaves, argumentEnds };
 }
 
 /** Whether a token lies in the header of a `switch` or `select`, before the `{` that opens the clauses. */
