@@ -108,29 +108,39 @@ function recoveredExpressionRange(node: Node): RecoveredRange | undefined {
 function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
   const keyword = error.children.find((token) => token.type === 'switch');
   if (!keyword) return undefined;
-  let statement = error;
-  while (
-    statement.parent &&
-    ![
-      'block',
-      'compilation_unit',
-      'if_statement',
-      'for_statement',
-      'foreach_statement',
-      'while_statement',
-      'do_statement',
-    ].includes(statement.parent.type)
-  )
-    statement = statement.parent;
-  const operand = { start: statement.startIndex, operandEnd: keyword.startIndex };
+  const statement = enclosingStatement(error);
   const tokens = leavesOf(statement).filter((token) => token.type !== 'comment' && !token.isMissing);
-  const last = tokens.at(-1);
-  const penultimate = tokens.at(-2);
-  const following = nextStatement(statement);
-  if (last?.type === ';' && penultimate?.type === '}') return { ...operand, end: penultimate.endIndex };
-  if (last?.type === '}') return { ...operand, end: statement.endIndex };
-  if (last?.type === 'switch' && following?.type === 'block') return { ...operand, end: following.endIndex };
+  const index = tokens.findIndex((token) => token.id === keyword.id);
+  if (index === -1) return undefined;
+  // A recovered case body can share an ERROR with the enclosing switch statement.
+  const label = tokens.slice(0, index).findLastIndex((token) => token.type === ':');
+  const start = tokens[label + 1]?.startIndex;
+  if (start === undefined || start >= keyword.startIndex) return undefined;
+  const operand = { start, operandEnd: keyword.startIndex };
+  if (index === tokens.length - 1) {
+    const following = nextStatement(statement);
+    return following?.type === 'block' ? { ...operand, end: following.endIndex } : undefined;
+  }
+  if (tokens[index + 1].type !== '{') return undefined;
+  let depth = 0;
+  for (const token of tokens.slice(index + 1)) {
+    if (token.type === '{') depth++;
+    if (token.type === '}' && --depth === 0) return { ...operand, end: token.endIndex };
+  }
   return undefined;
+}
+
+function enclosingStatement(error: Node): Node {
+  let statement = error;
+  while (statement.parent && !['block', 'compilation_unit', 'switch_section'].includes(statement.parent.type)) {
+    if (
+      statement.parent.type.endsWith('_statement') &&
+      [')', 'else', 'do', ':'].includes(statement.previousSibling?.type ?? '')
+    )
+      break;
+    statement = statement.parent;
+  }
+  return statement;
 }
 
 function nextStatement(node: Node): Node | undefined {
