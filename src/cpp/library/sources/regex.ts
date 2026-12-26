@@ -391,8 +391,12 @@ class regex_token_iterator {
   void __select() {
     if (__position != regex_iterator<It>()) {
       int submatch = __submatches[__index];
-      __token = submatch == -1 ? __position->prefix() : (*__position)[submatch];
-      __rest = __position->suffix();
+      if (submatch == -1) {
+        __token = __position->prefix();
+        __rest = __position->suffix();
+      } else {
+        __token = (*__position)[submatch];
+      }
       __ends = false;
       return;
     }
@@ -419,16 +423,16 @@ public:
   regex_token_iterator(It first, It last, const regex& pattern, const std::vector<int>& submatches,
                        regex_constants::match_flag_type flags = regex_constants::match_default)
       : __position(first, last, pattern, flags), __submatches(submatches) {
-    for (int submatch : submatches) {
-      if (submatch != -1) continue;
-      // Without a match, the whole text is the rest.
-      __rest.first = first;
-      __rest.second = last;
-      __rest.matched = first != last;
+    if (__position == regex_iterator<It>()) {
+      for (int submatch : submatches) {
+        if (submatch != -1) continue;
+        __rest.first = first;
+        __rest.second = last;
+        __rest.matched = first != last;
+        break;
+      }
     }
-    bool matches = __position != regex_iterator<It>();
     __select();
-    if (matches && !__takes_rest()) __rest = sub_match<It>();
   }
   regex_token_iterator(It, It, const regex&&, int = 0,
                        regex_constants::match_flag_type = regex_constants::match_default) = delete;
@@ -448,21 +452,12 @@ public:
       ++__position;
     }
     __select();
-    if (!__takes_rest()) __rest = sub_match<It>();
     return *this;
   }
   regex_token_iterator operator++(int) {
     regex_token_iterator old(*this);
     ++*this;
     return old;
-  }
-
-private:
-  bool __takes_rest() const {
-    for (int submatch : __submatches) {
-      if (submatch == -1) return true;
-    }
-    return false;
   }
 };
 using sregex_token_iterator = regex_token_iterator<std::string::const_iterator>;
