@@ -339,14 +339,9 @@ function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): So
 function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): Node | undefined {
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, line.start, line.end);
-  const boundary = tokens.findLastIndex(
-    (token) =>
-      token.startIndex < error.startIndex &&
-      (token.type === ';' || (token.type === ':' && token.nextNamedSibling?.type === 'block'))
-  );
-  const start = boundary + (tokens[boundary + 1]?.type === 'async' ? 2 : 1);
+  const start = tokens[0]?.type === 'async' ? 1 : 0;
   if (
-    !['def', 'class', 'type'].includes(tokens[start]?.text) ||
+    !['def', 'class'].includes(tokens[start]?.type) ||
     tokens[start + 1]?.type !== 'identifier' ||
     tokens[start + 2]?.type !== '['
   )

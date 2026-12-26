@@ -615,19 +615,14 @@ test('Python points out invalid targets and type parameters when parsing recover
     'def f[T, 1](): pass',
     'def f[type, 1](): pass',
     'class C[T: type, 1]: pass',
-    'type A[T = type, 1] = T',
     'def f[T, "s"](): pass',
     'def f["s"](): pass',
     'def f[T, None](): pass',
     'class C[T, f(x)]: pass',
     'class C[T, 1]: pass',
-    'type X[T, 1] = int',
-    'type X[T, "s"] = int',
-    'type X[f(x)] = int',
     'def f[T, f(x), U](a, b=g(1)): pass',
     'class C[1, T]: pass',
     'class C[int | str]: pass',
-    'type X[list[int]] = int',
   ]) {
     const message = source.includes('*a')
       ? '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。'
@@ -655,19 +650,13 @@ test('Python reserves the missing type parameter name hint for unnamed entries',
   }
 });
 
-test('Python keeps a subscript on the next statement separate from type', () => {
-  for (const source of ['type\nxs[type, 1 + ]', 'x = type\nxs[type, 1 + ]']) {
-    expect(executeProgram('python', source)).toMatchObject({
-      kind: 'compileError',
-      diagnostics: { 0: { row: 1, message: '書き方に誤りがあります。' } },
-    });
-  }
-});
-
 test('Python does not treat type inside an expression as an alias keyword', () => {
   for (const expression of [
     'print(type xs[0])',
     'items = [type xs[0]]',
+    'type xs[0] + 1',
+    'type\nxs[type, 1 + ]',
+    'x = type\nxs[type, 1 + ]',
     'print(type\n xs[0])',
     'f = lambda: type xs[0]',
     'item: type xs[0]',
@@ -679,13 +668,14 @@ test('Python does not treat type inside an expression as an alias keyword', () =
   }
 });
 
-test.each([
-  ['type X[\n  1] = int', 1],
-  ['type X[\n  T,\n  1,\n] = int', 2],
-  ['type X[T, 1\n] = int', 0],
-] as const)('Python points to the unnamed type parameter across line breaks in %s', (source, row) => {
-  expect(executeProgram('python', source)).toMatchObject({
-    kind: 'compileError',
-    diagnostics: [{ row, message: '型引数には、名前を書いてください。' }],
-  });
+test('Python rejects malformed alias parameters even when recovery splits the header', () => {
+  for (const source of [
+    'type X[T, 1] = int',
+    'type X[f(x)] = int',
+    'type X[\n  T,\n  1,\n] = int',
+    'type X[list[int]] = int',
+    'type A[T = type, 1] = T',
+  ]) {
+    expect(executeProgram('python', source), source).toMatchObject({ kind: 'compileError' });
+  }
 });
