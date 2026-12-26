@@ -157,6 +157,8 @@ for (const [group, names] of Object.entries({
   cstdio: [
     'FILE',
     'printf',
+    'scanf',
+    'getchar',
     'fprintf',
     'sprintf',
     'snprintf',
