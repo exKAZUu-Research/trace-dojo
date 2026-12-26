@@ -222,13 +222,18 @@ int main(void) {
   printf(" %s", fgets(line, sizeof line, out));
   fseek(out, 0, SEEK_END);
   fputs("end", out);
-  printf("%d %d", remove("none.txt"), rename("in.txt", "moved.txt"));
+  printf("%d ", remove("temp.txt"));
+  printf("%d %d", remove("temp.txt"), rename("in.txt", "moved.txt"));
 }`;
-  expect(executeProgram('c', program, { files: { 'in.txt': '7 one\ntwo\n' } })).toMatchObject({
+  const result = executeProgram('c', program, { files: { 'in.txt': '7 one\ntwo\n', 'temp.txt': 'x' } });
+  expect(result).toMatchObject({
     kind: 'executed',
-    stdout: '1 -1 12 -1 7 t 8 7:one\n-1 0',
+    stdout: '1 -1 12 -1 7 t 8 7:one\n0 -1 0',
     uncaughtException: undefined,
-    finalFiles: { 'moved.txt': '7 one\ntwo\n', 'out.txt': '7:one\n8:two\nend' },
+  });
+  expect(result.kind === 'executed' && result.finalFiles).toEqual({
+    'moved.txt': '7 one\ntwo\n',
+    'out.txt': '7:one\n8:two\nend',
   });
 });
 
