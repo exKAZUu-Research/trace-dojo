@@ -59,3 +59,24 @@ print(pickle.loads(pickle.dumps(operator.add)) is operator.add)`;
     expect(executeProgram('python', program)).toMatchObject({ stdout: 'True\n', uncaughtException: undefined });
   }
 });
+
+test('relative paths follow the working directory when its parent moves', () => {
+  const program = `import os
+from pathlib import Path
+
+os.chdir(Path("before/child"))
+os.rename("../../before", "../../after")
+try:
+    os.chdir("note.txt")
+except NotADirectoryError as error:
+    print(error.filename)
+print(os.getcwd(), os.path.abspath(b"note.txt"))
+Path("note.txt").write_text("edited")
+os.chdir(b"..")
+print(open("child/note.txt").read())`;
+  expect(executeProgram('python', program, { files: { 'before/child/note.txt': 'original' } })).toMatchObject({
+    stdout: "note.txt\n/after/child b'/after/child/note.txt'\nedited\n",
+    finalFiles: { 'after/child/note.txt': 'edited' },
+    uncaughtException: undefined,
+  });
+});

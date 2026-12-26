@@ -1,7 +1,8 @@
 import type { VirtualFileSystem } from '../../interpreter/programIo';
 import { defineAttribute } from '../attributeDescriptors';
 import { newBytes, PyBytes } from '../bytesValues';
-import { filePathOf, fileSystemCall, fspath, osError } from '../fileErrors';
+import { encodeString } from '../codecs';
+import { filePathOf, fileSystemCall, fspath, osError, workingDirectory } from '../fileErrors';
 import { isTruthy } from '../objects';
 import { currentRuntime } from '../runtimeContext';
 import { builtinClass, newList, None, unbox } from '../types';
@@ -56,6 +57,9 @@ const statOf = (self: PyValue): Stat => (self as PyOpaque).data as Stat;
 export function osFileFunctions(): [string, PyValue][] {
   return [
     ['stat_result', statResultClass],
+    fileFunction('getcwd', [], 0, workingDirectory, []),
+    fileFunction('getcwdb', [], 0, () => newBytes(encodeString(workingDirectory(), 'utf8', 'surrogateescape')), []),
+    fileFunction('chdir', ['path'], 1, changeDirectory, []),
     fileFunction('stat', ['path'], 1, stat, ['dir_fd', 'follow_symlinks']),
     fileFunction('lstat', ['path'], 1, stat),
     fileFunction(
@@ -117,6 +121,14 @@ function fileFunction(
       return run(bound);
     }),
   ];
+}
+
+function changeDirectory([path]: Arguments): PyValue {
+  if (typeof path === 'bigint' || typeof path === 'boolean') {
+    throw new UnsupportedFeatureError('ファイル記述子で指定するディレクトリ（os.chdir）');
+  }
+  currentRuntime().workingDirectory = onFiles(path, (files, name) => files.openDirectory(name));
+  return None;
 }
 
 function stat([path]: Arguments): PyValue {

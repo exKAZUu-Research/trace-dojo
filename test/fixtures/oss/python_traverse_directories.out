@@ -1,0 +1,23 @@
+--- os.walk(), top-down ---
+Found directory: .
+notes.txt
+Found directory: ./src
+main.py
+Found directory: ./src/lib
+helper.py
+
+--- os.walk(), bottom-up ---
+Found directory: ./src/lib
+helper.py
+Found directory: ./src
+main.py
+Found directory: .
+notes.txt
+
+--- Path.walk() ---
+Found directory: .
+notes.txt
+Found directory: src
+src/main.py
+Found directory: src/lib
+src/lib/helper.py

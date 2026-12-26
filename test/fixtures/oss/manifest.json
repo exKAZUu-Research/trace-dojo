@@ -114,6 +114,44 @@
     "license": "MIT"
   },
   {
+    "name": "python_find_markdown",
+    "repository": "https://github.com/realpython/python-scripts",
+    "commit": "cb448c2dc3593dbfbe1ca47b49193b320115aae5",
+    "path": "scripts/10_find_files_recursively.py",
+    "license": "MIT",
+    "files": {
+      "README.md": "",
+      "docs/help.md": "",
+      "docs/skip.txt": ""
+    }
+  },
+  {
+    "name": "python_directory_index",
+    "repository": "https://github.com/TheAlgorithms/Python",
+    "commit": "9059f70e80e3be3c987b9e7c20d63f5053b0d440",
+    "path": "scripts/build_directory_md.py",
+    "license": "MIT",
+    "files": {
+      "data_structures/trees/binary_tree.py": "",
+      "data_structures/__init__.py": "",
+      "scripts/ignored.py": "",
+      "sorting/quick_sort.ipynb": "",
+      "sorting/README.md": ""
+    }
+  },
+  {
+    "name": "python_traverse_directories",
+    "repository": "https://github.com/realpython/materials",
+    "commit": "6f3166535cdf78dcaf0f93dfd94751bee87cb6c6",
+    "path": "working-with-files-in-python/traverse_directories.py",
+    "license": "MIT",
+    "files": {
+      "walk_directory/notes.txt": "",
+      "walk_directory/src/main.py": "",
+      "walk_directory/src/lib/helper.py": ""
+    }
+  },
+  {
     "name": "python_unpacking_comprehensions",
     "repository": "https://github.com/ArjanCodes/examples",
     "commit": "49b9296b280aa5c56e3c9a23f3a3e77d39e9abdd",

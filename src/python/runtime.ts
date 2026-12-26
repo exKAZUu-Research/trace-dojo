@@ -1,6 +1,6 @@
 // code-gauge-allow-file fileNcss -- The state of a run and the operations the interpreter reaches through it.
 import { ExecutionBudget, isHostStackOverflow, LIMITS } from '../interpreter/limits';
-import { type ProgramInput, ProgramIO } from '../interpreter/programIo';
+import { type DirectoryHandle, type ProgramInput, ProgramIO } from '../interpreter/programIo';
 import { StepTracker } from '../interpreter/stepTracker';
 import { TurtleWorld } from '../interpreter/turtleWorld';
 import { PyAnnotateFunction } from './annotations';
@@ -124,6 +124,7 @@ export class Runtime {
   private reprDepth = 0;
 
   readonly io: ProgramIO;
+  workingDirectory?: DirectoryHandle;
 
   constructor(input?: ProgramInput, budget = new ExecutionBudget()) {
     this.budget = budget;

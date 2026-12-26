@@ -1,0 +1,10 @@
+## Table of Contents
+1. [Data Structures](#data-structures)
+2. [Sorting](#sorting)
+
+## [Data Structures](data_structures)
+  * Trees
+    * [Binary Tree](data_structures/trees/binary_tree.py)
+
+## [Sorting](sorting)
+  * [Quick Sort](sorting/quick_sort.ipynb)

@@ -14,10 +14,6 @@ import { POSIXPATH_SOURCE } from './posixpathSource';
 // os ----------------------------------------------------------------------------------------------------------------
 
 const FILE_FUNCTIONS = [
-  'getcwd',
-  'getcwdb',
-  'chdir',
-  'walk',
   'fwalk',
   'removedirs',
   'renames',
@@ -76,7 +72,7 @@ registerModule(
       ['fsdecode', osFunction('fsdecode', ['filename'], 1, ([filename]) => fsdecode(filename as PyValue))],
       ['PathLike', runtime.importModule('_os_pathlike').dict.get('PathLike') as PyValue],
       ...osFileFunctions(),
-      ...['DirEntry', 'scandir'].map((name): [string, PyValue] => [
+      ...['DirEntry', 'scandir', 'walk', '_walk_symlinks_as_files'].map((name): [string, PyValue] => [
         name,
         runtime.importModule('_os_scandir').dict.get(name) as PyValue,
       ]),
@@ -191,6 +187,40 @@ def scandir(path=None):
     return ScandirIterator([DirEntry(directory, name) for name in os.listdir(directory)])
 
 
+_walk_symlinks_as_files = object()
+
+
+def walk(top, topdown=True, onerror=None, followlinks=False):
+    import os
+    stack = [os.fspath(top)]
+    while stack:
+        top = stack.pop()
+        if isinstance(top, tuple):
+            yield top
+            continue
+
+        dirs, files = [], []
+        try:
+            with os.scandir(top) as entries:
+                for entry in entries:
+                    if entry.is_dir():
+                        dirs.append(entry.name)
+                    else:
+                        files.append(entry.name)
+        except OSError as error:
+            if onerror is not None:
+                onerror(error)
+            continue
+
+        if topdown:
+            yield top, dirs, files
+        else:
+            stack.append((top, dirs, files))
+        for name in reversed(dirs):
+            stack.append(os.path.join(top, name))
+
+
+walk.__module__ = 'os'
 for item in (DirEntry, ScandirIterator, scandir):
     item.__module__ = 'posix'
 `
