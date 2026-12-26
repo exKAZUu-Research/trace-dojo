@@ -1631,3 +1631,17 @@ test('Java points past a complete method when a stray brace leaves statements in
 }`;
   expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
 });
+
+test('Java reports a try without a handler before a detached catch', () => {
+  const source = `public class Main {
+  public static void main(String[] args) {
+    try { }
+      int[] a = new int[2];
+      a[5] = 1;
+    } catch (ArrayIndexOutOfBoundsException e) {
+      System.out.println("oob");
+    }
+  }
+}`;
+  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 2 } } });
+});

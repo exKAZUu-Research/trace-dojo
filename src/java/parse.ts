@@ -21,7 +21,7 @@ export function parseJava(source: string): CompilationUnit {
 }
 
 function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  return errors.map((error) => {
+  const located = errors.map((error) => {
     const index = diagnosticIndex(error);
     const header = root.children.find((child) => child.isError && child.startIndex === index);
     if (!header || !header.children.some((child) => child.type === 'class')) return error;
@@ -31,10 +31,36 @@ function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[
     const misplaced = members[last + 1] ?? header.nextNamedSibling;
     return sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, error.message);
   });
+  for (const node of root.descendantsOfType(['type_arguments', 'try_statement'])) {
+    if (node.hasError) continue;
+    const message = syntaxProblem(node);
+    if (message) located.push(sourceDiagnostic(node.startPosition.row, node.startIndex, message));
+  }
+  return located.toSorted((a, b) => a.row - b.row);
+}
+
+function syntaxProblem(node: Node): string | undefined {
+  if (node.type === 'try_statement') {
+    if (
+      !namedChildren(node).some((child) =>
+        ['resource_specification', 'catch_clause', 'finally_clause'].includes(child.type)
+      )
+    )
+      return 'try 文には catch か finally が必要です。';
+    return undefined;
+  }
+  if (namedChildren(node).length > 0) return undefined;
+  const type = node.parent;
+  const creation = type?.parent;
+  if (
+    type?.type !== 'generic_type' ||
+    creation?.type !== 'object_creation_expression' ||
+    field(creation, 'type').id !== type.id
+  )
+    return '書き方に誤りがあります。';
 }
 
 function convertProgram(root: Node): CompilationUnit {
-  checkDiamonds(root);
   const classes: ClassDeclaration[] = [];
   const imports: ImportDeclaration[] = [];
   // A compact source file's top-level declarations, in order, which become members of its implicit class.
@@ -75,20 +101,6 @@ function convertProgram(root: Node): CompilationUnit {
   }
   checkAnnotations(root, imports);
   return { classes: members.length > classes.length ? [implicitClass(members)] : classes, imports };
-}
-
-function checkDiamonds(root: Node): void {
-  for (const args of root.descendantsOfType('type_arguments')) {
-    if (namedChildren(args).length > 0) continue;
-    const type = args.parent;
-    const creation = type?.parent;
-    if (
-      type?.type !== 'generic_type' ||
-      creation?.type !== 'object_creation_expression' ||
-      field(creation, 'type').id !== type.id
-    )
-      throw new CompileError([{ row: args.startPosition.row, message: '書き方に誤りがあります。' }]);
-  }
 }
 
 /**

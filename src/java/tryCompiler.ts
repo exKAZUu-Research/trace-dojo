@@ -76,9 +76,6 @@ function selfSuppression(frame: Frame, exception: JavaThrow): JavaThrow {
 /** Compiles try statements, their catch clauses and finally blocks, and try-with-resources. */
 export abstract class TryCompiler extends SwitchCompiler {
   protected compileTry(context: MethodContext, statement: Extract<Statement, { kind: 'try' }>): Exec {
-    if (statement.catches.length === 0 && !statement.finallyBlock && statement.resources.length === 0) {
-      this.error(statement, 'try 文には catch か finally が必要です。');
-    }
     // The finally block is compiled first: one that cannot complete normally discards every exception thrown
     // before it, so the try and catch blocks then throw nothing out of the statement. Its error waits until the
     // blocks before it compile, so that the first error in the source is the one reported.
