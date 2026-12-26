@@ -654,3 +654,12 @@ test('Python reserves the missing type parameter name hint for unnamed entries',
     });
   }
 });
+
+test('Python keeps a subscript on the next statement separate from type', () => {
+  for (const source of ['type\nxs[type, 1 + ]', 'x = type\nxs[type, 1 + ]']) {
+    expect(executeProgram('python', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: { 0: { row: 1, message: '書き方に誤りがあります。' } },
+    });
+  }
+});

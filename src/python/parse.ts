@@ -311,12 +311,14 @@ function earlierGrammarError(
 ): SourceDiagnostic[] {
   const recovery = joined ? undefined : firstVisibleError(root);
   const errorIndex = joined?.startIndex ?? recovery?.startIndex;
-  const cause = errorIndex === undefined ? undefined : python2Cause(root, source, errorIndex, futureFeatures);
-  const specific = recovery && recoveredSyntaxError(root, recovery);
+  if (errorIndex === undefined) return withGrammarError(root, errors);
+  const { lines } = logicalLines(source);
+  const cause = python2Cause(root, source, errorIndex, futureFeatures, lines);
+  const specific = recovery && recoveredSyntaxError(root, recovery, lines);
   return cause ?? withGrammarError(root, specific ? [specific] : errors);
 }
 
-function recoveredSyntaxError(root: Node, error: Node): SourceDiagnostic | undefined {
+function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
   const parent = error.parent;
   if (!parent) return undefined;
   if (
@@ -329,13 +331,14 @@ function recoveredSyntaxError(root: Node, error: Node): SourceDiagnostic | undef
     if (target?.type === 'list_splat' && parent.namedChildCount === 1)
       return sourceDiagnostic(target.startPosition.row, target.startIndex, STARRED_TARGET_ERROR);
   }
-  if (invalidTypeParameter(root, error))
+  const line = lines.findLast(({ start }) => start <= error.startIndex);
+  if (line && invalidTypeParameter(root, error, line))
     return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
 }
 
-function invalidTypeParameter(root: Node, error: Node): boolean {
+function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): boolean {
   // Recovery may split the header across statements or insert a closing bracket before a call.
-  const tokens = leafTokens(root, root.startIndex, root.endIndex);
+  const tokens = leafTokens(root, line.start, line.end);
   const start = tokens.findLastIndex(
     (token, index) =>
       token.startIndex <= error.startIndex &&
@@ -373,9 +376,9 @@ function python2Cause(
   root: Node,
   source: string,
   errorIndex: number,
-  futureFeatures: readonly string[]
+  futureFeatures: readonly string[],
+  lines: LogicalLine[]
 ): SourceDiagnostic[] | undefined {
-  const { lines } = logicalLines(source);
   // What recovery inserts can be after the comment that ends a line.
   const lineAt = (index: number): LogicalLine | undefined => lines.findLast(({ start }) => start <= index);
   const errorLine = lineAt(errorIndex);
