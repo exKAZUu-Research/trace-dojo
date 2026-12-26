@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
+import { collectDartCandidates } from '../../src/problems/generation/languages/dart/collectCandidates';
 import { collectGoCandidates } from '../../src/problems/generation/languages/go/collectCandidates';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
@@ -12,6 +13,20 @@ const wrap = (body: string): string => `class Main { public static void main(Str
 const source = wrap('Turtle 亀 = new Turtle(); for (int i = 0; i < 3; i++) { 亀.前に進む(); }');
 
 const rules = (...selectors: Selector[]): GenerationRule[] => selectors.map((selector) => ({ selector }));
+
+test('Dart variable blanks select reads in updates and patterns', () => {
+  const program = `void main() {
+    var n = 3;
+    while (n > 0) { n--; }
+    ++n;
+    var (a, b) = (n, n);
+    (a, b) = (b, a);
+    final m = switch (a) { 0 => 1, _ => b };
+    print(m);
+  }`;
+  const reads = collectDartCandidates(program, ['variableReference']);
+  expect(reads.map(({ start, end }) => program.slice(start, end))).toEqual(['n', 'n', 'n', 'b', 'a', 'a', 'b', 'm']);
+});
 
 test('Go literal exercises flip predefined booleans but leave shadowed names alone', () => {
   const program = `package main

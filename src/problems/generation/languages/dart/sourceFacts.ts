@@ -4,13 +4,7 @@ import { meaningfulChildren } from '../../syntaxRanges';
 
 const FUNCTIONS = new Set(['function_declaration', 'method_declaration', 'function_expression']);
 /** The parents whose identifier child declares, assigns or matches a name instead of reading a variable. */
-const NAMING_PARENTS = new Set([
-  'catch_clause',
-  'constant_pattern',
-  'constructor_param',
-  'label',
-  'super_formal_parameter',
-]);
+const NAMING_PARENTS = new Set(['catch_clause', 'constructor_param', 'label', 'super_formal_parameter']);
 /** The constructs whose declarations a reference outside them cannot see. */
 const ENCLOSING = new Set([
   'block',
@@ -95,6 +89,18 @@ export function isVariableUse(node: Node): boolean {
   const parent = node.parent;
   if (
     !parent ||
+    node.text === '_' ||
+    parent.type.endsWith('_pattern') ||
+    (['postfix_expression', 'unary_expression'].includes(parent.type) &&
+      parent.namedChildren.some((child) => child.type === 'increment_operator')) ||
+    ([
+      'switch_expression_case',
+      'switch_statement_case',
+      'if_case_clause',
+      'pattern_assignment',
+      'pattern_variable_declaration',
+    ].includes(parent.type) &&
+      meaningfulChildren(parent)[0]?.id === node.id) ||
     (parent.type === 'assignment_expression' && isField(parent, 'left', node)) ||
     (NAMING_PARENTS.has(parent.type) && !isField(parent, 'object', node) && !isField(parent, 'index', node))
   )
