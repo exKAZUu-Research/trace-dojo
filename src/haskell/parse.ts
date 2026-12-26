@@ -94,8 +94,9 @@ function firstUnexpected(parts: Node[]): Node | undefined {
   );
   if (fault?.type === 'case') {
     const rest = parts.slice(parts.indexOf(fault) + 1);
-    const body = rest.findIndex((child) => child.type === 'of');
-    if (body !== -1) fault = rest.slice(body + 1).find((child) => child.hasError || child.type === 'if') ?? fault;
+    const body = rest.findIndex((child) => child.type === 'of' || child.type === 'case');
+    if (rest[body]?.type === 'of')
+      fault = rest.slice(body + 1).find((child) => child.hasError || child.type === 'if') ?? fault;
   }
   return fault && nestedFault(fault);
 }
