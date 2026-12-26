@@ -451,7 +451,8 @@ export class GeneratorFinalizer {
     const method = object.cls.lookup('__del__');
     if (method === undefined) return;
     try {
-      callValue(bindValue(method, object), []);
+      // Native code that is running would otherwise hold the bound method, and with it the object.
+      this.runtime.runNative(() => callValue(bindValue(method, object), []));
     } catch (error) {
       if (!(error instanceof PyError)) throw error;
       reportUnraisable(error, 'Exception ignored while calling deallocator', method);

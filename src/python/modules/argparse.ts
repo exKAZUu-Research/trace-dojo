@@ -1,6 +1,6 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `argparse.py`, whose default help width is the 80 columns `shutil.get_terminal_size()` falls back on, since output never goes to a terminal here and environment variables are not read. The default program name is `-c`, the `sys.argv[0]` of CPython running a program with `-c`, since `sys.argv` stays unsupported.
+// CPython's `argparse.py`, whose default help width is the 80 columns `shutil.get_terminal_size()` falls back on, since output never goes to a terminal here and environment variables are not read.
 const SOURCE =
   String.raw`
 # Author: Steven J. Bethard <steven.bethard@gmail.com>.
@@ -1821,7 +1821,7 @@ class _MutuallyExclusiveGroup(_ArgumentGroup):
         raise ValueError('mutually exclusive groups cannot be nested')
 
 def _prog_name(prog=None):
-    return '-c' if prog is None else prog
+    return _os.path.basename(_sys.argv[0]) if prog is None else prog
 
 
 class ArgumentParser(_AttributeHolder, _ActionsContainer):

@@ -54,6 +54,10 @@ export interface Context {
 
 const BINARY_OPERATORS = new Set(['+', '-', '*', '/', '//', '%', '**', '@', '<<', '>>', '&', '|', '^']);
 
+/** The variables an unpacking comprehension assigns, whose dots keep them apart from what a program can name. */
+const UNPACKED_ELEMENT = '.element';
+const UNPACKED_VALUE = '.value';
+
 export abstract class ExpressionConverter {
   syntaxStorage?: SyntaxStorage;
   protected context: Context;
@@ -574,12 +578,8 @@ export abstract class ExpressionConverter {
     }
     this.context = inner;
     try {
-      const body = field(node, 'body');
-      if (body.type === 'list_splat' || body.type === 'dictionary_splat') {
-        fail(rowOf(body), '内包表記の要素に * や ** を付けることはできません。');
-      }
-      const element = body.type === 'pair' ? this.expression(field(body, 'key')) : this.expression(body);
-      const value = body.type === 'pair' ? this.expression(field(body, 'value')) : undefined;
+      const { element, value, unpacking } = this.comprehensionBody(field(node, 'body'));
+      if (unpacking) generators.push(unpacking);
       return registered({
         kind: 'comprehension',
         type,
@@ -593,6 +593,53 @@ export abstract class ExpressionConverter {
     } finally {
       this.context = outer;
     }
+  }
+
+  /** What a comprehension collects, where unpacking (PEP 798) becomes a last clause over what is unpacked. */
+  private comprehensionBody(body: Node): {
+    element: Expression;
+    value?: Expression;
+    unpacking?: Comprehension;
+  } {
+    if (body.type === 'pair') {
+      return {
+        element: this.expression(field(body, 'key')),
+        value: this.expression(field(body, 'value')),
+      };
+    }
+    if (body.type !== 'list_splat' && body.type !== 'dictionary_splat') return { element: this.expression(body) };
+    const row = rowOf(body);
+    const operand = this.expression(namedChildren(body)[0]);
+    const hiddenName = (name: string): { target: NameRef; read: NameRef } => {
+      const target: NameRef = { kind: 'name', name, access: 'global', row };
+      const read = { ...target };
+      this.context.scope.bind(target);
+      this.context.scope.use(read);
+      return { target, read };
+    };
+    const element = hiddenName(UNPACKED_ELEMENT);
+    if (body.type === 'list_splat') {
+      return {
+        element: element.read,
+        unpacking: { target: element.target, iterable: operand, conditions: [] },
+      };
+    }
+    const value = hiddenName(UNPACKED_VALUE);
+    const mapping: Expression = {
+      kind: 'dict',
+      items: [{ kind: 'doubleStar', value: operand }],
+      row,
+    };
+    const items: Expression = { kind: 'attribute', object: mapping, name: 'items', row };
+    return {
+      element: element.read,
+      value: value.read,
+      unpacking: {
+        target: { kind: 'unpack', elements: [element.target, value.target], row },
+        iterable: { kind: 'call', callee: items, args: [], row },
+        conditions: [],
+      },
+    };
   }
 
   private lambda(node: Node): FunctionDef {

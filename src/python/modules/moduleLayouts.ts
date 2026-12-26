@@ -1861,6 +1861,13 @@ export const MODULE_LAYOUTS: Readonly<Record<string, ModuleLayout>> = {
     names:
       '__name__ __doc__ __package__ __loader__ __spec__ time time_ns clock_gettime clock_gettime_ns clock_settime clock_settime_ns clock_getres sleep gmtime localtime asctime ctime mktime strftime strptime tzset monotonic monotonic_ns process_time process_time_ns thread_time thread_time_ns perf_counter perf_counter_ns get_clock_info timezone altzone daylight tzname CLOCK_REALTIME CLOCK_MONOTONIC CLOCK_MONOTONIC_RAW CLOCK_PROCESS_CPUTIME_ID CLOCK_THREAD_CPUTIME_ID CLOCK_UPTIME_RAW CLOCK_MONOTONIC_RAW_APPROX CLOCK_UPTIME_RAW_APPROX _STRUCT_TM_ITEMS struct_time',
   },
+  timeit: {
+    kind: 'source',
+    imports: { gc: 'gc', itertools: 'itertools', sys: 'sys', time: 'time' },
+    names:
+      '__name__ __doc__ __package__ __loader__ __spec__ __file__ __cached__ __builtins__ gc itertools sys time __all__ dummy_src_name default_number default_repeat default_timer _globals template reindent Timer timeit repeat main',
+    owners: { default_timer: 'time' },
+  },
   token: {
     kind: 'source',
     names:

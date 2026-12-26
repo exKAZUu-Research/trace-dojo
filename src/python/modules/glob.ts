@@ -1,6 +1,6 @@
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `glob.py`, whose module-level references to the file system functions of `os` are deferred to their calls, as this grader lacks those functions (`O_RDONLY | O_DIRECTORY` is macOS's value). Its file system functions stay unsupported.
+// CPython's `glob.py`, whose module-level references to the file system functions of `os` are deferred to their calls, as this grader lacks some of them (`O_RDONLY | O_DIRECTORY` is macOS's value), such as those `dir_fd` needs.
 const SOURCE =
   String.raw`
 """Filename globbing utility."""

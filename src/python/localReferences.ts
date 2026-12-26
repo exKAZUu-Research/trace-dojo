@@ -128,7 +128,7 @@ export class LocalReferences {
   private readonly itemOwners = new WeakSet<PyObject>();
   private readonly itemTupleRefs = new Set<WeakRef<PyObject>>();
   private readonly liveNamespaces = new WeakMap<Map<string, PyValue>, PyObject>();
-  private readonly itemTuples = new WeakSet<PyObject>();
+  private readonly itemTuples = new WeakMap<PyObject, WeakRef<PyObject>>();
   private readonly exposedFrames = new WeakSet<Frame>();
   private readonly retainedFrames = new WeakSet<Frame>();
   private readonly tupleFrames = new WeakMap<PyObject, Map<number, WeakRef<Frame>>>();
@@ -149,10 +149,14 @@ export class LocalReferences {
     if (!this.exposed) this.local.add(object);
   }
 
-  bornItemTuple(tuple: PyTuple): void {
+  /** Follows the tuple a dict item iterator keeps, which takes the place of `replaced`. */
+  bornItemTuple(tuple: PyTuple, replaced?: PyTuple): void {
     this.marking = true;
-    this.itemTuples.add(tuple);
-    this.itemTupleRefs.add(new WeakRef(tuple));
+    const replacedReference = replaced && this.itemTuples.get(replaced);
+    if (replacedReference) this.itemTupleRefs.delete(replacedReference);
+    const reference = new WeakRef(tuple);
+    this.itemTuples.set(tuple, reference);
+    this.itemTupleRefs.add(reference);
     this.local.add(tuple);
   }
 

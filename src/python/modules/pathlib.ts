@@ -2,7 +2,7 @@ import { MISSING_PLATFORM_MODULES } from '../moduleNames';
 import { registerModuleAlias } from '../modules';
 import { registerSourceModule } from '../sourceModules';
 
-// CPython's `pathlib/__init__.py`, which registers PurePath with `os.PathLike` only where `os` has it. Its file system operations stay unsupported, as `os` and `io` lack them.
+// CPython's `pathlib/__init__.py`, which registers PurePath with `os.PathLike` only where `os` has it. `Path.touch` leaves the times of an existing file, which `os.stat` does not give, alone.
 const SOURCE =
   String.raw`
 """Object-oriented filesystem paths.
@@ -1090,22 +1090,7 @@ class Path(PurePath):
         Create this file with the given access mode, if it doesn't exist.
         """
 
-        if exist_ok:
-            # First try to bump modification time
-            # Implementation note: GNU touch uses the UTIME_NOW option of
-            # the utimensat() / futimens() functions.
-            try:
-                os.utime(self, None)
-            except OSError:
-                # Avoid exception chaining
-                pass
-            else:
-                return
-        flags = os.O_CREAT | os.O_WRONLY
-        if not exist_ok:
-            flags |= os.O_EXCL
-        fd = os.open(self, flags, mode)
-        os.close(fd)
+        io.open(self, 'ab' if exist_ok else 'xb').close()
 
     def mkdir(self, mode=0o777, parents=False, exist_ok=False):
         """

@@ -14,6 +14,7 @@ import { bytesLiteral } from './bytesLiteral';
 import { complexRepr, newComplex } from './complexNumbers';
 import { floatRepr } from './numbers';
 import { strRepr } from './strings';
+import { UnsupportedFeatureError } from './unsupported';
 
 /** The precedence levels of CPython's `Python/ast_unparse.c`, which decide where it writes parentheses. */
 const enum Level {
@@ -269,6 +270,9 @@ function parametersText(params: Parameter[]): string {
 }
 
 function comprehensionText(expression: Extract<Expression, { kind: 'comprehension' }>): string {
+  if (expression.element.kind === 'name' && expression.element.name.startsWith('.')) {
+    throw new UnsupportedFeatureError('アノテーションの中の、要素に * や ** を付けた内包表記');
+  }
   const element =
     expression.type === 'dict'
       ? `${unparse(expression.element, Level.Test)}: ${unparse(expression.value as Expression, Level.Test)}`

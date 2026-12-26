@@ -57,6 +57,8 @@ export function sysInformation(runtime: Runtime): [string, PyValue][] {
     ['int_info', INT_INFO],
     ['hash_info', HASH_INFO],
     ['flags', FLAGS],
+    // The arguments of CPython running a program with `-c`.
+    ['argv', runtime.listOf(['-c'])],
     // A program here runs with no -W or -X option.
     ['warnoptions', runtime.listOf([])],
     ['_xoptions', newDict()],

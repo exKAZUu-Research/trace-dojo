@@ -139,12 +139,12 @@ test('a grader stop bypasses context exit and temporary finalization', () => {
     def __del__(self): print('del')
 with R():
     print('before')
-    open('file')
+    open('/dev/null')
 print('after')`;
   expect(executeProgram('python', program)).toMatchObject({
     kind: 'executed',
     stdout: 'before\n',
-    uncaughtException: 'ファイルの読み書き（open()）は、この採点環境では使えません。',
+    uncaughtException: 'デバイスのファイル（/dev/null）は、この採点環境では使えません。',
   });
 });
 
