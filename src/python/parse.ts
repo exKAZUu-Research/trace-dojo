@@ -328,11 +328,28 @@ function recoveredSyntaxError(error: Node): SourceDiagnostic | undefined {
     if (target?.type === 'list_splat' && parent.namedChildCount === 1)
       return sourceDiagnostic(target.startPosition.row, target.startIndex, STARRED_TARGET_ERROR);
   }
-  if (!error.isError) return undefined;
-  const definition = ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type);
-  const token = error.firstChild?.type;
-  if ((definition && token === '[') || (parent.type === 'type_parameters' && token !== ':' && token !== '='))
+  if (invalidTypeParameter(error))
     return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
+}
+
+function invalidTypeParameter(error: Node): boolean {
+  const parent = error.parent;
+  if (!parent) return false;
+  if (parent.type === 'type_parameters' && error.isError) return ![':', '='].includes(error.firstChild?.type ?? '');
+  if (['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type))
+    return error.firstChild?.type === '[';
+  // Recovery can fold the last parameter and the following argument list into a call.
+  for (let header: Node | null = error; header; header = header.parent) {
+    if (!header.isError || !['def', 'class', 'type'].includes(header.firstChild?.type ?? '')) continue;
+    const params = header.children.find((child) => child.type === '[' || child.type === 'type_parameters');
+    if (
+      params &&
+      params.startIndex < error.startIndex &&
+      header.text.indexOf(']') >= error.startIndex - header.startIndex
+    )
+      return true;
+  }
+  return false;
 }
 
 /** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */
