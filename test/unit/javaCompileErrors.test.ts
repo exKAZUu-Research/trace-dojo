@@ -1675,3 +1675,19 @@ test.each(['try {} finally {}', 'foo();', 'switch (i) { case 3: break; }'])(
     expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 5 } } });
   }
 );
+
+test('Java locates a statement before the first switch label', () => {
+  const source = `public class Main {
+  public static void main(String[] args) {
+    int i = 3;
+    switch (i) {
+      System.out.println("three");
+      break;
+      default:
+        break;
+    }
+    System.out.println(i);
+  }
+}`;
+  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
+});

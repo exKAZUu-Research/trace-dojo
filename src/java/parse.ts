@@ -23,8 +23,14 @@ export function parseJava(source: string): CompilationUnit {
 const MISPLACED_STATEMENT = '文はクラスの外ではなく、メソッドの中に書いてください。';
 
 function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const switches = errors.length > 0 ? root.descendantsOfType('switch_block') : [];
   const located = locateNestedSyntaxErrors(root, errors).map((error) => {
-    const misplaced = misplacedStatement(root, diagnosticIndex(error));
+    const index = diagnosticIndex(error);
+    const block = switches.find((body) => body.lastChild?.isMissing && body.endIndex === index);
+    const statement = block?.parent?.nextNamedSibling;
+    if (statement?.type.endsWith('_statement'))
+      return sourceDiagnostic(statement.startPosition.row, statement.startIndex, '書き方に誤りがあります。');
+    const misplaced = misplacedStatement(root, index);
     return misplaced ? sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, MISPLACED_STATEMENT) : error;
   });
   for (const node of root.descendantsOfType(['type_arguments', 'try_statement', 'constructor_declaration'])) {

@@ -205,12 +205,8 @@ export function locateNestedSyntaxErrors(root: Node, errors: SourceDiagnostic[])
   if (errors.length === 0) return errors;
   const nodes = root.descendantsOfType('ERROR');
   return errors.map((error) => {
-    let node = nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error));
-    while (node) {
-      const inner = node.children.find((child) => child.hasError);
-      if (!inner) break;
-      node = inner;
-    }
+    const node = innermostFault(nodes.find((candidate) => candidate.startIndex === diagnosticIndex(error)));
+    if (node?.isMissing && node.type === '}') return ownError(node, {}) ?? error;
     if (!node?.isError) return error;
     const punctuation = node.children.find((child) => !child.isNamed && !/^\w/u.test(child.type));
     const token =
@@ -220,6 +216,15 @@ export function locateNestedSyntaxErrors(root: Node, errors: SourceDiagnostic[])
         : node;
     return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
   });
+}
+
+function innermostFault(node: Node | undefined): Node | undefined {
+  while (node) {
+    const inner = node.children.find((child) => child.hasError);
+    if (!inner) break;
+    node = inner;
+  }
+  return node;
 }
 
 /**
