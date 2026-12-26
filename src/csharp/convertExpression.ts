@@ -166,25 +166,7 @@ export class ExpressionConverter {
         };
       }
       case 'function_pointer_type': {
-        const convention = namedChildren(node).find((child) => child.type === 'calling_convention');
-        if (convention && convention.text !== 'managed') unsupported(node, 'アンマネージ関数ポインター');
-        const parameters = namedChildren(node).filter((child) => child.type === 'function_pointer_parameter');
-        const result = parameters.pop() as Node;
-        return {
-          kind: 'functionPointerType',
-          parameters: parameters.map((child) => {
-            const type = requiredField(child, 'type');
-            return this.convertType(type.type === 'ref_type' ? requiredField(type, 'type') : type);
-          }),
-          refKinds: parameters.map((child) => {
-            const keyword = child.child(0)?.type;
-            if (keyword === 'ref_type') return 'ref';
-            return keyword === 'in' || keyword === 'out' ? keyword : undefined;
-          }),
-          returnType: this.convertType(requiredField(result, 'type')),
-          isUnsafe: inUnsafeContext(node),
-          ...position,
-        };
+        return this.convertFunctionPointerType(node);
       }
       case 'scoped_type': {
         // A declaration reads its `scoped`. The grammar reads a keyword type after it, as `scoped int`, as a name.
@@ -198,6 +180,28 @@ export class ExpressionConverter {
         throw new CompileError([{ row: node.startPosition.row, message: 'CS1031: 型が必要です' }]);
       }
     }
+  }
+
+  private convertFunctionPointerType(node: Node): TypeNode {
+    const convention = namedChildren(node).find((child) => child.type === 'calling_convention');
+    if (convention && convention.text !== 'managed') unsupported(node, 'アンマネージ関数ポインター');
+    const parameters = namedChildren(node).filter((child) => child.type === 'function_pointer_parameter');
+    const result = parameters.pop() as Node;
+    return {
+      kind: 'functionPointerType',
+      parameters: parameters.map((child) => {
+        const type = requiredField(child, 'type');
+        return this.convertType(type.type === 'ref_type' ? requiredField(type, 'type') : type);
+      }),
+      refKinds: parameters.map((child) => {
+        const keyword = child.child(0)?.type;
+        if (keyword === 'ref_type') return 'ref';
+        return keyword === 'in' || keyword === 'out' ? keyword : undefined;
+      }),
+      returnType: this.convertType(requiredField(result, 'type')),
+      isUnsafe: inUnsafeContext(node),
+      ...positionOf(node),
+    };
   }
 
   protected aliasQualifiedParts(node: Node): { alias: string; name: string; typeArgs: TypeNode[] | undefined } {

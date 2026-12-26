@@ -1244,6 +1244,7 @@ export abstract class ExpressionCompiler extends SemaBase {
 
   /** Locates the element at an index of an array, a pointer to one, or a slice, checking the bounds. */
   // code-gauge-allow functionCognitiveComplexity -- Keeps the analysis and the generated code of one construct together, as Zig's Sema does.
+  // code-gauge-allow functionNcss -- Each storage form pairs its bounds check with its slot calculation.
   private elementAccess(
     type: Type,
     stride: number

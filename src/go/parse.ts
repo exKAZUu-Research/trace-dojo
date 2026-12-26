@@ -136,17 +136,19 @@ function locateNewlineErrors(root: Node, syntax: SourceDiagnostic[]): SourceDiag
     if (errors.length >= 5) break;
   }
   if (errors.length > 0) return errors;
-  return syntax.map((error) => {
-    const index = diagnosticIndex(error);
-    if (index === undefined) return error;
-    const previous = leaves.findLast((token) => token.endIndex <= index);
-    if (!previous || previous.endPosition.row >= error.row || !triggersSemicolon(previous)) return error;
-    for (let parent = previous.parent; parent; parent = parent.parent) {
-      if (parent.type === 'invalid_expression') return sourceDiagnostic(previous.endPosition.row, index, error.message);
-      if (SEMICOLON_LISTS.has(parent.type)) break;
-    }
-    return error;
-  });
+  return syntax.map((error) => locateInvalidExpression(error, leaves));
+}
+
+function locateInvalidExpression(error: SourceDiagnostic, leaves: readonly Node[]): SourceDiagnostic {
+  const index = diagnosticIndex(error);
+  if (index === undefined) return error;
+  const previous = leaves.findLast((token) => token.endIndex <= index);
+  if (!previous || previous.endPosition.row >= error.row || !triggersSemicolon(previous)) return error;
+  for (let parent = previous.parent; parent; parent = parent.parent) {
+    if (parent.type === 'invalid_expression') return sourceDiagnostic(previous.endPosition.row, index, error.message);
+    if (SEMICOLON_LISTS.has(parent.type)) break;
+  }
+  return error;
 }
 
 function newlineTokens(root: Node): Node[] {
