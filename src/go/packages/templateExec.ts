@@ -1,6 +1,7 @@
 // code-gauge-allow-file fileNcss -- Keeps template control evaluation and its shared callback context together.
 import { isHostStackOverflow } from '../../interpreter/limits';
 import { Printer } from '../fmt';
+import { utf8Decode } from '../literals';
 import { compareMapKeys } from '../mapOrder';
 import { addMethod, currentRuntime, fn, namedType, nativeFunc } from '../native';
 import { nilPointerPanic } from '../runtimeErrors';
@@ -529,7 +530,7 @@ class State {
     if (kindOf(receiver) === 'interface' && isNil) this.errorf('nil pointer evaluating %s.%s', typ, fieldName);
     let ptr = receiver;
     if (kindOf(ptr) !== 'interface' && kindOf(ptr) !== 'pointer' && ptr.addr) ptr = addrOf(ptr);
-    const method = methodByName(ptr, fieldName);
+    const method = methodByName(ptr, utf8Decode(fieldName));
     if (method) return this.evalCall(dot, method, false, node, fieldName, args, final);
     const hasArgs = (args?.length ?? 0) > 1 || !isMissing(final);
     const kind = kindOf(receiver);

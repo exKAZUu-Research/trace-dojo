@@ -1251,7 +1251,7 @@ test('JSON IsZero handles direct nil value receivers and addressable nil fields'
   });
 });
 
-test('a method reflected from an interface variable runs on its dynamic value', () => {
+test('reflection calls Unicode methods by index and name on types and interface variables', () => {
   const program = `package main
 
 import (
@@ -1259,19 +1259,21 @@ import (
 	"reflect"
 )
 
-type Greeter interface{ Greet() string }
+type Greeter interface{ Écho() string }
 
 type Text string
 
-func (t Text) Greet() string { return string(t) }
+func (t Text) Écho() string { return string(t) }
 
 func main() {
 	var g Greeter = Text("hello")
 	v := reflect.ValueOf(&g).Elem()
-	fmt.Println(v.MethodByName("Greet").Call(nil)[0], v.Method(0).Call(nil)[0])
+	method := reflect.TypeOf(g).Method(0)
+	fmt.Println(method.Func.Call([]reflect.Value{reflect.ValueOf(g)})[0])
+	fmt.Println(v.MethodByName("Écho").Call(nil)[0], v.Method(0).Call(nil)[0])
 }
 `;
-  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'hello hello\n' });
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'hello\nhello hello\n' });
 });
 
 test('misuse of reflect and flag panics so that the program can recover, as in Go', () => {

@@ -10,6 +10,7 @@ import {
   type FuncType,
   integerBits,
   type InterfaceType,
+  isExported,
   isInterface,
   lookupFieldOrMethod,
   missingMethod,
@@ -281,7 +282,7 @@ export function fieldByIndex(value: RV, index: number[]): [RValue, string | unde
 
 /** `Value.MethodByName`: a callable method value of an exported method in the value's method set. */
 export function methodByName(value: RV, name: string): RV | undefined {
-  if (!isExportedName(name)) return undefined;
+  if (name === '' || !isExported(name)) return undefined;
   const selection = lookupFieldOrMethod(value.type, name);
   if (selection.kind !== 'method' && selection.kind !== 'interfaceMethod') return undefined;
   if (
