@@ -1,3 +1,5 @@
+// code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
+
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { assignmentExpressionError, STARRED_TARGET_ERROR } from './assignmentExpressions';
@@ -27,7 +29,6 @@ import {
   rowOf,
   unsupported,
 } from './convertNodes';
-// code-gauge-allow-file fileNcss -- The expression converter keeps one method per kind of expression node together.
 import { ANNOTATION, innerNode } from './grammarNodes';
 import { stringPrefix, stringSpans } from './literalSyntax';
 import { parseNumber } from './numberLiterals';

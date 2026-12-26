@@ -1,7 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { children, field, namedChildren } from '../convertNodes';
-// Builds the match statements of CPython's `ast` module, with their patterns.
 import { GROUPED_PATTERN, innerNode, keywordPattern } from '../grammarNodes';
 import { Ellipsis, newList, None } from '../types';
 import { UnsupportedFeatureError } from '../unsupported';

@@ -1,10 +1,10 @@
+// code-gauge-allow-file fileNcss -- Builds every kind of CPython expression node, as ast.c and the parser's actions do.
+
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { newBytes } from '../bytesValues';
 import { children, decodeBytesEscapes, decodeEscapes, field, namedChildren } from '../convertNodes';
 import { constantOf } from '../expressionConverter';
-// code-gauge-allow-file fileNcss -- Builds every kind of CPython expression node, as ast.c and the parser's actions do.
-// Builds the expression nodes of CPython's `ast` module from the syntax tree, with CPython's fields and positions.
 import { ANNOTATION, innerNode } from '../grammarNodes';
 import { complexClass, Ellipsis, newList, None } from '../types';
 import { UnsupportedFeatureError } from '../unsupported';

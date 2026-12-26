@@ -1,3 +1,5 @@
+// code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
+
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError } from '../interpreter/diagnostics';
@@ -20,7 +22,6 @@ import type {
 } from './ast';
 import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsupported } from './convertNodes';
 import { type Context, ExpressionConverter } from './expressionConverter';
-// code-gauge-allow-file fileNcss -- The statement converter keeps one method per kind of statement node together.
 import { GROUPED_PATTERN, innerNode, keywordPattern } from './grammarNodes';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
 import { literalKeyId } from './patternKeys';
