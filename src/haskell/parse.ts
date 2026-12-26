@@ -81,7 +81,7 @@ function doErrorLocation(error: Node): Node | undefined {
   if (range) return firstUnexpected(range.children);
   // An unfinished conditional can leave the do block directly inside a module-wide error.
   const parts = error.children;
-  const block = parts.findLastIndex((child) => child.type === 'do');
+  const block = parts.findLastIndex((child) => child.type === 'do' && !child.isNamed);
   if (block === -1) return undefined;
   const body = parts.slice(block + 1);
   if (body[0]?.type === '{') body.shift();
@@ -97,12 +97,19 @@ function firstUnexpected(parts: Node[]): Node | undefined {
     const body = rest.findIndex((child) => child.type === 'of');
     if (body !== -1) fault = rest.slice(body + 1).find((child) => child.hasError || child.type === 'if') ?? fault;
   }
-  while (fault?.hasError && !fault.isError && !fault.isMissing) {
-    const inner = fault.children.find((child) => child.hasError || child.isMissing);
+  return fault && nestedFault(fault);
+}
+
+function nestedFault(node: Node): Node {
+  let fault = node;
+  while (fault.hasError && !fault.isMissing) {
+    const inner = fault.children.find(
+      (child) => child.hasError || child.isMissing || (fault.isError && child.type === 'if')
+    );
     if (!inner) break;
     fault = inner;
   }
-  if (fault && (fault.isMissing || fault.parent?.type === 'operator_chain')) return fault.previousSibling ?? fault;
+  if (fault.isMissing || fault.parent?.type === 'operator_chain') return fault.previousSibling ?? fault;
   return fault;
 }
 

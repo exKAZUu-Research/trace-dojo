@@ -249,6 +249,7 @@ test.each([
 test.each([
   ['1 -> if x > 0 then print x\n    2 -> print x', 3],
   ['1 -> print x\n    2 -> if x > 0 then print x', 4],
+  ['1 -> do\n      print x\n      if x > 0 then print x\n    2 -> print x', 5],
 ] as const)('Haskell points to the incomplete conditional inside a case arm: %s', (arms, row) => {
   const source = `main = do
   let x = 1
