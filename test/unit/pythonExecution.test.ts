@@ -609,6 +609,10 @@ test('Python points out invalid targets and type parameters when parsing recover
     '*a = [1]',
     'for *a in b: pass',
     'def f[1](): pass',
+    'def f[T, 1](): pass',
+    'class C[T, 1]: pass',
+    'type X[T, 1] = int',
+    'class C[1, T]: pass',
     'class C[int | str]: pass',
     'type X[list[int]] = int',
   ]) {
