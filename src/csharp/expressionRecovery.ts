@@ -40,6 +40,7 @@ export function groupRecoveredExpressions(
 }
 
 interface PendingCall {
+  statementEnd: number;
   start?: number;
 }
 
@@ -52,7 +53,7 @@ function recoveredArguments(root: Node, candidates: Node[], source: string): Map
   let previous = '';
   for (const token of leavesOf(root)) {
     if (!isSourceToken(token)) continue;
-    const call = stack.at(-1);
+    const call = pendingCall(stack, token);
     if (call && targets.has(token.startIndex) && /^(?:[+*/%&|^-]|<<|>>>?|\?\?|&&|\|\||[<>]=?|[!=]=)$/u.test(previous))
       call.start ??= token.startIndex;
     if (call?.start !== undefined && endsArgument(token)) {
@@ -63,6 +64,15 @@ function recoveredArguments(root: Node, candidates: Node[], source: string): Map
     previous = token.type;
   }
   return ranges;
+}
+
+function pendingCall(stack: (PendingCall | undefined)[], token: Node): PendingCall | undefined {
+  const call = stack.at(-1);
+  if (call && (token.startIndex >= call.statementEnd || token.type === ';')) {
+    stack.pop();
+    return undefined;
+  }
+  return call;
 }
 
 function conditionalTargets(candidates: Node[], source: string): Set<number> {
@@ -82,7 +92,11 @@ function updateCallStack(stack: (PendingCall | undefined)[], token: Node): void 
   const depth = delimiterDepth(token);
   if (depth > 0) {
     const parent = token.parent;
-    stack.push(parent?.type === 'argument_list' && parent.hasError ? {} : undefined);
+    stack.push(
+      parent?.type === 'argument_list' && parent.hasError
+        ? { statementEnd: enclosingStatement(parent).endIndex }
+        : undefined
+    );
   } else if (depth < 0) stack.pop();
 }
 

@@ -1277,6 +1277,18 @@ class P {
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '10\n16\n' });
 });
 
+test('an unfinished conditional assignment call leaves following generic declarations intact', () => {
+  const program = `C? c = new();
+E(1 + c?.N = 1;
+static void E(int? a) {}
+class C<T,U> {}
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('CS1026') }],
+  });
+});
+
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
   const program = `int n = 40;
 C? c = new();
