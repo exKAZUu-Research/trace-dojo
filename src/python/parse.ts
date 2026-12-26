@@ -309,12 +309,11 @@ function earlierGrammarError(
   joined: Node | undefined,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  const recovery = joined ? undefined : firstVisibleError(root);
-  const errorIndex = joined?.startIndex ?? recovery?.startIndex;
-  if (errorIndex === undefined) return withGrammarError(root, errors);
+  const recovery = joined ?? firstVisibleError(root);
+  if (!recovery) return withGrammarError(root, errors);
   const { lines } = logicalLines(source);
-  const cause = python2Cause(root, source, errorIndex, futureFeatures, lines);
-  const specific = recovery && recoveredSyntaxError(root, recovery, lines);
+  const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
+  const specific = recoveredSyntaxError(root, recovery, lines);
   return cause ?? withGrammarError(root, specific ? [specific] : errors);
 }
 
@@ -332,11 +331,12 @@ function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): So
       return sourceDiagnostic(target.startPosition.row, target.startIndex, STARRED_TARGET_ERROR);
   }
   const line = lines.findLast(({ start }) => start <= error.startIndex);
-  if (line && invalidTypeParameter(root, error, line))
-    return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
+  const unnamed = line && invalidTypeParameter(root, error, line);
+  if (unnamed)
+    return sourceDiagnostic(unnamed.startPosition.row, unnamed.startIndex, '型引数には、名前を書いてください。');
 }
 
-function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): boolean {
+function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): Node | undefined {
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, line.start, line.end);
   const boundary = tokens.findLastIndex(
@@ -350,30 +350,32 @@ function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): boole
     tokens[start + 1]?.type !== 'identifier' ||
     tokens[start + 2]?.type !== '['
   )
-    return false;
-  return hasUnnamedEntry(tokens, start + 3, error.startIndex);
+    return undefined;
+  return firstUnnamedEntry(tokens, start + 3, error.startIndex);
 }
 
-function hasUnnamedEntry(tokens: Node[], first: number, errorIndex: number): boolean {
+function firstUnnamedEntry(tokens: Node[], first: number, errorIndex: number): Node | undefined {
   let entry = first;
   let depth = 0;
-  let unnamed = false;
+  let unnamed: Node | undefined;
   for (let i = entry; i < tokens.length; i++) {
     const token = tokens[i];
     if (depth === 0 && (token.type === ',' || token.type === ']')) {
-      if (entry < i && !hasTypeParameterName(tokens.slice(entry, i))) unnamed = true;
-      if (token.type === ']') return unnamed && errorIndex <= token.startIndex;
+      unnamed ??= unnamedParameter(tokens.slice(entry, i));
+      if (token.type === ']') return errorIndex <= token.startIndex ? unnamed : undefined;
       entry = i + 1;
     } else if (['(', '[', '{'].includes(token.type)) depth++;
     else if ([')', ']', '}'].includes(token.type)) depth--;
   }
-  return false;
+  return undefined;
 }
 
-function hasTypeParameterName(entry: Node[]): boolean {
+function unnamedParameter(entry: Node[]): Node | undefined {
+  if (entry.length === 0) return undefined;
   const name = ['*', '**'].includes(entry[0].type) ? 1 : 0;
   const next = entry[name + 1];
-  return entry[name]?.type === 'identifier' && (!next || next.type === ':' || next.type === '=');
+  if (entry[name]?.type === 'identifier' && (!next || next.type === ':' || next.type === '=')) return undefined;
+  return entry[0];
 }
 
 /** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */

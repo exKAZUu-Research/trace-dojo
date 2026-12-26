@@ -678,3 +678,14 @@ test('Python does not treat type inside an expression as an alias keyword', () =
     if (result.kind === 'compileError') expect(result.diagnostics[0].message).not.toContain('型引数');
   }
 });
+
+test.each([
+  ['type X[\n  1] = int', 1],
+  ['type X[\n  T,\n  1,\n] = int', 2],
+  ['type X[T, 1\n] = int', 0],
+] as const)('Python points to the unnamed type parameter across line breaks in %s', (source, row) => {
+  expect(executeProgram('python', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row, message: '型引数には、名前を書いてください。' }],
+  });
+});
