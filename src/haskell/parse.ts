@@ -78,19 +78,16 @@ function doErrorLocation(error: Node): Node | undefined {
   }
   const range =
     error.parent?.type === 'do' ? error : error.descendantsOfType('ERROR').find((node) => node.parent?.type === 'do');
-  if (range) {
-    const unexpected = range.children.find(
-      (child) => child.hasError || !['let', 'bind', 'exp', 'comment'].includes(child.type)
-    );
-    if (unexpected) return unexpected;
-  }
-  // Recovery can put the entire module in one ERROR and leave the unfinished conditional's tokens exposed.
+  if (range) return firstUnexpected(range.children);
+  // An unfinished conditional can leave the do block directly inside a module-wide error.
   const parts = error.children;
   const block = parts.findLastIndex((child) => child.type === 'do');
-  const conditional = parts.findLastIndex((child) => child.type === 'if');
-  if (block === -1 || conditional <= block || parts.slice(conditional).some((child) => child.type === 'else'))
-    return undefined;
-  return parts[conditional];
+  if (block === -1) return undefined;
+  return firstUnexpected(parts.slice(block + 1).flatMap((child) => (child.isError ? child.children : [child])));
+}
+
+function firstUnexpected(parts: Node[]): Node | undefined {
+  return parts.find((child) => child.hasError || !['let', 'bind', 'exp', 'comment'].includes(child.type));
 }
 
 /**
