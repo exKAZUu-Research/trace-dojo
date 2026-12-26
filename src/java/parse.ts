@@ -1,7 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, diagnosticIndex, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
-import { loadParser, parseSource } from '../interpreter/treeSitter';
+import { loadParser, locateNestedSyntaxErrors, parseSource } from '../interpreter/treeSitter';
 import type { ClassDeclaration, CompilationUnit, ImportDeclaration, MemberDeclaration } from './ast';
 import { checkAnnotations } from './parseAnnotations';
 import { convertTopLevelMember, convertTypeDeclaration } from './parseDeclarations';
@@ -21,7 +21,7 @@ export function parseJava(source: string): CompilationUnit {
 }
 
 function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
-  const located = errors.map((error) => {
+  const located = locateNestedSyntaxErrors(root, errors).map((error) => {
     const index = diagnosticIndex(error);
     const header = root.children.find((child) => child.isError && child.startIndex === index);
     if (!header || !header.children.some((child) => child.type === 'class')) return error;

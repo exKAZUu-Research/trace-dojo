@@ -212,24 +212,14 @@ export function locateNestedSyntaxErrors(root: Node, errors: SourceDiagnostic[])
       node = inner;
     }
     if (!node?.isError) return error;
-    const token = unexpectedCloser(node) ?? node;
+    const punctuation = node.children.find((child) => !child.isNamed && !/^\w/u.test(child.type));
+    const token =
+      punctuation?.previousSibling?.isNamed &&
+      (punctuation.id === node.lastChild?.id || ['}', ')', ']'].includes(punctuation.type))
+        ? punctuation
+        : node;
     return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
   });
-}
-
-function unexpectedCloser(node: Node): Node | undefined {
-  const pairs = new Map([
-    ['(', ')'],
-    ['[', ']'],
-    ['{', '}'],
-  ]);
-  const expected: string[] = [];
-  for (const child of node.children) {
-    if (child.isNamed) continue;
-    const close = pairs.get(child.type);
-    if (close) expected.push(close);
-    else if ([')', ']', '}'].includes(child.type) && expected.pop() !== child.type) return child;
-  }
 }
 
 /**

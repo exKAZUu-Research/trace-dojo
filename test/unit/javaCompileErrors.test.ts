@@ -1645,3 +1645,18 @@ test('Java reports a try without a handler before a detached catch', () => {
 }`;
   expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 2 } } });
 });
+
+test('Java locates a detached case even when recovery spans the class', () => {
+  const source = `class Main {
+  void f() {
+    switch (1) {}
+    case 3: break;
+    default: break;
+    }
+    Map<String, Integer> m = new HashMap<>();
+    m.put("a", 1);
+    for (int x : m) {}
+  }
+}`;
+  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 3 } } });
+});

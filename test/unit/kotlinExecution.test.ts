@@ -15561,13 +15561,13 @@ test('Kotlin callable references retain the type arguments of a nested class', (
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[b, a]\n' });
 });
 
-test('Kotlin points to a stray closer after a complete loop', () => {
+test.each([')', '('])('Kotlin points to a stray %s after a complete loop', (delimiter) => {
   const source = `fun main() {
     val a = listOf(3, 1, 2)
     var sum = 0
     for (x in a) {
         sum += x
-    } )
+    } ${delimiter}
     val m = mutableMapOf("a" to 1)
     println("sum=$sum")
     when (sum) {
@@ -15586,4 +15586,17 @@ test('Kotlin locates the inner syntax error when recovery spans declarations', (
   ]) {
     expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
   }
+});
+
+test('Kotlin locates a stray comma after an if expression', () => {
+  const source = `fun fact(n: Int): Int {
+    if (n <= 1) {
+        return 1
+    } ,
+    return n * fact(n - 1)
+}
+fun main() {
+    println(fact(4))
+}`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 3 }] });
 });
