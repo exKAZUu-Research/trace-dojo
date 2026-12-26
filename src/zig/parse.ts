@@ -126,14 +126,11 @@ function misplacedContainerStatement(node: Node): SourceDiagnostic | undefined {
 }
 
 function missingReturnType(root: Node): SourceDiagnostic | undefined {
-  // A method without a return type can be recovered as a field with a named function signature.
-  for (const declaration of root.descendantsOfType(['function_declaration', 'function_signature'])) {
-    const type = declaration.childForFieldName('type');
-    if (type?.type !== 'block') continue;
-    if (declaration.childForFieldName('body') && !nextCodeSibling(type.nextSibling)?.isError) continue;
-    if (declaration.type === 'function_signature' && !declaration.childForFieldName('name')) continue;
-    const parameters = declaration.childForFieldName('parameters');
-    if (parameters) return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };
+  // The grammar can attach the function body to a declaration, a container field or an ERROR.
+  for (const parameters of root.descendantsOfType('parameters')) {
+    const next = nextCodeSibling(parameters.nextSibling);
+    if (next?.type === '{' || (next?.type === 'block' && next.firstChild?.type === '{'))
+      return { row: parameters.endPosition.row, message: '関数の戻り値の型が足りません。' };
   }
 }
 

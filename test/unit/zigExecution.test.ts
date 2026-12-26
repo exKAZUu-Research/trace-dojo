@@ -11743,7 +11743,13 @@ pub fn main() {
     std.debug.print("hi", .{});
 }
 `;
-  for (const suffix of ['', 'fn f() void { const x = ; }']) {
+  for (const suffix of [
+    '',
+    'fn f() void { const x = ; }',
+    'const limit: i32 = 5\nconst other: i32 = 3;',
+    'comptime { const x = ; }',
+    'test "x" { try std.testing.expect(true) }',
+  ]) {
     expect(executeProgram('zig', source + suffix)).toMatchObject({
       kind: 'compileError',
       diagnostics: [{ row: 1, message: expect.stringContaining('戻り値の型') }],
