@@ -238,6 +238,7 @@ function declaredType(name: string, root: Node): Node | undefined {
 /** A type without the pointers around it, or the type of a parameter. */
 function plainType(type: Node | null | undefined): string | undefined {
   switch (type?.type) {
+    case 'identifier':
     case 'type_identifier': {
       return type.text;
     }
