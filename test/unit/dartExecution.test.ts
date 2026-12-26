@@ -11692,10 +11692,26 @@ void main() {
 });
 
 test('a missing semicolon after a Dart initializer or assignment points to its last line', () => {
-  for (const line of ['var a = 1', 'int a = 2', 'var a = f()', "final a = 'a'", 'a = 2']) {
-    expect(executeProgram('dart', `void main() {\n  ${line}\n  print(a);\n}`)).toMatchObject({
+  for (const line of [
+    'var a = 1',
+    'int a = 2',
+    'var a = f()',
+    "final a = 'a'",
+    'a = 2',
+    'var a = 1 // c',
+    'int a = 2 /* c */',
+    'a = 2 // c',
+    'var a = 1 +\n 2',
+    'var a = 1 +\n 2 // c',
+    'var a = b + 1',
+    'var a = b * 2',
+    'a = a * 2',
+    'a = -a',
+    'final c = b > 0',
+  ]) {
+    expect(executeProgram('dart', `void main() {\n  ${line}\n  print(a);\n}`), line).toMatchObject({
       kind: 'compileError',
-      diagnostics: [{ row: 1, message: '「;」が足りません。' }],
+      diagnostics: [{ row: line.split('\n').length, message: '「;」が足りません。' }],
     });
   }
 });

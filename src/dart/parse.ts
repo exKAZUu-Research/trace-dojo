@@ -42,9 +42,10 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
   const nodes = errorNodes(root, errors.length);
   return errors.flatMap((error, index) => {
     const node = nodes[index];
-    if (node.isError && node.parent && ASSIGNMENTS.has(node.parent.type) && node.nextNamedSibling) {
+    const next = node.isError && enclosingAssignment(node) ? nextCodeNode(node) : undefined;
+    if (next) {
       const statements = node.namedChildren.filter((child) => child.type !== 'comment');
-      const following = [...statements.slice(1), node.nextNamedSibling];
+      const following = [...statements.slice(1), next];
       if (
         statements.length > 0 &&
         statements.every(
@@ -91,11 +92,14 @@ function isStatementPosition(error: Node): boolean {
   return parent.type.endsWith('_statement') && EMBEDDED_STATEMENT_PREDECESSORS.has(previous?.type ?? '');
 }
 
-/** Whether recovery inserted an operator to read separate statements as one. */
-function isBetweenStatements(operator: Node): boolean {
-  const { parent } = operator;
-  if (operator.type === '=') return parent?.type === 'pattern_assignment' && isStatementPattern(operator);
-  let node = parent;
+function nextCodeNode(node: Node): Node | undefined {
+  let next = node.nextNamedSibling;
+  while (next?.type === 'comment') next = next.nextNamedSibling;
+  return next ?? undefined;
+}
+
+function enclosingAssignment(part: Node): Node | undefined {
+  let node = part.parent;
   while (
     node &&
     !ASSIGNMENTS.has(node.type) &&
@@ -103,10 +107,18 @@ function isBetweenStatements(operator: Node): boolean {
     node.type !== 'parenthesized_expression'
   )
     node = node.parent;
+  return node && ASSIGNMENTS.has(node.type) ? node : undefined;
+}
+
+/** Whether recovery inserted an operator to read separate statements as one. */
+function isBetweenStatements(operator: Node): boolean {
+  const { parent } = operator;
+  if (operator.type === '=') return parent?.type === 'pattern_assignment' && isStatementPattern(operator);
+  const node = enclosingAssignment(operator);
   if (node?.type === 'pattern_assignment') return true;
-  if (!node || !ASSIGNMENTS.has(node.type)) return false;
+  if (!node) return false;
   const left = parent?.previousNamedSibling;
-  const right = parent?.nextNamedSibling;
+  const right = parent && nextCodeNode(parent);
   return !!left && !!right && left.endPosition.row < right.startPosition.row && isStatementWithSemicolon(right);
 }
 
