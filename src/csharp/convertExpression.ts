@@ -172,10 +172,14 @@ export class ExpressionConverter {
         const result = parameters.pop() as Node;
         return {
           kind: 'functionPointerType',
-          parameters: parameters.map((child) => this.convertType(requiredField(child, 'type'))),
+          parameters: parameters.map((child) => {
+            const type = requiredField(child, 'type');
+            return this.convertType(type.type === 'ref_type' ? requiredField(type, 'type') : type);
+          }),
           refKinds: parameters.map((child) => {
             const keyword = child.child(0)?.type;
-            return keyword === 'ref' || keyword === 'in' || keyword === 'out' ? keyword : undefined;
+            if (keyword === 'ref_type') return 'ref';
+            return keyword === 'in' || keyword === 'out' ? keyword : undefined;
           }),
           returnType: this.convertType(requiredField(result, 'type')),
           isUnsafe: inUnsafeContext(node),

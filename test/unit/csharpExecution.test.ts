@@ -427,11 +427,15 @@ unsafe
     Console.WriteLine(*(int*)vp);
     delegate*<int, int> f = &Twice;
     Console.WriteLine(f(21));
+    delegate*<ref int, int> increment = &Increment;
+    int count = 1;
+    Console.WriteLine($"{increment(ref count)} {count}");
     int** pp2 = &p;
     **pp2 = 100;
     Console.WriteLine(x);
 }
 static int Twice(int v) => v * 2;
+static int Increment(ref int v) => ++v;
 struct Point { public int X; public int Y; }
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
@@ -448,6 +452,7 @@ struct Point { public int X; public int Y; }
       '7',
       '7',
       '42',
+      '2 2',
       '100',
       '',
     ].join('\n'),
