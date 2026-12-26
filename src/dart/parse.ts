@@ -24,6 +24,8 @@ export function parseDart(source: string, isLibrary = false): Library {
   });
 }
 
+const ASSIGNMENTS = new Set(['initialized_variable_definition', 'assignment_expression', 'pattern_assignment']);
+
 /**
  * Moves syntax errors to where the SDK reports them: an unclosed bracket at its opening bracket, and text the parser
  * could not read at the end of the line before it when that line lacks its `;`.
@@ -40,7 +42,7 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
   const nodes = errorNodes(root, errors.length);
   return errors.flatMap((error, index) => {
     const node = nodes[index];
-    if (node.isError && node.parent?.type === 'pattern_assignment' && node.nextNamedSibling) {
+    if (node.isError && node.parent && ASSIGNMENTS.has(node.parent.type) && node.nextNamedSibling) {
       const statements = node.namedChildren.filter((child) => child.type !== 'comment');
       const following = [...statements.slice(1), node.nextNamedSibling];
       if (
@@ -94,9 +96,18 @@ function isBetweenStatements(operator: Node): boolean {
   const { parent } = operator;
   if (operator.type === '=') return parent?.type === 'pattern_assignment' && isStatementPattern(operator);
   let node = parent;
-  while (node && /_(?:operator|expression)$/.test(node.type) && node.type !== 'parenthesized_expression')
+  while (
+    node &&
+    !ASSIGNMENTS.has(node.type) &&
+    /_(?:operator|expression)$/.test(node.type) &&
+    node.type !== 'parenthesized_expression'
+  )
     node = node.parent;
-  return node?.type === 'pattern_assignment';
+  if (node?.type === 'pattern_assignment') return true;
+  if (!node || !ASSIGNMENTS.has(node.type)) return false;
+  const left = parent?.previousNamedSibling;
+  const right = parent?.nextNamedSibling;
+  return !!left && !!right && left.endPosition.row < right.startPosition.row && isStatementWithSemicolon(right);
 }
 
 /**

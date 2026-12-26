@@ -11690,3 +11690,12 @@ void main() {
       '[true, _SecureRandom]\n',
   });
 });
+
+test('a missing semicolon after a Dart initializer or assignment points to its last line', () => {
+  for (const line of ['var a = 1', 'int a = 2', 'var a = f()', "final a = 'a'", 'a = 2']) {
+    expect(executeProgram('dart', `void main() {\n  ${line}\n  print(a);\n}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: '「;」が足りません。' }],
+    });
+  }
+});
