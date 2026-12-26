@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The members of std::string and std::string_view share their overloads and their storage.
 import { isFloatUnderflow, isSpaceByte, parseFloatPrefix, parseIntegerPrefix } from '../../c/library/numberParsing';
 import { LIMITS } from '../../interpreter/limits';
 import { convertNumeric, type NumericValue } from '../arithmetic';
@@ -204,7 +205,7 @@ function numberText(frame: Frame, value: unknown): Uint8Array {
   return byteArray(text);
 }
 
-function textOf(frame: Frame, value: unknown): string {
+export function textOf(frame: Frame, value: unknown): string {
   if (value instanceof Ptr) {
     const target = value.store instanceof StringValue && value.index === 0 ? value.store : value.read();
     if (target instanceof StringValue) return target.bytes;

@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- The stores, pointers, and objects refer to one another.
 import { INT_PROPERTIES } from '../c/types';
 import type { TurtleState } from '../interpreter/turtleWorld';
 import { CppRuntimeError } from './errors';
@@ -81,8 +82,8 @@ let nextStoreId = 0;
 export abstract class Store {
   readonly id = nextStoreId++;
   liveness = Liveness.Alive;
-  /** How `new` created the storage, which `delete` must match; undefined for storage `new` did not create. */
-  allocation?: 'new' | 'newArray';
+  /** What created the storage, which `delete`, `delete[]`, or `free` must match; undefined for other storage. */
+  allocation?: 'new' | 'newArray' | 'malloc';
 
   abstract get length(): number;
 
@@ -188,16 +189,17 @@ export class ArrayStore extends Store {
     private enclosingLocation?: Ptr
   ) {
     super();
-    if (element) {
-      this.elementSize = sizeOf(element);
-      this.holdsScalars = isArithmetic(element);
-    }
+    if (element) this.bindElementType(element);
   }
 
   bindLocation(element: Type, location: Ptr): void {
+    this.bindElementType(element);
+    this.enclosingLocation = location;
+  }
+
+  protected bindElementType(element: Type): void {
     this.elementSize = sizeOf(element);
     this.holdsScalars = isArithmetic(element);
-    this.enclosingLocation = location;
   }
 
   override get containingLocation(): Ptr | undefined {

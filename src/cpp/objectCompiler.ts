@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Conversions, overload resolution, and object construction call one another.
 import { accessAsMemberOf, isBaseAccessible, isMemberAccessible } from './access';
 import { CompilerBase, hasAuto } from './compilerBase';
 import {
@@ -368,7 +369,7 @@ export function initializeAt(
   }
 }
 
-function bindPlacedValue(type: Type, value: Value, location: Ptr): void {
+export function bindPlacedValue(type: Type, value: Value, location: Ptr): void {
   if (type.kind === 'class' && value instanceof CObject) value.completeLocation = location;
   if (type.kind === 'array' && value instanceof ArrayStore) value.bindLocation(type.of, location);
   if (value instanceof SequenceValue) value.bindInlineStorage(location);
@@ -1476,17 +1477,27 @@ export function zeroMembers(runtime: Frame['runtime'], cls: ClassInfo, object: C
 }
 
 export function staticZero(runtime: Frame['runtime'], type: Type, location?: Ptr): Value {
+  return rawStorage(runtime, type, location, true);
+}
+
+/** The storage of an object whose construction has not begun, holding zeros or indeterminate values. */
+export function rawStorage(runtime: Frame['runtime'], type: Type, location: Ptr | undefined, isZero: boolean): Value {
   if (type.kind === 'class' && !type.cls.library) {
-    const object = allocateObject(runtime, type.cls, true);
+    const object = allocateObject(runtime, type.cls, isZero);
+    if (!isZero) {
+      for (const field of type.cls.fields)
+        object.values[field.index] = rawStorage(runtime, field.type, object.location(field.index), false);
+    }
     object.completeLocation = location;
     object.needsConstruction = true;
     return object;
   }
-  if (type.kind !== 'array') return zeroOf(type);
+  if (type.kind !== 'array') return isZero ? zeroOf(type) : UNINIT;
   const length = type.length ?? 0;
   runtime.reserve(length);
   const store = new ArrayStore([], type.of, location);
-  for (let index = 0; index < length; index++) store.values.push(staticZero(runtime, type.of, store.location(index)));
+  for (let index = 0; index < length; index++)
+    store.values.push(rawStorage(runtime, type.of, store.location(index), isZero));
   return store;
 }
 

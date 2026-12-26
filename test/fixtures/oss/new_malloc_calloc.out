@@ -1,0 +1,8 @@
+new Pod: 10, 3.14
+malloc Pod (uninitialized ctor): 20
+calloc arr[0] (zero-init): 0
+
+Interview:
+  new/delete  → C++, ctor/dtor, type-safe
+  malloc/free → C, no ctor, manual cast
+  calloc      → malloc + zero-fill

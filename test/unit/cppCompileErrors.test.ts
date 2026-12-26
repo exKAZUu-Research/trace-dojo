@@ -65,8 +65,6 @@ int main() {
 
 test.each([
   ['vector', 'std::vector<int>::allocator_type allocator;', 'allocator_type'],
-  ['vector', 'std::vector<int> values{1}; values.rbegin().base();', 'base'],
-  ['list', 'std::list<int> values{1}; values.crbegin().base();', 'base'],
   ['string', 'std::string value("a"); value.begin().base();', 'base'],
   ['iostream', 'try {} catch (const std::ios_base::failure& error) {}', 'failure'],
   ['iostream', 'std::ios_base::seekdir value;', 'seekdir'],
@@ -311,8 +309,6 @@ int main() { std::${type} entries; Key key{1}; entries.equal_range(key); }`;
 test.each([
   ['time.h', 'time(0);', '時刻'],
   ['ctime', 'time_t start = 0;', 'time_t'],
-  ['cstdlib', 'double value = atof("1.5");', 'atof'],
-  ['cstdlib', 'double value = std::atof("1.5");', 'std::atof'],
   ['cerrno', 'errno = 0;', 'errno'],
 ])('an SDK declaration in <%s> gets an unsupported diagnostic for %s', (header, statement, name) => {
   const program = `#include <${header}>
@@ -447,22 +443,21 @@ int main() { ${use} }`;
 });
 
 test.each([
-  ['int values[] = {1, 0, 2}; auto parts = values | std::views::split(0);', 'std::views'],
-  ['int values[] = {1, 1}; std::ranges::sort(values);', 'std::ranges'],
+  ['int values[] = {1, 0, 2}; auto parts = values | std::views::split(0);', 'std::views::split'],
+  ['int values[] = {1, 1}; std::ranges::sort(values);', 'レンジ（std::ranges）'],
 ])('rejects the ranges library: %s', (body, name) => {
   const program = `#include <ranges>
 #include <algorithm>
 int main() { ${body} }`;
   expect(executeProgram('cpp', program)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: 2, message: `レンジ（${name}）は、この採点環境では使えません。` }],
+    diagnostics: [{ row: 2, message: `${name}は、この採点環境では使えません。` }],
   });
 });
 
 test.each([
   ['filesystem', 'return std::filesystem::exists("a.txt");', 'ファイルシステム（std::filesystem）'],
   ['filesystem', 'namespace fs = std::filesystem;', 'ファイルシステム（std::filesystem）'],
-  ['complex', 'std::complex<double> number(1, 2);', '複素数（std::complex）'],
   ['cstdio', 'fseek(stdout, 0, SEEK_END);', 'ファイルの読み書き（fseek）'],
   ['cstdio', 'fopen("a.txt", "r");', 'ファイルの読み書き（fopen）'],
   ['cstdio', 'int x; scanf("%d", &x);', '標準入力（scanf）'],
@@ -2376,6 +2371,17 @@ int main() { S s{}; return ${operand}; }`;
   });
 });
 
+test('reports an unclosed macro call in a preprocessing condition', () => {
+  const program = `#define ENABLED(x) x
+#if ENABLED(1
+#endif
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('マクロ ENABLED の呼び出しに ) がありません') }],
+  });
+});
+
 test('rejects an undefined macro written as a declaration specifier', () => {
   expect(executeProgram('cpp', 'EXPORTX int f() { return 1; }\nint main() { return f(); }')).toMatchObject({
     kind: 'compileError',
@@ -3345,10 +3351,10 @@ int main() { std::cout << Math<int>::square(3); }`,
   [
     'unsupported member type',
     `#include <iostream>
-#include <mutex>
-template <class T> struct Math { static T square(T v) { return v * v; } std::mutex mutex_; };
+#include <thread>
+template <class T> struct Math { static T square(T v) { return v * v; } std::thread thread_; };
 int main() { std::cout << Math<int>::square(3); }`,
-    '排他制御（std::mutex）は、この採点環境では使えません。',
+    'スレッド（std::thread）は、この採点環境では使えません。',
   ],
   [
     'requires probe before direct instantiation',

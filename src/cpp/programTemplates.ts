@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Matching patterns and deducing arguments share the bindings.
 import { CompileError } from '../interpreter/diagnostics';
 import type { Compiler } from './compiler';
 import { functionTypeOf, singleFunction } from './conversions';
@@ -680,6 +681,11 @@ export interface ClassTemplateInfo extends ProgramTemplate {
     qualified: Syntax;
     instanceKey?: string;
   }[];
+  readonly deductionGuides: DeductionGuide[];
+}
+
+export interface DeductionGuide extends ProgramTemplate {
+  readonly node: Syntax;
 }
 
 export function isSubstitutionFailure(error: unknown): boolean {

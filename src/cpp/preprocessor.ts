@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- Directives and macro expansion share the macros and the current line.
 import type { PPToken } from '../c/lexer';
 import { evaluatePreprocessorCondition } from '../c/preprocessorCondition';
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
@@ -12,6 +13,8 @@ interface Token {
   space: boolean;
   /** The macros whose expansion made the token, which it must not expand again. */
   hide?: ReadonlySet<string>;
+  /** The row the program wrote the token on, for the tokens of an invocation that spans lines. */
+  row?: number;
 }
 
 interface Macro {
@@ -130,12 +133,16 @@ class Preprocessor {
   /** The string literal `__FILE__` expands to, which `#line` may change. */
   private fileName = `"${FILE_NAME}"`;
   row = 0;
+  /** The row of the last line expanded together with the one on `row`, whose number `__LINE__` in a macro's body gives. */
+  private lastRow = 0;
   private programMacros = new Set<string>();
 
   constructor() {
     for (const [name, value] of Object.entries(PREDEFINED_MACROS)) this.macros.set(name, { body: tokenize(value) });
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- One loop dispatches each line on the state that the lines before it left.
+  // code-gauge-allow functionNcss -- One loop dispatches each line on the state that the lines before it left.
   run(source: string): string {
     this.programMacros = new Set(
       Array.from(source.matchAll(/^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)/gm), ([, name]) => name)
@@ -150,8 +157,10 @@ class Preprocessor {
       if (line.endsInComment && !line.startsInComment) openedOnLeftOut = line.row;
       else if (!line.endsInComment) openedOnLeftOut = undefined;
     };
-    for (const [index, line] of lines.entries()) {
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
       this.row = line.row;
+      this.lastRow = line.row;
       this.budget.spend(Math.ceil((line.text.length + 1) / 64));
       const continuationRows = '\n'.repeat(line.rows - 1);
       const directive = /^[ \t]*#[ \t]*([A-Za-z_]*)(.*)$/s.exec(line.code);
@@ -173,7 +182,9 @@ class Preprocessor {
           openedOnLeftOut = undefined;
           this.rejectCommentLeftOpen(opened);
         }
-        output.push(this.expandLine(line, lines[index + 1]) + continuationRows);
+        const { text, count } = this.expandLines(lines, index);
+        index += count - 1;
+        output.push(text);
       } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         this.errors.push(...error.diagnostics);
@@ -366,24 +377,63 @@ class Preprocessor {
     return result;
   }
 
-  private expandLine(line: LogicalLine, next: LogicalLine | undefined): string {
+  /**
+   * The expansion of a line, with the lines after it that the arguments of an invocation it starts go on to, filling
+   * the rows of the `count` lines it takes.
+   */
+  private expandLines(lines: readonly LogicalLine[], index: number): { text: string; count: number } {
+    const line = lines[index];
     const rawText = line.code.slice(0, line.rawContinuation ?? 0);
     const tokens = tokenize(line.code.slice(rawText.length));
     const expands = (name: string): boolean => this.macros.has(name) || isDynamic(name) || name === '_Pragma';
-    if (!tokens.some((token) => token.kind === 'identifier' && expands(token.text))) return line.text;
-    const expansion = this.expand(tokens);
-    const last = expansion.at(-1);
-    if (
-      last &&
-      this.isUnexpandedFunctionLike(last) &&
-      next &&
-      next.rawContinuation === undefined &&
-      /^\s*\(/.test(next.code)
-    )
-      return unsupported(this.row, `複数行にまたがるマクロ ${last.text} の呼び出し`);
-    const expanded = spell(this.removePragmaOperators(expansion));
+    if (!tokens.some((token) => token.kind === 'identifier' && expands(token.text)))
+      return { text: line.text + '\n'.repeat(line.rows - 1), count: 1 };
+    let count = 1;
+    let expansion = this.expandInvocations(tokens, lines[index + 1]);
+    while (typeof expansion === 'string') {
+      const macro = expansion;
+      for (const token of tokens) token.row ??= line.row;
+      do {
+        tokens.push(...this.continuationTokens(macro, lines[index + count]));
+        count++;
+      } while (parenthesisDepth(tokens) > 0);
+      expansion = this.expandInvocations(tokens, lines[index + count]);
+    }
+    const last = lines[index + count - 1];
+    const expanded = spell(this.removePragmaOperators(expansion), line.row);
     const start = line.startsInComment ? '*/ ' : `${rawText}${rawText && tokens[0]?.space ? ' ' : ''}`;
-    return `${start}${expanded}${line.endsInComment ? ' /*' : ''}`;
+    const remainingRows = last.row + last.rows - 1 - line.row - (expanded.match(/\n/g)?.length ?? 0);
+    return { text: `${start}${expanded}${last.endsInComment ? ' /*' : ''}${'\n'.repeat(remainingRows)}`, count };
+  }
+
+  /** The tokens of a line that the invocation of a macro goes on to. */
+  private continuationTokens(macro: string, line: LogicalLine | undefined): Token[] {
+    if (!line) throw new UnclosedInvocation(this.row, macro);
+    if (line.rawContinuation !== undefined || (!line.startsInComment && /^\s*#/.test(line.code)))
+      return unsupported(this.row, `文字列や # で始まる行をはさんだマクロ ${macro} の呼び出し`);
+    this.budget.spend(Math.ceil((line.text.length + 1) / 64));
+    this.lastRow = line.row;
+    return tokenize(line.code).map((token, index) => ({ ...token, space: index === 0 || token.space, row: line.row }));
+  }
+
+  /** The expansion of tokens, or the name of the macro whose invocation goes on to the next line. */
+  private expandInvocations(tokens: Token[], next: LogicalLine | undefined): Token[] | string {
+    try {
+      const expansion = this.expand(tokens);
+      const last = expansion.at(-1);
+      const continues =
+        last &&
+        this.isUnexpandedFunctionLike(last) &&
+        next?.rawContinuation === undefined &&
+        /^\s*\(/.test(next?.code ?? '');
+      return continues ? last.text : expansion;
+    } catch (error) {
+      if (!(error instanceof UnclosedInvocation)) throw error;
+      // Parentheses that macros' bodies leave open are not closed by reading more lines.
+      if (parenthesisDepth(tokens) <= 0)
+        return unsupported(this.row, `かっこの対応がとれていないマクロ ${error.macro} の呼び出し`);
+      return error.macro;
+    }
   }
 
   /** Removes `_Pragma("...")`, which asks only for what the interpreter does anyway, as #pragma does. */
@@ -461,11 +511,17 @@ class Preprocessor {
 
   private dynamic(token: Token): Token {
     if (token.text === '__LINE__')
-      return { kind: 'number', text: String(this.row + 1 + this.lineOffset), space: token.space };
+      return {
+        row: token.row,
+        kind: 'number',
+        text: String((token.row ?? this.lastRow) + 1 + this.lineOffset),
+        space: token.space,
+      };
     if (token.text === '__FILE__') return { kind: 'string', text: this.fileName, space: token.space };
     return unsupported(this.row, `${token.text}（翻訳した日時）`);
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- One flat scan tracks the depth of parentheses.
   private collectArguments(tokens: Token[], open: number, name: string): { args: Token[][]; end: number } {
     const args: Token[][] = [[]];
     let depth = 0;
@@ -482,7 +538,7 @@ class Preprocessor {
       }
       (args.at(-1) as Token[]).push(token);
     }
-    return unsupported(this.row, `複数行にまたがるマクロ ${name} の呼び出し`);
+    throw new UnclosedInvocation(this.row, name);
   }
 
   private substitute(macro: Macro, written: Token[][], name: string): Token[] {
@@ -515,6 +571,25 @@ class Preprocessor {
   }
 }
 
+/** An invocation whose arguments go on past the tokens at hand. */
+class UnclosedInvocation extends CompileError {
+  constructor(
+    row: number,
+    readonly macro: string
+  ) {
+    super([{ row, message: `マクロ ${macro} の呼び出しに ) がありません。` }]);
+  }
+}
+
+function parenthesisDepth(tokens: readonly Token[]): number {
+  let depth = 0;
+  for (const { text } of tokens) {
+    if (text === '(') depth++;
+    if (text === ')') depth--;
+  }
+  return depth;
+}
+
 function isDynamic(name: string): boolean {
   return DYNAMIC_MACROS.includes(name);
 }
@@ -532,10 +607,19 @@ function stringize(tokens: Token[]): string {
   return `"${text}"`;
 }
 
-/** The text of tokens, with a space between two that would otherwise lex as other tokens or open a comment. */
-function spell(tokens: Token[]): string {
+/**
+ * The text of tokens, with a space between two that would otherwise lex as other tokens or open a comment, and the
+ * tokens written on the rows after `row` on their rows.
+ */
+function spell(tokens: Token[], row: number): string {
+  let currentRow = row;
   return tokens
     .map((token, index) => {
+      if (token.row !== undefined && token.row > currentRow) {
+        const newlines = '\n'.repeat(token.row - currentRow);
+        currentRow = token.row;
+        return newlines + token.text;
+      }
       const previous = tokens[index - 1];
       if (!previous) return token.text;
       return token.space || wouldMerge(previous.text, token.text) ? ` ${token.text}` : token.text;

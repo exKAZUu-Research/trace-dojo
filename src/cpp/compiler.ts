@@ -33,7 +33,7 @@ import { type OrderingName, orderingNumber, ORDERINGS } from './library/compare'
 import { provideProgramOperators, type ValueComparison } from './library/elements';
 import { adaptsNativeIterator } from './library/iterators';
 import { type LibrarySource, librarySourcesDeclaring } from './library/librarySources';
-import type { Library } from './library/registry';
+import type { Library, LibraryTemplate } from './library/registry';
 import {
   bindRetainedTemporary,
   constructArray,
@@ -85,13 +85,14 @@ import {
 import {
   completeBindings,
   declareAbbreviatedTemplate,
+  declareDeductionGuide,
   declareFunctionTemplate,
   declareTemplate,
+  deduceClassByGuide,
   functionDeclarator,
   type FunctionTemplateInfo,
   inventParameters,
   parameterListSpecificity,
-  rejectDeductionGuide,
   withDeclaredDefaults,
   withDeclaredName,
 } from './templateCompiler';
@@ -234,9 +235,10 @@ export class Compiler extends CoroutineCompiler {
 
   protected override librarySourceEntity(name: string): Entity | undefined {
     const sources = librarySourcesDeclaring(name);
-    if (sources.length === 0) return undefined;
     for (const source of sources) this.compileLibrarySource(source);
-    return this.libraryNamespace.member(name);
+    const entity = this.libraryNamespace.member(name);
+    // A part compiled for another name may overload a native function (`std::sqrt` of a `std::complex`).
+    return sources.length > 0 || entity?.kind === 'functions' ? entity : undefined;
   }
 
   private compileLibrarySource(source: LibrarySource): void {
@@ -706,8 +708,10 @@ export class Compiler extends CoroutineCompiler {
           }
           case 'function_definition': {
             if (declareAbbreviatedTemplate(this, member, cls, access)) break;
-            const fn = this.memberFunction(cls, member, access, true);
-            definitions.push({ fn, node: member });
+            // The grammar reads `virtual ~A() = 0;`, which declares a function only, as a definition.
+            const isDefinition = !member.children.some((child) => child.type === 'pure_virtual_clause');
+            const fn = this.memberFunction(cls, member, access, isDefinition);
+            if (isDefinition) definitions.push({ fn, node: member });
             break;
           }
           case 'using_declaration': {
@@ -3837,8 +3841,9 @@ export class Compiler extends CoroutineCompiler {
 
   // Global variables ------------------------------------------------------------------------------------------------
 
+  // code-gauge-allow functionCognitiveComplexity -- The declarators of one declaration share its type and the type auto deduced first.
   private globalDeclaration(node: Syntax): void {
-    rejectDeductionGuide(this, node);
+    if (declareDeductionGuide(this, node)) return;
     const typeNode = fieldOf(node, 'type');
     const declarators = fieldsOf(node, 'declarator');
     if (declarators.length === 0) {
@@ -4624,6 +4629,10 @@ export class Compiler extends CoroutineCompiler {
       }
     }
     return resolved;
+  }
+
+  protected override deducedClass(template: LibraryTemplate, args: Expr[]): Type | undefined {
+    return template.program?.kind === 'class' ? deduceClassByGuide(this, template.program, args) : undefined;
   }
 
   /** Whether a class is an aggregate, which braces initialize member by member (C++20 [dcl.init.aggr]). */

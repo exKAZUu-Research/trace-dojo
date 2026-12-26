@@ -22,7 +22,7 @@ import {
 import { type CObject, NULL_PTR, Ptr, type Store } from '../values';
 import type { BitReferences } from './bitReference';
 import type { IteratorCategory } from './libraryClass';
-import { nativeConstructor } from './support';
+import { addMethod, native, nativeConstructor } from './support';
 import { typeKey } from './templates';
 
 /** The operators that only a random-access iterator has. */
@@ -59,6 +59,7 @@ const SDK_ITERATOR_CLASSES: Readonly<Record<string, readonly [string, string]>> 
  * those of its category. A reverse iterator points one past the element it designates, as `std::reverse_iterator`
  * does.
  */
+// code-gauge-allow functionCognitiveComplexity -- The operators and conversions of one class depend on the same category and constness.
 export function randomAccessIterator(
   cache: Map<string, ClassInfo>,
   container: string | undefined,
@@ -119,6 +120,17 @@ export function randomAccessIterator(
     assign: (_frame, _target, source) => source,
   };
   cls.constructors = [nativeConstructor(cls, [], () => NULL_PTR)];
+  if (isReverse) {
+    // A reverse iterator and its base are the same position, which only dereferencing and moving read differently.
+    const base =
+      container === undefined
+        ? pointerTo(elementType)
+        : classType(randomAccessIterator(cache, container, element, isConst, false, representation));
+    addMethod(
+      cls,
+      native('base', [], base, (_args, { self }) => self, { isConst: true })
+    );
+  }
   if (resolvedConst && !representation.constOnly) {
     const mutable = randomAccessIterator(cache, container, unqualified(element), false, isReverse, representation);
     cls.constructors.push(nativeConstructor(cls, [classType(mutable)], ([value]) => value));

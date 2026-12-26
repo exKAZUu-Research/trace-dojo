@@ -53,6 +53,7 @@ import {
 } from './libcGlobals';
 import { mathFunctions } from './math';
 import { randomEngines } from './random';
+import { regexFunctions } from './regex';
 import { stringClass, stringFunctions } from './string';
 import { asNumber, CONST_CHAR_PTR, cStringText, generic, native } from './support';
 import { turtleClass } from './turtle';
@@ -76,7 +77,6 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   is_trivial_v: '型特性 std::is_trivial_v',
   is_standard_layout_v: '型特性 std::is_standard_layout_v',
   ranges: 'レンジ（std::ranges）',
-  views: 'レンジ（std::views）',
   wcin: '標準入力（std::wcin）',
   // Types here carry no volatile qualifier, so these traits could not tell a volatile type apart.
   is_volatile: 'volatile の型特性（std::is_volatile）',
@@ -92,10 +92,6 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   get_new_handler: 'メモリ不足時のハンドラ（std::get_new_handler）',
   thread: 'スレッド（std::thread）',
   jthread: 'スレッド（std::jthread）',
-  mutex: '排他制御（std::mutex）',
-  lock_guard: '排他制御（std::lock_guard）',
-  unique_lock: '排他制御（std::unique_lock）',
-  scoped_lock: '排他制御（std::scoped_lock）',
   condition_variable: '条件変数（std::condition_variable）',
   atomic: 'アトミック変数（std::atomic）',
   async: '非同期処理（std::async）',
@@ -103,15 +99,9 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
   promise: '非同期処理（std::promise）',
   this_thread: 'スレッド（std::this_thread）',
   chrono: '時刻・時間（std::chrono）',
-  regex: '正規表現（std::regex）',
-  regex_match: '正規表現（std::regex_match）',
-  regex_search: '正規表現（std::regex_search）',
-  regex_replace: '正規表現（std::regex_replace）',
-  smatch: '正規表現（std::smatch）',
   locale: 'ロケール（std::locale）',
   type_index: '実行時の型の情報（std::type_index）',
   forward: '完全転送（std::forward）',
-  complex: '複素数（std::complex）',
   filesystem: 'ファイルシステム（std::filesystem）',
   valarray: 'std::valarray',
   wstring: 'ワイド文字列（std::wstring）',
@@ -122,7 +112,6 @@ const UNSUPPORTED_C_NAMES: Record<string, string> = {
   scanf: '標準入力（scanf）',
   vscanf: '標準入力（vscanf）',
   getchar: '標準入力（getchar）',
-  stdin: '標準入力（stdin）',
   getc: '標準入力・ファイル（getc）',
   fgetc: '標準入力・ファイル（fgetc）',
   fgets: '標準入力・ファイル（fgets）',
@@ -163,6 +152,8 @@ const UNSUPPORTED_C_NAMES: Record<string, string> = {
   vsnprintf: '可変長引数の出力（vsnprintf）',
 };
 
+type StandardFile = 'stdin' | 'stdout' | 'stderr';
+
 /** The library a program compiles against: what `#include` and `std::` give it, and `Turtle`. */
 export class Library {
   /** The iterator classes, by name, which the containers share. */
@@ -183,7 +174,7 @@ export class Library {
   private readonly headers = new Set<string>();
   private readonly incomplete = new Map<ClassInfo, string>();
   readonly fileClass: ClassInfo;
-  private readonly files = new Map<'stdout' | 'stderr', Box>();
+  private readonly files = new Map<StandardFile, Box>();
   private readonly removeFile = native('remove', [CONST_CHAR_PTR], INT, ([path], { frame }) => {
     try {
       frame.runtime.io.files.remove(cStringText(path as Ptr, frame.runtime));
@@ -200,7 +191,7 @@ export class Library {
     this.fileClass.isNoncopyable = true;
     this.fileClass.isAssignmentDeleted = true;
     this.fileClass.library = { kind: 'FILE', args: [], size: 152, align: 8 };
-    for (const name of ['stdout', 'stderr'] as const) this.files.set(name, new Box(undefined));
+    for (const name of ['stdin', 'stdout', 'stderr'] as const) this.files.set(name, new Box(undefined));
     this.stringClass = stringClass(this);
     this.exceptions = exceptionClasses(() => this.stringType);
     this.turtle = turtleClass(
@@ -215,13 +206,15 @@ export class Library {
     return classType(this.stringClass);
   }
 
-  fileStore(name: 'stdout' | 'stderr'): Box {
+  fileStore(name: StandardFile): Box {
     return this.files.get(name) as Box;
   }
 
   fileTarget(pointer: Ptr): 'stdout' | 'stderr' {
     if (pointer.store === this.files.get('stderr')) return 'stderr';
     if (pointer.store === this.files.get('stdout')) return 'stdout';
+    if (pointer.store === this.files.get('stdin'))
+      throw new CppRuntimeError('custom', unsupportedMessage('標準入力（stdin）への書き込み'));
     throw new CppRuntimeError('nullAccess');
   }
 
@@ -418,6 +411,7 @@ export class Library {
     }
   }
 
+  // code-gauge-allow functionNcss -- One statement registers each part of the library.
   private populate(): void {
     this.globalNames.set('Turtle', { kind: 'class', cls: this.turtle });
     const file: Entity = { kind: 'type', type: classType(this.fileClass) };
@@ -447,6 +441,7 @@ export class Library {
     this.addFunctions(exceptionPointerFunctions(), this.stdNames);
     this.addFunctions(hashFunctions(), this.stdNames);
     this.addFunctions(bitCastFunctions(), this.stdNames);
+    this.addFunctions(regexFunctions(this.stringType), this.stdNames);
     // The library's C++ source rejects what it leaves out with this, which the program cannot catch as an exception.
     const unsupported = native('__builtin_unsupported', [CONST_CHAR_PTR], VOID, ([feature], { frame }) => {
       const text = cStringText(feature as Ptr, frame.runtime);
