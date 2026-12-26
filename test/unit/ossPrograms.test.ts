@@ -41,6 +41,7 @@ const ossProgramSchema = z.array(
     path: z.string().refine((value) => value.split('/').every((segment) => !['', '.', '..'].includes(segment))),
     license: z.string(),
     stdin: z.string().optional(),
+    stderr: z.string().optional(),
     files: z.record(z.string(), z.string()).optional(),
   })
 );
@@ -148,6 +149,7 @@ test.each(ossPrograms.map((program) => [`${program.repository}/${program.path}`,
     if (execution.kind !== 'executed') throw new Error(`${name} did not run: ${JSON.stringify(execution)}`);
     const uncaught = execution.uncaughtException ? `[uncaught] ${execution.uncaughtException}\n` : '';
     expect(execution.stdout + uncaught).toBe(readFileSync(path.join(OSS_DIR, `${program.name}.out`), 'utf8'));
+    if (program.stderr !== undefined) expect(execution.stderr).toBe(program.stderr);
   }
 );
 

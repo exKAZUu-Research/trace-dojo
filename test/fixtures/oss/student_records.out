@@ -1,0 +1,106 @@
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: 
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID: Enter student name: Enter student grade: Student record added successfully.
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID: Enter student name: Enter student grade: Student record added successfully.
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID: Enter student name: Enter student grade: Student record added successfully.
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: 
+--- Student Records ---
+ID: 1, Name: Ann Lee, Grade: 90.50
+ID: 2, Name: Bob, Grade: 70.00
+ID: 3, Name: Cy, Grade: 55.25
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID to search: Record found: ID: 2, Name: Bob, Grade: 70.00
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID to update: Current Record - ID: 2, Name: Bob, Grade: 70.00
+Enter new name: Enter new grade: Record updated successfully.
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID to delete: Student record with ID 1 deleted successfully.
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Enter student ID to delete: No record found with student ID 9.
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: 
+--- Student Records ---
+ID: 2, Name: Bobby, Grade: 75.00
+ID: 3, Name: Cy, Grade: 55.25
+
+--- Student Record Management System ---
+1. Create Student Record
+2. List All Student Records
+3. Search Student Record
+4. Update Student Record
+5. Delete Student Record
+6. Exit
+Enter your choice: Exiting Student Record Management System.
