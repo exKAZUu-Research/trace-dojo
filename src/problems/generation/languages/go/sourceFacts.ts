@@ -93,6 +93,11 @@ function packageNames(node: Node): Set<string> {
 export function isBooleanLiteral(node: Node): boolean {
   if (node.type !== 'identifier' || (node.text !== 'true' && node.text !== 'false') || !isRead(node)) return false;
   for (let scope = node.parent; scope; scope = scope.parent) {
+    if (
+      (scope.type === 'type_case' || scope.type === 'default_case') &&
+      scope.parent?.childForFieldName('alias')?.text === node.text
+    )
+      return false;
     if (!SCOPES.has(scope.type)) continue;
     if (scope.type === 'source_file') return !packageVariables(node, true).includes(node.text);
     if (parameterNames(scope).includes(node.text) || namesDeclaredBefore(scope, node, true).includes(node.text))
@@ -110,11 +115,15 @@ function isRead(node: Node): boolean {
   const parent = node.parent;
   if (!parent || NOT_VARIABLES.has(node.text)) return false;
   if (DECLARING_PARENTS.has(parent.type)) return false;
-  if (parent.type === 'literal_element') return parent.parent?.childForFieldName('key')?.id !== parent.id;
+  if (parent.type === 'literal_element' && parent.parent?.childForFieldName('key')?.id === parent.id) {
+    const literal = parent.parent.parent?.parent;
+    return literal?.childForFieldName('type')?.type === 'map_type';
+  }
   if (parent.type === 'call_expression') return parent.childForFieldName('function')?.id !== node.id;
   if (parent.type === 'selector_expression') return !packageNames(node).has(node.text);
   if (parent.type === 'expression_list') {
     const holder = parent.parent;
+    if (holder?.childForFieldName('alias')?.id === parent.id) return false;
     const isTarget =
       ['short_var_declaration', 'assignment_statement', 'range_clause'].includes(holder?.type ?? '') &&
       holder?.childForFieldName('left')?.id === parent.id;

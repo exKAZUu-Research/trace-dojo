@@ -58,6 +58,19 @@ func main() {
   ]);
 });
 
+test('Go boolean map keys remain editable outside a shadowing type switch', () => {
+  const program = `package main
+func main() {
+  var x any = false
+  switch true := x.(type) { case bool: println(true); default: println(true) }
+  m := map[bool]any{true: x}
+  println(m)
+}`;
+  const literals = collectGoCandidates(program, ['literal']);
+  expect(literals.map(({ start }) => start)).toEqual([program.indexOf('false'), program.lastIndexOf('true')]);
+  expect(literals.at(-1)?.replacements).toContain('false');
+});
+
 test('Kotlin exercise selectors distinguish a callable member from local references', () => {
   const program = 'fun main() { val r = 1; println(listOf("a").map(String::length)); println(r) }';
   const texts = (selector: Selector): string[] =>
