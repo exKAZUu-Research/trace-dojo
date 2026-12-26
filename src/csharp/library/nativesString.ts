@@ -137,7 +137,7 @@ function receiverText(receiver: Value): string {
 // carriage return and U+0085, but not U+FEFF, which JavaScript's `\s` includes.
 export const WHITESPACE = /[\t-\r\u0085\p{Zs}\u2028\u2029]/u;
 
-function trimWith(text: string, chars: string[] | undefined, start: boolean, end: boolean): string {
+export function trimWith(text: string, chars: string[] | undefined, start: boolean, end: boolean): string {
   // A set keeps a long text trimmed of many characters linear.
   const set = chars && chars.length > 0 ? new Set(chars) : undefined;
   const isTrimmed = (char: string): boolean => (set ? set.has(char) : WHITESPACE.test(char));

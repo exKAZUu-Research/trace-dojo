@@ -1,7 +1,9 @@
+import { LIMITS } from '../../interpreter/limits';
 import { type Culture, providerCulture } from '../cultures';
 import { CsDecimal } from '../decimal';
 import type { NativeCall, NativeMethod } from '../natives';
-import type { Value } from '../values';
+import { CsStruct, type Value } from '../values';
+import { spanText } from './nativesSpan';
 import { fail, failNull, refOf } from './support';
 
 /** `System.Globalization.NumberStyles`' flags and the composites that `Parse` takes by default. */
@@ -89,8 +91,9 @@ function parseArguments<T extends Value>(
   const hasStyles = call.method.parameters.some((parameter) => parameter.name === 'style');
   const styles = hasStyles ? (argument('style') as number) : parser.defaultStyles;
   if (hasStyles) parser.checkStyles(styles);
+  const text = argument('s');
   return {
-    text: argument('s') as string | undefined,
+    text: text instanceof CsStruct ? spanText(text) : (text as string | undefined),
     styles,
     culture: providerCulture(call.frame.runtime, argument('provider'), 'number'),
   };
@@ -125,20 +128,23 @@ function checkDefinedStyles(styles: number): void {
     fail('System.ArgumentException', 'An undefined NumberStyles value is being used.', 'style');
 }
 
-/** Parses an integer of a range in a number style, with the bits of a hexadecimal or binary number in its width. */
+/**
+ * Parses an integer of a range in a number style, with the bits of a hexadecimal or binary number in its width. An
+ * integer without a range is as long as its digits, whose first one gives the sign of a hexadecimal or binary number.
+ */
 export function parseIntegerText(
   text: string,
   styles: number,
   culture: Culture,
-  [min, max]: readonly [bigint, bigint]
+  range: readonly [bigint, bigint] | undefined
 ): bigint | ParseFailure {
-  if ((styles & RADIX_STYLES) !== 0) return parseRadixText(text, styles, [min, max]);
+  if ((styles & RADIX_STYLES) !== 0) return parseRadixText(text, styles, range);
   const scanned = scanNumber(text, styles, culture);
   if (!scanned) return 'format';
   const written = `${scanned.integer}${scanned.fraction}`;
   const digits = written.replace(/^0+/, '');
   const point = scanned.integer.length + scanned.exponent - (written.length - digits.length);
-  return integerOfDigits(digits, point, scanned.isNegative, [min, max]);
+  return integerOfDigits(digits, point, scanned.isNegative, range);
 }
 
 /** The integer `0.digits × 10^point` with a sign, which must be whole and in range. */
@@ -146,21 +152,28 @@ function integerOfDigits(
   digits: string,
   point: number,
   isNegative: boolean,
-  [min, max]: readonly [bigint, bigint]
+  range: readonly [bigint, bigint] | undefined
 ): bigint | ParseFailure {
   if (digits === '') return 0n;
   // .NET reports a fraction that is not zero as an overflow, as it does a number past the type's range.
-  if (/[1-9]/.test(digits.slice(Math.max(point, 0))) || point > 40) return 'overflow';
+  if (/[1-9]/.test(digits.slice(Math.max(point, 0))) || point > (range ? 40 : LIMITS.maxStringLength))
+    return 'overflow';
   const magnitude = BigInt(digits.slice(0, Math.max(point, 0)).padEnd(Math.max(point, 0), '0') || '0');
   const value = isNegative ? -magnitude : magnitude;
-  return value < min || value > max ? 'overflow' : value;
+  return range && (value < range[0] || value > range[1]) ? 'overflow' : value;
 }
 
-function parseRadixText(text: string, styles: number, [min, max]: readonly [bigint, bigint]): bigint | ParseFailure {
+function parseRadixText(
+  text: string,
+  styles: number,
+  range: readonly [bigint, bigint] | undefined
+): bigint | ParseFailure {
   const isHex = (styles & NumberStyles.AllowHexSpecifier) !== 0;
   const digits = radixDigits(text, styles);
   if (!(isHex ? /^[\dA-Fa-f]+$/ : /^[01]+$/).test(digits)) return 'format';
   const bits = BigInt(`0${isHex ? 'x' : 'b'}${digits}`);
+  if (!range) return BigInt.asIntN(digits.length * (isHex ? 4 : 1), bits);
+  const [min, max] = range;
   const width = (max - min + 1n).toString(2).length - 1;
   if (bits >= 1n << BigInt(width)) return 'overflow';
   return min < 0n ? BigInt.asIntN(width, bits) : bits;

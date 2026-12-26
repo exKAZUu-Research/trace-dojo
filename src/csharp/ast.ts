@@ -233,6 +233,10 @@ export type Expression =
   | ({ kind: 'collection'; elements: CollectionElement[] } & Position)
   | ({ kind: 'anonymousObject'; members: { name: string | undefined; value: Expression }[] } & Position)
   | ({ kind: 'unary'; operator: '-' | '+' | '!' | '~'; operand: Expression } & Position)
+  /** `^n`, a `System.Index` counted from the end. */
+  | ({ kind: 'fromEnd'; operand: Expression } & Position)
+  /** `a..b`, a `System.Range`, either end of which may be left out. */
+  | ({ kind: 'range'; start: Expression | undefined; end: Expression | undefined } & Position)
   | ({ kind: 'increment'; operator: '++' | '--'; prefix: boolean; operand: Expression } & Position)
   | ({ kind: 'nullForgiving'; operand: Expression } & Position)
   | ({ kind: 'binary'; operator: string; left: Expression; right: Expression; operatorRow: number } & Position)

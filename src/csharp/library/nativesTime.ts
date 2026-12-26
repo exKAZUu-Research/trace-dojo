@@ -42,7 +42,7 @@ export function localOffsetAt(ticks: bigint): bigint {
 const UNIX_EPOCH_TICKS = 621_355_968_000_000_000n;
 
 /** The values of `DateTimeKind`. */
-const UNSPECIFIED = 0;
+export const UNSPECIFIED = 0;
 export const UTC = 1;
 export const LOCAL = 2;
 
@@ -60,7 +60,7 @@ function unboxedTime(value: Value): Value {
 }
 
 /** `Equals(object)` of DateTime and TimeSpan, true for the same type's value with the same ticks, boxed or not. */
-function timeEquals(receiver: Value, other: Value): boolean {
+export function timeEquals(receiver: Value, other: Value): boolean {
   const value = unboxedTime(other);
   return (
     value instanceof CsStruct &&
@@ -70,7 +70,7 @@ function timeEquals(receiver: Value, other: Value): boolean {
 }
 
 /** `CompareTo(object)` of DateTime and TimeSpan, which puts null first and rejects other types. */
-function timeCompare(receiver: Value, other: Value): number {
+export function timeCompare(receiver: Value, other: Value): number {
   if (other === undefined) return 1;
   const value = unboxedTime(other);
   const symbol = (receiver as CsStruct).type.symbol;
@@ -211,7 +211,7 @@ function utcNowTicks(call: NativeCall): bigint {
   return BigInt(unixMillisecondsNow(call)) * TICKS_PER_MILLISECOND + UNIX_EPOCH_TICKS;
 }
 
-function nowTicks(call: NativeCall): bigint {
+export function nowTicks(call: NativeCall): bigint {
   return utcNowTicks(call) + LOCAL_OFFSET_TICKS;
 }
 
@@ -258,7 +258,7 @@ function pad(value: number, width: number): string {
 }
 
 /** The standard formats that every culture writes alike. */
-const INVARIANT_DATE_FORMATS: Record<string, string> = {
+export const INVARIANT_DATE_FORMATS: Record<string, string> = {
   s: "yyyy'-'MM'-'dd'T'HH':'mm':'ss",
   u: "yyyy'-'MM'-'dd HH':'mm':'ss'Z'",
   o: "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'fffffffK",
@@ -287,7 +287,7 @@ export function formatDateTime(
  * Formats the ticks of a DateTime of a kind with a standard or custom format string. The standard format `U` writes the
  * UTC time of a DateTime of local time, and `o` its kind's zone.
  */
-function formatDate(
+export function formatDate(
   budget: TextBudget,
   ticks: bigint,
   kind: number,
@@ -868,7 +868,7 @@ function dateText(call: NativeCall, receiver: Value, format: Value, provider?: V
 export const WHITE_SPACE_STYLES = 7;
 
 /** The ticks of a date some months later, on the same day or the month's last, which .NET rejects past either end. */
-function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
+export function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
   const parts = partsOf(ticks);
   const total = parts.year * 12 + (parts.month - 1) + months;
   const year = Math.floor(total / 12);
@@ -884,12 +884,13 @@ function addedMonths(ticks: bigint, months: number, paramName: string): bigint {
 }
 
 function unmatchedQuote(quote: string): PendingException {
-  return new PendingException(
-    'System.FormatException',
-    `Cannot find a matching quote character for the character '${quote}'.`
-  );
+  return new PendingException('System.FormatException', unmatchedQuoteMessage(quote));
 }
 
-function badFormat(): PendingException {
+export function unmatchedQuoteMessage(quote: string): string {
+  return `Cannot find a matching quote character for the character '${quote}'.`;
+}
+
+export function badFormat(): PendingException {
   return new PendingException('System.FormatException', 'Input string was not in a correct format.');
 }

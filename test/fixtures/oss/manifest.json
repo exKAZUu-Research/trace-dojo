@@ -226,6 +226,116 @@
     }
   },
   {
+    "name": "minima_maxima",
+    "repository": "https://github.com/MakeContributions/DSA",
+    "commit": "d3c2184af831d7e227931b299df6775da7867b18",
+    "path": "algorithms/CSharp/src/Search/minima-maxima.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "working_with_ranges",
+    "repository": "https://github.com/ajvigil/csharp",
+    "commit": "add719f88ac9dd34992678a9f917da692ecc02c8",
+    "path": "book/chapter08/WorkingWithRanges/Program.cs",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "extra_long_factorials",
+    "repository": "https://github.com/RyanFehr/HackerRank",
+    "commit": "bdec63d3accaed7dbb16f62d389b79fad6e04fa9",
+    "path": "Algorithms/Implementation/Extra Long Factorials/Solution.cs",
+    "license": "MIT",
+    "stdin": "25\n"
+  },
+  {
+    "name": "recursive_sum",
+    "repository": "https://github.com/guidokl/CSharpReference",
+    "commit": "ffc98f9ec8139d9eb093badfd96a48b6a0ed1ed7",
+    "path": "A01_RecursiveSum/Program.cs",
+    "license": "Unlicense"
+  },
+  {
+    "name": "span_usage",
+    "repository": "https://github.com/kei-oguro/small-things",
+    "commit": "f53d3fe5b8fe6539e39c9c0c949980d09703be54",
+    "path": "SpanUsage/Program.cs",
+    "license": "CC0-1.0"
+  },
+  {
+    "name": "secret_entrance",
+    "repository": "https://github.com/alihakankurt/aoc-2025",
+    "commit": "d99d7c2446b3cc024a55083ef94d2c73e5f89f4e",
+    "path": "Day 1 - Secret Entrance.cs",
+    "license": "MIT",
+    "stdin": "L68\nL30\nR48\nL5\nR60\nL55\nL1\nL99\nR14\nL82\n"
+  },
+  {
+    "name": "encode_decode_base64",
+    "repository": "https://github.com/DevComputaria/logbook",
+    "commit": "5cfc12af0d4a9855aff0b50b40f04d1c64501cbc",
+    "path": "lang/csharp/EncodeDecodeBase64.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "arraylist_items",
+    "repository": "https://github.com/yulian/csharp",
+    "commit": "9a89d36a65d6eded27368248f4e6e558799f2a15",
+    "path": "example/Source05_07.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "palindrome_queue_stack",
+    "repository": "https://github.com/yulian/csharp",
+    "commit": "9a89d36a65d6eded27368248f4e6e558799f2a15",
+    "path": "challenge/Challenge05.cs",
+    "license": "MIT",
+    "stdin": "level\n"
+  },
+  {
+    "name": "nullable_type",
+    "repository": "https://github.com/yulian/csharp",
+    "commit": "9a89d36a65d6eded27368248f4e6e558799f2a15",
+    "path": "example/Source10_06.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "list_types",
+    "repository": "https://github.com/zetanove/programmare_con_csharp10",
+    "commit": "0082eb10fb40e340c0021de082a1fba0e6f77c6a",
+    "path": "Capitolo 10 - Collezioni e Generics/Liste/Program.cs",
+    "license": "GPL-3.0"
+  },
+  {
+    "name": "days_on_earth",
+    "repository": "https://github.com/KostadinovK/Programming-Basics-with-Csharp",
+    "commit": "d642730f19c126e7f53ba79414496493e7591e6f",
+    "path": "L04_05/WorkInClass/1000DaysOnEarth.cs",
+    "license": "Unlicense",
+    "stdin": "25-02-1995\n"
+  },
+  {
+    "name": "weekday_finder",
+    "repository": "https://github.com/clintonkopotic/FreeCodeCampDailyCodingChallenges",
+    "commit": "dcbbdfdf6a7506fb1967663e76c64c9ecba34cf3",
+    "path": "2025/11/06 - Weekday Finder/csharp/Program.cs",
+    "license": "MIT"
+  },
+  {
+    "name": "rage_quit",
+    "repository": "https://github.com/htopalov/CSharp-Fundamentals-Softuni",
+    "commit": "377ebd9dce98646d6e5ad60d345e42e463db3c5a",
+    "path": "Regular Expressions-exercise/Rage Quit.cs",
+    "license": "GPL-3.0",
+    "stdin": "aSd2&5s@1\n"
+  },
+  {
+    "name": "array_set_value",
+    "repository": "https://github.com/gammasoft71/Examples_CSharp",
+    "commit": "595f1068862c547137913399d3b50bbe57e3e1eb",
+    "path": "mscorelib/Array/Array2/src/Array2.cs",
+    "license": "MIT"
+  },
+  {
     "name": "basic_chat_bot",
     "repository": "https://github.com/bocaletto-luca/C-Example",
     "commit": "a3074b4b3c805c3cc06d9e131dac2580b2cc2b1a",

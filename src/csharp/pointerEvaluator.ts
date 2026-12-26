@@ -2,6 +2,7 @@ import { holdsForOrder } from '../interpreter/comparison';
 import { AsyncExecutor } from './asyncExecutor';
 import type { BoundExpression, BoundLValue } from './bound';
 import { NULL_REFERENCE } from './evaluatorBase';
+import { placedIndex } from './library/nativesIndex';
 import { PendingException } from './numeric';
 import { CsPointer, layoutOf, type MemoryBlock, readAt, sizeOf } from './pointers';
 import type { Frame } from './runtime';
@@ -193,8 +194,8 @@ export abstract class PointerEvaluator extends AsyncExecutor {
     if (!(array instanceof CsArray)) throw NULL_REFERENCE();
     let offset = 0;
     for (const [dimension, indexExpression] of target.indices.entries()) {
-      const index = Number(this.evaluate(indexExpression, frame));
       const length = array.lengths[dimension];
+      const index = Number(placedIndex(this.evaluate(indexExpression, frame), length));
       if (index < 0 || index >= length)
         throw new PendingException('System.IndexOutOfRangeException', 'Index was outside the bounds of the array.');
       offset = offset * length + index;

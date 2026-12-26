@@ -15,6 +15,7 @@ import { NULL_REFERENCE, type Place, Reference } from './evaluatorBase';
 import type { IteratorState } from './iterators';
 import { formatValue } from './library/formatting';
 import { typeObjectOf } from './library/nativesCore';
+import { placedIndex } from './library/nativesIndex';
 import { newSpan } from './library/nativesSpan';
 import { liftedNullResult } from './liftedOperators';
 // code-gauge-allow-file fileNcss -- The evaluator module keeps one stage of the C# interpreter together.
@@ -576,7 +577,7 @@ export class Evaluator extends PointerEvaluator {
       }
       case 'utf8': {
         return newSpan(expression.type as NamedType, {
-          values: expression.bytes,
+          values: expression.bytes as Value[],
           start: 0,
           length: expression.bytes.length,
         });
@@ -1182,7 +1183,9 @@ export class Evaluator extends PointerEvaluator {
   private elementPlace(target: Extract<BoundExpression, { kind: 'element' }>, frame: Frame): Place {
     const array = this.evaluate(target.array, frame);
     if (!(array instanceof CsArray)) throw NULL_REFERENCE();
-    const indices = target.indices.map((index) => Number(this.evaluate(index, frame)));
+    const indices = target.indices.map((index, dimension) =>
+      Number(placedIndex(this.evaluate(index, frame), array.lengths[dimension]))
+    );
     let offset = 0;
     for (const [dimension, index] of indices.entries()) {
       const length = array.lengths[dimension];
@@ -1250,6 +1253,14 @@ export class Evaluator extends PointerEvaluator {
     const owner = frame.resolve(target.owner) as NamedType;
     if (property.isStatic && owner.symbol.staticConstructor) this.runtime.ensureInitialized(owner);
     const args = this.evaluateArguments(target.args, frame);
+    if (target.indexLength) {
+      frame.operands.push(receiver);
+      try {
+        args[0] = placedIndex(args[0] as Value, this.evaluate(target.indexLength, frame) as number);
+      } finally {
+        frame.operands.pop();
+      }
+    }
     const call = (accessor: MethodSymbol | undefined, extra: Value[]): Value => {
       if (!accessor) throw new Error(`The property ${property.name} lacks an accessor`);
       const isVirtual =

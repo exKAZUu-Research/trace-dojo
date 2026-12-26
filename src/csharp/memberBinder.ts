@@ -12,6 +12,14 @@ import {
 import { type ArgumentInfo, CallBinder, type CallDescription, type ResolvedCall } from './callBinder';
 import type { BindContext } from './convertBinder';
 import { displayMethodIn } from './declarations';
+import {
+  bindIndexValue,
+  bindValueAccess,
+  bindWrittenAccess,
+  isIndexType,
+  isRangeType,
+  sliceArray,
+} from './indexAccess';
 import { isConstrained, type MethodCandidate } from './lookup';
 import { withBoundTypeArguments } from './nameofArguments';
 import type { NamespaceSymbol } from './namespaces';
@@ -347,6 +355,10 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: position.row };
     }
+    const importing = typeContext.staticUsings?.find(
+      ({ symbol: { isLibrary, fullName } }) => isLibrary && isKnownLibraryMember(fullName, name)
+    );
+    if (importing) this.unsupported(position, `${displayType(importing)}.${name}`);
     this.reportUndefinedName(name, position, typeContext);
     return { kind: 'default', type: ERROR_TYPE, row: position.row };
   }
@@ -1982,9 +1994,17 @@ export abstract class MemberBinder extends CallBinder {
       );
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
+    const written = bindWrittenAccess(this, target, argNodes, node, context);
+    if (written) return written;
     const args = this.bindArguments(argNodes, context);
     if (!this.isLateBinding && args.some((arg) => isDynamicType(arg.expression.type)))
       this.unsupported(node, DYNAMIC_INDEX);
+    return bindValueAccess(this, target, args, node, context) ?? this.bindIndexer(target, args, node, context);
+  }
+
+  /** The indexer of a type that has one, chosen by arguments that are bound already. */
+  bindIndexer(target: BoundExpression, args: ArgumentInfo[], node: Position, context: BindContext): BoundExpression {
+    const indexers = this.lookupIndexers(target.type, context.fn.typeContext);
     const candidates = indexers.map(({ property, owner }) => ({ method: this.indexerSignature(property), owner }));
     const resolved = this.resolveCall(candidates, args, undefined, node.row, { name: 'this', kind: 'indexer' });
     if (!resolved) return { kind: 'default', type: ERROR_TYPE, row: node.row };
@@ -2012,13 +2032,18 @@ export abstract class MemberBinder extends CallBinder {
       this.error(node, 'CS0022', `角かっこ [] 内のインデックス数が正しくありません。正しい数は ${arrayType.rank} です`);
       return { kind: 'default', type: ERROR_TYPE, row: node.row };
     }
+    if (argNodes.length === 1 && argNodes[0].value.kind === 'range')
+      return sliceArray(this, array, this.bindValue(argNodes[0].value, context), node);
     const indices = argNodes.map((arg) => {
       if (arg.name) this.error(arg, 'CS1742', '配列のアクセスには名前付き引数の指定子を指定できません');
-      const index = this.bindValue(arg.value, context);
+      const index = bindIndexValue(this, arg.value, context);
+      // Only an array of one dimension takes an Index or a Range.
+      if (argNodes.length === 1 && (isIndexType(index.type) || isRangeType(index.type))) return index;
       const special = specialOf(index.type);
       const target = special === 'long' || special === 'ulong' || special === 'uint' ? index.type : this.intType;
       return this.convert(index, target, arg);
     });
+    if (isRangeType(indices[0].type)) return sliceArray(this, array, indices[0], node);
     return { kind: 'element', array, indices, type: arrayType.element, row: node.row };
   }
 

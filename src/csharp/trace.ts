@@ -13,6 +13,8 @@ import { Evaluator } from './evaluator';
 import { runProgram } from './execute';
 import { formatFloat } from './format';
 import type { EnumerableState } from './library/iteration';
+import { isBigInteger } from './library/nativesBigInteger';
+import { placeText } from './library/nativesIndex';
 import { enumText, exceptionMessage, isExceptionState } from './objects';
 import { parseCSharp } from './parse';
 import { CsPointer } from './pointers';
@@ -242,8 +244,7 @@ function scalarOf(value: Value, type: Type): TraceScalar | TraceItemVariable[str
     }
     case 'long':
     case 'ulong': {
-      const number = Number(value as bigint);
-      return Number.isSafeInteger(number) ? number : (value as bigint);
+      return integerScalar(value as bigint);
     }
     case 'decimal': {
       return (value as CsDecimal).toDouble();
@@ -266,9 +267,14 @@ function scalarOf(value: Value, type: Type): TraceScalar | TraceItemVariable[str
       return isString(value) ? shownText(stringText(value)) : NOT_SCALAR;
     }
     default: {
-      return NOT_SCALAR;
+      return isBigInteger(value) ? integerScalar(value.fields[0] as bigint) : NOT_SCALAR;
     }
   }
+}
+
+function integerScalar(value: bigint): number | bigint {
+  const number = Number(value);
+  return Number.isSafeInteger(number) ? number : value;
 }
 
 /** An array's elements nested by its dimensions, as a rectangular array `int[2, 3]` shows two rows of three. */
@@ -328,7 +334,12 @@ function displayNodeOf(value: Value, type: Type, seen: Set<unknown>): DisplayNod
     return { kind: 'value', value: shownText(String(value)) };
   if (seen.has(value)) return undefined;
   if (value instanceof CsObject && value.turtle) return turtleNodeOf(value.turtle);
-  const text = value instanceof CsObject ? (value.native as NativeState | undefined)?.displayText?.() : undefined;
+  const text =
+    value instanceof CsObject
+      ? (value.native as NativeState | undefined)?.displayText?.()
+      : value instanceof CsStruct
+        ? placeText(value)
+        : undefined;
   if (text !== undefined) return { kind: 'value', value: shownText(text) };
   // A delegate shows as the Java interpreter shows a lambda: an object without fields.
   if (value instanceof CsDelegate) return { kind: 'object', entries: [] };

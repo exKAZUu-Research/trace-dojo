@@ -97,7 +97,7 @@ function withoutDesignator(text: string, culture: Culture): { text: string; isPm
 export function dateParseArguments(call: NativeCall, args: Value[]): { text: string | undefined; culture: Culture } {
   const argument = (...names: string[]): Value =>
     args[call.method.parameters.findIndex((parameter) => names.includes(parameter.name))];
-  const styles = (argument('styles') as number | undefined) ?? 0;
+  const styles = (argument('styles', 'style') as number | undefined) ?? 0;
   if ((styles & ~WHITE_SPACE_STYLES) !== 0) unsupportedCall(call, 'DateTimeStyles の AllowWhiteSpaces 以外の指定');
   return {
     text: args[0] as string | undefined,

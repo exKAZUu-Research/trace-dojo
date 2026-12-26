@@ -3,11 +3,137 @@ export const COLLECTIONS_SOURCE = String.raw`
 namespace System.Collections {
   public interface IEnumerable { IEnumerator GetEnumerator(); }
   public interface IEnumerator { object Current { get; } bool MoveNext(); void Reset(); }
-  public interface ICollection : IEnumerable { int Count { get; } }
+  public interface ICollection : IEnumerable { int Count { get; } void CopyTo(Array array, int index); }
   public interface IList : ICollection { }
   public interface IDictionary : ICollection { }
   public interface IComparer { int Compare(object? x, object? y); }
   public interface IEqualityComparer { bool Equals(object? x, object? y); int GetHashCode(object obj); }
+  public interface IDictionaryEnumerator : IEnumerator { object Key { get; } object? Value { get; } DictionaryEntry Entry { get; } }
+  public struct DictionaryEntry {
+    private object _key;
+    private object? _value;
+    public DictionaryEntry(object key, object? value);
+    public object Key { get; set; }
+    public object? Value { get; set; }
+    public void Deconstruct(out object key, out object? value);
+    public override string ToString();
+  }
+  public class ArrayList : IList, ICloneable {
+    public ArrayList();
+    public ArrayList(int capacity);
+    public ArrayList(ICollection c);
+    public virtual int Capacity { get; set; }
+    public virtual int Count { get; }
+    public virtual bool IsFixedSize { get; }
+    public virtual bool IsReadOnly { get; }
+    public virtual object? this[int index] { get; set; }
+    public virtual int Add(object? value);
+    public virtual void AddRange(ICollection c);
+    public virtual int BinarySearch(object? value);
+    public virtual int BinarySearch(object? value, IComparer? comparer);
+    public virtual void Clear();
+    public virtual object Clone();
+    public virtual bool Contains(object? item);
+    public virtual void CopyTo(Array array);
+    public virtual void CopyTo(Array array, int arrayIndex);
+    public virtual void CopyTo(int index, Array array, int arrayIndex, int count);
+    public virtual IEnumerator GetEnumerator();
+    public virtual int IndexOf(object? value);
+    public virtual int IndexOf(object? value, int startIndex);
+    public virtual void Insert(int index, object? value);
+    public virtual void InsertRange(int index, ICollection c);
+    public virtual int LastIndexOf(object? value);
+    public virtual void Remove(object? obj);
+    public virtual void RemoveAt(int index);
+    public virtual void RemoveRange(int index, int count);
+    public virtual void Reverse();
+    public virtual void Reverse(int index, int count);
+    public virtual void Sort();
+    public virtual void Sort(IComparer? comparer);
+    public virtual void Sort(int index, int count, IComparer? comparer);
+    public virtual object?[] ToArray();
+    public virtual Array ToArray(Type type);
+    public virtual void TrimToSize();
+  }
+  public class Queue : ICollection, ICloneable {
+    public Queue();
+    public Queue(int capacity);
+    public Queue(ICollection col);
+    public virtual int Count { get; }
+    public virtual void Clear();
+    public virtual object Clone();
+    public virtual bool Contains(object? obj);
+    public virtual void CopyTo(Array array, int index);
+    public virtual object? Dequeue();
+    public virtual void Enqueue(object? obj);
+    public virtual IEnumerator GetEnumerator();
+    public virtual object? Peek();
+    public virtual object?[] ToArray();
+  }
+  public class Stack : ICollection, ICloneable {
+    public Stack();
+    public Stack(int initialCapacity);
+    public Stack(ICollection col);
+    public virtual int Count { get; }
+    public virtual void Clear();
+    public virtual object Clone();
+    public virtual bool Contains(object? obj);
+    public virtual void CopyTo(Array array, int index);
+    public virtual IEnumerator GetEnumerator();
+    public virtual object? Peek();
+    public virtual object? Pop();
+    public virtual void Push(object? obj);
+    public virtual object?[] ToArray();
+  }
+  public sealed class BitArray : ICollection, ICloneable {
+    public BitArray(int length);
+    public BitArray(int length, bool defaultValue);
+    public BitArray(byte[] bytes);
+    public BitArray(bool[] values);
+    public BitArray(int[] values);
+    public BitArray(BitArray bits);
+    public int Count { get; }
+    public int Length { get; set; }
+    public bool IsReadOnly { get; }
+    public bool this[int index] { get; set; }
+    public BitArray And(BitArray value);
+    public object Clone();
+    public void CopyTo(Array array, int index);
+    public bool Get(int index);
+    public IEnumerator GetEnumerator();
+    public bool HasAllSet();
+    public bool HasAnySet();
+    public BitArray LeftShift(int count);
+    public BitArray Not();
+    public BitArray Or(BitArray value);
+    public BitArray RightShift(int count);
+    public void Set(int index, bool value);
+    public void SetAll(bool value);
+    public BitArray Xor(BitArray value);
+  }
+  public class Hashtable : IDictionary, ICloneable {
+    public Hashtable();
+    public Hashtable(int capacity);
+    public Hashtable(IDictionary d);
+    public virtual int Count { get; }
+    public virtual bool IsFixedSize { get; }
+    public virtual bool IsReadOnly { get; }
+    public virtual object? this[object key] { get; set; }
+    public virtual ICollection Keys { get; }
+    public virtual ICollection Values { get; }
+    public virtual void Add(object key, object? value);
+    public virtual void Clear();
+    public virtual object Clone();
+    public virtual bool Contains(object key);
+    public virtual bool ContainsKey(object key);
+    public virtual bool ContainsValue(object? value);
+    public virtual void CopyTo(Array array, int arrayIndex);
+    public virtual IDictionaryEnumerator GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator();
+    public virtual void Remove(object key);
+    private sealed class KeyCollection : ICollection { public int Count { get; } public IEnumerator GetEnumerator(); }
+    private sealed class ValueCollection : ICollection { public int Count { get; } public IEnumerator GetEnumerator(); }
+  }
 }
 
 namespace System.Collections.Generic {
@@ -690,6 +816,8 @@ namespace System.Linq.Internal {
   }
   public static class CollectionBuilder { public static void AddAll<T>(ICollection<T> target, IEnumerable<T> items); public static void AddEach<C, T>(C target, IEnumerable<T> items, Action<C, T> add); }
   public sealed class Iterator<T> : IOrderedEnumerable<T> { public IEnumerator<T> GetEnumerator(); }
+  public sealed class ObjectEnumerator : System.Collections.IEnumerator { public object Current { get; } public bool MoveNext(); public void Reset(); }
+  public sealed class EntryEnumerator : System.Collections.IDictionaryEnumerator { public object Current { get; } public object Key { get; } public object? Value { get; } public System.Collections.DictionaryEntry Entry { get; } public bool MoveNext(); public void Reset(); }
   public sealed class Enumerator<T> : IEnumerator<T> { public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }
   /** What an iterator method returns, which runs the method's body as \`MoveNext\` asks for its values. */
   public sealed class YieldIterator<T> : IEnumerable<T>, IEnumerator<T> { public IEnumerator<T> GetEnumerator(); public T Current { get; } public bool MoveNext(); public void Reset(); public void Dispose(); }

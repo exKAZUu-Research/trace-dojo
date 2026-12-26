@@ -833,9 +833,9 @@ public static class Ext { extension(ref S s) { public void Inc() { s.N++; } } }
 });
 
 test('syntax and library members beyond the grader are rejected as unavailable', () => {
-  expect(executeProgram('csharp', 'int[] a = { 1, 2 };\nConsole.WriteLine(a[^1]);\n')).toEqual({
+  expect(executeProgram('csharp', 'using static System.Console;\nWriteLine(WindowWidth);\n')).toEqual({
     kind: 'compileError',
-    diagnostics: [{ row: 1, message: '末尾からの添字（`^`）は、この採点環境では使えません。' }],
+    diagnostics: [{ row: 1, message: 'Console.WindowWidthは、この採点環境では使えません。' }],
   });
   expect(executeProgram('csharp', 'var n = 1;\nvar c = new System.Net.Http.HttpClient();\n')).toEqual({
     kind: 'compileError',
@@ -1240,4 +1240,52 @@ test('a return inside a finally block whose try returns is reported instead of o
     kind: 'compileError',
     diagnostics: [{ row: 0, message: 'CS0157: コントロールが finally 句の本体から出られません' }],
   });
+});
+
+test('a null array slice throws a catchable exception', () => {
+  const program = `int[] a = null;
+try { var b = a[..]; }
+catch (ArgumentNullException e) { Console.WriteLine(e.ParamName); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'array\n' });
+});
+
+test('addition cannot grow a BigInteger past the storage limit', () => {
+  const program = `using System.Numerics;
+var n = BigInteger.One << 3999999;
+var sum = n + n;`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    diagnostics: [{ row: 2, message: expect.stringContaining('この採点環境では使えません。') }],
+  });
+});
+
+test('BigInteger hex padding respects the string limit before allocation', () => {
+  const program = `using System.Numerics;
+Console.WriteLine(BigInteger.MinusOne.ToString("X4"));
+try { Console.WriteLine(BigInteger.One.ToString("x999999999999999999999999999999999")); }
+catch (OutOfMemoryException) { Console.WriteLine("caught"); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'FFFF\ncaught\n' });
+});
+
+test.each(['Span', 'ReadOnlySpan'])('default %s enumerator has no current element', (type) => {
+  const program = `${type}<int>.Enumerator e = default;
+try { Console.WriteLine(e.Current); }
+catch (IndexOutOfRangeException) { Console.WriteLine("caught"); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'caught\n' });
+});
+
+test('bulk span writes account for retained struct fields', () => {
+  const program = `Span<Entry?> a = new Entry?[60000];
+Span<Entry?> b = new Entry?[60000];
+a.Fill(new Entry());
+try { a.CopyTo(b); }
+catch (OutOfMemoryException) { Console.WriteLine("full"); }
+struct Entry { public int a,b,c,d,e,f,g,h; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'full\n' });
+});
+
+test('exact date parsing treats inherited property names as custom formats', () => {
+  const program = `try { Console.WriteLine(DateTime.ParseExact("2025-01-01", "constructor", null)); }
+catch (FormatException) { Console.WriteLine("caught"); }
+Console.WriteLine(DateOnly.TryParseExact("2025-01-01", "constructor", null, System.Globalization.DateTimeStyles.None, out var date));`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'caught\nFalse\n' });
 });
