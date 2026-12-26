@@ -339,14 +339,26 @@ function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): So
 function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): boolean {
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, line.start, line.end);
-  const start = tokens.findLastIndex(
-    (token, index) =>
-      token.startIndex <= error.startIndex &&
-      ['def', 'class', 'type'].includes(token.text) &&
-      tokens[index + 1]?.type === 'identifier' &&
-      tokens[index + 2]?.type === '['
-  );
-  return start !== -1 && hasUnnamedEntry(tokens, start + 3, error.startIndex);
+  const start = declarationStart(tokens, error.startIndex);
+  if (
+    !['def', 'class', 'type'].includes(tokens[start]?.text) ||
+    tokens[start + 1]?.type !== 'identifier' ||
+    tokens[start + 2]?.type !== '['
+  )
+    return false;
+  return hasUnnamedEntry(tokens, start + 3, error.startIndex);
+}
+
+function declarationStart(tokens: Node[], errorIndex: number): number {
+  let start = tokens[0]?.type === 'async' ? 1 : 0;
+  let depth = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.startIndex >= errorIndex) break;
+    if (['(', '[', '{'].includes(token.type)) depth++;
+    else if ([')', ']', '}'].includes(token.type)) depth--;
+    else if (depth === 0 && (token.type === ';' || token.type === ':')) start = index + 1;
+  }
+  return start;
 }
 
 function hasUnnamedEntry(tokens: Node[], first: number, errorIndex: number): boolean {
