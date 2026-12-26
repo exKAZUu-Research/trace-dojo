@@ -87,7 +87,6 @@ export function unavailable(node: Node, key: string): never {
   fail(node, unavailableMessage(key));
 }
 
-/** The children that stand for expressions: named nodes other than comments, and keyword values such as `null`. */
 function expressionChildren(node: Node): Node[] {
   return node.children.filter((child) => isExpressionNode(child));
 }
