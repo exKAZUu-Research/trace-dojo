@@ -1265,3 +1265,10 @@ try { Console.WriteLine(BigInteger.One.ToString("x999999999999999999999999999999
 catch (OutOfMemoryException) { Console.WriteLine("caught"); }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'FFFF\ncaught\n' });
 });
+
+test.each(['Span', 'ReadOnlySpan'])('default %s enumerator has no current element', (type) => {
+  const program = `${type}<int>.Enumerator e = default;
+try { Console.WriteLine(e.Current); }
+catch (IndexOutOfRangeException) { Console.WriteLine("caught"); }`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: 'caught\n' });
+});

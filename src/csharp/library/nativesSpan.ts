@@ -132,7 +132,7 @@ function spanMembers(name: string): Record<string, NativeMethod> {
       return true;
     },
     [`${name}+Enumerator.get_Current`]: (call, receiver) => {
-      const { view, index } = (receiver as CsStruct).native as SpanCursor;
+      const { view, index } = ((receiver as CsStruct).native as SpanCursor | undefined) ?? { view: EMPTY, index: 0 };
       return elementReference(call, view, index);
     },
   };
