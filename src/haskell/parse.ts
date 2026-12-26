@@ -97,7 +97,20 @@ function moduleFault(error: Node, parts: Node[]): Node | undefined {
   }
   const body = parts.slice(block + 1).filter(isSignificant);
   if (body[0]?.type === '{') body.shift();
-  return firstUnexpected(body.flatMap((child) => (child.isError ? child.children : [child])));
+  return (
+    faultBeforeElse(body, error.nextSibling) ??
+    firstUnexpected(body.flatMap((child) => (child.isError ? child.children : [child])))
+  );
+}
+
+function faultBeforeElse(body: Node[], next: Node | null): Node | undefined {
+  if (firstFragment(body)?.type !== 'if') return undefined;
+  const then = body.findIndex((child) => child.type === 'then');
+  if (then === -1) return undefined;
+  // Recovery can parse the else branch as a call or as the right side of a new binding.
+  const branch = body[then + 1];
+  if (branch?.isError && /^else\b/u.test(branch.nextSibling?.text ?? '')) return branch.lastChild ?? branch;
+  if (next?.type === 'match' && /^=\s*else\b/u.test(next.text)) return next;
 }
 
 function isSignificant(node: Node): boolean {

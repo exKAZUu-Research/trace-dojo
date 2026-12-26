@@ -231,6 +231,18 @@ main = do
   expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 0 } } });
 });
 
+test('Haskell locates a stray token before else in a multiline do-block conditional', () => {
+  for (const token of ['}', ')', '=']) {
+    const source = `main :: IO ()
+main = do
+  let s = 4
+  if s > 3
+    then putStrLn "big" ${token}
+    else putStrLn "small"`;
+    expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
+  }
+});
+
 test('Haskell locates an unfinished do-block conditional with and without module imports', () => {
   for (const prefix of ['', 'main :: IO ()\n', 'f :: Int -> Int\nf x = x\n\n', 'import Data.List\n\nmain :: IO ()\n']) {
     for (const tail of ['', '  print x\n']) {
