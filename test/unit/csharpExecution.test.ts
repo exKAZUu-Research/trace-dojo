@@ -1309,12 +1309,27 @@ class C { public int N; }`;
     diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
   });
 
-  const misplaced = `C? c = new();
-E(1 + c?.N = 1
+  for (const depth of [1, 2]) {
+    const misplaced = `C? c = new();
+${'E('.repeat(depth)}1 + c?.N = 1
 void G<T,U>() { }
-);
+${')'.repeat(depth)};
 class C { public int N; }`;
-  expect(executeProgram('csharp', misplaced)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
+    expect(executeProgram('csharp', misplaced)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
+  }
+});
+
+test('a malformed C# body leaves its completed condition call intact', () => {
+  const program = `C? c = new();
+if (E(1 + c?.N = 1, 2) > 0) {
+    F(3;
+}
+static int E(int? a, int? b) => (a ?? 0) + (b ?? 0);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
+  });
 });
 
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {

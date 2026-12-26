@@ -65,6 +65,7 @@ function statementArguments(statement: Node, targets: Set<number>): RecoveredRan
   const ranges: RecoveredRange[] = [];
   // Recovery can swallow later arguments. Match each target to the next source delimiter at its call depth.
   const stack: Delimiter[] = [];
+  let confirmed = 0;
   let previous = '';
   for (const token of leavesOf(statement)) {
     if (!isSourceToken(token)) continue;
@@ -79,11 +80,12 @@ function statementArguments(statement: Node, targets: Set<number>): RecoveredRan
       ranges.push({ start: call.start, end: token.startIndex });
       call.start = undefined;
     }
-    if (!matchDelimiter(stack, token)) return [];
+    if (!matchDelimiter(stack, token)) break;
+    if (token.type === ')' && !stack.some((frame) => frame.recovering)) confirmed = ranges.length;
     previous = token.type;
   }
   // With an unclosed call, even a later declaration can supply a false argument separator.
-  return stack.length === 0 ? ranges : [];
+  return ranges.slice(0, confirmed);
 }
 
 function endsArgument(token: Node): boolean {
@@ -97,6 +99,7 @@ const closingTokens = new Map([
 ]);
 
 function matchDelimiter(stack: Delimiter[], token: Node): boolean {
+  if (startsDeclaration(token) && stack.some((frame) => frame.recovering)) return false;
   const close = closingTokens.get(token.type);
   if (close) {
     const parent = token.parent;
@@ -104,6 +107,13 @@ function matchDelimiter(stack: Delimiter[], token: Node): boolean {
   } else if ([')', ']', '}'].includes(token.type)) return stack.pop()?.close === token.type;
   else if (token.type === ';' && stack.at(-1)?.recovering) return false;
   return true;
+}
+
+function startsDeclaration(token: Node): boolean {
+  if (token.type === '<') return token.parent?.type === 'type_parameter_list';
+  if (token.type !== '(') return false;
+  const parameters = token.parent;
+  return parameters?.type === 'parameter_list' && parameters.parent?.type !== 'lambda_expression';
 }
 
 function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
