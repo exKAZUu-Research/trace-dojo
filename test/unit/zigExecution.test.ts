@@ -5639,6 +5639,13 @@ test('function type observations resolve signatures without analyzing bodies', (
   });
 });
 
+test('unnamed comptime anytype parameters work in Zig declarations and function types', () => {
+  const source = `const F = fn(comptime anytype) void;
+fn f(comptime anytype) void {}
+pub fn main() void {}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
+});
+
 test('generic function signatures preserve anytype dependencies and fixed types', () => {
   const source = `const std=@import("std");fn id(x:anytype)@TypeOf(x){return x;}fn add(x:anytype,y:i32)u8{_=.{x,y};return 1;}fn take(T:anytype,x:T)T{return x;}pub fn main()void{std.debug.print("{} {} {}",.{@TypeOf(id),@TypeOf(add),@TypeOf(take)});}`;
   expect(executeProgram('zig', source)).toMatchObject({

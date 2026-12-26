@@ -288,7 +288,7 @@ function parameters(node: Node): Parameter[] {
     if (!typeNode) fail(child, '引数の型がありません。');
     const unnamedComptime =
       !nameNode && (typeNode.type === 'comptime_expression' || typeNode.type === 'comptime_type_expression');
-    if (unnamedComptime) typeNode = typeNode.namedChildren[0];
+    if (unnamedComptime) typeNode = onlyChildNode(typeNode);
     const isAnytype = typeNode.type === 'anytype';
     result.push({
       ...span,
