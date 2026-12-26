@@ -2022,3 +2022,37 @@ func main() {
 `;
   expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'false false\ntrue true\n' });
 });
+
+test('context.AfterFunc retains a turtle until the callback runs or is stopped', () => {
+  const program = `package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func register(ctx context.Context, t *Turtle, done chan struct{}) func() bool {
+	return context.AfterFunc(ctx, func() {
+		t.Forward()
+		close(done)
+	})
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	register(ctx, NewTurtle(0, 1), done)
+	stop := register(ctx, NewTurtle(1, 1), done)
+	a, b := NewTurtle(0, 0), NewTurtle(1, 0)
+	fmt.Println(a.CanMoveForward(), b.CanMoveForward())
+	fmt.Println(stop(), b.CanMoveForward())
+	cancel()
+	<-done
+	fmt.Println(a.CanMoveForward(), stop())
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false false\ntrue true\ntrue false\n',
+  });
+});

@@ -66,6 +66,16 @@ class Cancellation {
   readonly done: Channel = makeChannel(0, () => new GoStruct([]));
   error: Value;
   cause: Value;
+  after?: { task: Value };
+  readonly state: GoStruct = new GoStruct([], {
+    roots: () => [
+      this.done,
+      this.error,
+      this.cause,
+      this.after?.task,
+      Array.from(this.children, (child) => child.state),
+    ],
+  });
   private readonly children = new Set<Cancellation>();
   private parent: Cancellation | undefined;
 
@@ -84,6 +94,11 @@ class Cancellation {
       for (const child of [...next.children].toReversed()) pending.push(child);
       next.children.clear();
       next.onCancel?.();
+      if (next.after) {
+        const callback = goroutineFunction(next.after.task);
+        next.after = undefined;
+        scheduler().spawn(() => resumeFunction(callback, []), [callback]);
+      }
     }
   }
 
@@ -112,7 +127,7 @@ class Cancellation {
         );
         if (index === 0) cancel();
       },
-      [parent, ...channels]
+      [parent, this.state, ...channels]
     );
   }
 }
@@ -178,20 +193,15 @@ const members: Record<string, Entity> = {
   }),
   Cause: nativeFunction('Cause', fn([CONTEXT], [ERROR_TYPE]), ([context]) => causeOf(context)),
   AfterFunc: nativeFunction('AfterFunc', fn([CONTEXT, NO_ARGS], [fn([], [BOOL])]), ([context, task]) => {
-    let settled = false;
-    const cancellation = new Cancellation(() => {
-      if (settled) return;
-      settled = true;
-      const callback = goroutineFunction(task);
-      scheduler().spawn(() => resumeFunction(callback, []), [callback]);
-    });
+    const cancellation = new Cancellation();
+    cancellation.after = { task };
     cancellation.follow(context);
     return nativeFunc(() => {
-      if (settled) return false;
-      settled = true;
+      if (!cancellation.after) return false;
+      cancellation.after = undefined;
       cancellation.cancel(CANCELED);
       return true;
-    }, [context, task]);
+    }, [cancellation.state]);
   }),
 };
 
@@ -288,7 +298,7 @@ function contextStruct(context: ContextNode): GoStruct {
   const { parent, entry, cancellation } = context;
   return new GoStruct([], {
     context,
-    roots: () => [parent, entry?.key, entry?.value, cancellation?.done, cancellation?.error, cancellation?.cause],
+    roots: () => [parent, entry?.key, entry?.value, cancellation?.state],
   });
 }
 
@@ -337,7 +347,10 @@ function deadlineContext(parent: Value, deadline: goTime.Time, cause?: Value): V
   const delay = until(deadline);
   if (delay <= 0n) cancellation.cancel(DEADLINE_EXCEEDED, cause);
   else if (cancellation.error === undefined) {
-    timer = running.addTimer(delay, () => cancellation.cancel(DEADLINE_EXCEEDED, cause), undefined, [cause]);
+    timer = running.addTimer(delay, () => cancellation.cancel(DEADLINE_EXCEEDED, cause), undefined, [
+      cause,
+      cancellation.state,
+    ]);
   }
   return [context, cancelFunction(cancellation)];
 }
@@ -346,7 +359,7 @@ function cancelFunction(cancellation: Cancellation): Value {
   return nativeFunc(() => {
     cancellation.cancel(CANCELED);
     return [];
-  });
+  }, [cancellation.state]);
 }
 
 function cancellationOf(context: Value): Cancellation | undefined {
