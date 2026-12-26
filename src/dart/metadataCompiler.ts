@@ -105,7 +105,6 @@ export abstract class MetadataCompiler extends ConstructorCompiler {
         constructorName: tail[0],
         arguments: args,
         isConst: true,
-        isSelectorCall: false,
       },
       undefined
     );

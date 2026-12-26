@@ -24,6 +24,8 @@ export function parseDart(source: string, isLibrary = false): Library {
   });
 }
 
+const ASSIGNMENTS = new Set(['initialized_variable_definition', 'assignment_expression', 'pattern_assignment']);
+
 /**
  * Moves syntax errors to where the SDK reports them: an unclosed bracket at its opening bracket, and text the parser
  * could not read at the end of the line before it when that line lacks its `;`.
@@ -38,8 +40,21 @@ function locateDartErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnos
     }));
   }
   const nodes = errorNodes(root, errors.length);
-  return errors.map((error, index) => {
-    const row = semicolonRow(nodes[index], tokens);
+  return errors.flatMap((error, index) => {
+    const node = nodes[index];
+    const next = node.isError && enclosingAssignment(node) ? nextCodeNode(node) : undefined;
+    if (next) {
+      const statements = node.namedChildren.filter((child) => child.type !== 'comment');
+      const following = [...statements.slice(1), next];
+      if (
+        statements.length > 0 &&
+        statements.every(
+          (part, i) => part.endPosition.row < following[i].startPosition.row && isStatementWithSemicolon(part)
+        )
+      )
+        return statements.map((part) => ({ row: part.endPosition.row, message: '「;」が足りません。' }));
+    }
+    const row = semicolonRow(node, tokens);
     return row === undefined ? error : { row, message: '「;」が足りません。' };
   });
 }
@@ -49,14 +64,13 @@ function semicolonRow(node: Node, tokens: readonly Node[]): number | undefined {
     return tokens.findLast((token) => token.endIndex <= node.endIndex)?.endPosition.row;
   }
   const joinsStatements = node.isMissing && /^[^\w;,()[\]{}]+$/.test(node.type) && isBetweenStatements(node);
-  if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   const index = tokens.findLastIndex((token) => token.endIndex <= node.startIndex);
   const previous = tokens[index];
   if (!previous) return undefined;
-  if (joinsStatements) return previous.endPosition.row;
   if (previous.type === '}' && isRecoveredBodyLiteral(previous.parent)) {
     return tokens[recoveredBodyEnd(tokens, index - 1)].endPosition.row;
   }
+  if (node.isMissing && node.type !== ';' && !joinsStatements) return undefined;
   // Recovery inserts a missing `;` after the comments that follow the statement.
   if (node.isMissing) return previous.endPosition.row;
   if (previous.endPosition.row >= node.startPosition.row || STATEMENT_ENDS.has(previous.type)) {
@@ -78,14 +92,34 @@ function isStatementPosition(error: Node): boolean {
   return parent.type.endsWith('_statement') && EMBEDDED_STATEMENT_PREDECESSORS.has(previous?.type ?? '');
 }
 
+function nextCodeNode(node: Node): Node | undefined {
+  let next = node.nextNamedSibling;
+  while (next?.type === 'comment') next = next.nextNamedSibling;
+  return next ?? undefined;
+}
+
+function enclosingAssignment(part: Node): Node | undefined {
+  let node = part.parent;
+  while (
+    node &&
+    !ASSIGNMENTS.has(node.type) &&
+    /_(?:operator|expression)$/.test(node.type) &&
+    node.type !== 'parenthesized_expression'
+  )
+    node = node.parent;
+  return node && ASSIGNMENTS.has(node.type) ? node : undefined;
+}
+
 /** Whether recovery inserted an operator to read separate statements as one. */
 function isBetweenStatements(operator: Node): boolean {
   const { parent } = operator;
   if (operator.type === '=') return parent?.type === 'pattern_assignment' && isStatementPattern(operator);
-  let node = parent;
-  while (node && /_(?:operator|expression)$/.test(node.type) && node.type !== 'parenthesized_expression')
-    node = node.parent;
-  return node?.type === 'pattern_assignment';
+  const node = enclosingAssignment(operator);
+  if (node?.type === 'pattern_assignment') return true;
+  if (!node) return false;
+  const left = parent?.previousNamedSibling;
+  const right = parent && nextCodeNode(parent);
+  return !!left && !!right && left.endPosition.row < right.startPosition.row && isStatementWithSemicolon(right);
 }
 
 /**

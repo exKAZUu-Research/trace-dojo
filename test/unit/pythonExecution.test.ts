@@ -591,3 +591,91 @@ test.each([
   expect(counts.slice(counts.indexOf(1))).not.toContain(0);
   expect(trace.finalTurtles).toHaveLength(1);
 });
+
+test('a Python try suite needs a handler before execution can start', () => {
+  for (const [tail, row] of [
+    ['print(x)', 2],
+    ['', 1],
+  ] as const) {
+    expect(executeProgram('python', 'try:\n    x = 1\n' + tail)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row, message: 'try 文には、except か finally の節が必要です。' }],
+    });
+  }
+});
+
+test('Python points out invalid targets and type parameters when parsing recovers punctuation', () => {
+  for (const source of [
+    '*a = [1]',
+    'for *a in b: pass',
+    'def f[1](): pass',
+    'def f[T, *](): pass',
+    'def f[T, :](): pass',
+    'def f[T, =](): pass',
+    'def f[T, 1](): pass',
+    'def f[type, 1](): pass',
+    'class C[T: type, 1]: pass',
+    'def f[T, "s"](): pass',
+    'def f["s"](): pass',
+    'def f[T, None](): pass',
+    'class C[T, f(x)]: pass',
+    'class C[T, 1]: pass',
+    'def f[T, f(x), U](a, b=g(1)): pass',
+    'class C[1, T]: pass',
+    'class C[int | str]: pass',
+  ]) {
+    const message = source.includes('*a')
+      ? '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。'
+      : '型引数には、名前を書いてください。';
+    expect(executeProgram('python', source), source).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message }],
+    });
+  }
+});
+
+test('Python reserves the missing type parameter name hint for unnamed entries', () => {
+  for (const source of [
+    'def f[T:](): pass',
+    'class C[T = ]: pass',
+    'def f[T]: pass',
+    'def f[T:int]: pass',
+    'def f[T]\n    pass',
+    'def f[T, U]\n    pass',
+  ]) {
+    expect(executeProgram('python', source), source).toMatchObject({
+      kind: 'compileError',
+      diagnostics: { 0: { row: 0, message: '書き方に誤りがあります。' } },
+    });
+  }
+});
+
+test('Python does not treat type inside an expression as an alias keyword', () => {
+  for (const expression of [
+    'print(type xs[0])',
+    'items = [type xs[0]]',
+    'type xs[0] + 1',
+    'type\nxs[type, 1 + ]',
+    'x = type\nxs[type, 1 + ]',
+    'print(type\n xs[0])',
+    'f = lambda: type xs[0]',
+    'item: type xs[0]',
+    'if lambda: type xs[0]: pass',
+  ]) {
+    const result = executeProgram('python', 'type = 0\nxs = [7]\n' + expression);
+    expect(result.kind).toBe('compileError');
+    if (result.kind === 'compileError') expect(result.diagnostics[0].message).not.toContain('型引数');
+  }
+});
+
+test('Python rejects malformed alias parameters even when recovery splits the header', () => {
+  for (const source of [
+    'type X[T, 1] = int',
+    'type X[f(x)] = int',
+    'type X[\n  T,\n  1,\n] = int',
+    'type X[list[int]] = int',
+    'type A[T = type, 1] = T',
+  ]) {
+    expect(executeProgram('python', source), source).toMatchObject({ kind: 'compileError' });
+  }
+});

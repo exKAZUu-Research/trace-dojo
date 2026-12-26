@@ -17,6 +17,7 @@ import {
   containerFunctionObjects,
   endLifetime,
   type FunctionRef,
+  holdValues,
   Liveness,
   Ptr,
   Store,
@@ -536,4 +537,20 @@ export class Runtime implements TracedRuntime<Frame> {
     this.spend(Math.ceil(scanned / 64));
     this.world.retain((turtle) => turtles.has(turtle));
   }
+}
+
+/**
+ * Destroys an exception object when the last handler running for it exits other than by rethrowing it
+ * (C++20 [except.throw]).
+ */
+export function endException(frame: Frame, exception: CppException): void {
+  if (exception.handlerCount > 0 || exception.references > 0 || exception.isDestroyed) return;
+  // An exception `std::rethrow_exception` throws again lives until a handler of the new throw ends.
+  if (frame.runtime.isUnwinding(exception)) return;
+  exception.isDestroyed = true;
+  if (exception.type.kind === 'class') {
+    const destroy = exception.type.cls.operations?.destroy;
+    if (destroy) holdValues(frame, [exception.value], () => destroy(frame, exception.value));
+  }
+  exception.endLifetime();
 }

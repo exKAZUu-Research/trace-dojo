@@ -152,8 +152,10 @@ function advanceTryStatements(source: string, open: LogicalLine[], line: Logical
   return missing;
 }
 
+export const MISSING_HANDLER = 'try 文には、except か finally の節が必要です。';
+
 function missingHandler(row: number): SourceDiagnostic {
-  return { row, message: 'try 文には、except か finally の節が必要です。' };
+  return { row, message: MISSING_HANDLER };
 }
 
 function indentation(source: string, line: LogicalLine): string {

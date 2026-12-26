@@ -876,6 +876,9 @@ export class Converter {
         };
       }
       case 'do_statement': {
+        // Preprocessing has already expanded macros, so a macro in place of while is a syntax error.
+        const macro = node.childForFieldName('macro');
+        if (macro) throw new CompileError([{ row: macro.startPosition.row, message: '書き方に誤りがあります。' }]);
         return {
           kind: 'doWhile',
           condition: this.parenthesized(field(node, 'condition')),

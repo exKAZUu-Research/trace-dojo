@@ -155,6 +155,17 @@ actual = [
 expected = ["test_add (__main__.Calculator.test_add) ... ok\\ntest_items (__main__.Calculator.test_items) ... ok\\ntest_known_bug (__main__.Calculator.test_known_bug) ... expected failure\\ntest_skipped (__main__.Calculator.test_skipped) ... skipped 'later'\\n\\n----------------------------------------------------------------------\\nRan 4 tests in 0.000s\\n\\nOK (skipped=1, expected failures=1)\\n", (4, 1, 1, True, ['test_add', 'test_items', 'test_known_bug']), 'Lists differ: [1, 2, 3] != [1, 2, 4]\\n\\nFirst differing element 2:\\n3\\n4\\n\\n- [1, 2, 3]\\n?        ^\\n\\n+ [1, 2, 4]\\n?        ^\\n', "'one\\\\ntwo\\\\n' != 'one\\\\nthree\\\\n'\\n  one\\n- two\\n+ three\\n", "{'a': 1} != {'a': 2}\\n- {'a': 1}\\n?       ^\\n\\n+ {'a': 2}\\n?       ^\\n", '4 not found in [1, 2] : not there', 'ValueError not raised by int', '1.0 != 1.1 within 7 places (0.10000000000000009 difference)', 'Trying:\\n    area(2, 3)\\nExpecting:\\n    6\\nok\\nTrying:\\n    area(-1, 2)\\nExpecting:\\n    Traceback (most recent call last):\\n    ValueError: negative size\\nok\\n9 items had no tests:\\n    __main__\\n    __main__.Calculator\\n    __main__.Calculator.setUp\\n    __main__.Calculator.setUpClass\\n    __main__.Calculator.test_add\\n    __main__.Calculator.test_items\\n    __main__.Calculator.test_known_bug\\n    __main__.Calculator.test_skipped\\n    __main__.message\\n1 item passed all tests:\\n   2 tests in __main__.area\\n2 tests in 10 items.\\n2 passed.\\nTest passed.\\n', doctest.TestResults(failed=0, attempted=2)]`);
 });
 
+test('ast distinguishes a grouped match pattern from a one-element sequence', () => {
+  expectSameAsCPython(`import ast
+cases = ast.parse("""match v:
+    case p(a=1): pass
+    case (1): pass
+    case (1,): pass
+""").body[0].cases
+actual = [type(c.pattern).__name__ for c in cases] + [cases[0].pattern.kwd_attrs]
+expected = ['MatchClass', 'MatchValue', 'MatchSequence', ['a']]`);
+});
+
 test("ast parses to CPython's nodes and positions, and unparses, evaluates literals, and compiles trees", () => {
   expectSameAsCPython(`import ast
 source = '''@cache

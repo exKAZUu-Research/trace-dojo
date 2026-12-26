@@ -1,10 +1,11 @@
 // code-gauge-allow-file fileNcss -- Builds every kind of CPython expression node, as ast.c and the parser's actions do.
-// Builds the expression nodes of CPython's `ast` module from the syntax tree, with CPython's fields and positions.
+
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { newBytes } from '../bytesValues';
 import { children, decodeBytesEscapes, decodeEscapes, field, namedChildren } from '../convertNodes';
 import { constantOf } from '../expressionConverter';
+import { ANNOTATION, innerNode } from '../grammarNodes';
 import { complexClass, Ellipsis, newList, None } from '../types';
 import { UnsupportedFeatureError } from '../unsupported';
 import { type PyClass, PyComplex, PyInstance, type PyValue } from '../values';
@@ -148,15 +149,11 @@ export class AstExpressionBuilder {
       case 'parenthesized_expression': {
         return this.parenthesized(node, ctx);
       }
-      case 'type': {
-        return this.expr(namedChildren(node)[0], ctx);
+      case ANNOTATION: {
+        return this.expr(innerNode(node), ctx);
       }
       case 'binary_operator': {
         return this.binary(field(node, 'left'), operatorText(node), field(node, 'right'), at);
-      }
-      case 'union_type': {
-        const [left, right] = namedChildren(node);
-        return this.binary(left, '|', right, at);
       }
       case 'unary_operator': {
         const op = this.singleton(UNARY_OPERATORS[operatorText(node)]);
@@ -181,17 +178,6 @@ export class AstExpressionBuilder {
       case 'subscript': {
         return this.subscript(node, ctx, at);
       }
-      case 'generic_type': {
-        return this.genericType(node, at);
-      }
-      case 'member_type': {
-        const [value, attr] = namedChildren(node);
-        return this.make(
-          'Attribute',
-          { value: this.expr(value), attr: identifier(attr), ctx: this.singleton(ctx) },
-          at
-        );
-      }
       default: {
         return this.displayOrOther(node, ctx, at);
       }
@@ -208,8 +194,7 @@ export class AstExpressionBuilder {
       }
       case 'tuple':
       case 'tuple_pattern':
-      case 'expression_list':
-      case 'pattern_list': {
+      case 'expression_list': {
         return this.tuple(namedChildren(node), ctx, node);
       }
       case 'set': {
@@ -235,8 +220,7 @@ export class AstExpressionBuilder {
         return this.make('DictComp', { key, value, generators: this.generators(node) }, at);
       }
       case 'list_splat':
-      case 'list_splat_pattern':
-      case 'splat_type': {
+      case 'list_splat_pattern': {
         return this.make('Starred', { value: this.expr(namedChildren(node)[0], ctx), ctx: this.singleton(ctx) }, at);
       }
       case 'conditional_expression': {
@@ -354,21 +338,6 @@ export class AstExpressionBuilder {
             this.location(parts[0], trailingComma ? (children(node).at(-2) as Node) : (parts.at(-1) as Node))
           );
     return this.make('Subscript', { value, slice, ctx: this.singleton(ctx) }, at);
-  }
-
-  /** `list[int]` in an annotation, which the grammar parses as a type: a subscript. */
-  private genericType(node: Node, at: Location): PyValue {
-    const [name, parameters] = namedChildren(node);
-    const types = namedChildren(parameters);
-    const slice =
-      types.length === 1
-        ? this.expr(types[0])
-        : this.make(
-            'Tuple',
-            { elts: this.elements(types, 'Load'), ctx: this.singleton('Load') },
-            this.location(types[0], types.at(-1) as Node)
-          );
-    return this.make('Subscript', { value: this.expr(name), slice, ctx: this.singleton('Load') }, at);
   }
 
   private slice(node: Node, at: Location): PyValue {

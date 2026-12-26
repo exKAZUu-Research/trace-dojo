@@ -1,11 +1,11 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
-import { CompileError } from '../interpreter/diagnostics';
+import { CompileError, type SourceDiagnostic, sourceDiagnostic } from '../interpreter/diagnostics';
 import { loadParser, parseSource } from '../interpreter/treeSitter';
 import type { ClassDeclaration, CompilationUnit, ImportDeclaration, MemberDeclaration } from './ast';
 import { checkAnnotations } from './parseAnnotations';
 import { convertTopLevelMember, convertTypeDeclaration } from './parseDeclarations';
-import { namedChildren, span } from './parseNodes';
+import { field, namedChildren, span } from './parseNodes';
 
 const parser = await loadParser('@willbooster/tree-sitter-java/tree-sitter-java.wasm');
 
@@ -15,8 +15,42 @@ export function parseJava(source: string): CompilationUnit {
     parser,
     source,
     { identifier: '名前', pattern_required_for_switch_guard: 'when の前の case パターン' },
-    convertProgram
+    convertProgram,
+    { locateErrors: checkSyntax }
   );
+}
+
+function checkSyntax(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const diagnostics = [...errors];
+  for (const node of root.descendantsOfType(['type_arguments', 'try_statement', 'constructor_declaration'])) {
+    if (node.hasError) continue;
+    const message = syntaxProblem(node);
+    if (message) diagnostics.push(sourceDiagnostic(node.startPosition.row, node.startIndex, message));
+  }
+  return diagnostics.toSorted((a, b) => a.row - b.row);
+}
+
+function syntaxProblem(node: Node): string | undefined {
+  if (node.type === 'constructor_declaration')
+    return node.childForFieldName('body') ? undefined : '書き方に誤りがあります。';
+  if (node.type === 'try_statement') {
+    if (
+      !namedChildren(node).some((child) =>
+        ['resource_specification', 'catch_clause', 'finally_clause'].includes(child.type)
+      )
+    )
+      return 'try 文には catch か finally が必要です。';
+    return undefined;
+  }
+  if (namedChildren(node).length > 0) return undefined;
+  const type = node.parent;
+  const creation = type?.parent;
+  if (
+    type?.type !== 'generic_type' ||
+    creation?.type !== 'object_creation_expression' ||
+    field(creation, 'type').id !== type.id
+  )
+    return '書き方に誤りがあります。';
 }
 
 function convertProgram(root: Node): CompilationUnit {
@@ -24,7 +58,6 @@ function convertProgram(root: Node): CompilationUnit {
   const imports: ImportDeclaration[] = [];
   // A compact source file's top-level declarations, in order, which become members of its implicit class.
   const members: MemberDeclaration[] = [];
-  let isCompact = false;
   for (const child of namedChildren(root)) {
     switch (child.type) {
       case 'class_declaration':
@@ -49,7 +82,6 @@ function convertProgram(root: Node): CompilationUnit {
       case 'local_variable_declaration':
       case 'method_declaration': {
         members.push(convertTopLevelMember(child));
-        isCompact = true;
         break;
       }
       // Java accepts only declarations outside classes, so a statement there needs a method around it.
@@ -61,7 +93,7 @@ function convertProgram(root: Node): CompilationUnit {
     }
   }
   checkAnnotations(root, imports);
-  return { classes: isCompact ? [implicitClass(members)] : classes, imports };
+  return { classes: members.length > classes.length ? [implicitClass(members)] : classes, imports };
 }
 
 /**

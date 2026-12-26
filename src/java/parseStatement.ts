@@ -104,7 +104,6 @@ const statementConverters: Record<string, (node: Node) => Statement> = {
   },
   throw_statement: (node) => ({ kind: 'throw', value: convertExpression(namedChildren(node)[0]), ...span(node) }),
   try_statement: convertTry,
-  try_with_resources_statement: convertTry,
   assert_statement: (node) => {
     const [condition, message] = namedChildren(node);
     return {
@@ -139,7 +138,7 @@ function convertLocal(node: Node): LocalVariableDeclaration {
     kind: 'local',
     isFinal: modifiers.isFinal,
     type: convertType(field(node, 'type')),
-    declarators: node.childrenForFieldName('declarator').map((declarator) => convertDeclarator(declarator)),
+    declarators: namedChildren(node, 'declarator').map((declarator) => convertDeclarator(declarator)),
     ...span(node),
   };
 }
@@ -156,7 +155,7 @@ function convertIf(node: Node): Statement {
 }
 
 function convertFor(node: Node): Statement {
-  const initNodes = node.childrenForFieldName('init');
+  const initNodes = namedChildren(node, 'init');
   const condition = node.childForFieldName('condition');
   return {
     kind: 'for',
@@ -165,7 +164,7 @@ function convertFor(node: Node): Statement {
         ? convertLocal(initNodes[0])
         : initNodes.map((init) => convertExpressionStatement(init)),
     condition: condition ? convertExpression(condition) : undefined,
-    update: node.childrenForFieldName('update').map((update) => convertExpressionStatement(update)),
+    update: namedChildren(node, 'update').map((update) => convertExpressionStatement(update)),
     body: convertStatement(field(node, 'body')),
     ...span(node),
   };

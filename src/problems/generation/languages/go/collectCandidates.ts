@@ -20,7 +20,7 @@ import {
   replacementsFor,
   type Role,
 } from './mutations';
-import { isConstruction, isVariableUse } from './sourceFacts';
+import { isBooleanLiteral, isConstruction, isVariableUse } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-go/tree-sitter-go.wasm');
 
@@ -82,8 +82,10 @@ const rules: Rule[] = [
   })),
   {
     selector: 'literal',
-    nodeTypes: ['int_literal', 'interpreted_string_literal', 'true', 'false'],
-    collect: (node, emit) => emit(node),
+    nodeTypes: ['int_literal', 'interpreted_string_literal', 'identifier'],
+    collect: (node, emit) => {
+      if (node.type !== 'identifier' || isBooleanLiteral(node)) emit(node);
+    },
   },
   {
     selector: 'variableReference',

@@ -6,6 +6,7 @@ import type { Selector } from '../../types';
 import {
   callArguments,
   errorNames,
+  isBooleanLiteral,
   isConstruction,
   isInLoop,
   isVariableUse,
@@ -90,8 +91,8 @@ function expressionChanges(node: Node, learned: readonly Selector[]): string[] {
 
 /** Off-by-one and count mistakes on small decimal integers, and swapped truth values. */
 function literalChanges(node: Node, learned: readonly Selector[]): string[] {
-  if (node.type === 'boolean') return [node.text === 'true' ? 'false' : 'true'];
-  return node.type === 'integer' ? integerChanges(node.text, learned) : [];
+  if (isBooleanLiteral(node)) return [node.text === 'true' ? 'false' : 'true'];
+  return node.type === 'number' ? integerChanges(node.text, learned) : [];
 }
 
 /** Dropping one side of `and`/`or`, or a `!`, tests Boolean reasoning. */

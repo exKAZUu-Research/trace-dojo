@@ -1,4 +1,4 @@
-import type { Node } from '@willbooster/web-tree-sitter';
+import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
 import { meaningfulChildren } from '../../syntaxRanges';
 
@@ -15,7 +15,17 @@ const DECLARING_PARENTS = new Set([
   'dec_statement',
 ]);
 /** The constructs whose declarations a reference outside them cannot see. */
-const ENCLOSING = new Set(['block', 'for_statement', 'if_statement', 'expression_switch_statement', 'func_literal']);
+const ENCLOSING = new Set([
+  'block',
+  'for_statement',
+  'if_statement',
+  'expression_switch_statement',
+  'type_switch_statement',
+  'communication_case',
+  'expression_case',
+  'type_case',
+  'default_case',
+]);
 
 function rootOf(node: Node): Node {
   let root = node;
@@ -79,16 +89,44 @@ function packageNames(node: Node): Set<string> {
   );
 }
 
-/** Whether an identifier reads a variable, as opposed to declaring or assigning one, or naming a function or package. */
+export function isBooleanLiteral(node: Node): boolean {
+  return (
+    node.type === 'identifier' &&
+    (node.text === 'true' || node.text === 'false') &&
+    isRead(node, true) &&
+    isPredefined(node)
+  );
+}
+
 export function isVariableUse(node: Node): boolean {
+  return isRead(node) && !(['true', 'false', 'nil'].includes(node.text) && isPredefined(node));
+}
+
+function isPredefined(node: Node): boolean {
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    if (
+      (scope.type === 'type_case' || scope.type === 'default_case') &&
+      scope.parent?.childForFieldName('alias')?.text === node.text
+    )
+      return false;
+    if (!SCOPES.has(scope.type)) continue;
+    if (namesInScope(scope, node, true).includes(node.text)) return false;
+  }
+  return true;
+}
+
+function isRead(node: Node, allowKey = false): boolean {
   const parent = node.parent;
   if (!parent || NOT_VARIABLES.has(node.text)) return false;
   if (DECLARING_PARENTS.has(parent.type)) return false;
-  if (parent.type === 'literal_element') return parent.parent?.childForFieldName('key')?.id !== parent.id;
+  if (parent.type === 'literal_element' && parent.parent?.childForFieldName('key')?.id === parent.id) {
+    return allowKey;
+  }
   if (parent.type === 'call_expression') return parent.childForFieldName('function')?.id !== node.id;
   if (parent.type === 'selector_expression') return !packageNames(node).has(node.text);
   if (parent.type === 'expression_list') {
     const holder = parent.parent;
+    if (holder?.childForFieldName('alias')?.id === parent.id) return false;
     const isTarget =
       ['short_var_declaration', 'assignment_statement', 'range_clause'].includes(holder?.type ?? '') &&
       holder?.childForFieldName('left')?.id === parent.id;
@@ -105,49 +143,76 @@ export function visibleNames(node: Node): string[] {
   let scope = node.parent;
   while (scope && !SCOPES.has(scope.type)) scope = scope.parent;
   if (!scope) return [];
-  const names = new Set([...packageVariables(node), ...parameterNames(scope), ...namesDeclaredBefore(scope, node)]);
+  const names = new Set(namesInScope(rootOf(node), node));
+  if (scope.type !== 'source_file') for (const name of namesInScope(scope, node)) names.add(name);
   names.delete(node.text);
   for (const name of NOT_VARIABLES) names.delete(name);
   return [...names];
 }
 
-function packageVariables(node: Node): string[] {
-  return meaningfulChildren(rootOf(node))
-    .filter((child) => child.type === 'var_declaration')
-    .flatMap((declaration) => descendants(declaration, 'var_spec'))
-    .flatMap((spec) => spec.childrenForFieldName('name').map((name) => name.text));
-}
-
 function parameterNames(scope: Node): string[] {
-  return ['receiver', 'parameters']
+  return ['receiver', 'parameters', 'result']
     .flatMap((field) => {
       const list = scope.childForFieldName(field);
-      return list ? meaningfulChildren(list) : [];
+      return list?.type === 'parameter_list' ? meaningfulChildren(list) : [];
     })
     .flatMap((parameter) => parameter.childrenForFieldName('name').map((name) => name.text));
 }
 
-/** The names that the scope's own declarations bind before `reference`, outside of nested function literals. */
-function namesDeclaredBefore(scope: Node, reference: Node): string[] {
-  const names: string[] = [];
-  const stack = [scope.childForFieldName('body') ?? scope];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (!mayDeclareFor(current, reference)) continue;
-    names.push(...declaredNames(current));
-    for (const child of current.namedChildren) if (child) stack.push(child);
-  }
-  return names;
+interface Declaration {
+  start: number;
+  end: number;
+  constant: boolean;
+  names: string[];
 }
 
-/** Whether `node` starts before `reference` and, if it opens a scope, the scope contains the reference. */
-function mayDeclareFor(node: Node, reference: Node): boolean {
-  if (node.startIndex >= reference.startIndex) return false;
-  return !ENCLOSING.has(node.type) || encloses(node, reference);
+const declarations = new WeakMap<Tree, Map<number, Declaration[]>>();
+
+function namesInScope(scope: Node, reference: Node, includeConstants = false): string[] {
+  let scopes = declarations.get(scope.tree);
+  if (!scopes) {
+    scopes = new Map();
+    declarations.set(scope.tree, scopes);
+  }
+  let locals = scopes.get(scope.id);
+  if (!locals) {
+    locals = scopeDeclarations(scope);
+    scopes.set(scope.id, locals);
+  }
+  return locals
+    .filter(
+      ({ start, end, constant }) =>
+        (includeConstants || !constant) && start <= reference.startIndex && reference.endIndex <= end
+    )
+    .flatMap(({ names }) => names);
+}
+
+function scopeDeclarations(scope: Node): Declaration[] {
+  const packageScope = scope.type === 'source_file';
+  const locals: Declaration[] = packageScope
+    ? []
+    : [{ start: scope.startIndex, end: scope.endIndex, constant: false, names: parameterNames(scope) }];
+  const stack = [{ node: scope.childForFieldName('body') ?? scope, end: scope.endIndex }];
+  while (stack.length > 0) {
+    const { node, end } = stack.pop()!;
+    if (node.id !== scope.id && SCOPES.has(node.type)) continue;
+    const names = declaredNames(node);
+    if (names.length > 0)
+      locals.push({
+        start: packageScope ? scope.startIndex : node.endIndex,
+        end,
+        constant: node.type === 'const_spec',
+        names,
+      });
+    const childEnd = ENCLOSING.has(node.type) ? node.endIndex : end;
+    for (const child of node.namedChildren) stack.push({ node: child, end: childEnd });
+  }
+  return locals;
 }
 
 function declaredNames(node: Node): string[] {
-  if (node.type === 'var_spec') return node.childrenForFieldName('name').map((name) => name.text);
+  if (node.type === 'var_spec' || node.type === 'const_spec')
+    return node.childrenForFieldName('name').map((name) => name.text);
   const isShortDeclaration =
     ['short_var_declaration', 'range_clause'].includes(node.type) &&
     node.children.some((child) => child?.type === ':=');
@@ -155,10 +220,6 @@ function declaredNames(node: Node): string[] {
   return meaningfulChildren(node.childForFieldName('left') ?? node)
     .filter((name) => name.type === 'identifier')
     .map((name) => name.text);
-}
-
-function encloses(outer: Node, inner: Node): boolean {
-  return outer.startIndex <= inner.startIndex && inner.endIndex <= outer.endIndex;
 }
 
 /** Whether a `break` or `continue` sits in a loop of its own function, where it can be swapped for the other. */

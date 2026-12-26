@@ -1,6 +1,5 @@
 import { CppException, CppRuntimeError } from '../errors';
-import type { Frame } from '../runtime';
-import { endException } from '../statementCompiler';
+import { endException, type Frame } from '../runtime';
 import { type FunctionInfo, pointerTo, VOID } from '../types';
 import type { Ptr } from '../values';
 import { NULL_PTR } from '../values';

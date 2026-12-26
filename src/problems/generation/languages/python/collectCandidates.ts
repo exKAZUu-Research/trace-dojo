@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
+import { ANNOTATION } from '../../../../python/grammarNodes';
 import { applyRules, type NodeRule } from '../../applyRules';
 import {
   emitArguments,
@@ -167,7 +168,7 @@ export function collectPythonCandidates(source: string, selectors: readonly Sele
       root,
       enabled,
       emitter(source, candidates, selectors),
-      (node) => node.type === 'comment' || node.type === 'string'
+      (node) => node.type === 'comment' || node.type === 'string' || node.type === ANNOTATION
     );
     return candidates;
   });

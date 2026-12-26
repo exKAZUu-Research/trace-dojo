@@ -39,25 +39,11 @@ import {
   syntaxError,
 } from './convertBase';
 
-const COMPARISON_NODES = new Set(['equality_expression', 'relational_expression']);
+const COMPARISON_OPERATORS = new Set(['equality_operator', 'relational_operator']);
 /** The keywords that begin an expression rather than name a type, which may follow `await` in a for initializer. */
 const EXPRESSION_KEYWORDS = new Set(['true', 'false', 'new', 'const', 'switch', 'throw']);
 /** `is` and `as`, which, like comparisons, cannot take one another as an unparenthesized operand. */
 const TYPE_OPERATOR_NODES = new Set(['type_test_expression', 'type_cast_expression']);
-const BINARY_NODES = new Set([
-  'additive_expression',
-  'multiplicative_expression',
-  'shift_expression',
-  'bitwise_and_expression',
-  'bitwise_or_expression',
-  'bitwise_xor_expression',
-  'equality_expression',
-  'relational_expression',
-  'logical_and_expression',
-  'logical_or_expression',
-  'if_null_expression',
-]);
-
 const PATTERN_NODES = new Set([
   'cast_pattern',
   'constant_pattern',
@@ -136,18 +122,18 @@ export abstract class ExpressionConverter {
 
   private convertCascadeSection(node: Node): CascadeSection {
     const children = childrenOf(node);
-    const nullAware = hasToken(node, '?..');
+    const nullAware = children[0].text === '?..';
     const selectors: CascadeSelector[] = [];
     let assignment: CascadeSection['assignment'];
     for (const [index, child] of children.entries()) {
-      if (child.type === 'cascade_selector' || child.type.startsWith('cascade_')) {
-        if (child.type === 'cascade_section') continue;
+      if (child.type.startsWith('cascade_')) {
+        if (child.type === 'cascade_operator') continue;
         selectors.push(...this.cascadeSelectors(child));
         continue;
       }
-      if (!child.isNamed && /^(\?\?|~\/|>>>|<<|>>|[-+*/%&|^])?=$/.test(child.type)) {
+      if (child.type === 'compound_assignment_operator' || ['=', '>>=', '>>>='].includes(child.type)) {
         const value = this.soleExpression(node, children.slice(index + 1));
-        assignment = { operator: child.type, value };
+        assignment = { operator: child.text, value };
         break;
       }
     }
@@ -225,7 +211,7 @@ export abstract class ExpressionConverter {
   // code-gauge-allow functionNcss -- One case per kind of node in the grammar.
   convertExpression(node: Node): Expression {
     const span = spanOf(node);
-    if (BINARY_NODES.has(node.type)) return this.convertBinary(node);
+    if (node.type === 'binary_expression') return this.convertBinary(node);
     switch (node.type) {
       case 'decimal_integer_literal':
       case 'hex_integer_literal': {
@@ -309,12 +295,6 @@ export abstract class ExpressionConverter {
       case 'const_object_expression': {
         return this.convertNew(node);
       }
-      case 'constructor_invocation': {
-        return this.convertConstructorInvocation(node);
-      }
-      case 'constructor_tearoff': {
-        return this.convertConstructorTearoff(node);
-      }
       default: {
         return this.convertOperatorExpression(node, span);
       }
@@ -328,8 +308,8 @@ export abstract class ExpressionConverter {
       case 'assignment_expression': {
         return {
           kind: 'assign',
-          target: this.convertAssignable(requireNode(fieldOf(node, 'left'), node)),
-          operator: requireNode(fieldOf(node, 'operator'), node).type,
+          target: this.convertExpression(requireNode(fieldOf(node, 'left'), node)),
+          operator: requireNode(fieldOf(node, 'operator'), node).text,
           value: this.fieldExpression(node, 'right'),
           ...span,
         };
@@ -341,11 +321,11 @@ export abstract class ExpressionConverter {
         return this.convertUnary(node);
       }
       case 'postfix_expression': {
-        const operator = childrenOf(node).find((child) => child.type === '++' || child.type === '--');
+        const operator = childrenOf(node).find((child) => child.type === 'increment_operator');
         return {
           kind: 'postfix',
-          operator: requireNode(operator, node).type as '++' | '--',
-          operand: this.convertAssignable(requireNode(fieldOf(node, 'argument'), node)),
+          operator: requireNode(operator, node).text as '++' | '--',
+          operand: this.convertExpression(requireNode(fieldOf(node, 'argument'), node)),
           ...span,
         };
       }
@@ -419,7 +399,7 @@ export abstract class ExpressionConverter {
   /** The receiver of a member, index, or call node, which the grammar may give as a `this` or `super` token. */
   private objectOf(node: Node, field = 'object'): Expression {
     const object = requireNode(fieldOf(node, field), node);
-    if (object.type === 'super' && hasToken(node, '?.')) {
+    if (object.type === 'super' && node.type === 'null_aware_member_expression') {
       syntaxError(node, 'super に null 対応の演算子は使えません。');
     }
     if (object.type === 'this' || object.type === 'super') return { kind: object.type, ...spanOf(object) };
@@ -434,37 +414,21 @@ export abstract class ExpressionConverter {
   }
 
   private convertBinary(node: Node): Expression {
-    const children = syntaxChildrenOf(node);
-    const operands: { expression: Expression }[] = [];
-    const operators: string[] = [];
-    let pendingOperand: Node[] = [];
-    const flush = (): void => {
-      if (pendingOperand.length === 0) return;
-      operands.push({ expression: this.soleExpression(node, pendingOperand) });
-      pendingOperand = [];
-    };
-    for (const child of children) {
-      if (child.type === 'relational_operator') {
-        flush();
-        operators.push(child.text);
-      } else if (!child.isNamed && child.type !== 'this' && child.type !== 'super') {
-        flush();
-        operators.push(child.type);
-      } else {
-        pendingOperand.push(child);
-      }
-    }
-    flush();
-    if (operands.length !== operators.length + 1) return syntaxError(node, '書き方に誤りがあります。');
-    // Dart's equality and relational operators are not associative: `a == b == c` needs parentheses.
-    if (COMPARISON_NODES.has(node.type) && (operators.length > 1 || children.some((child) => child.type === node.type)))
+    const [left, operator, right] = syntaxChildrenOf(node);
+    if (
+      COMPARISON_OPERATORS.has(operator.type) &&
+      [left, right].some(
+        (operand) => operand.type === 'binary_expression' && syntaxChildrenOf(operand)[1].type === operator.type
+      )
+    )
       return syntaxError(node, '比較の式を、別の比較の式のオペランドにはできません。どちらかを括弧で囲んでください。');
-    let result = operands[0].expression;
-    for (const [index, operator] of operators.entries()) {
-      const right = operands[index + 1].expression;
-      result = { kind: 'binary', operator, left: result, right, ...spanOf(node), row: result.row, start: result.start };
-    }
-    return result;
+    return {
+      kind: 'binary',
+      operator: operator.text,
+      left: this.convertExpression(left),
+      right: this.convertExpression(right),
+      ...spanOf(node),
+    };
   }
 
   private convertUnary(node: Node): Expression {
@@ -472,11 +436,11 @@ export abstract class ExpressionConverter {
     const [operatorNode, ...rest] = children;
     const span = spanOf(node);
     if (children.length === 1) return this.convertExpression(operatorNode);
-    if (operatorNode.type === '++' || operatorNode.type === '--') {
+    if (operatorNode.text === '++' || operatorNode.text === '--') {
       return {
         kind: 'prefix',
-        operator: operatorNode.type,
-        operand: this.convertAssignable(requireNode(rest[0], node)),
+        operator: operatorNode.text,
+        operand: this.convertExpression(requireNode(rest[0], node)),
         ...span,
       };
     }
@@ -488,28 +452,6 @@ export abstract class ExpressionConverter {
         ? ({ kind: 'super', ...spanOf(operandNode) } as Expression)
         : this.convertExpression(operandNode);
     return { kind: 'prefix', operator, operand, ...span };
-  }
-
-  /** The target of an assignment or an increment: a variable, a property, or an element. */
-  protected convertAssignable(node: Node): Expression {
-    if (node.type !== 'assignable_expression') return this.convertExpression(node);
-    const span = spanOf(node);
-    const property = fieldOf(node, 'property');
-    const indices = fieldsOf(node, 'index');
-    if (property || indices.length > 0) {
-      const object = this.objectOf(node);
-      if (property) {
-        return { kind: 'member', object, name: property.text, nullAware: hasToken(node, '?.'), ...span };
-      }
-      return {
-        kind: 'index',
-        object,
-        index: this.fieldExpression(node, 'index'),
-        nullAware: hasToken(node, '?.[') || hasToken(node, '?[') || hasToken(node, '?'),
-        ...span,
-      };
-    }
-    return this.soleExpression(node);
   }
 
   private convertCall(node: Node): Expression {
@@ -538,9 +480,7 @@ export abstract class ExpressionConverter {
     const named: NamedArgument[] = [];
     const names = new Set<string>();
     const order: Arguments['order'] = [];
-    const children = childrenOf(node).filter(
-      (child) => child.type !== '(' && child.type !== ')' && child.type !== 'annotation_open_paren'
-    );
+    const children = childrenOf(node).filter((child) => child.type !== '(' && child.type !== ')');
     for (const group of splitByComma(children)) {
       if (group.length === 0) continue;
       if (group[0].type === 'named_argument') {
@@ -572,49 +512,22 @@ export abstract class ExpressionConverter {
   }
 
   private convertNew(node: Node): Expression {
-    const typeNode = requireNode(fieldOf(node, 'type'), node);
+    const qualified = fieldOf(node, 'name');
     return {
       kind: 'new',
-      type: this.convertType(typeNode),
-      constructorName: fieldOf(node, 'constructor')?.text,
+      type: qualified
+        ? {
+            kind: 'named',
+            name: namedOf(qualified)[0].text,
+            prefix: undefined,
+            args: [],
+            nullable: false,
+            ...spanOf(qualified),
+          }
+        : this.convertType(requireNode(fieldOf(node, 'type'), node)),
+      constructorName: qualified ? namedOf(qualified)[1].text : fieldOf(node, 'constructor')?.text,
       arguments: this.convertArguments(requireNode(fieldOf(node, 'arguments'), node)),
       isConst: node.type === 'const_object_expression',
-      isSelectorCall: false,
-      ...spanOf(node),
-    };
-  }
-
-  private convertConstructorInvocation(node: Node): Expression {
-    return {
-      kind: 'new',
-      type: this.constructorType(node, fieldsOf(node, 'type')),
-      constructorName: fieldOf(node, 'constructor')?.text,
-      arguments: this.convertArguments(requireNode(fieldOf(node, 'arguments'), node)),
-      isConst: false,
-      isSelectorCall: true,
-      ...spanOf(node),
-    };
-  }
-
-  private convertConstructorTearoff(node: Node): Expression {
-    const nameNode = childrenOf(node).at(-1);
-    return {
-      kind: 'constructorTearoff',
-      type: this.constructorType(node, namedOf(node)),
-      name: nameNode?.type === 'new' ? undefined : nameNode?.text,
-      ...spanOf(node),
-    };
-  }
-
-  private constructorType(node: Node, parts: Node[]): TypeSyntax {
-    const identifiers = parts.filter((child) => child.type === 'type_identifier');
-    const typeArguments = namedOf(node).find((child) => child.type === 'type_arguments');
-    return {
-      kind: 'named',
-      prefix: identifiers.length > 1 ? identifiers[0].text : undefined,
-      name: identifiers.at(-1)?.text ?? '',
-      args: typeArguments ? this.convertTypeArguments(typeArguments) : [],
-      nullable: false,
       ...spanOf(node),
     };
   }
@@ -691,7 +604,7 @@ export abstract class ExpressionConverter {
         return {
           kind: 'spread',
           value: this.fieldExpression(node, 'value'),
-          nullAware: hasToken(node, '...?'),
+          nullAware: syntaxChildrenOf(node)[0].text === '...?',
           ...span,
         };
       }
@@ -754,20 +667,16 @@ export abstract class ExpressionConverter {
   }
 
   private convertRecordLiteral(node: Node): Expression {
-    // A record of one field has no record_field node; its parts sit directly in the literal.
     const children = childrenOf(node).filter(
       (child) => child.type !== '(' && child.type !== ')' && child.type !== 'const'
     );
-    const groups = children.some((child) => child.type === 'record_field')
-      ? children.filter((child) => child.type === 'record_field').map((field) => childrenOf(field))
-      : splitByComma(children).filter((group) => group.length > 0);
-    const fields: RecordLiteralField[] = groups.map((group) => {
-      const label = group.find((child) => child.type === 'label');
-      const rest = group.filter((child) => child.id !== label?.id);
-      const value = this.soleExpression(node, rest);
-      const name = label ? requireNode(namedOf(label)[0], label).text : undefined;
-      return { ...spanOf(label ?? group[0]), name, value };
-    });
+    const fields: RecordLiteralField[] = splitByComma(children)
+      .filter((group) => group.length > 0)
+      .map((group) => {
+        const first = group[0];
+        if (first.type === 'named_argument') return this.convertNamedArgument(first);
+        return { ...spanOf(first), name: undefined, value: this.soleExpression(node, group) };
+      });
     return { kind: 'record', fields, isConst: hasToken(node, 'const'), ...spanOf(node) };
   }
 
@@ -830,7 +739,7 @@ export abstract class ExpressionConverter {
     const peek = (): Node | undefined => tokens[position];
     const parseOr = (): Pattern => {
       let left = parseAnd();
-      while (peek()?.type === '||') {
+      while (peek()?.type === 'or_operator') {
         position++;
         const right = parseAnd();
         left = { kind: 'or', left, right, ...spanOf(parent), row: left.row, start: left.start };
@@ -839,7 +748,7 @@ export abstract class ExpressionConverter {
     };
     const parseAnd = (): Pattern => {
       let left = parsePrimary();
-      while (peek()?.type === '&&') {
+      while (peek()?.type === 'and_operator') {
         position++;
         const right = parsePrimary();
         left = { kind: 'and', left, right, ...spanOf(parent), row: left.row, start: left.start };
@@ -856,7 +765,7 @@ export abstract class ExpressionConverter {
         position++;
         return { kind: 'parenthesized', pattern: inner, ...spanOf(token) };
       }
-      if (token.type === 'relational_operator' || token.type === '==' || token.type === '!=') {
+      if (token.type === 'relational_operator' || token.type === 'equality_operator') {
         const operand = peek();
         if (!operand) return syntaxError(parent, '書き方に誤りがあります。');
         position++;
@@ -867,7 +776,7 @@ export abstract class ExpressionConverter {
         }
         return { kind: 'relational', operator: token.text, value, ...spanOf(token) };
       }
-      if (PATTERN_NODES.has(token.type)) return this.convertPattern(token, context);
+      if (token.type === 'identifier' || PATTERN_NODES.has(token.type)) return this.convertPattern(token, context);
       return syntaxError(token, '書き方に誤りがあります。');
     };
     const pattern = parseOr();
@@ -880,6 +789,7 @@ export abstract class ExpressionConverter {
   protected convertPattern(node: Node, context: PatternContext): Pattern {
     const span = spanOf(node);
     switch (node.type) {
+      case 'identifier':
       case 'constant_pattern': {
         return this.convertConstantPattern(node, context);
       }
@@ -950,13 +860,13 @@ export abstract class ExpressionConverter {
   private convertConstantPattern(node: Node, context: PatternContext): Pattern {
     const span = spanOf(node);
     const children = syntaxChildrenOf(node);
-    const named = children.filter((child) => child.isNamed);
-    if (named.length === 1 && named[0].type === 'identifier' && children.length === 1) {
-      const name = named[0].text;
+    if (node.type === 'identifier') {
+      const name = node.text;
       if (name === '_') return { kind: 'wildcard', type: undefined, ...span };
       if (context === 'declaration')
         return { kind: 'variable', name, type: undefined, isFinal: false, keyword: false, ...span };
       if (context === 'assignment') return { kind: 'assignedVariable', name, ...span };
+      return { kind: 'constant', value: this.convertExpression(node), ...span };
     }
     if (hasToken(node, 'const')) {
       const rest = children.filter((child) => child.type !== 'const');
@@ -1063,7 +973,6 @@ export abstract class ExpressionConverter {
         constructorName: parts[1]?.text,
         arguments: this.convertArguments(requireNode(argumentsNode, node)),
         isConst: true,
-        isSelectorCall: false,
         ...span,
       };
     }
@@ -1085,7 +994,7 @@ export abstract class ExpressionConverter {
     for (const group of splitByComma(inner)) {
       if (group.length === 0) continue;
       if (group.length === 1 && group[0].type === 'rest_pattern') {
-        const restInner = childrenOf(group[0]).filter((child) => child.type !== '...');
+        const restInner = childrenOf(group[0]).filter((child) => child.type !== 'spread_operator');
         elements.push({
           kind: 'rest',
           pattern: restInner.length > 0 ? this.convertPatternSequence(group[0], restInner, context) : undefined,
@@ -1158,32 +1067,29 @@ export abstract class ExpressionConverter {
   // Strings
 
   // code-gauge-allow functionCognitiveComplexity -- One case per kind of node in the grammar.
+  // code-gauge-allow functionNcss -- The string pieces share the opening delimiter and line ending state.
   private convertStringParts(node: Node): StringPart[] {
     const parts: StringPart[] = [];
     const pushText = (text: string): void => {
       if (typeof parts.at(-1) === 'string') parts[parts.length - 1] = `${parts.at(-1) as string}${text}`;
       else parts.push(text);
     };
-    for (const literal of namedOf(node)) {
-      const isRaw = literal.type.startsWith('raw_');
-      const isMultiline = literal.type.endsWith('_multiple');
-      const pieces = childrenOf(literal).filter((child) => child.type !== 'comment');
-      const afterQuote = pieces[0].endIndex;
-      const contentStart = isMultiline
-        ? afterQuote + firstNewlineLength(literal.text.slice(afterQuote - literal.startIndex))
-        : afterQuote;
-      const inner = pieces.slice(1, -1).filter((piece) => piece.endIndex > contentStart);
-      for (const piece of inner) {
-        if (piece.type === 'template_substitution') {
-          parts.push(this.convertSubstitution(piece));
-        } else if (piece.type === 'escape_sequence' && !isRaw) {
-          pushText(unescape(piece));
-        } else {
-          const text = piece.text.slice(Math.max(0, contentStart - piece.startIndex));
-          pushText(isMultiline ? text.replaceAll(/\r\n?/g, '\n') : text);
-        }
-      }
-      if (inner.length === 0) pushText('');
+    let multiline = false;
+    let contentStart = 0;
+    for (const piece of namedOf(node)) {
+      if (piece.type === 'string_start') {
+        multiline = piece.text.length >= 3;
+        contentStart = piece.endIndex;
+        if (multiline) contentStart += firstNewlineLength(node.text.slice(contentStart - node.startIndex));
+      } else if (piece.type !== 'string_end' && piece.endIndex <= contentStart) continue;
+      else if (piece.type === 'template_substitution') {
+        parts.push(this.convertSubstitution(piece));
+      } else if (piece.type === 'escape_sequence') {
+        pushText(unescape(piece));
+      } else if (piece.type === 'string_content') {
+        const text = piece.text.slice(Math.max(0, contentStart - piece.startIndex));
+        pushText(multiline ? text.replaceAll(/\r\n?/g, '\n') : text);
+      } else if (piece.type === 'string_end' && piece.startIndex <= contentStart) pushText('');
     }
     return parts;
   }

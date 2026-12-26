@@ -105,8 +105,6 @@ export class Converter {
     };
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- Mirrors the grammar node cases while preserving each source span for diagnostics.
-  // code-gauge-allow functionNcss -- Mirrors the grammar node cases while preserving each source span for diagnostics.
   private convertReceiver(node: Node): Receiver {
     const parameters = named(node);
     if (parameters.length !== 1) throw syntaxError(node, 'メソッドのレシーバは1つだけ書けます。');
@@ -127,11 +125,10 @@ export class Converter {
     if (typeNode.type === 'generic_type') {
       const argumentsNode = required(typeNode.childForFieldName('type_arguments'));
       typeArguments = named(argumentsNode).map((argument) => {
-        const inner = argument.type === 'type_elem' ? named(argument) : [argument];
-        if (inner.length !== 1 || inner[0].type !== 'type_identifier') {
+        if (argument.type !== 'type_identifier') {
           throw syntaxError(argument, 'レシーバの型引数には名前だけを書いてください。');
         }
-        return inner[0].text;
+        return argument.text;
       });
       typeNode = required(typeNode.childForFieldName('type'));
     }
@@ -291,8 +288,27 @@ export class Converter {
   convertType(node: Node): TypeExpression {
     const span = spanOf(node);
     switch (node.type) {
+      case 'identifier':
       case 'type_identifier': {
         return { kind: 'name', ...span, name: node.text, typeArguments: [] };
+      }
+      case 'selector_expression': {
+        return {
+          kind: 'name',
+          ...span,
+          package: required(node.childForFieldName('operand')).text,
+          name: required(node.childForFieldName('field')).text,
+          typeArguments: [],
+        };
+      }
+      case 'index_expression': {
+        const base = this.convertType(required(node.childForFieldName('operand')));
+        if (base.kind !== 'name') throw syntaxError(node, '型引数は型の名前に付けてください。');
+        return {
+          ...base,
+          ...span,
+          typeArguments: node.childrenForFieldName('index').map((index) => this.convertType(index)),
+        };
       }
       case 'qualified_type': {
         return {
@@ -316,18 +332,11 @@ export class Converter {
         return { kind: 'slice', ...span, element: this.convertType(required(node.childForFieldName('element'))) };
       }
       case 'array_type': {
+        const length = required(node.childForFieldName('length'));
         return {
           kind: 'array',
           ...span,
-          length: this.convertExpression(required(node.childForFieldName('length'))),
-          element: this.convertType(required(node.childForFieldName('element'))),
-        };
-      }
-      case 'implicit_length_array_type': {
-        return {
-          kind: 'array',
-          ...span,
-          length: undefined,
+          length: length.type === '...' ? undefined : this.convertExpression(length),
           element: this.convertType(required(node.childForFieldName('element'))),
         };
       }
@@ -376,14 +385,13 @@ export class Converter {
     }
   }
 
-  private convertChannelType(node: Node, receive = false): TypeExpression {
+  private convertChannelType(node: Node): TypeExpression {
     const tokens: Node[] = [];
     let tail = node;
     while (tail.type === 'channel_type') {
       tokens.push(...tail.children.filter((child): child is Node => child !== null && !child.isNamed));
       tail = required(tail.childForFieldName('value'));
     }
-    if (receive) tokens.shift();
     const heads: { dir: 'both' | 'receive' | 'send'; span: Span }[] = [];
     for (let index = 0; index < tokens.length;) {
       const first = tokens[index];
@@ -402,14 +410,7 @@ export class Converter {
   }
 
   private convertTypeArguments(node: Node): TypeExpression[] {
-    return named(node).map((argument) => {
-      if (argument.type !== 'type_elem') return this.convertType(argument);
-      const parts = named(argument);
-      if (parts.length !== 1 || parts[0].type === 'negated_type') {
-        unsupported(argument, '型の集合（~ や | を使った制約）');
-      }
-      return this.convertType(parts[0]);
-    });
+    return named(node).map((argument) => this.convertType(argument));
   }
 
   // code-gauge-allow functionCognitiveComplexity -- Mirrors the grammar node cases while preserving each source span for diagnostics.
@@ -612,10 +613,11 @@ export class Converter {
     if (node.type === 'default_case') return undefined;
     const comm = required(node.childForFieldName('communication'));
     if (comm.type === 'send_statement') return this.convertSimpleStatement(comm) as SelectCase['comm'];
-    const right = this.convertExpression(required(comm.childForFieldName('right')));
-    let receive = right;
-    while (receive.kind === 'paren') receive = receive.expression;
-    if (receive.kind !== 'unary' || receive.operator !== '<-') {
+    const right = comm.type === 'expression_statement' ? named(comm)[0] : comm.childForFieldName('right');
+    const values = right ? this.convertExpressionList(right) : [];
+    let receive = values[0];
+    if (values.length === 1) while (receive.kind === 'paren') receive = receive.expression;
+    if (values.length !== 1 || receive.kind !== 'unary' || receive.operator !== '<-') {
       throw syntaxError(comm, 'select の case には、チャネルへの送信かチャネルからの受信を書いてください。');
     }
     const left = comm.childForFieldName('left');
@@ -776,14 +778,6 @@ export class Converter {
           indices: args.map((type) => ({ kind: 'type', ...span, type })),
         };
       }
-      case 'true':
-      case 'false':
-      case 'nil': {
-        return { kind: 'name', ...span, name: node.type };
-      }
-      case 'iota': {
-        return { kind: 'name', ...span, name: 'iota' };
-      }
       case 'int_literal': {
         checkNumberLiteral(node);
         return { kind: 'int', ...span, value: parseIntegerText(node.text), text: node.text };
@@ -859,28 +853,6 @@ export class Converter {
           type: this.convertType(required(node.childForFieldName('type'))),
         };
       }
-      case 'type_conversion_expression': {
-        const typeNode = required(node.childForFieldName('type'));
-        const receive = typeNode.type === 'channel_type' && typeNode.children[0]?.type === '<-';
-        const type = receive ? this.convertChannelType(typeNode, true) : this.convertType(typeNode);
-        const call: Expression = {
-          kind: 'call',
-          ...span,
-          callee: { kind: 'type', ...spanOf(node), type },
-          typeArguments: [],
-          args: [this.convertExpression(required(node.childForFieldName('operand')))],
-        };
-        return receive ? { kind: 'unary', ...span, operator: '<-', operand: call } : call;
-      }
-      case 'type_instantiation_expression': {
-        const [operand, ...args] = named(node).filter((child) => child.type !== 'comment');
-        return {
-          kind: 'index',
-          ...span,
-          operand: this.convertExpression(operand),
-          indices: args.map((argument) => this.typeArgumentExpression(argument)),
-        };
-      }
       case 'call_expression': {
         return this.convertCall(node);
       }
@@ -910,7 +882,6 @@ export class Converter {
       case 'struct_type':
       case 'interface_type':
       case 'channel_type':
-      case 'implicit_length_array_type':
       case 'parenthesized_type': {
         const type = this.convertType(node);
         return { kind: 'type', ...span, type };
@@ -923,7 +894,6 @@ export class Converter {
 
   private convertCall(node: Node): Expression {
     const argumentsNode = required(node.childForFieldName('arguments'));
-    const typeArgumentsNode = node.childForFieldName('type_arguments');
     const args: Expression[] = [];
     let spread: boolean | undefined;
     for (const argument of named(argumentsNode)) {
@@ -935,35 +905,8 @@ export class Converter {
       }
       args.push(this.convertExpression(argument));
     }
-    let callee = this.convertExpression(required(node.childForFieldName('function')));
-    // The grammar reads `m[k](x)` as a call with type arguments; whether `k` is a type the checker decides.
-    if (typeArgumentsNode) {
-      const indices = named(typeArgumentsNode).map((argument) => this.typeArgumentExpression(argument));
-      callee = { kind: 'index', ...spanOf(node), operand: callee, indices };
-    }
+    const callee = this.convertExpression(required(node.childForFieldName('function')));
     return { kind: 'call', ...spanOf(node), callee, typeArguments: [], args, spread };
-  }
-
-  /** A type argument of a call, as the index expression it may also be. */
-  private typeArgumentExpression(argument: Node): Expression {
-    const parts = argument.type === 'type_elem' ? named(argument) : [argument];
-    if (parts.length !== 1 || parts[0].type === 'negated_type')
-      return unsupported(argument, '型の集合（~ や | を使った制約）');
-    const part = parts[0];
-    if (part.type === 'type_identifier') return { kind: 'name', ...spanOf(part), name: part.text };
-    if (part.type === 'qualified_type') {
-      const pkg = required(part.childForFieldName('package'));
-      const member = required(part.childForFieldName('name'));
-      return {
-        kind: 'selector',
-        ...spanOf(part),
-        operand: { kind: 'name', ...spanOf(pkg), name: pkg.text },
-        field: member.text,
-        fieldSpan: spanOf(member),
-      };
-    }
-    const type = this.convertType(part);
-    return { kind: 'type', ...spanOf(part), type };
   }
 
   private convertComposite(node: Node, type: TypeExpression | undefined): CompositeLiteral {

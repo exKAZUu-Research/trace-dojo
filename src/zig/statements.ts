@@ -4977,7 +4977,6 @@ const reusableComptimeLoopKinds = new Set([
   'assign',
   'binary',
   'block',
-  'builtinType',
   'bool',
   'break',
   'continue',
@@ -5040,7 +5039,7 @@ function reusableComptimeLoopLocal(declaration: Extract<Statement, { kind: 'var'
   if (declaration.isComptime || declaration.alignment || declaration.addressSpace) return false;
   const type = declaration.type;
   if (!type) return true;
-  if (type.kind !== 'identifier' && type.kind !== 'builtinType') return false;
+  if (type.kind !== 'identifier') return false;
   const primitive = primitiveType(type.name);
   return primitive !== undefined && isScalarType(primitive);
 }

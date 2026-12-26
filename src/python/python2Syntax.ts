@@ -88,7 +88,9 @@ function candidateAt(
       return {
         message: `${text} は関数なので、${text}(...) のように ( ) を付けて呼び出してください。`,
         isInPlace: ({ parent, startIndex }) =>
-          parent?.type === 'expression_statement' && parent.startIndex === startIndex,
+          parent?.type === 'expression_list' &&
+          parent.parent?.type === 'expression_statement' &&
+          parent.startIndex === startIndex,
         replacements: [{ token, text: `${text.slice(0, -1)},` }],
       };
     }
@@ -224,7 +226,7 @@ export function hasClosedBrackets(root: Node, { start, end }: { start: number; e
 }
 
 /** The tokens in a range in source order, without comments, the insides of strings, and what error recovery inserts. */
-function leafTokens(root: Node, start: number, end: number): Node[] {
+export function leafTokens(root: Node, start: number, end: number): Node[] {
   const tokens: Node[] = [];
   // Code can be nested more deeply than the host's stack allows a recursive visit.
   const pending = [root];

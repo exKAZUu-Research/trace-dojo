@@ -22,12 +22,15 @@ import type {
   WhenEntry,
 } from './ast';
 import {
+  CALLABLE_REFERENCE,
   children,
   firstOfType,
   hasToken,
   identifierName,
+  memberParts,
   named,
   namedOfType,
+  NAVIGATION,
   required,
   rowOf,
   syntaxError,
@@ -117,15 +120,19 @@ export abstract class ExpressionConverter {
         const expression = this.convertExpression(required(parts.findLast((part) => part.type !== 'annotation')));
         return { ...expression, annotations: [...annotations, ...(expression.annotations ?? [])] };
       }
-      case 'callable_reference': {
-        const typeNode = firstOfType(node, 'user_type');
-        const nameNode = firstOfType(node, 'identifier');
+      case CALLABLE_REFERENCE: {
+        const { receiver, name, argumentsNode, nullable } = memberParts(node);
         return {
           kind: 'reference',
           row,
-          receiver: typeNode ? { kind: 'type', type: this.convertUserType(typeNode, false) } : undefined,
-          isClassLiteral: !nameNode || nameNode.text === 'class',
-          name: nameNode ? identifierName(nameNode) : 'class',
+          receiver:
+            receiver && (argumentsNode || nullable)
+              ? { kind: 'type', type: this.referenceType(receiver, argumentsNode, nullable) }
+              : receiver
+                ? { kind: 'expression', expression: this.convertExpression(receiver) }
+                : undefined,
+          isClassLiteral: name.text === 'class',
+          name: identifierName(name),
         };
       }
       case 'object_literal': {
@@ -157,7 +164,7 @@ export abstract class ExpressionConverter {
       case 'parenthesized_expression': {
         return this.convertGrouping(node);
       }
-      case 'navigation_expression': {
+      case NAVIGATION: {
         return this.convertNavigation(node);
       }
       case 'call_expression': {
@@ -167,6 +174,25 @@ export abstract class ExpressionConverter {
         return this.convertOperatorExpression(node);
       }
     }
+  }
+
+  private referenceType(receiver: Node, argumentsNode: Node | undefined, nullable: boolean): NamedTypeRef {
+    const names: Node[] = [];
+    let current = receiver;
+    while (current.type === NAVIGATION && hasToken(current, '.')) {
+      const { receiver: prefix, name } = memberParts(current);
+      names.push(name);
+      current = required(prefix);
+    }
+    names.push(current);
+    const args = argumentsNode
+      ? namedOfType(argumentsNode, 'type_projection').map((arg) => this.convertProjection(arg))
+      : [];
+    const parts = names.toReversed().map((name, index) => {
+      if (name.type !== 'identifier') throw syntaxError(name, '型の書き方に誤りがあります。');
+      return { name: identifierName(name), args: index === names.length - 1 ? args : [] };
+    });
+    return { kind: 'named', row: rowOf(receiver), parts, nullable };
   }
 
   private convertGrouping(node: Node, asCallee = false): Expression {
@@ -363,18 +389,9 @@ export abstract class ExpressionConverter {
   }
 
   private convertNavigation(node: Node): Expression {
-    const [receiverNode, nameNode] = named(node);
-    const operator = children(node).find((child) => !child.isNamed && ['.', '?.', '::'].includes(child.type));
-    if (operator?.type === '::') {
-      return {
-        kind: 'reference',
-        row: rowOf(node),
-        receiver: { kind: 'expression', expression: this.convertExpression(receiverNode) },
-        isClassLiteral: !nameNode || nameNode.text === 'class',
-        name: nameNode ? identifierName(nameNode) : 'class',
-      };
-    }
-    if (!nameNode) throw syntaxError(node, '書き方に誤りがあります。');
+    const { receiver, name: nameNode } = memberParts(node);
+    const receiverNode = required(receiver);
+    const operator = children(node).find((child) => !child.isNamed && ['.', '?.'].includes(child.type));
     if (nameNode.type !== 'identifier') throw syntaxError(nameNode, '書き方に誤りがあります。');
     return intoRightOperand(this.convertExpression(receiverNode), (receiver) => ({
       kind: 'member',
@@ -644,6 +661,14 @@ export abstract class ExpressionConverter {
   convertType(node: Node): TypeRef {
     const row = rowOf(node);
     switch (node.type) {
+      case 'modified_type': {
+        const [modifiers, type] = named(node);
+        const inner = this.convertType(type);
+        const annotations = this.collectTypeAnnotations(modifiers);
+        if (annotations.length > 0) inner.annotations = [...annotations, ...(inner.annotations ?? [])];
+        if (inner.kind === 'function' && hasSuspendModifier(node)) inner.isSuspend = true;
+        return inner;
+      }
       case 'user_type': {
         return this.convertUserType(node, false);
       }
@@ -728,7 +753,7 @@ export abstract class ExpressionConverter {
     const owner = node.parent;
     const isFunctionReceiver = owner && isFunctionReceiverType(owner);
     for (const child of children(node))
-      if (child.type === 'suspend' && owner?.type !== 'function_type' && !isFunctionReceiver)
+      if (child.type === 'suspend' && !(owner && firstOfType(owner, 'function_type')) && !isFunctionReceiver)
         throw syntaxError(child, 'suspend は関数型にだけ付けられます。');
     return namedOfType(node, 'annotation').flatMap((annotation) => this.convertAnnotationGroup(annotation));
   }
@@ -901,7 +926,7 @@ function hasSuspendModifier(node: Node): boolean {
 }
 
 function isFunctionReceiverType(node: Node): boolean {
-  if (node.type !== 'user_type' && node.type !== 'nullable_type') return false;
+  if (node.type !== 'modified_type') return false;
   let receiver = node;
   while (receiver.parent?.type === 'nullable_type') receiver = receiver.parent;
   const parent = receiver.parent;

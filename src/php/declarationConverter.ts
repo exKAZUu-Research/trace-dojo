@@ -514,8 +514,7 @@ export abstract class DeclarationConverter extends ConverterBase {
         const inner = this.typeDecl(semanticChildren(node)[0], parameter);
         return inner.k === 'named' ? { ...inner, nullable: true } : inner;
       }
-      case 'union_type':
-      case 'disjunctive_normal_form_type': {
+      case 'union_type': {
         return {
           k: 'union',
           types: semanticChildren(node).map((child) => this.typeDecl(child, parameter)),

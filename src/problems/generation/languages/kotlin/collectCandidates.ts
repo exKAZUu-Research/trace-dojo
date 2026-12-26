@@ -1,6 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { loadParser, parseSource } from '../../../../interpreter/treeSitter';
+import { CALLABLE_REFERENCE, memberParts, NAVIGATION } from '../../../../kotlin/convertSupport';
 import { applyRules, type NodeRule } from '../../applyRules';
 import { trimmedRange } from '../../candidates';
 import type { Candidate, Selector } from '../../types';
@@ -125,8 +126,8 @@ const rules: Rule[] = [
       if (isConstruction(node) || isArrayFactory(node)) return;
       emit(node);
       const callee = calleeOf(node);
-      if (callee?.type === 'navigation_expression') {
-        const [receiver, name] = meaningfulChildren(callee);
+      if (callee?.type === NAVIGATION) {
+        const { receiver, name } = memberParts(callee);
         emit(receiver);
         emit(name, 'name');
       }
@@ -145,11 +146,13 @@ const rules: Rule[] = [
   },
   {
     selector: 'member',
-    nodeTypes: ['navigation_expression'],
+    nodeTypes: [NAVIGATION, CALLABLE_REFERENCE],
     collect: (node, emit) => {
       if (node.parent?.type === 'call_expression' && calleeOf(node.parent)?.id === node.id) return;
       emit(node);
-      for (const child of meaningfulChildren(node)) emit(child);
+      const { receiver, name } = memberParts(node);
+      if (receiver) emit(receiver);
+      emit(name);
     },
   },
   {

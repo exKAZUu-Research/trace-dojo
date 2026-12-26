@@ -1,8 +1,15 @@
 import { expect, test } from 'vitest';
 
 import { gradeFillInBlankCode } from '../../src/problems/fillInBlank/grade';
+import { collectDartCandidates } from '../../src/problems/generation/languages/dart/collectCandidates';
+import { collectGoCandidates } from '../../src/problems/generation/languages/go/collectCandidates';
+import { generateGoExercise } from '../../src/problems/generation/languages/go/generate';
 import { collectJavaCandidates } from '../../src/problems/generation/languages/java/collectCandidates';
 import { generateJavaExercise } from '../../src/problems/generation/languages/java/generate';
+import { collectKotlinCandidates } from '../../src/problems/generation/languages/kotlin/collectCandidates';
+import { collectPhpCandidates } from '../../src/problems/generation/languages/php/collectCandidates';
+import { collectPythonCandidates } from '../../src/problems/generation/languages/python/collectCandidates';
+import { collectZigCandidates } from '../../src/problems/generation/languages/zig/collectCandidates';
 import type { GenerationRule, Selector } from '../../src/problems/generation/types';
 import { nodeRunner } from '../helpers/nodeProblems';
 
@@ -10,6 +17,166 @@ const wrap = (body: string): string => `class Main { public static void main(Str
 const source = wrap('Turtle 亀 = new Turtle(); for (int i = 0; i < 3; i++) { 亀.前に進む(); }');
 
 const rules = (...selectors: Selector[]): GenerationRule[] => selectors.map((selector) => ({ selector }));
+
+test('Dart variable blanks select reads in updates and patterns', () => {
+  const program = `void main() {
+    var n = 3;
+    while (n > 0) { n--; }
+    ++n;
+    var (a, b) = (n, n);
+    (a, b) = (b, a);
+    final m = switch (a) { 0 => 1, _ => b };
+    print(m);
+  }`;
+  const reads = collectDartCandidates(program, ['variableReference']);
+  expect(reads.map(({ start, end }) => program.slice(start, end))).toEqual(['n', 'n', 'n', 'b', 'a', 'a', 'b', 'm']);
+});
+
+test('Go literal exercises flip predefined booleans but leave shadowed names alone', () => {
+  const program = `package main
+func main() {
+  true := true
+  println(true)
+}
+func other() { println(false) }`;
+  const candidates = collectGoCandidates(program, ['literal']);
+  expect(candidates.map(({ start, end, replacements }) => [start, program.slice(start, end), replacements])).toEqual([
+    [program.indexOf('true\n'), 'true', ['false']],
+    [program.indexOf('false'), 'false', ['true']],
+  ]);
+});
+
+test('Go package bindings shadow booleans even before their declaration', () => {
+  const program = `package main
+var flags = []bool{true, false}
+const true = false
+func main() { println(flags) }`;
+  const edits = collectGoCandidates(program, ['literal']);
+  expect(edits.map(({ start }) => start)).toEqual([program.indexOf('false'), program.lastIndexOf('false')]);
+});
+
+test('Go variable exercises distinguish predefined nil from a local binding', () => {
+  const program = `package main
+func absent() *int { return nil }
+func result(p *int) (nil *int) { if nil == p { return }; return p }
+func main() {
+  n := 1
+  nil := &n
+  if absent() == nil { println(n) }
+}`;
+  const reads = collectGoCandidates(program, ['variableReference']);
+  expect(reads.filter(({ start, end }) => program.slice(start, end) === 'nil').map(({ start }) => start)).toEqual([
+    program.indexOf('nil =='),
+    program.lastIndexOf('nil'),
+  ]);
+});
+
+test('a Go receive declaration only shadows a boolean in its own select case', () => {
+  const program = `package main
+func main() {
+  ch := make(chan bool)
+  select {case true := <-ch: println(true); default: println(true)}
+  println(true)
+}`;
+  const literals = collectGoCandidates(program, ['literal']);
+  expect(literals.map(({ start }) => start)).toEqual([
+    program.indexOf('true', program.indexOf('default')),
+    program.lastIndexOf('true'),
+  ]);
+});
+
+test('Go boolean map keys remain editable outside a shadowing type switch', () => {
+  const program = `package main
+func main() {
+  var x any = false
+  switch true := x.(type) { case bool: println(true); default: println(true) }
+  m := map[bool]any{true: x}
+  println(m)
+}`;
+  const literals = collectGoCandidates(program, ['literal']);
+  expect(literals.map(({ start }) => start)).toEqual([program.indexOf('false'), program.lastIndexOf('true')]);
+  expect(literals.at(-1)?.replacements).toContain('false');
+});
+
+test('Go exercises discard invalid struct field edits', () => {
+  const program = `package main
+type Opt struct { true int }
+func main() {
+  t := NewTurtle()
+  o := Opt{true: 1}
+  for i := 0; i < o.true; i++ { t.Forward() }
+}`;
+  for (const format of ['bugFix', 'fillInBlank'] as const) {
+    const exercise = generateGoExercise({ source: program, selectors: rules('literal'), format, seed: 's0' });
+    expect(exercise?.displayProgram).toContain('Opt{true:');
+  }
+});
+
+test('Go exercises recognize boolean keys through generic instantiation', () => {
+  const program = `package main
+type Flags[V any] map[bool]V
+type IntFlags = Flags[int]
+type Wrap[T any] []T
+type Relay[T any] Wrap[*T]
+func main() {
+  _ = Flags[int]{true: 1}
+  _ = IntFlags{false: 2}
+  _ = []*Flags[int]{{true: 3}}
+  _ = Relay[Flags[int]]{{false: 4}}
+}`;
+  const edits = collectGoCandidates(program, ['literal']);
+  expect(
+    edits.filter(({ replacements }) => replacements.includes('true') || replacements.includes('false'))
+  ).toHaveLength(4);
+});
+
+test('Kotlin exercise selectors distinguish a callable member from local references', () => {
+  const program = 'fun main() { val r = 1; println(listOf("a").map(String::length)); println(r) }';
+  const texts = (selector: Selector): string[] =>
+    collectKotlinCandidates(program, [selector]).map(({ start, end }) => program.slice(start, end));
+  expect(texts('member')).toEqual(['String::length', 'String', 'length']);
+  expect(texts('variableReference')).not.toContain('length');
+});
+
+test('Python type hints stay out of indexing and member exercises', () => {
+  const program = `def first(xs: list[int], d: dict[str, int]) -> pkg.Value:
+    return xs[0].value`;
+  const ranges = collectPythonCandidates(program, ['array', 'member']);
+  expect(ranges.some(({ start, end }) => program.slice(start, end) === 'xs[0]')).toBe(true);
+  expect(ranges.every(({ start }) => start > program.indexOf('return'))).toBe(true);
+});
+
+test('Zig integer exercises skip measurements and keep hexadecimal digits', () => {
+  const source = 'const data = [_]f32{0.75, 1e0, 0x1p2}; pub fn main() void { _ = data[0]; _ = 0x1e; }';
+  const edits = collectZigCandidates(source, ['literal']);
+  expect(edits.map(({ start, end }) => source.slice(start, end))).toEqual(['0', '0x1e']);
+});
+
+test('Zig literal edits keep enum tags and field names intact', () => {
+  const source = `const E = enum { true, false };
+const S = struct { true: bool };
+pub fn main() void {
+  const e: E = .true;
+  const s = S{ .true = false };
+  if (s.true and e == .false) return;
+}`;
+  const edits = collectZigCandidates(source, ['literal']);
+  expect(edits.map(({ start }) => start)).toEqual([source.indexOf('false }', source.indexOf('const s'))]);
+});
+
+test('Zig assignment exercises skip declarations and deliberate discards', () => {
+  const program = 'pub fn main() void { var n: u8 = 0; _ = n; n = 1; }';
+  const edits = collectZigCandidates(program, ['assignment', 'assignmentOperator']);
+  expect(edits.map(({ start, end }) => program.slice(start, end)).toSorted()).toEqual(['1', '=', 'n', 'n = 1']);
+});
+
+test('PHP exercise repairs replace the entire compound assignment operator', () => {
+  const program = '<?php $x = 1; $x += 2;';
+  const edits = collectPhpCandidates(program, ['assignmentOperator', 'arithmeticOperator']).flatMap(
+    ({ start, end, replacements }) => replacements.map((value) => program.slice(0, start) + value + program.slice(end))
+  );
+  expect(edits).toContain('<?php $x = 1; $x -= 2;');
+});
 
 test('overlapping selectors do not multiply ranges or change seeded selection', () => {
   const selectors: Selector[] = [

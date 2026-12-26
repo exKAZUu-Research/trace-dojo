@@ -1,5 +1,7 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import { CALLABLE_REFERENCE, memberParts, NAVIGATION } from '../../../../kotlin/convertSupport';
+
 /** Library classes that the course programs construct, which a call names like a class the program declares. */
 const LIBRARY_CLASSES = [
   'Turtle',
@@ -76,7 +78,8 @@ export function isVariableUse(node: Node): boolean {
     ].includes(parent.type)
   )
     return false;
-  if (parent.type === 'navigation_expression') return meaningfulChildren(parent)[0]?.id === node.id;
+  if (parent.type === CALLABLE_REFERENCE || parent.type === NAVIGATION)
+    return memberParts(parent).receiver?.id === node.id;
   if (parent.type === 'call_expression') return calleeOf(parent)?.id !== node.id;
   // The middle operand of `0 until n` is the infix function's name.
   if (parent.type === 'infix_expression') return meaningfulChildren(parent)[1]?.id !== node.id;

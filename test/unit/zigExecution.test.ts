@@ -4881,7 +4881,10 @@ test('identifier byte identities survive lookup, tag names, fields, and formatti
 test.each(['0xFE-1', '0xAE+1', '0x1E-2', '0xe-1', '0xBE+0xE'])(
   'hexadecimal e cannot be followed immediately by a sign: %s',
   (value) => {
-    expect(executeProgram('zig', `pub fn main()void{const x=${value};_=x;}`)).toMatchObject({ kind: 'compileError' });
+    expect(executeProgram('zig', `pub fn main()void{const x=${value};_=x;}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('16進数の e の直後') }],
+    });
   }
 );
 
@@ -5634,6 +5637,13 @@ test('function type observations resolve signatures without analyzing bodies', (
     stderr: 'fn (i32, i32) i32 *const fn (i32, i32) i32 fn (u8) u16',
     uncaughtException: undefined,
   });
+});
+
+test('unnamed comptime anytype parameters work in Zig declarations and function types', () => {
+  const source = `const F = fn(comptime anytype) void;
+fn f(comptime anytype) void {}
+pub fn main() void {}`;
+  expect(executeProgram('zig', source)).toMatchObject({ kind: 'executed', uncaughtException: undefined });
 });
 
 test('generic function signatures preserve anytype dependencies and fixed types', () => {
@@ -10573,8 +10583,8 @@ test('count reads the value of a one-element needle once', () => {
 
 test('recursive frames reserve slots for locals in untaken branches', () => {
   stopExecutionClock();
-  const locals = Array.from({ length: 20_000 }, (_, index) => `const a${index}:u8=0;_=a${index};`).join('');
-  const source = `fn f(n:u16)void{if(n==65535){${locals}}if(n>0)f(n-1);}pub fn main()void{f(200);}`;
+  const locals = Array.from({ length: 3000 }, (_, index) => `const a${index}:u8=0;_=a${index};`).join('');
+  const source = `fn f(n:u16)void{if(n==65535){${locals}}if(n>0)f(n-1);}pub fn main()void{f(400);}`;
   expect(executeProgram('zig', source)).toMatchObject({ kind: 'limitExceeded', limit: 'storage' });
 });
 
@@ -11732,4 +11742,12 @@ test.each([
     kind: 'compileError',
     diagnostics: [{ row: 2, message: expect.stringContaining(message) }],
   });
+});
+
+test('Zig rejects a method without a return type even when parsed as a field', () => {
+  for (const container of ['struct', 'enum']) {
+    const source = `const P = ${container} { fn f() {} };
+pub fn main() void {}`;
+    expect(executeProgram('zig', source)).toMatchObject({ kind: 'compileError' });
+  }
 });

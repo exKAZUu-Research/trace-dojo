@@ -699,7 +699,7 @@ export abstract class CallCompiler extends OperatorCompiler {
       name = prefix;
       prefix = undefined;
     }
-    const target = this.resolveConstructorType({ ...typeSyntax, name, prefix }, expression, expression.isSelectorCall);
+    const target = this.resolveConstructorType({ ...typeSyntax, name, prefix }, expression);
     return this.loadedThroughPrefix(prefix, expression, () =>
       this.compileConstructorCall(
         target.cls,
@@ -716,8 +716,7 @@ export abstract class CallCompiler extends OperatorCompiler {
 
   private resolveConstructorType(
     { name, prefix, args }: Extract<TypeSyntax, { kind: 'named' }>,
-    span: Span,
-    isSelector = false
+    span: Span
   ): { cls: ClassInfo; types: ConstructorTypes } {
     this.checkTypeNameBinding(name, prefix, span);
     if (prefix === undefined && this.findTypeParam(name, span))
@@ -725,7 +724,7 @@ export abstract class CallCompiler extends OperatorCompiler {
     const declaration = prefix === undefined ? this.library.lookup(name) : this.library.lookupPrefixed(prefix, name);
     const writtenTypes = args.length > 0 ? args : undefined;
     if (declaration?.kind === 'alias') {
-      return this.aliasConstructor(declaration.alias, writtenTypes, span, isSelector);
+      return this.aliasConstructor(declaration.alias, writtenTypes, span);
     }
     if (declaration?.kind === 'class') {
       return { cls: declaration.cls, types: this.classTypeArguments(declaration.cls, writtenTypes, span) };

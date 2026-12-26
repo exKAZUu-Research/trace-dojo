@@ -1190,6 +1190,9 @@ export class Converter {
     const operator = required(node.childForFieldName('operator')).text;
     const leftNode = required(node.childForFieldName('left'));
     const rightNode = required(node.childForFieldName('right'));
+    const args = rightNode.type === 'call' && rightNode.childForFieldName('arguments');
+    if (args && args.firstChild?.type !== '(' && operator !== 'and' && operator !== 'or')
+      this.fail(args, '書き方に誤りがあります。');
     const left = this.valueExpr(leftNode);
     // Ruby checks only the left operand of `&&` and `||` for a value.
     const right = LOGICAL_OPERATORS.has(operator) ? this.expr(rightNode) : this.valueExpr(rightNode);

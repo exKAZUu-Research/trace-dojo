@@ -71,7 +71,8 @@ const rules: Rule[] = [
     ],
     collect: (node: Node, emit: Emit) => {
       for (const child of node.children)
-        if (!child.isNamed && operatorFamily(child.text) === selector) emit(child, 'operator');
+        if ((!child.isNamed || child.type === 'assignment_operator') && operatorFamily(child.text) === selector)
+          emit(child, 'operator');
     },
   })),
   {

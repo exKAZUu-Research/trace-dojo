@@ -556,9 +556,6 @@ export abstract class ExpressionCompiler extends AwaitCompiler {
       case 'instantiation': {
         return this.compileInstantiation(expression);
       }
-      case 'constructorTearoff': {
-        return this.compileConstructorTearoff(expression.type, expression.name, expression);
-      }
       case 'await': {
         return this.compileAwait(expression, context);
       }

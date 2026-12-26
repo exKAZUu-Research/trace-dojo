@@ -2,9 +2,10 @@ import type { Node } from '@willbooster/web-tree-sitter';
 
 import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
+import { commentTokens, isExplainedError, loadParser, parseSource, parseTree } from '../interpreter/treeSitter';
 import type { CompilationUnit } from './ast';
 import { Converter, lateUsingErrors } from './convert';
+import { groupRecoveredExpressions, isSourceToken, leavesOf, NESTING } from './expressionRecovery';
 import { preprocess } from './preprocessor';
 
 const parser = await loadParser('@willbooster/tree-sitter-c-sharp/tree-sitter-c_sharp.wasm');
@@ -15,39 +16,55 @@ interface ExtensionErrors {
   contains: (row: number) => boolean;
 }
 
-/** Parses a C# source file, throwing a `CompileError` for invalid or unsupported syntax. */
+// code-gauge-allow functionCognitiveComplexity -- Parse attempts share the same precedence rules for directive, extension and syntax errors.
+// code-gauge-allow functionNcss -- Keep the retry and its diagnostics together.
 export function parseCSharp(source: string, isLibrary = false): CompilationUnit {
   const { text, options, lineMap, diagnostics } = isLibrary
     ? { text: source, options: undefined, lineMap: undefined, diagnostics: [] as SourceDiagnostic[] }
     : preprocess(source);
-  let unit: CompilationUnit | undefined;
   let syntaxErrors: SourceDiagnostic[] = [];
   let extension: ExtensionErrors | undefined;
-  try {
-    unit = parseSource(
-      parser,
-      maskWithCalls(text),
-      MISSING_TOKEN_NAMES,
-      (root) => ({
-        ...new Converter(isLibrary, text, options?.allowUnsafe ?? false).convertCompilationUnit(root),
-        options,
-        lineMap,
-      }),
-      {
-        locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
-          const located = roslynSyntaxErrors(root, errors, text);
-          if (Array.isArray(located)) return located;
-          // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
-          extension = located;
-          return [];
-        },
-        isBenignError: isNullForgivingInsertedInStatement,
-      }
-    );
-  } catch (error) {
-    if (!(error instanceof CompileError)) throw error;
-    syntaxErrors = error.diagnostics;
-  }
+  let recovered: ReturnType<typeof groupRecoveredExpressions>;
+  const parse = (input: string, inserted?: ReadonlySet<number>): CompilationUnit | undefined => {
+    const previousErrors = syntaxErrors;
+    extension = undefined;
+    syntaxErrors = [];
+    try {
+      return parseSource(
+        parser,
+        maskWithCalls(input),
+        MISSING_TOKEN_NAMES,
+        (root) => ({
+          ...new Converter(isLibrary, input, options?.allowUnsafe ?? false, inserted).convertCompilationUnit(root),
+          options,
+          lineMap,
+        }),
+        {
+          locateErrors: (root: Node, errors: SourceDiagnostic[]) => {
+            if (!inserted) recovered = groupRecoveredExpressions(root, input);
+            else if (
+              recovered?.hasConditional &&
+              root.hasError &&
+              !isExplainedError(root, isNullForgivingInsertedInStatement)
+            )
+              return previousErrors;
+            const located = roslynSyntaxErrors(root, errors, input);
+            if (Array.isArray(located)) return located;
+            // Only the converter tells whether the rest of the file has an error, which Roslyn reports in their place.
+            extension = located;
+            return [];
+          },
+          isBenignError: isNullForgivingInsertedInStatement,
+        }
+      );
+    } catch (error) {
+      if (!(error instanceof CompileError)) throw error;
+      syntaxErrors = error.diagnostics;
+      return undefined;
+    }
+  };
+  let unit = parse(text);
+  if (!unit && recovered) unit = parse(recovered.text, recovered.inserted);
   if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
     unit = undefined;
     syntaxErrors = extension.errors;
@@ -73,7 +90,7 @@ function maskWithCalls(source: string): string {
   try {
     const parts: string[] = [];
     let start = 0;
-    const tokens = leavesOf(tree.rootNode).filter((token) => token.type !== 'comment' && !token.isMissing);
+    const tokens = leavesOf(tree.rootNode).filter(isSourceToken);
     for (const [i, token] of tokens.entries()) {
       if (token.type !== 'with' || tokens[i + 1]?.type !== '(') continue;
       const before = tokens[i - 1]?.type;
@@ -366,7 +383,7 @@ const DECLARATION_STARTS = new Set([
  * more errors to report, which only the first stands for here.
  */
 function skippedDeclarationErrors(root: Node, row: number): SourceDiagnostic[] {
-  const leaves = leavesOf(root).filter((leaf) => !leaf.isMissing && leaf.type !== 'comment');
+  const leaves = leavesOf(root).filter(isSourceToken);
   const missing = leavesOf(root).find((leaf) => leaf.isMissing && leaf.type === ';' && leaf.startPosition.row === row);
   if (!missing) return [];
   const skip = skippedTokens(
@@ -379,8 +396,6 @@ function skippedDeclarationErrors(root: Node, row: number): SourceDiagnostic[] {
     diagnostics.push({ row: leaves[skip.end - 1].startPosition.row, message: MISSING_TOKENS[';'] });
   return unmatchedBraces(root, skip.opened, diagnostics);
 }
-
-const NESTING: Record<string, number> = { '(': 1, '[': 1, ')': -1, ']': -1 };
 
 /**
  * Where the skip from a token ends: at the `;` or `}` outside parentheses, with the `{` it passes; or undefined when it
@@ -549,17 +564,6 @@ const OPERATORS = new Set([
   '|',
   '^',
 ]);
-
-function leavesOf(node: Node): Node[] {
-  const stack = [node];
-  const leaves: Node[] = [];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (current.childCount === 0) leaves.push(current);
-    else for (const child of current.children.toReversed()) stack.push(child);
-  }
-  return leaves;
-}
 
 function lastLeafOf(node: Node): Node {
   return leavesOf(node).at(-1) ?? node;

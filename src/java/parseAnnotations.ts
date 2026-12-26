@@ -72,12 +72,10 @@ const DECLARATION_OWNERS: Readonly<Record<string, readonly ElementType[]>> = {
   record_declaration: ['TYPE', 'TYPE_USE'],
   annotation_type_declaration: ['TYPE', 'ANNOTATION_TYPE', 'TYPE_USE'],
   method_declaration: ['METHOD', 'TYPE_USE'],
-  annotation_type_element_declaration: ['METHOD', 'TYPE_USE'],
   constructor_declaration: ['CONSTRUCTOR', 'TYPE_USE'],
   compact_constructor_declaration: ['CONSTRUCTOR', 'TYPE_USE'],
   enum_constant: ['FIELD', 'TYPE_USE'],
   field_declaration: ['FIELD', 'TYPE_USE'],
-  constant_declaration: ['FIELD', 'TYPE_USE'],
   formal_parameter: ['PARAMETER', 'TYPE_USE'],
   spread_parameter: ['PARAMETER', 'TYPE_USE'],
   catch_formal_parameter: ['PARAMETER', 'TYPE_USE'],
@@ -85,7 +83,6 @@ const DECLARATION_OWNERS: Readonly<Record<string, readonly ElementType[]>> = {
   resource: ['LOCAL_VARIABLE', 'TYPE_USE'],
   enhanced_for_statement: ['LOCAL_VARIABLE', 'TYPE_USE'],
   instanceof_expression: ['LOCAL_VARIABLE', 'TYPE_USE'],
-  record_component: ['RECORD_COMPONENT', 'FIELD', 'METHOD', 'PARAMETER', 'TYPE_USE'],
   type_parameter: ['TYPE_PARAMETER', 'TYPE_USE'],
 };
 
@@ -129,7 +126,7 @@ export function checkAnnotations(root: Node, imports: readonly ImportDeclaration
 function isElementValue(use: Node): boolean {
   const { parent } = use;
   if (!parent) return false;
-  if (parent.type === 'annotation_type_element_declaration') {
+  if (parent.type === 'method_declaration') {
     return parent.childForFieldName('value')?.startIndex === use.startIndex;
   }
   return ELEMENT_VALUE_PARENTS.has(parent.type);
@@ -138,7 +135,7 @@ function isElementValue(use: Node): boolean {
 const ELEMENT_VALUE_PARENTS: ReadonlySet<string> = new Set([
   'annotation_argument_list',
   'element_value_pair',
-  'element_value_array_initializer',
+  'array_initializer',
 ]);
 
 /** The names of the annotation interfaces of java.lang.annotation that the imports bring in. */
@@ -168,7 +165,7 @@ function declaredInterface(declaration: Node): AnnotationInterface {
   const target = metaAnnotation('Target');
   const listed: string[] = target?.childForFieldName('arguments')?.text.match(/\b[A-Z_]+\b/g) ?? [];
   const elements = namedChildren(declaration.childForFieldName('body') ?? declaration)
-    .filter((member) => member.type === 'annotation_type_element_declaration')
+    .filter((member) => member.type === 'method_declaration')
     .map((member) => [member.childForFieldName('name')?.text ?? '', member.childForFieldName('value') !== null]);
   return {
     targets: target ? listed.filter((name): name is ElementType => ELEMENT_TYPES.has(name)) : DECLARATION_CONTEXTS,
@@ -218,6 +215,8 @@ function checkElements(use: Node, name: string, elements: Readonly<Record<string
 /** The contexts an annotation written at `use` applies to: its declaration's kind, and the declared type's use. */
 function contextsOf(use: Node): readonly ElementType[] {
   const owner = use.parent?.type === 'modifiers' ? use.parent.parent : use.parent;
+  if (owner?.parent?.type === 'formal_parameters' && owner.parent.parent?.type === 'record_declaration')
+    return ['RECORD_COMPONENT', 'FIELD', 'METHOD', 'PARAMETER', 'TYPE_USE'];
   if (owner?.type === 'method_declaration' && owner.childForFieldName('type')?.type === 'void_type') return ['METHOD'];
   return (owner && DECLARATION_OWNERS[owner.type]) ?? ['TYPE_USE'];
 }

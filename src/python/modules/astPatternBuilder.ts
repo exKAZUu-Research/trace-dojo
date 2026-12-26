@@ -1,7 +1,7 @@
-// Builds the match statements of CPython's `ast` module, with their patterns.
 import type { Node } from '@willbooster/web-tree-sitter';
 
 import { children, field, namedChildren } from '../convertNodes';
+import { GROUPED_PATTERN, innerNode, keywordPattern } from '../grammarNodes';
 import { Ellipsis, newList, None } from '../types';
 import { UnsupportedFeatureError } from '../unsupported';
 import type { PyValue } from '../values';
@@ -53,6 +53,9 @@ export abstract class AstPatternBuilder extends AstExpressionBuilder {
       return this.make('MatchValue', { value: this.make('UnaryOp', { op: this.singleton('USub'), operand }, at) }, at);
     }
     switch (node.type) {
+      case GROUPED_PATTERN: {
+        return this.pattern(innerNode(node));
+      }
       case 'case_pattern': {
         return this.pattern(node);
       }
@@ -171,11 +174,10 @@ export abstract class AstPatternBuilder extends AstExpressionBuilder {
     const attributes: string[] = [];
     const keywordPatterns: PyValue[] = [];
     for (const argument of arguments_) {
-      const inner = namedChildren(argument)[0];
-      if (inner?.type === 'keyword_pattern') {
-        const [name, ...rest] = children(inner);
-        attributes.push(identifier(name));
-        keywordPatterns.push(this.patternOf(rest.slice(1)));
+      const keyword = keywordPattern(argument);
+      if (keyword) {
+        attributes.push(identifier(keyword.name));
+        keywordPatterns.push(this.pattern(keyword.value));
       } else {
         positional.push(this.pattern(argument));
       }

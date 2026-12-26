@@ -222,3 +222,123 @@ main = case Box 42 of Box x -> print x`;
     diagnostics: [{ row: 4 }],
   });
 });
+
+test('Haskell preserves the location of a stray closer before a later do-block', () => {
+  const source = `module Main where }
+main :: IO ()
+main = do
+  print 1`;
+  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 0 } } });
+});
+
+test('Haskell locates a stray token before else in a multiline do-block conditional', () => {
+  for (const token of ['}', ')', '=']) {
+    const source = `main :: IO ()
+main = do
+  let s = 4
+  if s > 3
+    then putStrLn "big" ${token}
+    else putStrLn "small"`;
+    expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 4 } } });
+  }
+});
+
+test('Haskell locates an unfinished do-block conditional with and without module imports', () => {
+  for (const prefix of ['', 'main :: IO ()\n', 'f :: Int -> Int\nf x = x\n\n', 'import Data.List\n\nmain :: IO ()\n']) {
+    for (const tail of ['', '  print x\n']) {
+      const source = prefix + 'main = do\n  let x = 1\n  if x > 0 then print x\n' + tail;
+      expect(executeProgram('haskell', source), source).toMatchObject({
+        kind: 'compileError',
+        diagnostics: [{ row: prefix.split('\n').length + 1 }],
+      });
+    }
+  }
+});
+
+test.each([
+  ['{-# LANGUAGE RecursiveDo #-}\nmain = do\n  rec\n    x <- pure 1', 4],
+  ['main = do\n  let x = 1;\n  print x;', 3],
+  ['main = do\n  let x = 1\n  case x of\n    1 -> print x\n    2 ->', 4],
+] as const)('Haskell locates the first fault when an unfinished conditional follows %s', (prefix, row) => {
+  expect(executeProgram('haskell', prefix + '\n  if x > 0 then print x\n  print x\n')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: { 0: { row } },
+  });
+});
+
+test.each([
+  ['1 -> if x > 0 then print x\n    2 -> print x', 3],
+  ['1 -> print x\n    2 -> if x > 0 then print x', 4],
+  ['1 -> do\n      print x\n      if x > 0 then print x\n    2 -> print x', 5],
+] as const)('Haskell points to the incomplete conditional inside a case arm: %s', (arms, row) => {
+  const source = `main = do
+  let x = 1
+  case x of
+    ${arms}
+`;
+  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row } } });
+});
+
+test('Haskell finds a conditional in a case expression bound in a do block', () => {
+  const program = `main = do
+  let y = 1
+  let g = case y of
+        1 -> if y > 0 then print y
+        _ -> print y
+  g`;
+  expect(executeProgram('haskell', program)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 3 } } });
+});
+
+test('Haskell do-block recovery points to the incomplete statement', () => {
+  for (const statement of [
+    'print y)',
+    'x <- ',
+    'print y +',
+    'print $',
+    'print y `div`',
+    'print y ->',
+    'print y =',
+    'print y =\n  print y =',
+    'print y)\n  print y +',
+    'print y)\n  if y > 1 then print y',
+    'print y +\n  print y)',
+    'x <-\n  print y)',
+    'case y\n  if y > 1 then print y',
+    'case y\n  print y\n  case y of\n    1 -> if y > 0 then print y',
+    '(print y\n  if y > 1 then print y',
+    'x <-\n  if y > 1 then print y',
+    'x <-\n  -- explanation\n  {- note -}\n  if y > 1 then print y',
+    'print y +\n  if y > 1 then print y',
+    'print y)\n  print y\n  if y > 1 then print y',
+    'if y > 1 then putStrLn "a"',
+  ]) {
+    const source = `import Data.List
+
+f :: Int -> Int
+f x = x + 1
+
+main :: IO ()
+main = do
+  let y = f 1
+  ${statement}
+  print y
+`;
+    expect(executeProgram('haskell', source), statement).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 8 }],
+    });
+  }
+});
+
+test('Haskell reports each unfinished expression on its own line', () => {
+  const source = `main = do
+  print 1 +
+  print 2
+  print 3 -
+  print 4
+`;
+  expect(executeProgram('haskell', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1 }, { row: 3 }],
+  });
+});

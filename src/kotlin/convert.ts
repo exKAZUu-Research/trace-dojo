@@ -595,6 +595,15 @@ export class Converter extends ExpressionConverter {
   }
 
   protected convertStatement(node: Node): Statement {
+    let inner = node;
+    const wrappers: Node[] = [];
+    while (inner.type === 'annotated_expression' || inner.type === 'labeled_expression') {
+      wrappers.push(inner);
+      inner = required(named(inner).at(-1));
+    }
+    if (['for_statement', 'while_statement', 'do_while_statement'].includes(inner.type)) {
+      return this.convertLoop(inner, wrappers);
+    }
     const row = rowOf(node);
     switch (node.type) {
       case 'class_declaration':
@@ -616,30 +625,6 @@ export class Converter extends ExpressionConverter {
           value: this.convertExpression(required(node.childForFieldName('right'))),
         };
       }
-      case 'for_statement': {
-        return this.convertFor(node);
-      }
-      case 'while_statement': {
-        return {
-          kind: 'while',
-          row,
-          annotations: this.loopAnnotations(node),
-          label: labelOf(node),
-          condition: this.convertExpression(required(node.childForFieldName('condition'))),
-          body: this.withLocal(true, () => this.convertBody(node.childForFieldName('body'), node)),
-        };
-      }
-      case 'do_while_statement': {
-        const condition = required(node.childForFieldName('condition'));
-        return {
-          kind: 'doWhile',
-          row,
-          annotations: this.loopAnnotations(node),
-          label: labelOf(node),
-          condition: this.convertExpression(condition),
-          body: this.withLocal(true, () => this.convertBody(node.childForFieldName('body'), node)),
-        };
-      }
       default: {
         return {
           kind: 'expressionStatement',
@@ -650,13 +635,31 @@ export class Converter extends ExpressionConverter {
     }
   }
 
-  private loopAnnotations(node: Node): Annotation[] | undefined {
-    const nodes = namedOfType(node, 'annotation');
-    return nodes.length > 0 ? nodes.flatMap((annotation) => this.convertAnnotationGroup(annotation)) : undefined;
+  private convertLoop(node: Node, wrappers: Node[]): Statement {
+    const [label, extra] = wrappers.flatMap((part) => namedOfType(part, 'label'));
+    if (extra) throw syntaxError(extra, '同じループに複数のラベルは付けられません。');
+    const annotations = wrappers
+      .flatMap((part) => namedOfType(part, 'annotation'))
+      .flatMap((part) => this.convertAnnotationGroup(part));
+    const common = {
+      row: rowOf(node),
+      label: label?.text.slice(0, -1).replaceAll(/^`|`$/g, ''),
+      annotations: annotations.length > 0 ? annotations : undefined,
+    };
+    if (node.type === 'for_statement') return this.convertFor(node, common);
+    return {
+      ...common,
+      kind: node.type === 'while_statement' ? 'while' : 'doWhile',
+      condition: this.convertExpression(required(node.childForFieldName('condition'))),
+      body: this.withLocal(true, () => this.convertBody(node.childForFieldName('body'), node)),
+    };
   }
 
-  private convertFor(node: Node): Statement {
-    const parts = named(node).filter((part) => part.type !== 'label' && part.type !== 'annotation');
+  private convertFor(
+    node: Node,
+    common: { row: number; label: string | undefined; annotations: Annotation[] | undefined }
+  ): Statement {
+    const parts = named(node);
     const body = node.childForFieldName('body');
     const variableNode = required(
       parts.find((part) => part.type === 'variable_declaration' || part.type === 'multi_variable_declaration')
@@ -673,9 +676,7 @@ export class Converter extends ExpressionConverter {
     }
     return {
       kind: 'for',
-      row: rowOf(node),
-      annotations: this.loopAnnotations(node),
-      label: labelOf(node),
+      ...common,
       variable,
       iterable: this.convertExpression(iterableNode),
       body: this.withLocal(true, () => this.convertBody(body, node)),
@@ -704,14 +705,14 @@ export class Converter extends ExpressionConverter {
   }
 }
 
-/** The label written before a loop, as `outer` of `outer@ for (...)`. */
-function labelOf(node: Node): string | undefined {
-  const [label, extra] = namedOfType(node, 'label');
-  if (extra) throw syntaxError(extra, '同じループに複数のラベルは付けられません。');
-  return label ? label.text.slice(0, -1).replaceAll(/^`|`$/g, '') : undefined;
-}
-
-const TYPE_NODES = new Set(['user_type', 'nullable_type', 'function_type', 'parenthesized_type', 'non_nullable_type']);
+const TYPE_NODES = new Set([
+  'modified_type',
+  'user_type',
+  'nullable_type',
+  'function_type',
+  'parenthesized_type',
+  'non_nullable_type',
+]);
 
 function isTypeNode(node: Node): boolean {
   return TYPE_NODES.has(node.type);

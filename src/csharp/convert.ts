@@ -5,7 +5,6 @@ import { CompileError, type SourceDiagnostic } from '../interpreter/diagnostics'
 import type {
   Accessor,
   Argument,
-  AttributeNode,
   Block,
   CatchClause,
   CompilationUnit,
@@ -406,7 +405,7 @@ export class Converter extends ExpressionConverter {
         }
       }
     }
-    if (typeKind === 'delegate') declaration.delegateReturnType = this.convertType(requiredField(node, 'type'));
+    if (typeKind === 'delegate') declaration.delegateReturnType = this.convertType(requiredField(node, 'returns'));
     return declaration;
   }
 
@@ -457,10 +456,7 @@ export class Converter extends ExpressionConverter {
 
   private convertBaseList(node: Node, declaration: TypeDeclaration): void {
     for (const child of namedChildren(node)) {
-      if (child.type === 'primary_constructor_base_type') {
-        declaration.bases.push(this.convertType(requiredField(child, 'type')));
-        declaration.baseArguments = this.convertArguments(namedChildren(child)[1]);
-      } else if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
+      if (child.type === 'argument_list') declaration.baseArguments = this.convertArguments(child);
       else declaration.bases.push(this.convertType(child));
     }
   }
@@ -684,7 +680,7 @@ export class Converter extends ExpressionConverter {
     return {
       kind: 'method',
       modifiers: this.convertModifiers(node),
-      returnType: this.convertType(requiredField(node, node.type === 'local_function_statement' ? 'type' : 'returns')),
+      returnType: this.convertType(requiredField(node, 'returns')),
       name: identifierText(requiredField(node, 'name')),
       typeParameters: typeParametersNode ? this.convertTypeParameters(typeParametersNode) : [],
       constraints: namedChildren(node)
@@ -810,34 +806,7 @@ export class Converter extends ExpressionConverter {
   }
 
   protected convertParameters(node: Node): Parameter[] {
-    const parameters: Parameter[] = [];
-    const children = childrenOf(node);
-    // The grammar keeps the attributes of a `params` parameter before its parts in the list.
-    let pending: AttributeNode[] = [];
-    for (let index = 0; index < children.length; index++) {
-      const child = children[index];
-      if (child.type === 'parameter') {
-        parameters.push(this.convertParameter(child));
-      } else if (child.type === 'params') {
-        // The grammar keeps a `params` parameter's parts directly in the list.
-        const typeNode = children[index + 1];
-        const nameNode = children[index + 2];
-        parameters.push({
-          name: identifierText(nameNode),
-          type: this.convertType(typeNode),
-          modifier: 'params',
-          isThis: false,
-          defaultValue: undefined,
-          ...(pending.length > 0 ? { attributes: pending } : {}),
-          ...positionOf(nameNode),
-        });
-        pending = [];
-        index += 2;
-      } else if (child.type === 'attribute_list') {
-        pending.push(...this.convertAttributeList(child));
-      }
-    }
-    return parameters;
+    return namedChildren(node).map((child) => this.convertParameter(child));
   }
 
   private convertParameter(node: Node): Parameter {

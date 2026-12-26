@@ -39,9 +39,9 @@ export function convertTypeDeclaration(node: Node): ClassDeclaration {
     annotation_type_declaration: 'interface',
   } as const;
   const kind = kinds[node.type as keyof typeof kinds] ?? ('enum' as const);
-  const superclassNode = node.childForFieldName('superclass');
-  const interfacesNode =
-    node.childForFieldName('interfaces') ?? node.children.find((child) => child.type === 'extends_interfaces');
+  const parents = node.childForFieldName('superclass');
+  const parentTypes = parents ? namedChildren(namedChildren(parents)[0]) : [];
+  const interfacesNode = node.childForFieldName('interfaces');
   const body = field(node, 'body');
   const enumConstants: EnumConstant[] = [];
   const members: MemberDeclaration[] = [];
@@ -49,7 +49,6 @@ export function convertTypeDeclaration(node: Node): ClassDeclaration {
     if (member.type === 'enum_constant') enumConstants.push(convertEnumConstant(member));
     else if (member.type === 'enum_body_declarations') members.push(...namedChildren(member).map(convertMember));
     else if (member.type === 'compact_constructor_declaration') members.push(convertCompactConstructor(member));
-    else if (member.type === 'annotation_type_element_declaration') members.push(convertAnnotationElement(member));
     else members.push(convertMember(member));
   }
   const header = node.type === 'record_declaration' ? field(node, 'parameters') : undefined;
@@ -59,29 +58,19 @@ export function convertTypeDeclaration(node: Node): ClassDeclaration {
     name: field(node, 'name').text,
     typeParameters: convertTypeParameters(node.childForFieldName('type_parameters')),
     modifiers: convertModifiers(modifiersOf(node)),
-    superclass: superclassNode ? convertType(namedChildren(superclassNode)[0]) : undefined,
-    interfaces: interfacesNode ? namedChildren(namedChildren(interfacesNode)[0]).map((type) => convertType(type)) : [],
+    superclass: kind === 'class' && parentTypes.length > 0 ? convertType(parentTypes[0]) : undefined,
+    interfaces:
+      kind === 'interface'
+        ? parentTypes.map((type) => convertType(type))
+        : interfacesNode
+          ? namedChildren(namedChildren(interfacesNode)[0]).map((type) => convertType(type))
+          : [],
     enumConstants,
     members,
     isRecord: header !== undefined,
     permits: permitsNode
       ? namedChildren(namedChildren(permitsNode)[0] ?? permitsNode).map((type) => convertType(type))
       : undefined,
-    ...span(node),
-  };
-}
-
-/** An element of an annotation interface, which these programs never read, as an abstract method. */
-function convertAnnotationElement(node: Node): MethodDeclaration {
-  return {
-    kind: 'method',
-    name: field(node, 'name').text,
-    typeParameters: [],
-    modifiers: convertModifiers(modifiersOf(node)),
-    returnType: convertVariableType(node),
-    parameters: [],
-    throwsTypes: [],
-    body: undefined,
     ...span(node),
   };
 }
@@ -235,8 +224,7 @@ export function convertTopLevelMember(member: Node): MemberDeclaration {
 
 export function convertMember(member: Node): MemberDeclaration {
   switch (member.type) {
-    case 'field_declaration':
-    case 'constant_declaration': {
+    case 'field_declaration': {
       return convertField(member);
     }
     case 'method_declaration': {
@@ -270,7 +258,7 @@ function convertField(node: Node): FieldDeclaration {
     kind: 'field',
     modifiers: convertModifiers(modifiersOf(node)),
     type,
-    declarators: node.childrenForFieldName('declarator').map((declarator) => convertDeclarator(declarator)),
+    declarators: namedChildren(node, 'declarator').map((declarator) => convertDeclarator(declarator)),
     ...span(node),
   };
 }
@@ -322,9 +310,8 @@ export function varargsNotLastError(node: Node): CompileError {
 /** Converts `int... values`, whose variable holds the arguments as an array. */
 export function convertVarargsParameter(parameter: Node): Parameter {
   const modifiers = convertModifiers(modifiersOf(parameter));
-  const parts = namedChildren(parameter).filter((child) => child.type !== 'modifiers' && !isAnnotation(child));
-  const [typeNode, nameNode] = parts;
-  const declarator = nameNode.type === 'variable_declarator' ? field(nameNode, 'name') : nameNode;
+  const typeNode = field(parameter, 'type');
+  const declarator = field(parameter, 'name');
   const element = convertType(typeNode);
   return {
     name: declarator.text,
@@ -337,7 +324,7 @@ export function convertVarargsParameter(parameter: Node): Parameter {
 
 function convertThrows(node: Node): TypeSyntax[] {
   const throwsNode = node.children.find((child) => child.type === 'throws');
-  return throwsNode ? namedChildren(throwsNode).map((type) => convertType(type)) : [];
+  return throwsNode ? namedChildren(namedChildren(throwsNode)[0]).map((type) => convertType(type)) : [];
 }
 
 function convertMethod(node: Node): MethodDeclaration {

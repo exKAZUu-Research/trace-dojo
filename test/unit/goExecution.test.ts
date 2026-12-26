@@ -2056,3 +2056,20 @@ func main() {
     stdout: 'false false\ntrue true\ntrue false\n',
   });
 });
+
+test('Go syntax recovery reports the line ended by an implicit semicolon', () => {
+  const prefix = 'package main\nimport "fmt"\nfunc main() {\n';
+  expect(executeProgram('go', prefix + 'if x > 0\n{}\n}')).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 3, message: expect.stringContaining('{ は、前の行') }],
+  });
+  for (const [body, rows] of [
+    ['fmt.Println("a"', [3]],
+    ['fmt.Println("a"\nfmt.Println("b")', [3, 4]],
+    ['\tfmt.Println("a"\n\tfmt.Println("b")', [3, 4]],
+    ['\tx := (1 + 2\n\tfmt.Println(x)', [3, 4]],
+  ] as const) {
+    const result = executeProgram('go', prefix + body + '\n}');
+    expect(result.kind === 'compileError' && result.diagnostics.map((error) => error.row), body).toEqual(rows);
+  }
+});

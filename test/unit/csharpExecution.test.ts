@@ -166,14 +166,36 @@ test.each([
     expected: { row: 2, message: 'CS1513: } が必要です' },
   },
   { program: 'int x = 3 +;\n', expected: { row: 0, message: "CS1525: ';' は無効です" } },
-  ...['x switch { _ => 1 };', 'x.ToString;'].map((statement) => ({
-    program: `int x = 1, y = 2;\n${statement}\n`,
-    expected: {
-      row: 1,
-      message:
-        'CS0201: 代入、呼び出し、インクリメント、デクリメント、新しいオブジェクトの式のみがステートメントとして使用できます',
-    },
+  {
+    program: 'class P { static void Main() { int x = 1; x switch { 1 => 2, _ => 3 } } }',
+    expected: { row: 0, message: 'CS1002: ; が必要です' },
+  },
+  {
+    program: 'class P { static void Main() { int x = 1; x is 1 switch { true => 2, _ => 3 }; } }',
+    expected: { row: 0, message: expect.stringContaining('CS0201') },
+  },
+  ...['x', 'x++; x', '{ x++; } x', 'switch (x) { case 1: break; } x', 'if (x > 0) x', 'M(value: x)'].map((operand) => ({
+    program: `class P { static int M(int value)=>value; static void Main() { int x = 1; switch (x) { case 1: ${operand} switch { 1 => 2, _ => 3 }; break; } } }`,
+    expected: { row: 0, message: expect.stringContaining('CS0201') },
   })),
+  ...['1', 'x + 1', 'M()', '(x)', 'if (x > 0) x', 'for (;;) x', 'lock (new object()) x', 'using (null) x'].map(
+    (operand) => ({
+      program: `class P { static int M()=>1; static void Main() { int x = 1;\n${operand} switch { 1 => 2, _ => 3 }; } }`,
+      expected: { row: 1, message: expect.stringContaining('CS0201') },
+    })
+  ),
+  ...['x switch { _ => 1 };', 'x switch { 1 => 2, _ => 3 };', 'x.ToString;'].flatMap((statement) =>
+    [`int x = 1, y = 2;\n${statement}\n`, `class P { static void Main() { int x = 1;\n${statement}\n} }`].map(
+      (program) => ({
+        program,
+        expected: {
+          row: 1,
+          message:
+            'CS0201: 代入、呼び出し、インクリメント、デクリメント、新しいオブジェクトの式のみがステートメントとして使用できます',
+        },
+      })
+    )
+  ),
 ])('a syntax error is reported as Roslyn reports it: $expected.message', ({ program, expected }) => {
   expect(executeProgram('csharp', program)).toEqual({ kind: 'compileError', diagnostics: [expected] });
 });
@@ -427,11 +449,15 @@ unsafe
     Console.WriteLine(*(int*)vp);
     delegate*<int, int> f = &Twice;
     Console.WriteLine(f(21));
+    delegate*<ref int, int> increment = &Increment;
+    int count = 1;
+    Console.WriteLine($"{increment(ref count)} {count}");
     int** pp2 = &p;
     **pp2 = 100;
     Console.WriteLine(x);
 }
 static int Twice(int v) => v * 2;
+static int Increment(ref int v) => ++v;
 struct Point { public int X; public int Y; }
 `;
   expect(executeProgram('csharp', program)).toMatchObject({
@@ -448,6 +474,7 @@ struct Point { public int X; public int Y; }
       '7',
       '7',
       '42',
+      '2 2',
       '100',
       '',
     ].join('\n'),
@@ -1201,6 +1228,65 @@ test('enum storage preserves wide values and rejects competing underlying types'
   const program = 'Console.WriteLine((long)E.High);\nenum E : long { High = 1L << 40 }';
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '1099511627776\n' });
   expect(executeProgram('csharp', program.replace(': long', ': long : int')).kind).toBe('compileError');
+});
+
+test('caller argument text preserves only the parentheses written around conditional assignments', () => {
+  const program = `using System.Runtime.CompilerServices;
+int n = 40;
+C? c = new();
+Echo(1 + c?.N = ++n);
+Echo(1 + (c?.N = ++n));
+Echo(1 + c?.N += ++n);
+static void Echo(int? value, [CallerArgumentExpression("value")] string text = "") => Console.WriteLine(text);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1 + c?.N = ++n\n1 + (c?.N = ++n)\n1 + c?.N += ++n\n',
+  });
+  expect(executeProgram('csharp', '#endif\n' + program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('CS1028') }],
+  });
+});
+
+test('consecutive conditional assignments in binary operands each evaluate once', () => {
+  const program = `class C { public int N; }
+class P {
+  static void E(int? v) => System.Console.WriteLine(v);
+  static void Main() {
+    C? c = new();
+    int n = 3;
+    E(1 + c?.N = ++n);
+    E(2 + c?.N = ++n);
+  }
+}`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '5\n7\n' });
+});
+
+test('a conditional assignment ends before the next argument even when both arguments assign', () => {
+  const program = `class C { public int N; }
+class P {
+  static void E(int? a, int? b) => System.Console.WriteLine(a + b);
+  static void Main() {
+    C? c = new();
+    int n = 3;
+    E(1 + c?.N = ++n, n + 1);
+    E(2 + c?.N = ++n, 3 + c?.N = ++n);
+  }
+}`;
+  expect(executeProgram('csharp', program)).toMatchObject({ kind: 'executed', stdout: '10\n16\n' });
+});
+
+test('C# conditional assignment arguments can contain anonymous methods and local functions', () => {
+  for (const callback of ['delegate(int x) { return x; }', 'x => { int Id<T>(T v) => x; return Id(x); }']) {
+    const program = `using System;
+C? c = new();
+E(1 + c?.N = Run(${callback}), 3);
+static void E(int? a, int? b) => Console.WriteLine(a + b);
+static int Run(Func<int, int> f) => f(2);
+class C { public int N; }`;
+    expect(executeProgram('csharp', program), callback).toMatchObject({ kind: 'executed', stdout: '6\n' });
+  }
 });
 
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
