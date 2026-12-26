@@ -15552,3 +15552,11 @@ test('Kotlin loop labels direct jumps past nested loops', () => {
   }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '11\n21\n31\n' });
 });
+
+test('Kotlin callable references retain the type arguments of a nested class', () => {
+  const source = `fun main() {
+    val m = mapOf("a" to 2, "b" to 1)
+    println(m.entries.sortedBy(Map.Entry<String, Int>::value).map(Map.Entry<String, Int>::key))
+  }`;
+  expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'executed', stdout: '[b, a]\n' });
+});

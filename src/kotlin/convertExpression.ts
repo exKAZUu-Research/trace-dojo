@@ -127,23 +127,8 @@ export abstract class ExpressionConverter {
           kind: 'reference',
           row,
           receiver:
-            receiver?.type === 'identifier' && (argumentsNode || hasToken(node, '?'))
-              ? {
-                  kind: 'type',
-                  type: {
-                    kind: 'named',
-                    row,
-                    parts: [
-                      {
-                        name: identifierName(receiver),
-                        args: argumentsNode
-                          ? namedOfType(argumentsNode, 'type_projection').map((arg) => this.convertProjection(arg))
-                          : [],
-                      },
-                    ],
-                    nullable: hasToken(node, '?'),
-                  },
-                }
+            receiver && (argumentsNode || hasToken(node, '?'))
+              ? { kind: 'type', type: this.referenceType(receiver, argumentsNode, hasToken(node, '?')) }
               : receiver
                 ? { kind: 'expression', expression: this.convertExpression(receiver) }
                 : undefined,
@@ -190,6 +175,25 @@ export abstract class ExpressionConverter {
         return this.convertOperatorExpression(node);
       }
     }
+  }
+
+  private referenceType(receiver: Node, argumentsNode: Node | undefined, nullable: boolean): NamedTypeRef {
+    const names: Node[] = [];
+    let current = receiver;
+    while (current.type === 'navigation_expression' && hasToken(current, '.')) {
+      const [prefix, name] = named(current);
+      names.push(required(name));
+      current = required(prefix);
+    }
+    names.push(current);
+    const args = argumentsNode
+      ? namedOfType(argumentsNode, 'type_projection').map((arg) => this.convertProjection(arg))
+      : [];
+    const parts = names.toReversed().map((name, index) => {
+      if (name.type !== 'identifier') throw syntaxError(name, '型の書き方に誤りがあります。');
+      return { name: identifierName(name), args: index === names.length - 1 ? args : [] };
+    });
+    return { kind: 'named', row: rowOf(receiver), parts, nullable };
   }
 
   private convertGrouping(node: Node, asCallee = false): Expression {
