@@ -18,12 +18,8 @@ export const FILE_FUNCTIONS = {
       for (const [index, byte] of data.entries()) result.set(index, BigInt(byte));
       return [result, undefined];
     } catch (error) {
-      if (!(error instanceof FileSystemError)) throw error;
-      const directory = error.code === 'EISDIR';
-      return [
-        directory ? makeBytes(0, 512) : undefined,
-        fileError(directory ? 'read' : 'open', name as string, error.code),
-      ];
+      const directory = error instanceof FileSystemError && error.code === 'EISDIR';
+      return [directory ? makeBytes(0, 512) : undefined, fileError(directory ? 'read' : 'open', name as string, error)];
     }
   }),
   WriteFile: nativeFunction('WriteFile', fn([STRING, BYTES, FILE_MODE], [ERROR_TYPE]), ([name, data, permissions]) => {
@@ -38,8 +34,7 @@ export const FILE_FUNCTIONS = {
       file.write(text);
       return;
     } catch (error) {
-      if (!(error instanceof FileSystemError)) throw error;
-      return fileError('open', name as string, error.code);
+      return fileError('open', name as string, error);
     }
   }),
 };

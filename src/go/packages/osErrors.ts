@@ -1,4 +1,4 @@
-import type { FileSystemErrorCode } from '../../interpreter/programIo';
+import { FileSystemError } from '../../interpreter/programIo';
 import type { Entity } from '../entities';
 import { newError } from '../errorValues';
 import { addMethod, fn, namedType, nativeFunction, typeEntity } from '../native';
@@ -58,9 +58,9 @@ addMethod(ERRNO, 'Is', fn([ERROR_TYPE], [BOOL]), (code, [target]) => matchesFile
 addMethod(ERRNO, 'Temporary', fn([], [BOOL]), () => false);
 addMethod(ERRNO, 'Timeout', fn([], [BOOL]), () => false);
 
-export function fileError(operation: string, name: string, code: FileSystemErrorCode): Value {
-  if (code === 'EEXIST' || code === 'ENOTEMPTY') return pathError(operation, name, ERR_EXIST);
-  return pathError(operation, name, new Iface(ERRNO, ERRORS[code].number));
+export function fileError(operation: string, name: string, error: unknown): Value {
+  if (!(error instanceof FileSystemError) || !Object.hasOwn(ERRORS, error.code)) throw error;
+  return pathError(operation, name, new Iface(ERRNO, ERRORS[error.code as keyof typeof ERRORS].number));
 }
 
 function matchesFileError(code: Value, target: Value): boolean {
