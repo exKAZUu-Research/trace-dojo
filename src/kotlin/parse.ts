@@ -1,5 +1,5 @@
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
-import { loadParser, locateUnexpectedClosers, parseSource } from '../interpreter/treeSitter';
+import { loadParser, locateNestedSyntaxErrors, parseSource } from '../interpreter/treeSitter';
 import type { KotlinFile, KotlinSourceSet } from './ast';
 import { Converter } from './convert';
 
@@ -22,7 +22,7 @@ export function parseKotlin(source: string, isLibrary = false, sourceSet?: Kotli
       ...new Converter(isLibrary, sourceSet).convertFile(root),
       sourceSet,
     }),
-    { locateErrors: locateUnexpectedClosers }
+    { locateErrors: locateNestedSyntaxErrors }
   );
 }
 

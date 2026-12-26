@@ -15578,3 +15578,12 @@ test('Kotlin points to a stray closer after a complete loop', () => {
 }`;
   expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 5 }] });
 });
+
+test('Kotlin locates the inner syntax error when recovery spans declarations', () => {
+  for (const source of [
+    'fun f(): Int {\n  return 1 ,\nfun main() { println(1) }',
+    'data class P(val n: Int)\nclass Counter { {\n var n = 0\n fun inc() { n++ }\nfun main() { println(1) }',
+  ]) {
+    expect(executeProgram('kotlin', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
+  }
+});

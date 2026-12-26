@@ -1,6 +1,6 @@
 import { CompileError } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn, type TraceOptions } from '../interpreter/traceAnnotations';
-import { commentTokens, loadParser, locateUnexpectedClosers, parseSource } from '../interpreter/treeSitter';
+import { commentTokens, loadParser, locateNestedSyntaxErrors, parseSource } from '../interpreter/treeSitter';
 import type { Program } from './ast';
 import { Converter } from './converter';
 
@@ -37,7 +37,7 @@ export function parseRuby(source: string, trace?: TraceOptions): Program {
       }
       return program;
     },
-    { locateErrors: locateUnexpectedClosers }
+    { locateErrors: locateNestedSyntaxErrors }
   );
 }
 

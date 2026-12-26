@@ -201,7 +201,7 @@ function findTooDeepNode(root: Node, maxDepth: number, progress?: () => void): N
   }
 }
 
-export function locateUnexpectedClosers(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+export function locateNestedSyntaxErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
   if (errors.length === 0) return errors;
   const nodes = root.descendantsOfType('ERROR');
   return errors.map((error) => {
@@ -211,8 +211,8 @@ export function locateUnexpectedClosers(root: Node, errors: SourceDiagnostic[]):
       if (!inner) break;
       node = inner;
     }
-    const token = node && unexpectedCloser(node);
-    if (!token) return error;
+    if (!node?.isError) return error;
+    const token = unexpectedCloser(node) ?? node;
     return sourceDiagnostic(token.startPosition.row, token.startIndex, error.message);
   });
 }
