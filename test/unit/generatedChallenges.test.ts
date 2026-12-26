@@ -72,6 +72,23 @@ func main() {
   expect(literals.at(-1)?.replacements).toContain('false');
 });
 
+test('Go literal exercises follow named and elided map types without editing struct fields', () => {
+  const program = `package main
+type Flags map[bool]int
+type Alias = Flags
+type Options struct { true int }
+func main() {
+  _ = Flags{true: 1}
+  _ = Alias{false: 2}
+  _ = map[rune]map[bool]int{'x': {true: 3}}
+  _ = Options{true: 4}
+}`;
+  const edits = collectGoCandidates(program, ['literal']).filter(
+    ({ replacements }) => replacements.includes('true') || replacements.includes('false')
+  );
+  expect(edits.map(({ start, end }) => program.slice(start, end))).toEqual(['true', 'false', 'true']);
+});
+
 test('Kotlin exercise selectors distinguish a callable member from local references', () => {
   const program = 'fun main() { val r = 1; println(listOf("a").map(String::length)); println(r) }';
   const texts = (selector: Selector): string[] =>

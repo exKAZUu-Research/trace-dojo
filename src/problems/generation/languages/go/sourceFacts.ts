@@ -116,8 +116,7 @@ function isRead(node: Node): boolean {
   if (!parent || NOT_VARIABLES.has(node.text)) return false;
   if (DECLARING_PARENTS.has(parent.type)) return false;
   if (parent.type === 'literal_element' && parent.parent?.childForFieldName('key')?.id === parent.id) {
-    const literal = parent.parent.parent?.parent;
-    return literal?.childForFieldName('type')?.type === 'map_type';
+    return literalType(parent.parent.parent)?.type === 'map_type';
   }
   if (parent.type === 'call_expression') return parent.childForFieldName('function')?.id !== node.id;
   if (parent.type === 'selector_expression') return !packageNames(node).has(node.text);
@@ -130,6 +129,35 @@ function isRead(node: Node): boolean {
     return !isTarget;
   }
   return true;
+}
+
+function literalType(body: Node | null | undefined): Node | undefined {
+  const container = body?.parent;
+  if (!container) return undefined;
+  let type = container.childForFieldName('type') ?? undefined;
+  if (container.type === 'literal_element') {
+    const element = container.parent;
+    const keyed = element?.type === 'keyed_element';
+    const outer = literalType(keyed ? element.parent : element);
+    const field =
+      outer?.type === 'map_type'
+        ? element?.childForFieldName('key')?.id === container.id
+          ? 'key'
+          : 'value'
+        : 'element';
+    type = outer?.childForFieldName(field) ?? undefined;
+  }
+  if (type?.type !== 'identifier' && type?.type !== 'type_identifier') return type;
+  const root = rootOf(container);
+  const specs = [...descendants(root, 'type_spec'), ...descendants(root, 'type_alias')];
+  const seen = new Set<string>();
+  while (type?.type === 'identifier' || type?.type === 'type_identifier') {
+    const name: string = type.text;
+    if (seen.has(name)) return undefined;
+    seen.add(name);
+    type = specs.find((spec) => spec.childForFieldName('name')?.text === name)?.childForFieldName('type') ?? undefined;
+  }
+  return type;
 }
 
 /**
