@@ -1276,10 +1276,11 @@ func main() {
   expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'hello\nhello hello\n' });
 });
 
-test('misuse of reflect and flag panics so that the program can recover, as in Go', () => {
+test('misuse of reflect, context and flag raises recoverable Go panics', () => {
   const program = String.raw`package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"reflect"
@@ -1298,6 +1299,10 @@ func main() {
 	var texts []string
 	try(func() { reflect.ValueOf(&texts).Elem().SetBytes([]byte{1}) })
 	try(func() { reflect.MapOf(reflect.TypeOf(texts), reflect.TypeOf(1)) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	nilContext := reflect.Zero(reflect.TypeOf(ctx)).Interface().(context.Context)
+	try(func() { nilContext.Err() })
 	var number *int
 	try(func() { flag.IntVar(number, "n", 0, "") })
 	try(func() { flag.UnquoteUsage(nil) })
@@ -1311,6 +1316,7 @@ MapIter.Key called before Next
 reflect: Field of non-struct type int
 reflect.Value.SetBytes of non-byte slice
 reflect.MapOf: invalid key type []string
+runtime error: invalid memory address or nil pointer dereference
 runtime error: invalid memory address or nil pointer dereference
 runtime error: invalid memory address or nil pointer dereference
 value usage

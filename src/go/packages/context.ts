@@ -290,7 +290,7 @@ function contextOf(context: Value): ContextNode | undefined {
 }
 
 function nodeOf(receiver: Value): ContextNode {
-  const struct = receiver instanceof Pointer ? receiverStruct(receiver) : (receiver as GoStruct);
+  const struct = receiver instanceof GoStruct ? receiver : receiverStruct(receiver);
   return struct.native?.context as ContextNode;
 }
 
