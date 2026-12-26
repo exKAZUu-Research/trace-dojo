@@ -24,7 +24,7 @@ export function groupRecoveredExpressions(
     start = position;
   };
   const candidates = root.descendantsOfType(['conditional_access_expression', 'ERROR']);
-  const argumentsByStart = recoveredArguments(root, candidates, source);
+  const argumentsByStart = recoveredArguments(candidates, source);
   for (const node of candidates) {
     if (node.startIndex < start) continue;
     const range = node.isError ? recoveredSwitchRange(node) : argumentsByStart.get(node.startIndex);
@@ -45,14 +45,28 @@ interface Delimiter {
   start?: number;
 }
 
-function recoveredArguments(root: Node, candidates: Node[], source: string): Map<number, RecoveredRange> {
+function recoveredArguments(candidates: Node[], source: string): Map<number, RecoveredRange> {
+  const statements = new Map<number, Node>();
+  const targets = new Set<number>();
+  for (const node of candidates) {
+    if (node.isError || !/^\s*(?:[+*/%&|^-]|<<|>>>?|\?\?)?=(?!=|>)/u.test(source.slice(node.endIndex))) continue;
+    targets.add(node.startIndex);
+    const statement = enclosingStatement(node);
+    statements.set(statement.id, statement);
+  }
   const ranges = new Map<number, RecoveredRange>();
-  const targets = conditionalTargets(candidates, source);
-  if (targets.size === 0) return ranges;
+  for (const statement of statements.values()) {
+    for (const range of statementArguments(statement, targets)) ranges.set(range.start, range);
+  }
+  return ranges;
+}
+
+function statementArguments(statement: Node, targets: Set<number>): RecoveredRange[] {
+  const ranges: RecoveredRange[] = [];
   // Recovery can swallow later arguments. Match each target to the next source delimiter at its call depth.
   const stack: Delimiter[] = [];
   let previous = '';
-  for (const token of leavesOf(root)) {
+  for (const token of leavesOf(statement)) {
     if (!isSourceToken(token)) continue;
     const call = stack.at(-1);
     if (
@@ -62,23 +76,14 @@ function recoveredArguments(root: Node, candidates: Node[], source: string): Map
     )
       call.start ??= token.startIndex;
     if (call?.start !== undefined && endsArgument(token)) {
-      ranges.set(call.start, { start: call.start, end: token.startIndex });
+      ranges.push({ start: call.start, end: token.startIndex });
       call.start = undefined;
     }
-    if (!matchDelimiter(stack, token)) return new Map();
+    if (!matchDelimiter(stack, token)) return [];
     previous = token.type;
   }
   // With an unclosed call, even a later declaration can supply a false argument separator.
-  return stack.length === 0 ? ranges : new Map();
-}
-
-function conditionalTargets(candidates: Node[], source: string): Set<number> {
-  const targets = new Set<number>();
-  for (const node of candidates) {
-    if (!node.isError && /^\s*(?:[+*/%&|^-]|<<|>>>?|\?\?)?=(?!=|>)/u.test(source.slice(node.endIndex)))
-      targets.add(node.startIndex);
-  }
-  return targets;
+  return stack.length === 0 ? ranges : [];
 }
 
 function endsArgument(token: Node): boolean {

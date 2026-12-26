@@ -1298,6 +1298,25 @@ class C { public int N; }`;
   expect(executeProgram('csharp', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
 });
 
+test('conditional assignment recovery is independent across C# statements', () => {
+  const program = `C? c = new();
+E(1 + c?.N = 1, 2);
+F(3;
+static void E(int? a, int? b) => System.Console.WriteLine(a + b);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 2, message: expect.stringContaining('CS1026') }],
+  });
+
+  const misplaced = `C? c = new();
+E(1 + c?.N = 1
+void G<T,U>() { }
+);
+class C { public int N; }`;
+  expect(executeProgram('csharp', misplaced)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 1 } } });
+});
+
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
   const program = `int n = 40;
 C? c = new();
