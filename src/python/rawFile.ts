@@ -1,6 +1,6 @@
 import type { FileHandle, OpenMode } from '../interpreter/programIo';
 import { defineAttribute } from './attributeDescriptors';
-import { requireBytesLike } from './bytesValues';
+import { newBytes, requireBytesLike } from './bytesValues';
 import { pyRepr } from './conversions';
 import { method } from './define';
 import { builtinClassesWithDict, ownDict } from './descriptors';
@@ -25,14 +25,12 @@ import { UnsupportedFeatureError } from './unsupported';
 import { type Kwargs, type PyClass, PyError, PyOpaque, type PyValue } from './values';
 import { withWritableBuffer } from './writableBuffer';
 
-/** What a `FileIO` object reads and writes: standard input, or a file of the run's virtual file system. */
 export interface RawStream {
   readonly mode: string;
   readonly closefd: boolean;
   readonly readable: boolean;
   readonly writable: boolean;
   isClosed: boolean;
-  /** Reads into the whole of `destination`, returning how many bytes it read, 0 at the end. */
   readInto: (destination: Uint8Array) => number;
   file?: OpenFile;
 }
@@ -63,17 +61,20 @@ export function createFileIOClass(runtime: Runtime, rawBase: PyClass): PyClass {
   builtinClassesWithDict.add(rawClass);
   clinicMethod(rawClass, { name: 'readinto', params: ['buffer'], positionalOnly: 1, required: 1 }, (self, [target]) =>
     withWritableBuffer(target as PyValue, { name: 'readinto', position: 1 }, (view) => {
-      const stream = openStreamOf(self);
-      if (!stream.readable) refuse('reading');
+      const stream = readableStreamOf(self);
       const count = stream.readInto(view.source.data.subarray(view.offset, view.offset + view.nbytes));
       runtime.spendNative(Math.ceil(count / 64));
       return BigInt(count);
     })
   );
   method(rawClass, 'read', 'expected', 0, 1, (self, [size]) => {
-    if (!openStreamOf(self).readable) refuse('reading');
+    const { file } = readableStreamOf(self);
     const count = size === undefined || size === None ? -1n : toIndex(size);
-    return callValue(getAttribute(rawBase, 'read'), [self, count]);
+    return file ? readFile(file, count) : callValue(getAttribute(rawBase, 'read'), [self, count]);
+  });
+  method(rawClass, 'readall', 'none', 0, 0, (self) => {
+    const { file } = readableStreamOf(self);
+    return file ? readFile(file) : callValue(getAttribute(rawBase, 'readall'), [self]);
   });
   method(rawClass, 'close', 'none', 0, 0, (self) => {
     try {
@@ -104,7 +105,19 @@ export function createFileIOClass(runtime: Runtime, rawBase: PyClass): PyClass {
   return rawClass;
 }
 
-/** The methods that need a file, not standard input. */
+function readableStreamOf(self: PyValue): RawStream {
+  const stream = openStreamOf(self);
+  if (!stream.readable) refuse('reading');
+  return stream;
+}
+
+function readFile(file: OpenFile, count = -1n): PyValue {
+  const bytes = file.handle.readBytes(count < 0n ? file.handle.byteLength : Number(count), file.position);
+  const result = newBytes(bytes);
+  file.position += bytes.length;
+  return result;
+}
+
 // code-gauge-allow functionCognitiveComplexity -- Registers four short, independent methods.
 // code-gauge-allow functionNcss -- Registers four short, independent methods.
 function defineFileMethods(rawClass: PyClass): void {
@@ -144,7 +157,6 @@ function refuse(operation: 'reading' | 'writing'): never {
   throw new PyError(newException(cls, [`File not open for ${operation}`]));
 }
 
-/** `FileIO(file, mode)`, which opens a file, or standard input for the file descriptor 0. */
 function openRawFile(cls: PyClass, args: PyValue[], kwargs: Kwargs): PyValue {
   const [file, modeValue, closefd, opener] = clinicArgs(SPEC, args, kwargs);
   const mode = modeValue === undefined ? 'r' : stringValue(modeValue);
@@ -207,7 +219,6 @@ function openFile(runtime: Runtime, name: PyValue, mode: string): RawStream {
 
 const encoder = new TextEncoder();
 
-/** Standard input as the raw stream of `sys.stdin.buffer`, which reads the program's input as UTF-8. */
 export function standardInput(runtime: Runtime, closefd = false): RawStream {
   const { stdin } = runtime.io;
   let pending = new Uint8Array(0);
