@@ -110,9 +110,7 @@ function isPredefined(node: Node): boolean {
     )
       return false;
     if (!SCOPES.has(scope.type)) continue;
-    if (scope.type === 'source_file') return !packageVariables(node, true).includes(node.text);
-    if (parameterNames(scope).includes(node.text) || namesDeclaredBefore(scope, node, true).includes(node.text))
-      return false;
+    if (namesInScope(scope, node, true).includes(node.text)) return false;
   }
   return true;
 }
@@ -145,20 +143,11 @@ export function visibleNames(node: Node): string[] {
   let scope = node.parent;
   while (scope && !SCOPES.has(scope.type)) scope = scope.parent;
   if (!scope) return [];
-  const names = new Set([...packageVariables(node), ...parameterNames(scope), ...namesDeclaredBefore(scope, node)]);
+  const names = new Set(namesInScope(rootOf(node), node));
+  if (scope.type !== 'source_file') for (const name of namesInScope(scope, node)) names.add(name);
   names.delete(node.text);
   for (const name of NOT_VARIABLES) names.delete(name);
   return [...names];
-}
-
-function packageVariables(node: Node, includeConstants = false): string[] {
-  return meaningfulChildren(rootOf(node))
-    .flatMap((child) => {
-      if (child.type === 'var_declaration') return descendants(child, 'var_spec');
-      if (includeConstants && child.type === 'const_declaration') return descendants(child, 'const_spec');
-      return [];
-    })
-    .flatMap((spec) => spec.childrenForFieldName('name').map((name) => name.text));
 }
 
 function parameterNames(scope: Node): string[] {
@@ -170,16 +159,16 @@ function parameterNames(scope: Node): string[] {
     .flatMap((parameter) => parameter.childrenForFieldName('name').map((name) => name.text));
 }
 
-interface LocalDeclaration {
+interface Declaration {
   start: number;
   end: number;
   constant: boolean;
   names: string[];
 }
 
-const declarations = new WeakMap<Tree, Map<number, LocalDeclaration[]>>();
+const declarations = new WeakMap<Tree, Map<number, Declaration[]>>();
 
-function namesDeclaredBefore(scope: Node, reference: Node, includeConstants = false): string[] {
+function namesInScope(scope: Node, reference: Node, includeConstants = false): string[] {
   let scopes = declarations.get(scope.tree);
   if (!scopes) {
     scopes = new Map();
@@ -187,7 +176,7 @@ function namesDeclaredBefore(scope: Node, reference: Node, includeConstants = fa
   }
   let locals = scopes.get(scope.id);
   if (!locals) {
-    locals = localDeclarations(scope);
+    locals = scopeDeclarations(scope);
     scopes.set(scope.id, locals);
   }
   return locals
@@ -198,14 +187,23 @@ function namesDeclaredBefore(scope: Node, reference: Node, includeConstants = fa
     .flatMap(({ names }) => names);
 }
 
-function localDeclarations(scope: Node): LocalDeclaration[] {
-  const locals: LocalDeclaration[] = [];
+function scopeDeclarations(scope: Node): Declaration[] {
+  const packageScope = scope.type === 'source_file';
+  const locals: Declaration[] = packageScope
+    ? []
+    : [{ start: scope.startIndex, end: scope.endIndex, constant: false, names: parameterNames(scope) }];
   const stack = [{ node: scope.childForFieldName('body') ?? scope, end: scope.endIndex }];
   while (stack.length > 0) {
     const { node, end } = stack.pop()!;
-    if (node.type === 'func_literal') continue;
+    if (node.id !== scope.id && SCOPES.has(node.type)) continue;
     const names = declaredNames(node);
-    if (names.length > 0) locals.push({ start: node.endIndex, end, constant: node.type === 'const_spec', names });
+    if (names.length > 0)
+      locals.push({
+        start: packageScope ? scope.startIndex : node.endIndex,
+        end,
+        constant: node.type === 'const_spec',
+        names,
+      });
     const childEnd = ENCLOSING.has(node.type) ? node.endIndex : end;
     for (const child of node.namedChildren) stack.push({ node: child, end: childEnd });
   }

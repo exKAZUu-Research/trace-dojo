@@ -46,6 +46,15 @@ func other() { println(false) }`;
   ]);
 });
 
+test('Go package bindings shadow booleans even before their declaration', () => {
+  const program = `package main
+var flags = []bool{true, false}
+const true = false
+func main() { println(flags) }`;
+  const edits = collectGoCandidates(program, ['literal']);
+  expect(edits.map(({ start }) => start)).toEqual([program.indexOf('false'), program.lastIndexOf('false')]);
+});
+
 test('Go variable exercises distinguish predefined nil from a local binding', () => {
   const program = `package main
 func absent() *int { return nil }
