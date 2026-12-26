@@ -76,14 +76,20 @@ function doErrorLocation(error: Node): Node | undefined {
     if (error.parent?.type === 'bind') return error.parent;
     if (error.parent?.type === 'operator_chain') return previousToken(error);
   }
+  const parts = error.children;
+  const first = parts.find(isSignificant);
+  if (first && ['}', ')', ']'].includes(first.type)) return first;
   const range =
     error.parent?.type === 'do' ? error : error.descendantsOfType('ERROR').find((node) => node.parent?.type === 'do');
   if (range) {
     const fault = firstFragment(range.children);
     return fault && nestedFault(fault);
   }
-  // An unfinished conditional can leave the do block directly inside a module-wide error.
-  const parts = error.children;
+  return moduleFault(error, parts);
+}
+
+// An unfinished conditional can leave the do block directly inside a module-wide error.
+function moduleFault(error: Node, parts: Node[]): Node | undefined {
   const block = parts.findIndex((child) => child.type === 'do' && !child.isNamed);
   if (block === -1) {
     const fault = nestedFault(error);

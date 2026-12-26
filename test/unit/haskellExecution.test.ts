@@ -223,6 +223,14 @@ main = case Box 42 of Box x -> print x`;
   });
 });
 
+test('Haskell preserves the location of a stray closer before a later do-block', () => {
+  const source = `module Main where }
+main :: IO ()
+main = do
+  print 1`;
+  expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 0 } } });
+});
+
 test('Haskell locates an unfinished do-block conditional with and without module imports', () => {
   for (const prefix of ['', 'main :: IO ()\n', 'f :: Int -> Int\nf x = x\n\n', 'import Data.List\n\nmain :: IO ()\n']) {
     for (const tail of ['', '  print x\n']) {
