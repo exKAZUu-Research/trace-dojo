@@ -236,7 +236,14 @@ test('Haskell locates an unfinished do-block conditional with and without module
 });
 
 test('Haskell do-block recovery points to the incomplete statement', () => {
-  for (const statement of ['print y)', 'x <- ', 'print y +', 'print $', 'if y > 1 then putStrLn "a"']) {
+  for (const statement of [
+    'print y)',
+    'x <- ',
+    'print y +',
+    'print $',
+    'print y `div`',
+    'if y > 1 then putStrLn "a"',
+  ]) {
     const source = `import Data.List
 
 f :: Int -> Int

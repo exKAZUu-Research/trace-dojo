@@ -72,8 +72,7 @@ function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[
 function doErrorLocation(error: Node): Node | undefined {
   if (error.startIndex === error.endIndex) {
     if (error.parent?.type === 'bind') return error.parent;
-    if (error.parent?.type === 'operator_chain' && error.previousSibling?.type === 'operator')
-      return error.previousSibling;
+    if (error.parent?.type === 'operator_chain') return error.previousNamedSibling ?? undefined;
   }
   if (error.parent?.type === 'do' && error.lastChild?.type === ')') return error.lastChild;
   // Recovery can put the entire module in one ERROR and leave the unfinished conditional's tokens exposed.
