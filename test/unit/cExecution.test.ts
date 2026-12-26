@@ -286,3 +286,17 @@ int main(void) {
     stdout: '1 1 1\n42\ndone\n',
   });
 });
+
+test('strnlen reads a fixed-width field without requiring a terminator', () => {
+  const program = String.raw`#include <stdio.h>
+#include <string.h>
+int main(void) {
+  char field[3] = {'a', 'b', 'c'};
+  printf("%zu %zu %zu", strnlen(field, 2), strnlen(field, sizeof field), strnlen("a", 3));
+}`;
+  expect(executeProgram('c', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '2 3 1',
+    uncaughtException: undefined,
+  });
+});
