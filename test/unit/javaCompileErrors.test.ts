@@ -1607,3 +1607,13 @@ class Main {
   expect(executeProgram('java', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 3 }] });
   expect(executeProgram('java', program.replace('Map<>', 'Map<String, Integer>')).kind).toBe('executed');
 });
+
+test('Java rejects a bodyless declaration with no return type', () => {
+  for (const member of ['interface Shape { area(); }', 'static class A { A(); }']) {
+    const source = `class Main {
+  ${member}
+  public static void main(String[] args) {}
+}`;
+    expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 1 }] });
+  }
+});

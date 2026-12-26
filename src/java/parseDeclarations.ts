@@ -346,7 +346,8 @@ function convertMethod(node: Node): MethodDeclaration {
 
 function convertConstructor(node: Node): ConstructorDeclaration {
   const typeParameters = node.childForFieldName('type_parameters');
-  const bodyNode = field(node, 'body');
+  const bodyNode = node.childForFieldName('body');
+  if (!bodyNode) throw new CompileError([{ row: node.startPosition.row, message: '書き方に誤りがあります。' }]);
   let statements: Statement[] = [];
   let prologue: Statement[] | undefined;
   let explicitCall: ExplicitConstructorCall | undefined;
