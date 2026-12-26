@@ -91,10 +91,10 @@
     "license": "CC0-1.0"
   },
   {
-    "name": "calc",
-    "repository": "https://github.com/PacktPublishing/Beginning-Cpp-Programming",
-    "commit": "7b5a39122cbbfaa0f72a2775eb3ba448a0dbbb14",
-    "path": "Chapter02/calc.cpp",
+    "name": "atoi_atof",
+    "repository": "https://github.com/valentinogrande/code",
+    "commit": "45dd7f19a22d32a9141550e2b72d04221350a3f2",
+    "path": "c++/variables/array/atoi_atof/atoi_atof.cpp",
     "license": "MIT"
   },
   {
