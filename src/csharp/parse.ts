@@ -113,8 +113,7 @@ function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
   const index = tokens.findIndex((token) => token.id === keyword.id);
   if (index === -1) return undefined;
   // A recovered case body can share an ERROR with the enclosing switch statement.
-  const label = tokens.slice(0, index).findLastIndex((token) => token.type === ':');
-  const start = tokens[label + 1]?.startIndex;
+  const start = switchOperandStart(tokens, index);
   if (start === undefined || start >= keyword.startIndex) return undefined;
   const operand = { start, operandEnd: keyword.startIndex };
   if (index === tokens.length - 1) {
@@ -128,6 +127,23 @@ function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
     if (token.type === '}' && --depth === 0) return { ...operand, end: token.endIndex };
   }
   return undefined;
+}
+
+function switchOperandStart(tokens: Node[], index: number): number | undefined {
+  let depth = 0;
+  for (let i = index - 1; i >= 0; i--) {
+    const token = tokens[i];
+    if (depth === 0 && isStatementBoundary(token)) return tokens[i + 1].startIndex;
+    depth -= NESTING[token.type] ?? 0;
+  }
+  return tokens[0]?.startIndex;
+}
+
+function isStatementBoundary(token: Node): boolean {
+  return (
+    token.type === ';' ||
+    ((token.type === ':' || token.type === ')') && (token.parent?.isError || token.parent?.type === 'switch_section'))
+  );
 }
 
 function enclosingStatement(error: Node): Node {

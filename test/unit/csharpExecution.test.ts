@@ -174,10 +174,10 @@ test.each([
     program: 'class P { static void Main() { int x = 1; x is 1 switch { true => 2, _ => 3 }; } }',
     expected: { row: 0, message: expect.stringContaining('CS0201') },
   },
-  {
-    program: 'class P { static void Main() { int x = 1; switch (x) { case 1: x switch { 1 => 2, _ => 3 }; break; } } }',
+  ...['x', 'x++; x', 'if (x > 0) x', 'M(value: x)'].map((operand) => ({
+    program: `class P { static int M(int value)=>value; static void Main() { int x = 1; switch (x) { case 1: ${operand} switch { 1 => 2, _ => 3 }; break; } } }`,
     expected: { row: 0, message: expect.stringContaining('CS0201') },
-  },
+  })),
   ...['1', 'x + 1', 'M()', '(x)', 'if (x > 0) x', 'for (;;) x', 'lock (new object()) x', 'using (null) x'].map(
     (operand) => ({
       program: `class P { static int M()=>1; static void Main() { int x = 1;\n${operand} switch { 1 => 2, _ => 3 }; } }`,
