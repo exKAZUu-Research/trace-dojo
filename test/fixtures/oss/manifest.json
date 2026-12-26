@@ -56,6 +56,33 @@
     "license": "MIT"
   },
   {
+    "name": "go_file_groups",
+    "repository": "https://github.com/orfeasa/advent-of-code-2020",
+    "commit": "f6dcbc7c1f49edb14344842ad2faaa7083e54109",
+    "path": "day_06/main.go",
+    "license": "MIT",
+    "files": {
+      "day_06/input.txt": "ab\nac\n\nx\nx\n\nqr\n"
+    }
+  },
+  {
+    "name": "go_file_roundtrip",
+    "repository": "https://github.com/SimonWaldherr/golang-examples",
+    "commit": "fae517d4b60e4ac016b539ec01f926c8d2e6b3b5",
+    "path": "beginner/file02.go",
+    "license": "MIT"
+  },
+  {
+    "name": "go_file_distance",
+    "repository": "https://github.com/nchen/advent-of-code-2024",
+    "commit": "0cea81c77b8c9ed820f7d42fc74e4a21fb6f2bd5",
+    "path": "cmd/day1/main.go",
+    "license": "MIT",
+    "files": {
+      "input-1.txt": "4 1\n2 8\n1 4\n8 8\n"
+    }
+  },
+  {
     "name": "go_bufio_stdin",
     "repository": "https://github.com/shapeshed/golang-book-examples",
     "commit": "d2421999e73701994706d35e1a117526b103a619",
