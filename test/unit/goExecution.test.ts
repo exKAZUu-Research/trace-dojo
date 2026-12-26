@@ -2063,8 +2063,13 @@ test('Go syntax recovery reports the line ended by an implicit semicolon', () =>
     kind: 'compileError',
     diagnostics: [{ row: 3, message: expect.stringContaining('{ は、前の行') }],
   });
-  for (const tail of ['', 'fmt.Println("b")\n']) {
-    const result = executeProgram('go', prefix + 'fmt.Println("a"\n' + tail + '}');
-    expect(result.kind === 'compileError' && result.diagnostics.map((error) => error.row)).toEqual(tail ? [3, 4] : [3]);
+  for (const [body, rows] of [
+    ['fmt.Println("a"', [3]],
+    ['fmt.Println("a"\nfmt.Println("b")', [3, 4]],
+    ['\tfmt.Println("a"\n\tfmt.Println("b")', [3, 4]],
+    ['\tx := (1 + 2\n\tfmt.Println(x)', [3, 4]],
+  ] as const) {
+    const result = executeProgram('go', prefix + body + '\n}');
+    expect(result.kind === 'compileError' && result.diagnostics.map((error) => error.row), body).toEqual(rows);
   }
 });

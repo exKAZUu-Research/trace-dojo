@@ -123,7 +123,7 @@ const SWITCH_STATEMENTS = new Set(['expression_switch_statement', 'type_switch_s
  * ends without a comma.
  */
 function locateNewlineErrors(root: Node, syntax: SourceDiagnostic[]): SourceDiagnostic[] {
-  const { leaves, argumentEnds } = newlineTokens(root);
+  const leaves = newlineTokens(root);
   const errors: SourceDiagnostic[] = [];
   for (let index = 0; index + 1 < leaves.length; index++) {
     const token = leaves[index];
@@ -138,14 +138,18 @@ function locateNewlineErrors(root: Node, syntax: SourceDiagnostic[]): SourceDiag
   if (errors.length > 0) return errors;
   return syntax.map((error) => {
     const index = diagnosticIndex(error);
-    const row = index === undefined ? undefined : argumentEnds.get(index);
-    return row === undefined || index === undefined ? error : sourceDiagnostic(row, index, error.message);
+    if (index === undefined) return error;
+    const previous = leaves.findLast((token) => token.endIndex <= index);
+    if (!previous || previous.endPosition.row >= error.row || !triggersSemicolon(previous)) return error;
+    for (let parent = previous.parent; parent; parent = parent.parent) {
+      if (parent.type === 'invalid_expression') return sourceDiagnostic(previous.endPosition.row, index, error.message);
+      if (SEMICOLON_LISTS.has(parent.type)) break;
+    }
+    return error;
   });
 }
 
-function newlineTokens(root: Node): { leaves: Node[]; argumentEnds: Map<number, number> } {
-  // An invalid_expression can absorb the newline after an argument, so recovery starts at the next token.
-  const argumentEnds = new Map<number, number>();
+function newlineTokens(root: Node): Node[] {
   const leaves: Node[] = [];
   const collect = (node: Node): void => {
     if (node.type === 'comment' || node.isMissing) return;
@@ -155,12 +159,9 @@ function newlineTokens(root: Node): { leaves: Node[]; argumentEnds: Map<number, 
       return;
     }
     for (const child of node.children) collect(child);
-    const last = leaves.at(-1);
-    if (node.type === 'invalid_expression' && last && last.endPosition.row < node.endPosition.row)
-      argumentEnds.set(node.endIndex, last.endPosition.row);
   };
   collect(root);
-  return { leaves, argumentEnds };
+  return leaves;
 }
 
 /** Whether a token lies in the header of a `switch` or `select`, before the `{` that opens the clauses. */
