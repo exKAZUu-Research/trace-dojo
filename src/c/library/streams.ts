@@ -36,12 +36,12 @@ export class InputStream {
   private buffer = new Uint8Array();
   private position = 0;
 
-  constructor(private readonly readMore: (count: number) => Uint8Array) {}
+  constructor(private readonly readMore: (count: number, delimiter?: number) => Uint8Array) {}
 
-  peek(count: number): Uint8Array {
+  peek(count: number, delimiter?: number): Uint8Array {
     // macOS reads no further once it found the end, even if the file has grown, until `clearerr`.
     const needed = count - this.heldLength;
-    const more = this.foundEnd || needed <= 0 ? undefined : this.readMore(Math.max(needed, BUFFER_SIZE));
+    const more = this.foundEnd || needed <= 0 ? undefined : this.readMore(Math.max(needed, BUFFER_SIZE), delimiter);
     if (more && more.length > 0) {
       const unread = this.buffer.subarray(this.position);
       this.buffer = new Uint8Array(unread.length + more.length);
@@ -77,8 +77,15 @@ export class InputStream {
 
   /** Reads through the next line feed, or `limit` bytes when it is farther. */
   readLine(limit: number): Uint8Array {
-    const lineFeed = this.peek(limit).subarray(0, limit).indexOf(LINE_FEED);
-    return this.readBytes(lineFeed === -1 ? limit : Math.min(lineFeed + 1, limit));
+    const held = this.buffer.subarray(this.position, this.position + limit);
+    const end = held.indexOf(LINE_FEED);
+    if (end !== -1) return this.readBytes(end + 1);
+    const bytes = this.peek(limit, LINE_FEED).subarray(0, limit);
+    const lineFeed = bytes.indexOf(LINE_FEED, held.length);
+    const length = lineFeed === -1 ? bytes.length : lineFeed + 1;
+    if (lineFeed === -1 && length < limit) this.foundEnd = true;
+    this.position += length;
+    return bytes.subarray(0, length);
   }
 
   skip(count: number): void {
@@ -143,7 +150,7 @@ export class FileStream implements Stream {
         : undefined,
     }) as FileHandle;
     if (mode.append) this.offset = this.handle.byteLength;
-    if (mode.canRead) this.input = new InputStream((count) => this.readMore(count));
+    if (mode.canRead) this.input = new InputStream((count, delimiter) => this.readMore(count, delimiter));
     if (mode.canWrite) this.write = (bytes) => this.writeBytes(bytes);
   }
 
@@ -175,10 +182,10 @@ export class FileStream implements Stream {
     this.handle.close();
   }
 
-  private readMore(count: number): Uint8Array {
+  private readMore(count: number, delimiter?: number): Uint8Array {
     if (this.lastOperation === 'write') throw switchError();
     this.lastOperation = 'read';
-    const bytes = this.handle.readBytes(count, this.offset);
+    const bytes = this.handle.readBytes(count, this.offset, delimiter);
     this.offset += bytes.length;
     return bytes;
   }

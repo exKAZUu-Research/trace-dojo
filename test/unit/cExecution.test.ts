@@ -203,6 +203,29 @@ int main(void) {
   });
 });
 
+test('getline counts embedded NUL bytes and reuses the buffer for a final line without a newline', () => {
+  const program = String.raw`#include <stdio.h>
+#include <stdlib.h>
+int main(void) {
+  FILE *in = fopen("in.txt", "r");
+  char *line = NULL;
+  size_t capacity = 0;
+  long count = getline(&line, &capacity, in);
+  printf("%ld %c %d %d ", count, line[2], line[count], feof(in) != 0);
+  char *first = line;
+  count = getline(&line, &capacity, in);
+  printf("%ld %s %d %d ", count, line, first == line, feof(in) != 0);
+  printf("%d", getline(&line, &capacity, in) == -1);
+  free(line);
+  fclose(in);
+}`;
+  expect(executeProgram('c', program, { files: { 'in.txt': 'a\0b\nend' } })).toMatchObject({
+    kind: 'executed',
+    stdout: '4 b 0 0 3 end 1 1 1',
+    uncaughtException: undefined,
+  });
+});
+
 test('a program moves in a file, reads what it wrote, and shows buffered text to others only after a flush', () => {
   const program = String.raw`#include <stdio.h>
 int main(void) {
