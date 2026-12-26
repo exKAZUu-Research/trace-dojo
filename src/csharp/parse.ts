@@ -109,24 +109,27 @@ function recoveredSwitchRange(error: Node): RecoveredRange | undefined {
   const keyword = error.children.find((token) => token.type === 'switch');
   if (!keyword) return undefined;
   const statement = enclosingStatement(error);
-  const tokens = leavesOf(statement).filter((token) => token.type !== 'comment' && !token.isMissing);
+  // The arms may extend into the following block or share a recovery node with a later case.
+  const tokens = leavesOf(statement.parent ?? statement).filter(
+    (token) => token.startIndex >= statement.startIndex && isSourceToken(token)
+  );
   const index = tokens.findIndex((token) => token.id === keyword.id);
   if (index === -1) return undefined;
   // A recovered case body can share an ERROR with the enclosing switch statement.
   const start = switchOperandStart(tokens, index);
   if (start === undefined || start >= keyword.startIndex) return undefined;
   const operand = { start, operandEnd: keyword.startIndex };
-  if (index === tokens.length - 1) {
-    const following = nextStatement(statement);
-    return following?.type === 'block' ? { ...operand, end: following.endIndex } : undefined;
-  }
-  if (tokens[index + 1].type !== '{') return undefined;
+  if (tokens[index + 1]?.type !== '{') return undefined;
   let depth = 0;
   for (const token of tokens.slice(index + 1)) {
     if (token.type === '{') depth++;
     if (token.type === '}' && --depth === 0) return { ...operand, end: token.endIndex };
   }
   return undefined;
+}
+
+function isSourceToken(token: Node): boolean {
+  return !token.isMissing && token.type !== 'comment';
 }
 
 function switchOperandStart(tokens: Node[], index: number): number | undefined {
@@ -142,7 +145,7 @@ function switchOperandStart(tokens: Node[], index: number): number | undefined {
 function isStatementBoundary(token: Node): boolean {
   return (
     token.type === ';' ||
-    (token.type === '}' && token.parent?.type === 'block') ||
+    (token.type === '}' && ['block', 'switch_body'].includes(token.parent?.type ?? '')) ||
     ((token.type === ':' || token.type === ')') && (token.parent?.isError || token.parent?.type === 'switch_section'))
   );
 }
@@ -160,13 +163,6 @@ function enclosingStatement(error: Node): Node {
   return statement;
 }
 
-function nextStatement(node: Node): Node | undefined {
-  const statement = node.parent?.type === 'global_statement' ? node.parent : node;
-  let next = statement.nextNamedSibling;
-  while (next?.type === 'comment') next = next.nextNamedSibling;
-  return (next?.type === 'global_statement' ? next.firstNamedChild : next) ?? undefined;
-}
-
 function isNullForgivingInsertedInStatement(node: Node): boolean {
   return node.isMissing && node.type === '!' && node.parent?.parent?.type === 'expression_statement';
 }
@@ -179,7 +175,7 @@ function maskWithCalls(source: string): string {
   try {
     const parts: string[] = [];
     let start = 0;
-    const tokens = leavesOf(tree.rootNode).filter((token) => token.type !== 'comment' && !token.isMissing);
+    const tokens = leavesOf(tree.rootNode).filter(isSourceToken);
     for (const [i, token] of tokens.entries()) {
       if (token.type !== 'with' || tokens[i + 1]?.type !== '(') continue;
       const before = tokens[i - 1]?.type;
@@ -472,7 +468,7 @@ const DECLARATION_STARTS = new Set([
  * more errors to report, which only the first stands for here.
  */
 function skippedDeclarationErrors(root: Node, row: number): SourceDiagnostic[] {
-  const leaves = leavesOf(root).filter((leaf) => !leaf.isMissing && leaf.type !== 'comment');
+  const leaves = leavesOf(root).filter(isSourceToken);
   const missing = leavesOf(root).find((leaf) => leaf.isMissing && leaf.type === ';' && leaf.startPosition.row === row);
   if (!missing) return [];
   const skip = skippedTokens(
