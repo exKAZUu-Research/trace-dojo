@@ -49,6 +49,7 @@ func other() { println(false) }`;
 test('Go variable exercises distinguish predefined nil from a local binding', () => {
   const program = `package main
 func absent() *int { return nil }
+func result(p *int) (nil *int) { if nil == p { return }; return p }
 func main() {
   n := 1
   nil := &n
@@ -56,6 +57,7 @@ func main() {
 }`;
   const reads = collectGoCandidates(program, ['variableReference']);
   expect(reads.filter(({ start, end }) => program.slice(start, end) === 'nil').map(({ start }) => start)).toEqual([
+    program.indexOf('nil =='),
     program.lastIndexOf('nil'),
   ]);
 });

@@ -162,10 +162,10 @@ function packageVariables(node: Node, includeConstants = false): string[] {
 }
 
 function parameterNames(scope: Node): string[] {
-  return ['receiver', 'parameters']
+  return ['receiver', 'parameters', 'result']
     .flatMap((field) => {
       const list = scope.childForFieldName(field);
-      return list ? meaningfulChildren(list) : [];
+      return list?.type === 'parameter_list' ? meaningfulChildren(list) : [];
     })
     .flatMap((parameter) => parameter.childrenForFieldName('name').map((name) => name.text));
 }
