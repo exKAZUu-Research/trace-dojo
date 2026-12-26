@@ -68,6 +68,8 @@ export const UNSUPPORTED_NODES: Record<string, string> = {
   foreign_import: '外部の関数の宣言（foreign import）',
   foreign_export: '外部の関数の宣言（foreign export）',
   proc: 'アロー記法（Arrows）',
+  arrow_form: 'アロー記法（Arrows）',
+  unboxed_sum: 'ボックス化されない和型（UnboxedSums）',
 };
 
 /**
