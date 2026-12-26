@@ -83,15 +83,20 @@ function doErrorLocation(error: Node): Node | undefined {
   const parts = error.children;
   const block = parts.findLastIndex((child) => child.type === 'do');
   if (block === -1) return undefined;
-  const fault = parts.slice(block + 1).find((child) => child.hasError || child.type === 'if');
-  if (!fault) return undefined;
-  return firstUnexpected(fault.isError ? fault.children : [fault]);
+  const body = parts.slice(block + 1);
+  if (body[0]?.type === '{') body.shift();
+  return firstUnexpected(body.flatMap((child) => (child.isError ? child.children : [child])));
 }
 
 function firstUnexpected(parts: Node[]): Node | undefined {
   let fault = parts.find(
-    (child) => child.hasError || !['let', 'bind', 'exp', 'rec', 'comment', ';'].includes(child.type)
+    (child) => child.hasError || (!child.isExtra && !['let', 'bind', 'exp', 'rec', ';'].includes(child.type))
   );
+  if (fault?.type === 'case') {
+    const rest = parts.slice(parts.indexOf(fault) + 1);
+    const body = rest.findIndex((child) => child.type === 'of');
+    if (body !== -1) fault = rest.slice(body + 1).find((child) => child.hasError || child.type === 'if') ?? fault;
+  }
   while (fault?.hasError && !fault.isError && !fault.isMissing) {
     const inner = fault.children.find((child) => child.hasError || child.isMissing);
     if (!inner) break;
