@@ -1,5 +1,6 @@
 import { newBytes, PyBytes } from '../bytesValues';
 import { decodeBytes, encodeString } from '../codecs';
+import { builtin } from '../define';
 import { fspath } from '../fileErrors';
 import { registerExtraAttributes, registerModule, registerModuleAlias, setBuiltinFunctionModule } from '../modules';
 import { callValue } from '../objects';
@@ -8,7 +9,7 @@ import { nativeFunction, None, unbox } from '../types';
 import type { PyValue } from '../values';
 import { clinicFunction } from './clinicArgs';
 import { bindArguments } from './numberSupport';
-import { osFileFunctions } from './osFiles';
+import { osFileFunctions, walkEntries } from './osFiles';
 import { POSIXPATH_SOURCE } from './posixpathSource';
 
 // os ----------------------------------------------------------------------------------------------------------------
@@ -199,14 +200,8 @@ def walk(top, topdown=True, onerror=None, followlinks=False):
             yield top
             continue
 
-        dirs, files = [], []
         try:
-            with os.scandir(top) as entries:
-                for entry in entries:
-                    if entry.is_dir():
-                        dirs.append(entry.name)
-                    else:
-                        files.append(entry.name)
+            dirs, files = _walk_entries(top)
         except OSError as error:
             if onerror is not None:
                 onerror(error)
@@ -216,14 +211,17 @@ def walk(top, topdown=True, onerror=None, followlinks=False):
             yield top, dirs, files
         else:
             stack.append((top, dirs, files))
-        for name in reversed(dirs):
-            stack.append(os.path.join(top, name))
+        if dirs:
+            prefix = os.path.join(top, top[:0])
+            for name in reversed(dirs):
+                stack.append(prefix + name)
 
 
 walk.__module__ = 'os'
 for item in (DirEntry, ScandirIterator, scandir):
     item.__module__ = 'posix'
-`
+`,
+  () => new Map([['_walk_entries', builtin('_walk_entries', 'one', 1, 1, walkEntries)]])
 );
 
 /** `os.fsencode`: a path as bytes in the file system encoding of macOS, UTF-8 with surrogateescape. */

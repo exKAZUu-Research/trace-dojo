@@ -5,7 +5,7 @@ import { encodeString } from '../codecs';
 import { filePathOf, fileSystemCall, fspath, osError, workingDirectory } from '../fileErrors';
 import { isTruthy } from '../objects';
 import { currentRuntime } from '../runtimeContext';
-import { builtinClass, newList, None, unbox } from '../types';
+import { builtinClass, newList, newTuple, None, unbox } from '../types';
 import { UnsupportedFeatureError } from '../unsupported';
 import { registerUnsupportedClassAttributes } from '../unsupportedAttributes';
 import { PyOpaque, type PyValue } from '../values';
@@ -58,7 +58,7 @@ export function osFileFunctions(): [string, PyValue][] {
   return [
     ['stat_result', statResultClass],
     fileFunction('getcwd', [], 0, workingDirectory, []),
-    fileFunction('getcwdb', [], 0, () => newBytes(encodeString(workingDirectory(), 'utf8', 'surrogateescape')), []),
+    fileFunction('getcwdb', [], 0, () => encodedPath(workingDirectory()), []),
     fileFunction('chdir', ['path'], 1, changeDirectory, []),
     fileFunction('stat', ['path'], 1, stat, ['dir_fd', 'follow_symlinks']),
     fileFunction('lstat', ['path'], 1, stat),
@@ -121,6 +121,23 @@ function fileFunction(
       return run(bound);
     }),
   ];
+}
+
+export function walkEntries([path]: Arguments): PyValue {
+  return onFiles(path, (files, name, resolved) => {
+    const bytes = unbox(resolved) instanceof PyBytes;
+    const directories: PyValue[] = [];
+    const filenames: PyValue[] = [];
+    for (const entry of files.openDirectory(name).entries()) {
+      const names = entry.kind === 'directory' ? directories : filenames;
+      names.push(bytes ? encodedPath(entry.name) : entry.name);
+    }
+    return newTuple([newList(directories), newList(filenames)]);
+  });
+}
+
+function encodedPath(path: string): PyBytes {
+  return newBytes(encodeString(path, 'utf8', 'surrogateescape'));
 }
 
 function changeDirectory([path]: Arguments): PyValue {
