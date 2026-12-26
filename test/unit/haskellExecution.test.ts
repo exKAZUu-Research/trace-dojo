@@ -259,6 +259,16 @@ test.each([
   expect(executeProgram('haskell', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row } } });
 });
 
+test('Haskell finds a conditional in a case expression bound in a do block', () => {
+  const program = `main = do
+  let y = 1
+  let g = case y of
+        1 -> if y > 0 then print y
+        _ -> print y
+  g`;
+  expect(executeProgram('haskell', program)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 3 } } });
+});
+
 test('Haskell do-block recovery points to the incomplete statement', () => {
   for (const statement of [
     'print y)',

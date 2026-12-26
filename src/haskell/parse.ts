@@ -78,27 +78,46 @@ function doErrorLocation(error: Node): Node | undefined {
   }
   const range =
     error.parent?.type === 'do' ? error : error.descendantsOfType('ERROR').find((node) => node.parent?.type === 'do');
-  if (range) return firstUnexpected(range.children);
+  if (range) {
+    const fault = firstFragment(range.children);
+    return fault && nestedFault(fault);
+  }
   // An unfinished conditional can leave the do block directly inside a module-wide error.
   const parts = error.children;
-  const block = parts.findLastIndex((child) => child.type === 'do' && !child.isNamed);
-  if (block === -1) return undefined;
+  const block = parts.findIndex((child) => child.type === 'do' && !child.isNamed);
+  if (block === -1) {
+    const fault = nestedFault(error);
+    return fault.type === 'if' ? fault : undefined;
+  }
   const body = parts.slice(block + 1);
   if (body[0]?.type === '{') body.shift();
   return firstUnexpected(body.flatMap((child) => (child.isError ? child.children : [child])));
 }
 
-function firstUnexpected(parts: Node[]): Node | undefined {
-  let fault = parts.find(
+function firstFragment(parts: Node[]): Node | undefined {
+  return parts.find(
     (child) => child.hasError || (!child.isExtra && !['let', 'bind', 'exp', 'rec', ';'].includes(child.type))
   );
-  if (fault?.type === 'case') {
-    const rest = parts.slice(parts.indexOf(fault) + 1);
-    const body = rest.findIndex((child) => child.type === 'of' || child.type === 'case');
-    if (rest[body]?.type === 'of')
-      fault = rest.slice(body + 1).find((child) => child.hasError || child.type === 'if') ?? fault;
-  }
-  return fault && nestedFault(fault);
+}
+
+function firstUnexpected(parts: Node[]): Node | undefined {
+  const fragment = firstFragment(parts);
+  if (!fragment) return undefined;
+  const specific = parts.find((child) => child.hasError || child.type === 'if');
+  if (!specific) return fragment;
+  const fault = nestedFault(specific);
+  // A later statement at the same indentation cannot complete an earlier fragment.
+  if (
+    !fragment.hasError &&
+    parts.some(
+      (child) =>
+        child.startIndex <= fault.startIndex &&
+        child.startPosition.row > fragment.startPosition.row &&
+        child.startPosition.column <= fragment.startPosition.column
+    )
+  )
+    return fragment;
+  return fault;
 }
 
 function nestedFault(node: Node): Node {
