@@ -2371,6 +2371,17 @@ int main() { S s{}; return ${operand}; }`;
   });
 });
 
+test('reports an unclosed macro call in a preprocessing condition', () => {
+  const program = `#define ENABLED(x) x
+#if ENABLED(1
+#endif
+int main() {}`;
+  expect(executeProgram('cpp', program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: expect.stringContaining('マクロ ENABLED の呼び出しに ) がありません') }],
+  });
+});
+
 test('rejects an undefined macro written as a declaration specifier', () => {
   expect(executeProgram('cpp', 'EXPORTX int f() { return 1; }\nint main() { return f(); }')).toMatchObject({
     kind: 'compileError',

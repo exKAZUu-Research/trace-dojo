@@ -408,7 +408,7 @@ class Preprocessor {
 
   /** The tokens of a line that the invocation of a macro goes on to. */
   private continuationTokens(macro: string, line: LogicalLine | undefined): Token[] {
-    if (!line) return this.fail(`マクロ ${macro} の呼び出しに ) がありません。`);
+    if (!line) throw new UnclosedInvocation(this.row, macro);
     if (line.rawContinuation !== undefined || (!line.startsInComment && /^\s*#/.test(line.code)))
       return unsupported(this.row, `文字列や # で始まる行をはさんだマクロ ${macro} の呼び出し`);
     this.budget.spend(Math.ceil((line.text.length + 1) / 64));
@@ -538,7 +538,7 @@ class Preprocessor {
       }
       (args.at(-1) as Token[]).push(token);
     }
-    throw new UnclosedInvocation(name);
+    throw new UnclosedInvocation(this.row, name);
   }
 
   private substitute(macro: Macro, written: Token[][], name: string): Token[] {
@@ -572,9 +572,12 @@ class Preprocessor {
 }
 
 /** An invocation whose arguments go on past the tokens at hand. */
-class UnclosedInvocation extends Error {
-  constructor(readonly macro: string) {
-    super(macro);
+class UnclosedInvocation extends CompileError {
+  constructor(
+    row: number,
+    readonly macro: string
+  ) {
+    super([{ row, message: `マクロ ${macro} の呼び出しに ) がありません。` }]);
   }
 }
 
