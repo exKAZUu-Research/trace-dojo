@@ -5,7 +5,7 @@ import { loadParser, parseSource } from '../interpreter/treeSitter';
 import type { ClassDeclaration, CompilationUnit, ImportDeclaration, MemberDeclaration } from './ast';
 import { checkAnnotations } from './parseAnnotations';
 import { convertTopLevelMember, convertTypeDeclaration } from './parseDeclarations';
-import { namedChildren, span } from './parseNodes';
+import { field, namedChildren, span } from './parseNodes';
 
 const parser = await loadParser('@willbooster/tree-sitter-java/tree-sitter-java.wasm');
 
@@ -20,11 +20,11 @@ export function parseJava(source: string): CompilationUnit {
 }
 
 function convertProgram(root: Node): CompilationUnit {
+  checkDiamonds(root);
   const classes: ClassDeclaration[] = [];
   const imports: ImportDeclaration[] = [];
   // A compact source file's top-level declarations, in order, which become members of its implicit class.
   const members: MemberDeclaration[] = [];
-  let isCompact = false;
   for (const child of namedChildren(root)) {
     switch (child.type) {
       case 'class_declaration':
@@ -49,7 +49,6 @@ function convertProgram(root: Node): CompilationUnit {
       case 'local_variable_declaration':
       case 'method_declaration': {
         members.push(convertTopLevelMember(child));
-        isCompact = true;
         break;
       }
       // Java accepts only declarations outside classes, so a statement there needs a method around it.
@@ -61,7 +60,21 @@ function convertProgram(root: Node): CompilationUnit {
     }
   }
   checkAnnotations(root, imports);
-  return { classes: isCompact ? [implicitClass(members)] : classes, imports };
+  return { classes: members.length > classes.length ? [implicitClass(members)] : classes, imports };
+}
+
+function checkDiamonds(root: Node): void {
+  for (const args of root.descendantsOfType('type_arguments')) {
+    if (namedChildren(args).length > 0) continue;
+    const type = args.parent;
+    const creation = type?.parent;
+    if (
+      type?.type !== 'generic_type' ||
+      creation?.type !== 'object_creation_expression' ||
+      field(creation, 'type').id !== type.id
+    )
+      throw new CompileError([{ row: args.startPosition.row, message: '書き方に誤りがあります。' }]);
+  }
 }
 
 /**

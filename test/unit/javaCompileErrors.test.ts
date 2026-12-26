@@ -1596,3 +1596,14 @@ test('a switch that mixes arrow rules and colon groups is rejected at the first 
     'class Main {\n  public static void main(String[] args) {\n    switch (1) {\n      case 1 -> System.out.println(1);\n      case 2: System.out.println(2);\n    }\n  }\n}';
   expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 4 }] });
 });
+
+test('Java only infers empty type arguments on the constructed type', () => {
+  const program = `import java.util.*;
+class Main {
+  public static void main(String[] args) {
+    Map<> m = new HashMap<>();
+  }
+}`;
+  expect(executeProgram('java', program)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 3 }] });
+  expect(executeProgram('java', program.replace('Map<>', 'Map<String, Integer>')).kind).toBe('executed');
+});
