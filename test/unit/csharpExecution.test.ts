@@ -1243,6 +1243,10 @@ class C { public int N; }`;
     kind: 'executed',
     stdout: '1 + c?.N = ++n\n1 + (c?.N = ++n)\n1 + c?.N += ++n\n',
   });
+  expect(executeProgram('csharp', '#endif\n' + program)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: 0, message: expect.stringContaining('CS1028') }],
+  });
 });
 
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {

@@ -26,6 +26,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
   let recovered: ReturnType<typeof groupRecoveredExpressions>;
   const parse = (input: string, inserted?: ReadonlySet<number>): CompilationUnit | undefined => {
     extension = undefined;
+    syntaxErrors = [];
     try {
       return parseSource(
         parser,
