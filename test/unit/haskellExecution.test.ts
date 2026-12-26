@@ -239,7 +239,7 @@ test.each([
   ['{-# LANGUAGE RecursiveDo #-}\nmain = do\n  rec\n    x <- pure 1', 4],
   ['main = do\n  let x = 1;\n  print x;', 3],
   ['main = do\n  let x = 1\n  case x of\n    1 -> print x\n    2 ->', 4],
-] as const)('Haskell locates the first fault before an unfinished conditional in %s', (prefix, row) => {
+] as const)('Haskell locates the first fault when an unfinished conditional follows %s', (prefix, row) => {
   expect(executeProgram('haskell', prefix + '\n  if x > 0 then print x\n  print x\n')).toMatchObject({
     kind: 'compileError',
     diagnostics: { 0: { row } },
