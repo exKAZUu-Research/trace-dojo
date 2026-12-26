@@ -71,7 +71,8 @@ export class ExpressionConverter {
   constructor(
     protected readonly isLibrary: boolean,
     private readonly source: string,
-    protected readonly allowsUnsafe = false
+    protected readonly allowsUnsafe = false,
+    private readonly inserted?: ReadonlySet<number>
   ) {}
 
   /** While a property's accessor is being converted, how many `field` keywords it uses; otherwise undefined. */
@@ -812,7 +813,11 @@ export class ExpressionConverter {
   }
 
   private sourceText(node: Node): string {
-    return this.source.slice(node.startIndex, node.endIndex);
+    const text = this.source.slice(node.startIndex, node.endIndex);
+    const inserted = this.inserted;
+    return inserted
+      ? text.replaceAll(/[()]/g, (token, offset: number) => (inserted.has(node.startIndex + offset) ? '' : token))
+      : text;
   }
 
   private convertArrayCreation(node: Node): Expression {

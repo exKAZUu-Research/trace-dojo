@@ -1230,6 +1230,21 @@ test('enum storage preserves wide values and rejects competing underlying types'
   expect(executeProgram('csharp', program.replace(': long', ': long : int')).kind).toBe('compileError');
 });
 
+test('caller argument text preserves only the parentheses written around conditional assignments', () => {
+  const program = `using System.Runtime.CompilerServices;
+int n = 40;
+C? c = new();
+Echo(1 + c?.N = ++n);
+Echo(1 + (c?.N = ++n));
+Echo(1 + c?.N += ++n);
+static void Echo(int? value, [CallerArgumentExpression("value")] string text = "") => Console.WriteLine(text);
+class C { public int N; }`;
+  expect(executeProgram('csharp', program)).toMatchObject({
+    kind: 'executed',
+    stdout: '1 + c?.N = ++n\n1 + (c?.N = ++n)\n1 + c?.N += ++n\n',
+  });
+});
+
 test('a conditional assignment used as an operand skips the value for a null receiver', () => {
   const program = `int n = 40;
 C? c = new();

@@ -23,8 +23,8 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     : preprocess(source);
   let syntaxErrors: SourceDiagnostic[] = [];
   let extension: ExtensionErrors | undefined;
-  let recovered: string | undefined;
-  const parse = (input: string): CompilationUnit | undefined => {
+  let recovered: ReturnType<typeof groupRecoveredExpressions>;
+  const parse = (input: string, inserted?: ReadonlySet<number>): CompilationUnit | undefined => {
     extension = undefined;
     try {
       return parseSource(
@@ -32,7 +32,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
         maskWithCalls(input),
         MISSING_TOKEN_NAMES,
         (root) => ({
-          ...new Converter(isLibrary, input, options?.allowUnsafe ?? false).convertCompilationUnit(root),
+          ...new Converter(isLibrary, input, options?.allowUnsafe ?? false, inserted).convertCompilationUnit(root),
           options,
           lineMap,
         }),
@@ -55,7 +55,7 @@ export function parseCSharp(source: string, isLibrary = false): CompilationUnit 
     }
   };
   let unit = parse(text);
-  if (!unit && recovered) unit = parse(recovered);
+  if (!unit && recovered) unit = parse(recovered.text, recovered.inserted);
   if (extension && (unit || syntaxErrors.every((diagnostic) => extension?.contains(diagnostic.row)))) {
     unit = undefined;
     syntaxErrors = extension.errors;
@@ -77,21 +77,28 @@ interface RecoveredRange {
 
 // C# binds a conditional assignment inside a binary operand. Recovery can instead close the enclosing
 // argument list early. A bare switch expression also needs grouping to reach the statement check (CS0201).
-function groupRecoveredExpressions(root: Node, source: string): string | undefined {
-  const parts: string[] = [];
+function groupRecoveredExpressions(root: Node, source: string): { text: string; inserted: Set<number> } | undefined {
+  const inserted = new Set<number>();
+  let text = '';
   let start = 0;
+  const insert = (position: number, token: '(' | ')'): void => {
+    text += source.slice(start, position);
+    inserted.add(text.length);
+    text += token;
+    start = position;
+  };
   for (const node of root.descendantsOfType(['assignment_expression', 'ERROR'])) {
     if (node.startIndex < start) continue;
     const range = recoveredExpressionRange(node);
     if (!range) continue;
-    const expression =
-      range.operandEnd === undefined
-        ? source.slice(range.start, range.end)
-        : `(${source.slice(range.start, range.operandEnd)})${source.slice(range.operandEnd, range.end)}`;
-    parts.push(source.slice(start, range.start), '(', expression, ')');
-    start = range.end;
+    insert(range.start, '(');
+    if (range.operandEnd !== undefined) {
+      insert(range.start, '(');
+      insert(range.operandEnd, ')');
+    }
+    insert(range.end, ')');
   }
-  return start === 0 ? undefined : parts.join('') + source.slice(start);
+  return inserted.size > 0 ? { text: text + source.slice(start), inserted } : undefined;
 }
 
 function recoveredExpressionRange(node: Node): RecoveredRange | undefined {
