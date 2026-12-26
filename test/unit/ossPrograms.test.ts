@@ -43,6 +43,7 @@ const ossProgramSchema = z.array(
     stdin: z.string().optional(),
     stderr: z.string().optional(),
     files: z.record(z.string(), z.string()).optional(),
+    finalFiles: z.record(z.string(), z.string()).optional(),
   })
 );
 
@@ -150,6 +151,7 @@ test.each(ossPrograms.map((program) => [`${program.repository}/${program.path}`,
     const uncaught = execution.uncaughtException ? `[uncaught] ${execution.uncaughtException}\n` : '';
     expect(execution.stdout + uncaught).toBe(readFileSync(path.join(OSS_DIR, `${program.name}.out`), 'utf8'));
     if (program.stderr !== undefined) expect(execution.stderr).toBe(program.stderr);
+    if (program.finalFiles !== undefined) expect(execution.finalFiles).toEqual(program.finalFiles);
   }
 );
 

@@ -1,8 +1,9 @@
-import { FileSystemError, type FileSystemErrorCode } from '../interpreter/programIo';
+import { FileSystemError, type FileSystemErrorCode, WORKING_DIRECTORY } from '../interpreter/programIo';
 import { PyBytes } from './bytesValues';
 import { decodeBytes } from './codecs';
 import { ERROR_MESSAGES } from './data/osValues';
 import { bindValue, callValue, lookupSpecial } from './objects';
+import { currentRuntime } from './runtimeContext';
 import { exceptionClassNamed, None, typeError, typeName, unbox, valueError } from './types';
 import { UnsupportedFeatureError } from './unsupported';
 import { PyError, type PyInstance, type PyValue } from './values';
@@ -21,7 +22,7 @@ const ERROR_NUMBERS: Record<FileSystemErrorCode, bigint> = {
  * Runs an operation of the virtual file system, raising the OSError CPython raises where the operation fails, which names
  * the paths `fspath` gave.
  */
-export function fileSystemCall<T>(operation: () => T, name: PyValue, target?: PyValue): T {
+export function fileSystemCall<T>(operation: () => T, name?: PyValue, target?: PyValue): T {
   try {
     return operation();
   } catch (error) {
@@ -37,13 +38,19 @@ export function osError(code: bigint, name?: PyValue, target?: PyValue): PyError
   return new PyError(callValue(exceptionClassNamed('OSError'), args) as PyInstance);
 }
 
-/** The file a path `fspath` gave names. */
+export function workingDirectory(): string {
+  return fileSystemCall(() => currentRuntime().workingDirectory?.path() ?? WORKING_DIRECTORY);
+}
+
 export function filePathOf(value: PyValue): string {
   const path = unbox(value);
   const text = path instanceof PyBytes ? decodeBytes(path.data, 'utf8', 'surrogateescape') : (path as string);
   if (text.includes('\0')) throw valueError('embedded null character in path');
   if (/^\/dev(?:\/|$)/.test(text)) throw new UnsupportedFeatureError(`デバイスのファイル（${text}）`);
-  return text;
+  if (!text) throw osError(2n, value);
+  if (text.startsWith('/')) return text;
+  const directory = workingDirectory();
+  return directory === '/' ? text : `${directory}/${text}`;
 }
 
 /** `os.fspath`: a path as a str or bytes, asking any other object for its `__fspath__`. */

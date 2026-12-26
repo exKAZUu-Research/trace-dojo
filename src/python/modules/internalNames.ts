@@ -28,7 +28,7 @@ const INTERNAL_NAMES: Record<string, string> = {
     '_after_at_fork_child_reinit_locks _at_fork_reinit_lock_weakset _is_internal_frame _register_at_fork_reinit_lock _removeHandlerRef _srcfile _str_formatter',
   'logging.config': '_create_formatters _install_handlers _install_loggers _strip_spaces',
   operator: '_abs',
-  os: '_Environ _check_methods _create_environ _execvpe _exists _fspath _fwalk _get_exports_list _spawnvef _walk_symlinks_as_files _wrap_close',
+  os: '_Environ _check_methods _create_environ _execvpe _exists _fspath _fwalk _get_exports_list _spawnvef _wrap_close',
   'os.path': '_get_sep _varpattern _varsub _varsubb',
   posixpath: '_get_sep _varpattern _varsub _varsubb',
   random: '_parse_args _test _test_generator',

@@ -1,5 +1,6 @@
 import { newBytes, PyBytes } from '../bytesValues';
 import { decodeBytes, encodeString } from '../codecs';
+import { builtin } from '../define';
 import { fspath } from '../fileErrors';
 import { registerExtraAttributes, registerModule, registerModuleAlias, setBuiltinFunctionModule } from '../modules';
 import { callValue } from '../objects';
@@ -8,16 +9,12 @@ import { nativeFunction, None, unbox } from '../types';
 import type { PyValue } from '../values';
 import { clinicFunction } from './clinicArgs';
 import { bindArguments } from './numberSupport';
-import { osFileFunctions } from './osFiles';
+import { osFileFunctions, walkEntries } from './osFiles';
 import { POSIXPATH_SOURCE } from './posixpathSource';
 
 // os ----------------------------------------------------------------------------------------------------------------
 
 const FILE_FUNCTIONS = [
-  'getcwd',
-  'getcwdb',
-  'chdir',
-  'walk',
   'fwalk',
   'removedirs',
   'renames',
@@ -76,7 +73,7 @@ registerModule(
       ['fsdecode', osFunction('fsdecode', ['filename'], 1, ([filename]) => fsdecode(filename as PyValue))],
       ['PathLike', runtime.importModule('_os_pathlike').dict.get('PathLike') as PyValue],
       ...osFileFunctions(),
-      ...['DirEntry', 'scandir'].map((name): [string, PyValue] => [
+      ...['DirEntry', 'scandir', 'walk', '_walk_symlinks_as_files'].map((name): [string, PyValue] => [
         name,
         runtime.importModule('_os_scandir').dict.get(name) as PyValue,
       ]),
@@ -191,9 +188,40 @@ def scandir(path=None):
     return ScandirIterator([DirEntry(directory, name) for name in os.listdir(directory)])
 
 
+_walk_symlinks_as_files = object()
+
+
+def walk(top, topdown=True, onerror=None, followlinks=False):
+    import os
+    stack = [os.fspath(top)]
+    while stack:
+        top = stack.pop()
+        if isinstance(top, tuple):
+            yield top
+            continue
+
+        try:
+            dirs, files = _walk_entries(top)
+        except OSError as error:
+            if onerror is not None:
+                onerror(error)
+            continue
+
+        if topdown:
+            yield top, dirs, files
+        else:
+            stack.append((top, dirs, files))
+        if dirs:
+            prefix = os.path.join(top, top[:0])
+            for name in reversed(dirs):
+                stack.append(prefix + name)
+
+
+walk.__module__ = 'os'
 for item in (DirEntry, ScandirIterator, scandir):
     item.__module__ = 'posix'
-`
+`,
+  () => new Map([['_walk_entries', builtin('_walk_entries', 'one', 1, 1, walkEntries)]])
 );
 
 /** `os.fsencode`: a path as bytes in the file system encoding of macOS, UTF-8 with surrogateescape. */
