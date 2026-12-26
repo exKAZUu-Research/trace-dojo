@@ -114,14 +114,9 @@ function parts(value: unknown): [number, number] {
 function magnitude(x: number, y: number): number {
   const large = Math.max(Math.abs(x), Math.abs(y));
   const small = Math.min(Math.abs(x), Math.abs(y));
-  const xx = large * large;
-  const yy = small * small;
-  const sum = xx + yy;
-  if (!Number.isFinite(sum) || sum < 2 ** -1022) return Math.hypot(x, y);
-  // Double.Hypot compensates the smaller square only when both exponents match.
-  let tail = xx - sum + yy + fma(large, large, -xx);
-  if (Math.floor(Math.log2(large)) === Math.floor(Math.log2(small))) tail += fma(small, small, -yy);
-  return Math.sqrt(sum + tail);
+  // Math.hypot alone changes the printed roots of the quadratic solver for ordinary decimal coefficients.
+  const squared = fma(large, large, small * small);
+  return Number.isFinite(squared) && squared >= 2 ** -1022 ? Math.sqrt(squared) : Math.hypot(x, y);
 }
 
 function polar(call: NativeCall, radius: number, phase: number): CsStruct {
