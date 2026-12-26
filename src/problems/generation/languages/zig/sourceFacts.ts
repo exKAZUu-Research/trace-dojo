@@ -28,12 +28,18 @@ export function callArguments(call: Node): Node[] {
   return args ? meaningfulChildren(args) : [];
 }
 
-/** Whether an identifier reads a local variable, parameter or capture of its function. */
+export function isBooleanLiteral(node: Node): boolean {
+  return (node.text === 'true' || node.text === 'false') && isValueIdentifier(node);
+}
+
 export function isVariableUse(node: Node): boolean {
+  return isValueIdentifier(node) && localNames(node).includes(node.text);
+}
+
+function isValueIdentifier(node: Node): boolean {
   if (node.type !== 'identifier' || node.text === '_' || isBinding(node)) return false;
   const parent = node.parent;
-  if (parent?.type === 'field_expression' && parent.childForFieldName('member')?.id === node.id) return false;
-  return localNames(node).includes(node.text);
+  return parent?.type !== 'field_expression' || parent.childForFieldName('member')?.id !== node.id;
 }
 
 /**

@@ -6,7 +6,7 @@ import { trimmedRange } from '../../candidates';
 import { keywords, meaningfulChildren, operandStatement, type RangeEmitter } from '../../syntaxRanges';
 import type { Candidate, Selector } from '../../types';
 import { operatorFamilies, operatorFamily, type OperatorSelector, replacementsFor, type Role } from './mutations';
-import { callArguments, isConstruction, isVariableUse } from './sourceFacts';
+import { callArguments, isBooleanLiteral, isConstruction, isVariableUse } from './sourceFacts';
 
 const parser = await loadParser('@willbooster/tree-sitter-zig/tree-sitter-zig.wasm');
 
@@ -64,7 +64,7 @@ const rules: Rule[] = [
     selector: 'literal',
     nodeTypes: ['number', 'identifier'],
     collect: (node, emit) => {
-      if (node.type === 'number' || node.text === 'true' || node.text === 'false') emit(node);
+      if (node.type === 'number' || isBooleanLiteral(node)) emit(node);
     },
   },
   {

@@ -146,6 +146,18 @@ test('Python type hints stay out of indexing and member exercises', () => {
   expect(ranges.every(({ start }) => start > program.indexOf('return'))).toBe(true);
 });
 
+test('Zig literal edits keep enum tags and field names intact', () => {
+  const source = `const E = enum { true, false };
+const S = struct { true: bool };
+pub fn main() void {
+  const e: E = .true;
+  const s = S{ .true = false };
+  if (s.true and e == .false) return;
+}`;
+  const edits = collectZigCandidates(source, ['literal']);
+  expect(edits.map(({ start }) => start)).toEqual([source.indexOf('false }', source.indexOf('const s'))]);
+});
+
 test('Zig assignment exercises skip declarations and deliberate discards', () => {
   const program = 'pub fn main() void { var n: u8 = 0; _ = n; n = 1; }';
   const edits = collectZigCandidates(program, ['assignment', 'assignmentOperator']);
