@@ -1661,19 +1661,17 @@ test('Java locates a detached case even when recovery spans the class', () => {
   expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 3 } } });
 });
 
-test('Java locates a try left outside the method by an extra brace', () => {
-  const source = `public class Main {
+test.each(['try {} finally {}', 'foo();', 'switch (i) { case 3: break; }'])(
+  'Java locates %s after an extra brace',
+  (statement) => {
+    const source = `public class Main {
   public static void main(String[] args) {
     int i = 0;
     i++;
   }
-    try {
-      int[] a = new int[2];
-      a[5] = 1;
-    } catch (ArrayIndexOutOfBoundsException e) {
-      System.out.println("oob");
-    }
+    ${statement}
   }
 }`;
-  expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 5 } } });
-});
+    expect(executeProgram('java', source)).toMatchObject({ kind: 'compileError', diagnostics: { 0: { row: 5 } } });
+  }
+);

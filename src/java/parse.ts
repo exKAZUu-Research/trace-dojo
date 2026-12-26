@@ -27,7 +27,7 @@ function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[
     const misplaced = misplacedStatement(root, diagnosticIndex(error));
     return misplaced ? sourceDiagnostic(misplaced.startPosition.row, misplaced.startIndex, MISPLACED_STATEMENT) : error;
   });
-  for (const node of root.descendantsOfType(['type_arguments', 'try_statement'])) {
+  for (const node of root.descendantsOfType(['type_arguments', 'try_statement', 'constructor_declaration'])) {
     if (node.hasError) continue;
     const message = syntaxProblem(node);
     if (message) located.push(sourceDiagnostic(node.startPosition.row, node.startIndex, message));
@@ -39,7 +39,7 @@ function misplacedStatement(root: Node, index: number | undefined): Node | undef
   const parts = namedChildren(root);
   for (const [i, header] of parts.entries()) {
     const statement = parts[i + 1];
-    if (!statement?.type.endsWith('_statement')) continue;
+    if (!statement?.type.endsWith('_statement') && statement?.type !== 'switch_expression') continue;
     const close = header.childForFieldName('body')?.lastChild;
     if (close?.type === '}' && close.isMissing && close.startIndex === index) return statement;
     if (!header.isError || header.startIndex !== index || !header.children.some((child) => child.type === 'class'))
@@ -51,6 +51,8 @@ function misplacedStatement(root: Node, index: number | undefined): Node | undef
 }
 
 function syntaxProblem(node: Node): string | undefined {
+  if (node.type === 'constructor_declaration')
+    return node.childForFieldName('body') ? undefined : '書き方に誤りがあります。';
   if (node.type === 'try_statement') {
     if (
       !namedChildren(node).some((child) =>
