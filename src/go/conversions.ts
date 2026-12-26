@@ -1,7 +1,8 @@
 // oxlint-disable unicorn/prefer-code-point -- Go strings hold UTF-8 bytes as code units 0–255, which charCodeAt and fromCharCode read and write as they are.
+import { arrayConversionTarget } from './assignability';
 import { encodeRune, runesOf } from './literals';
 import { integerWrapper } from './operators';
-import { boundsPanic } from './runtimeErrors';
+import { boundsPanic, runtimeErrorPanic } from './runtimeErrors';
 import {
   type BasicKind,
   isBasic,
@@ -13,7 +14,7 @@ import {
   type Type,
   underlying,
 } from './types';
-import { Complex, copyValue, GoArray, Iface, Slice, type Value } from './values';
+import { Complex, copyValue, GoArray, Iface, Slice, SliceArrayPointer, type Value } from './values';
 
 type Convert = (value: Value, runtime: Allocator) => Value;
 
@@ -22,10 +23,6 @@ interface Allocator {
   allocate(count: number): void;
 }
 
-/**
- * The runtime conversion `T(x)` of a non-constant value, which the compiler has already allowed. A slice converts to a
- * pointer to an array only in later stages, so the compiler rejects that conversion before it gets here.
- */
 export function conversion(from: Type, to: Type): Convert {
   if (isInterface(to)) {
     const box = toInterface(from);
@@ -35,7 +32,10 @@ export function conversion(from: Type, to: Type): Convert {
   const target = underlying(to);
   if (target.kind === 'slice' && isString(from))
     return isBasic(target.element, 'uint8') ? stringToBytes : stringToRunes;
-  if (target.kind === 'array' && underlying(from).kind === 'slice') return sliceToArray(target.length);
+  if (underlying(from).kind === 'slice') {
+    const array = arrayConversionTarget(target);
+    if (array) return sliceToArray(array.length, target.kind === 'pointer');
+  }
   return numericConversion(from, to) ?? ((value) => value);
 }
 
@@ -99,13 +99,15 @@ export function stringToRunesWithMode(mode: 'constant' | 'stack' | 'heap'): Conv
 
 const stringToRunes: Convert = stringToRunesWithMode('heap');
 
-function sliceToArray(arrayLength: number): Convert {
+function sliceToArray(arrayLength: number, pointer: boolean): Convert {
   return (value) => {
     const slice = value as Slice | undefined;
     const length = slice?.length ?? 0;
     if (length < arrayLength) {
-      boundsPanic(`cannot convert slice with length ${length} to array or pointer to array with length ${arrayLength}`);
+      const panic = pointer ? runtimeErrorPanic : boundsPanic;
+      panic(`cannot convert slice with length ${length} to array or pointer to array with length ${arrayLength}`);
     }
+    if (pointer) return slice && new SliceArrayPointer(slice.array, slice.offset, arrayLength);
     return new GoArray(arrayLength === 0 ? [] : (slice as Slice).values().slice(0, arrayLength).map(copyValue));
   };
 }

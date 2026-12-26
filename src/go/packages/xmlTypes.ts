@@ -3,7 +3,7 @@ import { addMethod, fn, namedType, opaqueType } from '../native';
 import { ANY, BASIC, ERROR_TYPE, funcType, type NamedType, pointerTo, sliceOf, type Type } from '../types';
 import { Cell, GoStruct, Iface, Pointer, Slice, type Value } from '../values';
 import { IO_READER } from './io';
-import { REFLECT_TYPE, reflectType } from './jsonErrors';
+import { REFLECT_TYPE, reflectType } from './reflectTypes';
 import { byteSlice, bytesOf, callMethod, receiverStruct, sliceValues, STRING } from './support';
 
 const BYTES = sliceOf(BASIC.uint8);

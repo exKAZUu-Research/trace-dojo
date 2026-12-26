@@ -38,7 +38,7 @@ export const ERR_INVALID = newError('invalid argument');
 const ERR_PERMISSION = newError('permission denied');
 const ERR_EXIST = newError('file already exists');
 const ERR_NOT_EXIST = newError('file does not exist');
-const ERR_CLOSED = newError('file already closed');
+export const ERR_CLOSED = newError('file already closed');
 
 /** `*poll.DeadlineExceededError`, which `os.ErrDeadlineExceeded` is. */
 const DEADLINE_EXCEEDED = namedType('internal/poll', 'DeadlineExceededError', { kind: 'struct', fields: [] });
@@ -84,6 +84,12 @@ function errorStruct(name: string, stringFields: string[], separator: (fields: s
 }
 
 const PATH_ERROR = errorStruct('PathError', ['Op', 'Path'], ([op, path]) => `${op} ${path}`);
+
+/** A `*fs.PathError`. */
+export function pathError(operation: string, path: string, error: Value): Value {
+  return new Iface(pointerTo(PATH_ERROR), new Pointer(new Cell(new GoStruct([operation, path, error])), 'v'));
+}
+
 const LINK_ERROR = errorStruct('LinkError', ['Op', 'Old', 'New'], ([op, old, next]) => `${op} ${old} ${next}`);
 const SYSCALL_ERROR = errorStruct('SyscallError', ['Syscall'], ([syscall]) => syscall);
 

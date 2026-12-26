@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 
+import { executeGoProgram } from '../../src/go/execute';
+import { ExecutionBudget } from '../../src/interpreter/limits';
 import { executeProgram } from '../../src/interpreter/program';
 
 test('slice iterators read live elements while retaining their initial lengths', () => {
@@ -1246,5 +1248,193 @@ test('JSON IsZero handles direct nil value receivers and addressable nil fields'
     stdout:
       '{"M":null,"L":null,"PM":{"n":1},"PL":[3]} <nil> 8 1 3\n{"M":{"v":2},"L":[4],"PM":{"n":1},"PL":[3]} <nil> 16\n{"PM":{"n":1}} <nil> 18 1\n',
     uncaughtException: undefined,
+  });
+});
+
+test('reflection calls Unicode methods by index and name on types and interface variables', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Greeter interface{ Écho() string }
+
+type Text string
+
+func (t Text) Écho() string { return string(t) }
+
+func main() {
+	var g Greeter = Text("hello")
+	v := reflect.ValueOf(&g).Elem()
+	method := reflect.TypeOf(g).Method(0)
+	fmt.Println(method.Func.Call([]reflect.Value{reflect.ValueOf(g)})[0])
+	fmt.Println(v.MethodByName("Écho").Call(nil)[0], v.Method(0).Call(nil)[0])
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'hello\nhello hello\n' });
+});
+
+test('misuse of reflect, context and flag raises recoverable Go panics', () => {
+  const program = String.raw`package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"reflect"
+)
+
+func try(misuse func()) {
+	defer func() { fmt.Println(recover()) }()
+	misuse()
+}
+
+func main() {
+	var iterator reflect.MapIter
+	try(func() { iterator.Next() })
+	try(func() { iterator.Key() })
+	try(func() { reflect.TypeOf(struct{ X int }{}).FieldByIndex([]int{0, 0}) })
+	var texts []string
+	try(func() { reflect.ValueOf(&texts).Elem().SetBytes([]byte{1}) })
+	try(func() { reflect.MapOf(reflect.TypeOf(texts), reflect.TypeOf(1)) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	nilContext := reflect.Zero(reflect.TypeOf(ctx)).Interface().(context.Context)
+	try(func() { nilContext.Err() })
+	var number *int
+	try(func() { flag.IntVar(number, "n", 0, "") })
+	try(func() { flag.UnquoteUsage(nil) })
+	try(func() { fmt.Println(flag.UnquoteUsage(&flag.Flag{Usage: "usage"})) })
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: `MapIter.Next called on an iterator that does not have an associated map Value
+MapIter.Key called before Next
+reflect: Field of non-struct type int
+reflect.Value.SetBytes of non-byte slice
+reflect.MapOf: invalid key type []string
+runtime error: invalid memory address or nil pointer dereference
+runtime error: invalid memory address or nil pointer dereference
+runtime error: invalid memory address or nil pointer dereference
+value usage
+<nil>
+`,
+  });
+});
+
+test('a chain of contexts deeper than the host stack answers its lookups and is cancelled', () => {
+  const program = `package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func main() {
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), 0, "root"))
+	for i := 1; i <= 25000; i++ {
+		ctx = context.WithValue(ctx, i, "child")
+	}
+	fmt.Println(ctx.Value(0), ctx.Err())
+	for i := 1; i <= 25000; i++ {
+		ctx, _ = context.WithCancel(ctx)
+	}
+	cancel()
+	<-ctx.Done()
+	fmt.Println(ctx.Err())
+}
+`;
+  expect(executeGoProgram(program, undefined, new ExecutionBudget(10_000))).toMatchObject({
+    kind: 'executed',
+    stdout: 'root <nil>\ncontext canceled\n',
+  });
+});
+
+test('reflect.DeepEqual compares lists deeper than the host stack, and cyclic ones', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type node struct {
+	value int
+	next  *node
+}
+
+func list(last int) *node {
+	head := &node{value: last}
+	for i := 0; i < 25000; i++ {
+		head = &node{i, head}
+	}
+	return head
+}
+
+func main() {
+	a, b := &node{value: 1}, &node{value: 1}
+	a.next, b.next = a, b
+	fmt.Println(reflect.DeepEqual(list(1), list(1)), reflect.DeepEqual(list(1), list(2)), reflect.DeepEqual(a, b))
+}
+`;
+  expect(executeGoProgram(program, undefined, new ExecutionBudget(10_000))).toMatchObject({
+    kind: 'executed',
+    stdout: 'true false true\n',
+  });
+});
+
+test('a reflected pointer to an array aliases only the requested part of a slice', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	s := []int{3, 7}
+	v := reflect.ValueOf(s[1:])
+	one := reflect.TypeOf((*[1]int)(nil))
+	two := reflect.TypeOf((*[2]int)(nil))
+	fmt.Println(v.CanConvert(one), v.CanConvert(two))
+	p := v.Convert(one).Elem()
+	fmt.Println(p.Index(0).Int())
+	p.Index(0).SetInt(9)
+	fmt.Println(s)
+	zero := reflect.TypeOf((*[0]int)(nil))
+	fmt.Println(reflect.ValueOf([]int(nil)).Convert(zero).IsNil(), v.Convert(zero).IsNil())
+	defer func() { fmt.Println(recover() != nil) }()
+	v.Convert(two)
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'true false\n7\n[3 9]\ntrue false\ntrue\n',
+  });
+});
+
+test('reflection diagnoses custom Type implementations after calling their promoted methods', () => {
+  const program = `package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Wrapped struct{ reflect.Type }
+
+func main() {
+	t := &Wrapped{reflect.TypeOf(0)}
+	fmt.Println(t.Kind())
+	reflect.New(t)
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'int\n',
+    uncaughtException: expect.stringContaining('は、この採点環境では使えません。'),
   });
 });

@@ -22,7 +22,7 @@ export function sizeOf(type: Type): number {
   return layoutOf(type).size;
 }
 
-function layoutOf(type: Type): { size: number; align: number } {
+export function layoutOf(type: Type): { size: number; align: number } {
   const under = underlying(type);
   switch (under.kind) {
     case 'basic': {

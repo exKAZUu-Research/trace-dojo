@@ -5,6 +5,7 @@ import { StepTracker } from '../interpreter/stepTracker';
 import type { TracedFrame, TracedRuntime } from '../interpreter/traceRecorder';
 import { TurtleWorld } from '../interpreter/turtleWorld';
 import type { Hoist, Part } from './compilerBase';
+import type { VarEntity } from './entities';
 import type { Type } from './types';
 import {
   Cell,
@@ -224,6 +225,7 @@ export class Runtime implements TracedRuntime<Frame> {
   scheduler: { roots(): unknown[]; now: bigint; transferCallRoots(): void; finishMain(): void } | undefined;
   /** The package-level variables, which pointers may refer to. */
   globals: Cell[] = [];
+  readonly libraryCells = new Map<VarEntity, Cell>();
   private allocated = 0;
   nativeRoots: (readonly unknown[])[] = [];
   private readonly stdoutDecoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true });
@@ -389,6 +391,7 @@ export class Runtime implements TracedRuntime<Frame> {
     const reached = new Set<unknown>();
     const stack: unknown[] = [...this.nativeRoots];
     for (const cell of this.globals) stack.push(cell);
+    for (const cell of this.libraryCells.values()) stack.push(cell);
     if (this.scheduler) stack.push(...this.scheduler.roots());
     else pushFrameRoots(this.frames, stack);
     const turtles = new Set<unknown>();

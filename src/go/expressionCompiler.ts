@@ -69,14 +69,7 @@ import {
   UNASSIGNED,
   writeLocal,
 } from './runtime';
-import {
-  boundsPanic,
-  indexPanic,
-  nilPointerPanic,
-  plainPanic,
-  runtimeErrorPanic,
-  typeAssertionPanic,
-} from './runtimeErrors';
+import { boundsPanic, indexPanic, nilPointerPanic, plainPanic, typeAssertionPanic } from './runtimeErrors';
 import { receive } from './scheduler';
 import { boxesByAddress, isPointerShaped, moveToHeap, sizeOf } from './sliceOps';
 import { sliceMode, type SliceTracking, type SliceUse } from './slicePass';
@@ -128,7 +121,6 @@ import {
   Iface,
   Pointer,
   Slice,
-  SliceArrayPointer,
   type Value,
   writeInPlace,
 } from './values';
@@ -2512,8 +2504,6 @@ export abstract class ExpressionCompiler extends CompilerBase {
     return { value: exactInteger(operand.constant), type: operand.type };
   }
 
-  /** Converts an operand with `T(x)`, which the call compiler routes here. */
-  // code-gauge-allow functionNcss -- Keeps Go operand validation, evaluation order and result storage together for this expression.
   protected convert(span: Span, target: Type, rawOperand: Operand): Operand {
     let operand = rawOperand;
     if (this.isInvalid(operand)) return operand;
@@ -2532,7 +2522,10 @@ export abstract class ExpressionCompiler extends CompilerBase {
       }
       return { mode: 'value', type: target, span, eval: () => {} };
     }
-    const source = isUntyped(operand.type) ? this.defaulted(operand) : operand;
+    return this.convertTyped(span, target, isUntyped(operand.type) ? this.defaulted(operand) : operand);
+  }
+
+  private convertTyped(span: Span, target: Type, source: Operand): Operand {
     if (this.isInvalid(source)) return source;
     if (!convertible(source.type, target)) {
       this.error(span, `${describeType(source.type)} 型の値は ${describeType(target)} 型に変換できません。`);
@@ -2540,54 +2533,9 @@ export abstract class ExpressionCompiler extends CompilerBase {
     }
     if (this.hasTypeParam(source.type) || this.hasTypeParam(target))
       return { mode: 'value', type: target, span, eval: () => {} };
-    if (underlying(source.type).kind === 'slice' && underlying(target).kind === 'pointer') {
-      const length = (underlying((underlying(target) as { element: Type }).element) as { length: number }).length;
-      const read = source.eval;
-      return {
-        mode: 'value',
-        type: target,
-        span,
-        eval: (frame) => {
-          const slice = read(frame) as Slice | undefined;
-          if (slice === undefined) return length === 0 ? undefined : sliceToArrayPanic(0, length);
-          if (slice.length < length) sliceToArrayPanic(slice.length, length);
-          return new SliceArrayPointer(slice.array, slice.offset, length);
-        },
-      };
-    }
     const targetUnder = underlying(target);
-    const toRunes = targetUnder.kind === 'slice' && isBasic(targetUnder.element, 'int32');
-    const toBytes = targetUnder.kind === 'slice' && isBasic(targetUnder.element, 'uint8');
-    if (isString(source.type) && (toRunes || toBytes)) {
-      if (operand.mode === 'constant' && operand.constant?.kind === 'string') {
-        const text = operand.constant.value;
-        const convertConstant = toRunes ? stringToRunesWithMode('constant') : stringToBytesWithMode('exact');
-        return {
-          mode: 'value',
-          type: target,
-          span,
-          eval: (frame) => convertConstant(text, frame.runtime),
-          ssaConstant: always,
-        };
-      }
-      // Go's compiler allocates the elements on the stack while they stay in the function, and for bytes the program
-      // only reads, reuses the string's own bytes.
-      const nonEscaping: Temporary = { escapes: false, written: false };
-      const heap = toRunes ? stringToRunesWithMode('heap') : stringToBytesWithMode('heap');
-      const stack = toRunes ? stringToRunesWithMode('stack') : stringToBytesWithMode('stack');
-      const exact = toRunes ? stack : stringToBytesWithMode('exact');
-      const read = source.eval;
-      return {
-        mode: 'value',
-        type: target,
-        span,
-        nonEscaping,
-        eval: this.hoist((frame) => {
-          const convert = !staysLocal(nonEscaping, frame) ? heap : nonEscaping.written ? stack : exact;
-          return convert(read(frame), frame.runtime);
-        }),
-        ssaConstant: source.ssaConstant,
-      };
+    if (isString(source.type) && targetUnder.kind === 'slice') {
+      return this.convertStringToSlice(span, target, source, isBasic(targetUnder.element, 'int32'));
     }
     if (isInterface(target) && !isInterface(source.type)) {
       return { mode: 'value', type: target, span, eval: this.boxing(source), ssaConstant: source.ssaConstant };
@@ -2599,6 +2547,38 @@ export abstract class ExpressionCompiler extends CompilerBase {
       type: target,
       span,
       eval: (frame) => apply(read(frame), frame.runtime),
+      ssaConstant: source.ssaConstant,
+    };
+  }
+
+  private convertStringToSlice(span: Span, target: Type, source: Operand, toRunes: boolean): Operand {
+    if (source.mode === 'constant' && source.constant?.kind === 'string') {
+      const text = source.constant.value;
+      const convertConstant = toRunes ? stringToRunesWithMode('constant') : stringToBytesWithMode('exact');
+      return {
+        mode: 'value',
+        type: target,
+        span,
+        eval: (frame) => convertConstant(text, frame.runtime),
+        ssaConstant: always,
+      };
+    }
+    // Go's compiler allocates the elements on the stack while they stay in the function, and for bytes the program
+    // only reads, reuses the string's own bytes.
+    const nonEscaping: Temporary = { escapes: false, written: false };
+    const heap = toRunes ? stringToRunesWithMode('heap') : stringToBytesWithMode('heap');
+    const stack = toRunes ? stringToRunesWithMode('stack') : stringToBytesWithMode('stack');
+    const exact = toRunes ? stack : stringToBytesWithMode('exact');
+    const read = source.eval;
+    return {
+      mode: 'value',
+      type: target,
+      span,
+      nonEscaping,
+      eval: this.hoist((frame) => {
+        const convert = !staysLocal(nonEscaping, frame) ? heap : nonEscaping.written ? stack : exact;
+        return convert(read(frame), frame.runtime);
+      }),
       ssaConstant: source.ssaConstant,
     };
   }
@@ -3047,10 +3027,4 @@ function typeSyntaxOf(expression: Expression): TypeExpression | undefined {
       return undefined;
     }
   }
-}
-
-function sliceToArrayPanic(length: number, wanted: number): never {
-  return runtimeErrorPanic(
-    `cannot convert slice with length ${length} to array or pointer to array with length ${wanted}`
-  );
 }

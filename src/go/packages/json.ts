@@ -15,7 +15,6 @@ import {
   INVALID_UTF8_ERROR,
   MARSHALER_ERROR,
   marshalErrorToGo,
-  reflectType,
   syntacticToGo,
   SYNTAX_ERROR,
   toGoError,
@@ -28,6 +27,7 @@ import {
 } from './jsonErrors';
 import { DecoderState, type EncoderOptions, EncoderState, IoError, SyntacticError } from './jsonText';
 import { EOF_ERROR, type LibError, TextError, UNEXPECTED_EOF, unquote } from './jsonWire';
+import { reflectType } from './reflectTypes';
 import { parseFloat, parseInt } from './strconv';
 import { appendBytes, BOOL, byteSlice, bytesOf, callMethod, FLOAT64, receiverStruct, STRING } from './support';
 

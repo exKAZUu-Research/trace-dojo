@@ -1,11 +1,21 @@
 import type { Entity } from '../entities';
 import { equalityOf, mapKeyOf } from '../equality';
-import { addBlockingMethod, addMethod, currentRuntime, definePackage, fn, namedType, typeEntity } from '../native';
+import {
+  addBlockingMethod,
+  addMethod,
+  currentRuntime,
+  definePackage,
+  fn,
+  namedType,
+  opaqueType,
+  typeEntity,
+} from '../native';
 import { GoFatal, GoPanic, type Suspending } from '../runtime';
 import { nilPointerPanic } from '../runtimeErrors';
 import { type Goroutine, scheduler } from '../scheduler';
-import { ANY, BASIC, type FuncType, pointerTo } from '../types';
+import { ANY, BASIC, type FuncType, type NamedType, pointerTo, type Type } from '../types';
 import { Cell, GoStruct, Iface, type NativeState, Pointer, type Value } from '../values';
+import { ATOMIC_BOOL, ATOMIC_INT32, ATOMIC_UINT64 } from './atomic';
 import { BOOL, INT, resumeFunction as callFunction } from './support';
 
 /**
@@ -15,10 +25,17 @@ import { BOOL, INT, resumeFunction as callFunction } from './support';
 interface CloneableState<T> {
   clone(): T;
   roots?(): unknown[];
+  /** The values of the type's fields, which fmt prints; absent for `sync.Map`, whose fields hold addresses. */
+  fieldValues?(): Value[];
 }
 
 function nativeState<T extends CloneableState<T>>(key: string, state: T): NativeState {
-  return { [key]: state, clone: () => nativeState(key, state.clone()), roots: () => state.roots?.() ?? [] };
+  return {
+    [key]: state,
+    clone: () => nativeState(key, state.clone()),
+    roots: () => state.roots?.() ?? [],
+    fieldValues: state.fieldValues && (() => state.fieldValues?.() ?? []),
+  };
 }
 
 function stateOf<T extends CloneableState<T>>(receiver: Value, key: string, make: () => T): T {
@@ -34,6 +51,22 @@ function stringPanic(message: string): never {
 
 const NO_ARGS: FuncType = fn([], []);
 
+const NO_COPY = namedType('sync', 'noCopy', { kind: 'struct', fields: [] });
+
+/** A sync type with the fields that Go's has, which printing a struct that holds one shows. */
+function syncType(name: string, fields: [string, Type][]): NamedType {
+  return opaqueType(
+    namedType('sync', name, {
+      kind: 'struct',
+      fields: fields.map(([fieldName, type]) => ({ name: fieldName, type, embedded: false })),
+    })
+  );
+}
+
+const struct = (...fields: Value[]): GoStruct => new GoStruct(fields);
+const noCopy = (): GoStruct => struct();
+const mutexValue = (locked: boolean): GoStruct => struct(noCopy(), struct(locked ? 1n : 0n, 0n));
+
 // WaitGroup -----------------------------------------------------------------------------------------------------------
 
 class WaitGroupState {
@@ -46,6 +79,10 @@ class WaitGroupState {
     return copy;
   }
 
+  fieldValues(): Value[] {
+    return [noCopy(), struct(noCopy(), struct(), (BigInt(this.counter) << 32n) + BigInt(this.waiters.length)), 0n];
+  }
+
   add(delta: number): void {
     this.counter += delta;
     if (this.counter < 0) stringPanic('sync: negative WaitGroup counter');
@@ -55,7 +92,11 @@ class WaitGroupState {
   }
 }
 
-const WAIT_GROUP = namedType('sync', 'WaitGroup', { kind: 'struct', fields: [] });
+const WAIT_GROUP = syncType('WaitGroup', [
+  ['noCopy', NO_COPY],
+  ['state', ATOMIC_UINT64],
+  ['sema', BASIC.uint32],
+]);
 const waitGroupOf = (receiver: Value): WaitGroupState => stateOf(receiver, 'waitGroup', () => new WaitGroupState());
 
 addMethod(
@@ -124,6 +165,10 @@ class MutexState {
     return copy;
   }
 
+  fieldValues(): Value[] {
+    return mutexValue(this.locked).fields;
+  }
+
   *lock(): Suspending<void> {
     if (!this.locked) {
       this.locked = true;
@@ -142,7 +187,19 @@ class MutexState {
   }
 }
 
-const MUTEX = namedType('sync', 'Mutex', { kind: 'struct', fields: [] });
+const MUTEX = syncType('Mutex', [
+  ['_', NO_COPY],
+  [
+    'mu',
+    namedType('internal/sync', 'Mutex', {
+      kind: 'struct',
+      fields: [
+        { name: 'state', type: BASIC.int32, embedded: false },
+        { name: 'sema', type: BASIC.uint32, embedded: false },
+      ],
+    }),
+  ],
+]);
 const mutexOf = (receiver: Value): MutexState => stateOf(receiver, 'mutex', () => new MutexState());
 
 addBlockingMethod(MUTEX, 'Lock', NO_ARGS, function* (receiver) {
@@ -184,6 +241,11 @@ class RWMutexState {
     copy.writing = this.writing;
     copy.readers = this.readers;
     return copy;
+  }
+
+  fieldValues(): Value[] {
+    const readerCount = BigInt(this.readers) - (this.writing ? 1n << 30n : 0n);
+    return [mutexValue(this.writing), 0n, 0n, struct(noCopy(), readerCount), struct(noCopy(), 0n)];
   }
 
   *acquire(writer: boolean): Suspending<void> {
@@ -231,7 +293,13 @@ class RWMutexState {
   }
 }
 
-const RW_MUTEX = namedType('sync', 'RWMutex', { kind: 'struct', fields: [] });
+const RW_MUTEX = syncType('RWMutex', [
+  ['w', MUTEX],
+  ['writerSem', BASIC.uint32],
+  ['readerSem', BASIC.uint32],
+  ['readerCount', ATOMIC_INT32],
+  ['readerWait', ATOMIC_INT32],
+]);
 const rwMutexOf = (receiver: Value): RWMutexState => stateOf(receiver, 'rwMutex', () => new RWMutexState());
 
 for (const [name, writer] of [
@@ -325,9 +393,17 @@ class OnceState {
     copy.done = this.done;
     return copy;
   }
+
+  fieldValues(): Value[] {
+    return [noCopy(), struct(noCopy(), this.done ? 1n : 0n), mutexValue(this.running)];
+  }
 }
 
-const ONCE = namedType('sync', 'Once', { kind: 'struct', fields: [] });
+const ONCE = syncType('Once', [
+  ['_', NO_COPY],
+  ['done', ATOMIC_BOOL],
+  ['m', MUTEX],
+]);
 
 /** `once.Do(f)`: the first call runs f; the others wait until it returns, then do nothing. */
 addBlockingMethod(ONCE, 'Do', fn([fn([], [])], []), function* (receiver, [task]) {

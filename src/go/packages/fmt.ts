@@ -7,7 +7,7 @@ import { ERROR_TYPE, type InterfaceType, missingMethod, pointerTo, RUNE, sliceOf
 import { Cell, GoStruct, Iface, Pointer, Slice, type Value } from '../values';
 import { fscan, fscanf, SCAN_STATE, SCANNER, sscan, sscanf } from './fmtScan';
 import { IO_READER, IO_WRITER } from './io';
-import { currentStdout, writeFile } from './os';
+import { currentStdin, currentStdout, writeFile } from './os';
 import {
   ANY_SLICE,
   appendBytes,
@@ -197,6 +197,15 @@ const members: Record<string, Entity> = {
   Sscanf: nativeFunction('Sscanf', fn([STRING, STRING, ANY_SLICE], ERROR_RESULTS, true), ([text, format, args]) =>
     sscanf(text as string, format as string, sliceValues(args))
   ),
+  Scan: nativeFunction('Scan', fn([ANY_SLICE], ERROR_RESULTS, true), ([args]) =>
+    fscan(currentStdin(), sliceValues(args), 'scan')
+  ),
+  Scanln: nativeFunction('Scanln', fn([ANY_SLICE], ERROR_RESULTS, true), ([args]) =>
+    fscan(currentStdin(), sliceValues(args), 'scanln')
+  ),
+  Scanf: nativeFunction('Scanf', fn([STRING, ANY_SLICE], ERROR_RESULTS, true), ([format, args]) =>
+    fscanf(currentStdin(), format as string, sliceValues(args))
+  ),
   Fscan: nativeFunction('Fscan', fn([IO_READER, ANY_SLICE], ERROR_RESULTS, true), ([reader, args]) =>
     fscan(reader, sliceValues(args), 'scan')
   ),
@@ -208,4 +217,4 @@ const members: Record<string, Entity> = {
   ),
 };
 
-export const FMT_PACKAGE = definePackage('fmt', members, ['Scan', 'Scanln', 'Scanf']);
+export const FMT_PACKAGE = definePackage('fmt', members);

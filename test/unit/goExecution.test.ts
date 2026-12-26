@@ -228,13 +228,10 @@ test('a wrong verb prints its value with the width and precision written', () =>
 });
 
 test('packages that learners do not meet are rejected as unavailable', () => {
-  const execution = executeProgram(
-    'go',
-    'package main\n\nimport "reflect"\n\nfunc main() {\n\t_ = reflect.TypeOf(1)\n}'
-  );
+  const execution = executeProgram('go', 'package main\n\nimport "unsafe"\n\nfunc main() {\n\t_ = unsafe.Sizeof(1)\n}');
   expect(execution).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ message: 'パッケージ reflectは、この採点環境では使えません。' }],
+    diagnostics: [{ message: 'パッケージ unsafeは、この採点環境では使えません。' }],
   });
 });
 
@@ -1960,5 +1957,102 @@ func main() {
     kind: 'executed',
     uncaughtException: undefined,
     stdout: 'true <nil>\ntrue 7\n{1 2} 3\n{1 2} 3\nmap[x:true y:7]\n{4 5}\n',
+  });
+});
+
+test('turtles in cancellation causes occupy their squares while the cause is reachable', () => {
+  const program = `package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+type reason struct { turtle *Turtle }
+func (reason) Error() string { return "stopped" }
+
+func main() {
+	parent := context.Background()
+	ctx, cancel := context.WithCancelCause(parent)
+	cancel(reason{NewTurtle(0, 1)})
+	first := NewTurtle(0, 0)
+	fmt.Println(first.CanMoveForward(), context.Cause(ctx))
+
+	timed, stop := context.WithTimeoutCause(parent, time.Second, reason{NewTurtle(1, 1)})
+	defer stop()
+	second := NewTurtle(1, 0)
+	fmt.Println(second.CanMoveForward())
+	<-timed.Done()
+	fmt.Println(second.CanMoveForward(), context.Cause(timed))
+
+	early, abort := context.WithTimeoutCause(parent, time.Second, reason{NewTurtle(2, 1)})
+	third := NewTurtle(2, 0)
+	abort()
+	fmt.Println(third.CanMoveForward(), context.Cause(early))
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false stopped\nfalse\nfalse stopped\ntrue context canceled\n',
+  });
+});
+
+test('callbacks in flag package variables retain turtles until the variables are replaced', () => {
+  const program = `package main
+
+import (
+	"flag"
+	"fmt"
+)
+
+func register(a, b *Turtle) {
+	flag.Func("move", "", func(string) error { a.Forward(); return nil })
+	flag.Usage = func() { b.Forward() }
+}
+
+func main() {
+	register(NewTurtle(0, 1), NewTurtle(1, 1))
+	a, b := NewTurtle(0, 0), NewTurtle(1, 0)
+	fmt.Println(a.CanMoveForward(), b.CanMoveForward())
+	flag.CommandLine = flag.NewFlagSet("new", flag.ContinueOnError)
+	flag.Usage = nil
+	fmt.Println(a.CanMoveForward(), b.CanMoveForward())
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({ kind: 'executed', stdout: 'false false\ntrue true\n' });
+});
+
+test('context.AfterFunc retains a turtle until the callback runs or is stopped', () => {
+  const program = `package main
+
+import (
+	"context"
+	"fmt"
+)
+
+func register(ctx context.Context, t *Turtle, done chan struct{}) func() bool {
+	return context.AfterFunc(ctx, func() {
+		t.Forward()
+		close(done)
+	})
+}
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	register(ctx, NewTurtle(0, 1), done)
+	stop := register(ctx, NewTurtle(1, 1), done)
+	a, b := NewTurtle(0, 0), NewTurtle(1, 0)
+	fmt.Println(a.CanMoveForward(), b.CanMoveForward())
+	fmt.Println(stop(), b.CanMoveForward())
+	cancel()
+	<-done
+	fmt.Println(a.CanMoveForward(), stop())
+}
+`;
+  expect(executeProgram('go', program)).toMatchObject({
+    kind: 'executed',
+    stdout: 'false false\ntrue true\ntrue false\n',
   });
 });
