@@ -40,6 +40,7 @@ import './nativesSpan';
 import './nativesIndex';
 import './nativesEncoding';
 import './nativesBigInteger';
+import './nativesComplex';
 import './nativesDateOnly';
 import './nativesNonGeneric';
 import './nativesHashtable';
