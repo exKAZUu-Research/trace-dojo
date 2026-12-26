@@ -1,3 +1,4 @@
+import { INTEGER_FORMAT_TYPES } from '../../c/library/formatScanner';
 import { formatFloatField } from '../../interpreter/floatFormat';
 import { CppRuntimeError, unsupportedMessage } from '../errors';
 import type { Runtime } from '../runtime';
@@ -35,8 +36,7 @@ interface Spec {
   conversion: string;
 }
 
-/** An argument of `printf` after the default argument promotions, with its type. */
-export interface PrintfArgument {
+export interface FormatArgument {
   value: Value;
   type: Type;
 }
@@ -46,13 +46,13 @@ export interface PrintfArgument {
 // code-gauge-allow functionNcss -- The parser and argument cursor share the loop that emits each formatted field.
 export function formatPrintf(
   format: string,
-  args: PrintfArgument[],
+  args: FormatArgument[],
   runtime: Runtime,
   observeRead?: CStringReadObserver
 ): string {
   let out = '';
   let next = 0;
-  const take = (): PrintfArgument => {
+  const take = (): FormatArgument => {
     const arg = args[next++];
     if (!arg) throw new CppRuntimeError('formatArgumentMissing');
     return arg;
@@ -102,7 +102,7 @@ export function formatPrintf(
   return out;
 }
 
-function integerOf(arg: PrintfArgument, expected: IntName, allowCorresponding = false): bigint {
+function integerOf(arg: FormatArgument, expected: IntName, allowCorresponding = false): bigint {
   if (arg.type.kind !== 'int') throw new CppRuntimeError('formatArgumentType');
   const actual = arg.type.name;
   const value = BigInt(arg.value as number | bigint);
@@ -115,7 +115,7 @@ function integerOf(arg: PrintfArgument, expected: IntName, allowCorresponding = 
 // code-gauge-allow functionNcss -- A single dispatch shares conversion logic across specifiers with the same argument type.
 function convert(
   spec: Spec,
-  take: () => PrintfArgument,
+  take: () => FormatArgument,
   count: number,
   runtime: Runtime,
   observeRead?: CStringReadObserver
@@ -145,11 +145,7 @@ function convert(
       return readCString(arg.value, runtime, spec.precision, observeRead);
     }
     case 'p': {
-      const arg = take();
-      if (arg.type.kind !== 'pointer' && arg.type.kind !== 'nullptr') throw new CppRuntimeError('formatArgumentType');
-      if ((arg.type.kind === 'pointer' && arg.type.to.kind === 'function') || !(arg.value instanceof Ptr))
-        throw new CppRuntimeError('custom', unsupportedMessage('関数ポインタの %p 出力'));
-      return pointerText(arg.value as Ptr);
+      return pointerField(take());
     }
     case 'f':
     case 'F':
@@ -175,19 +171,14 @@ function convert(
   }
 }
 
-const INTEGER_FORMAT_TYPES = new Map<string, readonly [IntName, IntName]>([
-  ['', ['int', 'uint']],
-  ['hh', ['schar', 'uchar']],
-  ['h', ['short', 'ushort']],
-  ['l', ['long', 'ulong']],
-  ['ll', ['llong', 'ullong']],
-  ['j', ['long', 'ulong']],
-  ['z', ['long', 'ulong']],
-  ['t', ['long', 'ulong']],
-  ['q', ['llong', 'ullong']],
-]);
+function pointerField(arg: FormatArgument): string {
+  if (arg.type.kind !== 'pointer' && arg.type.kind !== 'nullptr') throw new CppRuntimeError('formatArgumentType');
+  if ((arg.type.kind === 'pointer' && arg.type.to.kind === 'function') || !(arg.value instanceof Ptr))
+    throw new CppRuntimeError('custom', unsupportedMessage('関数ポインタの %p 出力'));
+  return pointerText(arg.value);
+}
 
-function readFormattedInteger(arg: PrintfArgument, length: string, signed: boolean): bigint {
+function readFormattedInteger(arg: FormatArgument, length: string, signed: boolean): bigint {
   const types = INTEGER_FORMAT_TYPES.get(length);
   if (!types) throw new CppRuntimeError('formatArgumentType');
   const name = types[signed ? 0 : 1];
@@ -195,7 +186,7 @@ function readFormattedInteger(arg: PrintfArgument, length: string, signed: boole
   return narrow(integerOf(arg, promoted, true), length, signed, isWide({ kind: 'int', name }));
 }
 
-function writeCount(arg: PrintfArgument, length: string, count: number): void {
+function writeCount(arg: FormatArgument, length: string, count: number): void {
   const type = arg.type.kind === 'pointer' ? arg.type.to : undefined;
   if (
     type?.kind !== 'int' ||
@@ -259,7 +250,7 @@ function integerField(
   return lead + digits;
 }
 
-function floatField(spec: Spec, arg: PrintfArgument): string {
+function floatField(spec: Spec, arg: FormatArgument): string {
   const expected = spec.length === 'L' ? 'ldouble' : 'double';
   if (arg.type.kind !== 'float' || arg.type.name !== expected) throw new CppRuntimeError('formatArgumentType');
   const value = Number(arg.value);

@@ -109,9 +109,7 @@ const UNSUPPORTED_STD_NAMES: Record<string, string> = {
 };
 
 const UNSUPPORTED_C_NAMES: Record<string, string> = {
-  scanf: '標準入力（scanf）',
   vscanf: '標準入力（vscanf）',
-  getchar: '標準入力（getchar）',
   getc: '標準入力・ファイル（getc）',
   fgetc: '標準入力・ファイル（fgetc）',
   fgets: '標準入力・ファイル（fgets）',
