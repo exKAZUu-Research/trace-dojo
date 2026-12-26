@@ -343,13 +343,18 @@ function invalidTypeParameter(root: Node, error: Node): boolean {
     ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type)
   )
     return true;
-  if (error.children.some((child) => child.type === 'type_parameters' && !child.hasError)) return false;
+  return inRecoveredTypeList(root, error);
+}
+
+function inRecoveredTypeList(root: Node, error: Node): boolean {
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, root.startIndex, root.endIndex);
   const start = tokens.findLastIndex(
     (token) => token.startIndex <= error.startIndex && ['def', 'class', 'type'].includes(token.text)
   );
   if (start === -1 || tokens[start + 1]?.type !== 'identifier' || tokens[start + 2]?.type !== '[') return false;
+  const list = tokens[start + 2].parent;
+  if (list?.type === 'type_parameters' && !list.hasError) return false;
   let depth = 0;
   for (const token of tokens.slice(start + 2)) {
     if (token.type === '[') depth++;
