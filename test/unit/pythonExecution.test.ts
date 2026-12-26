@@ -609,6 +609,7 @@ test('Python points out invalid targets and type parameters when parsing recover
     '*a = [1]',
     'for *a in b: pass',
     'def f[1](): pass',
+    'def f[T, *](): pass',
     'def f[T, 1](): pass',
     'class C[T, 1]: pass',
     'type X[T, 1] = int',
@@ -616,12 +617,21 @@ test('Python points out invalid targets and type parameters when parsing recover
     'class C[int | str]: pass',
     'type X[list[int]] = int',
   ]) {
-    const message = source.includes('*')
+    const message = source.includes('*a')
       ? '* を付けた代入先は、( ) や [ ] で囲んだ並びの中にしか書けません。'
       : '型引数には、名前を書いてください。';
     expect(executeProgram('python', source), source).toMatchObject({
       kind: 'compileError',
       diagnostics: [{ row: 0, message }],
+    });
+  }
+});
+
+test('Python distinguishes a missing type bound or default from a missing parameter name', () => {
+  for (const source of ['def f[T:](): pass', 'class C[T = ]: pass']) {
+    expect(executeProgram('python', source)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: '書き方に誤りがあります。' }],
     });
   }
 });

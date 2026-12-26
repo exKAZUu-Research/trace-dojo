@@ -330,7 +330,8 @@ function recoveredSyntaxError(error: Node): SourceDiagnostic | undefined {
   }
   if (!error.isError) return undefined;
   const definition = ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type);
-  if ((definition && error.firstChild?.type === '[') || parent.type === 'type_parameters')
+  const token = error.firstChild?.type;
+  if ((definition && token === '[') || (parent.type === 'type_parameters' && token !== ':' && token !== '='))
     return sourceDiagnostic(error.startPosition.row, error.startIndex, '型引数には、名前を書いてください。');
 }
 
