@@ -334,33 +334,35 @@ function recoveredSyntaxError(root: Node, error: Node): SourceDiagnostic | undef
 }
 
 function invalidTypeParameter(root: Node, error: Node): boolean {
-  const parent = error.parent;
-  if (!parent) return false;
-  if (parent.type === 'type_parameters' && error.isError)
-    return error.previousSibling?.type !== 'type_parameter' || ![':', '='].includes(error.firstChild?.type ?? '');
-  if (
-    error.firstChild?.type === '[' &&
-    ['function_definition', 'class_definition', 'type_alias_statement'].includes(parent.type)
-  )
-    return true;
-  return inRecoveredTypeList(root, error);
-}
-
-function inRecoveredTypeList(root: Node, error: Node): boolean {
   // Recovery may split the header across statements or insert a closing bracket before a call.
   const tokens = leafTokens(root, root.startIndex, root.endIndex);
   const start = tokens.findLastIndex(
     (token) => token.startIndex <= error.startIndex && ['def', 'class', 'type'].includes(token.text)
   );
   if (start === -1 || tokens[start + 1]?.type !== 'identifier' || tokens[start + 2]?.type !== '[') return false;
-  const list = tokens[start + 2].parent;
-  if (list?.type === 'type_parameters' && !list.hasError) return false;
+  return hasUnnamedEntry(tokens, start + 3, error.startIndex);
+}
+
+function hasUnnamedEntry(tokens: Node[], first: number, errorIndex: number): boolean {
+  let entry = first;
   let depth = 0;
-  for (const token of tokens.slice(start + 2)) {
-    if (token.type === '[') depth++;
-    if (token.type === ']' && --depth === 0) return error.startIndex <= token.startIndex;
+  let unnamed = false;
+  for (let i = entry; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (depth === 0 && (token.type === ',' || token.type === ']')) {
+      if (entry < i && !hasTypeParameterName(tokens.slice(entry, i))) unnamed = true;
+      if (token.type === ']') return unnamed && errorIndex <= token.startIndex;
+      entry = i + 1;
+    } else if (['(', '[', '{'].includes(token.type)) depth++;
+    else if ([')', ']', '}'].includes(token.type)) depth--;
   }
   return false;
+}
+
+function hasTypeParameterName(entry: Node[]): boolean {
+  const name = ['*', '**'].includes(entry[0].type) ? 1 : 0;
+  const next = entry[name + 1];
+  return entry[name]?.type === 'identifier' && (!next || next.type === ':' || next.type === '=');
 }
 
 /** The error of the Python 2 construct, or keyword used as a name, that causes the first error of a program. */
