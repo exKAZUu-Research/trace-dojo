@@ -1,5 +1,6 @@
 import type { Node } from '@willbooster/web-tree-sitter';
 
+import type { SourceDiagnostic } from '../interpreter/diagnostics';
 import { type TraceAnnotation, traceAnnotationsIn } from '../interpreter/traceAnnotations';
 import { commentTokens, loadParser, parseSource } from '../interpreter/treeSitter';
 import { convertModule } from './convert';
@@ -56,20 +57,24 @@ function parseModule(
         ? convertWithSplices(root, extensions, defaultName, run)
         : { module: convertModule(root, extensions, defaultName), printed: '', printedError: '' };
     },
-    {
-      locateErrors: (root, errors) => {
-        if (errors.length !== 1) return errors;
-        const error = root.isError ? root : root.descendantsOfType('ERROR')[0];
-        if (!error || error.startPosition.row !== errors[0].row) return errors;
-        const location = doErrorLocation(error);
-        return location ? [{ ...errors[0], row: location.startPosition.row }] : errors;
-      },
-    }
+    { locateErrors }
   );
 }
 
+function locateErrors(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  if (errors.length !== 1) return errors;
+  const error = root.isError ? root : root.descendantsOfType('ERROR')[0];
+  if (!error || error.startPosition.row !== errors[0].row) return errors;
+  const location = doErrorLocation(error);
+  return location ? [{ ...errors[0], row: location.startPosition.row }] : errors;
+}
+
 function doErrorLocation(error: Node): Node | undefined {
-  if (error.parent?.type === 'bind' && error.startIndex === error.endIndex) return error.parent;
+  if (error.startIndex === error.endIndex) {
+    if (error.parent?.type === 'bind') return error.parent;
+    if (error.parent?.type === 'operator_chain' && error.previousSibling?.type === 'operator')
+      return error.previousSibling;
+  }
   if (error.parent?.type === 'do' && error.lastChild?.type === ')') return error.lastChild;
   // Recovery can put the entire module in one ERROR and leave the unfinished conditional's tokens exposed.
   const parts = error.children;
