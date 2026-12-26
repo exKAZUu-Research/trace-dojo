@@ -1,4 +1,4 @@
-import type { Node } from '@willbooster/web-tree-sitter';
+import type { Node, Tree } from '@willbooster/web-tree-sitter';
 
 import { meaningfulChildren } from '../../syntaxRanges';
 
@@ -165,27 +165,50 @@ function parameterNames(scope: Node): string[] {
     .flatMap((parameter) => parameter.childrenForFieldName('name').map((name) => name.text));
 }
 
-/** The names that the scope's own declarations bind before `reference`, outside of nested function literals. */
+interface LocalDeclaration {
+  start: number;
+  end: number;
+  constant: boolean;
+  names: string[];
+}
+
+const declarations = new WeakMap<Tree, Map<number, LocalDeclaration[]>>();
+
 function namesDeclaredBefore(scope: Node, reference: Node, includeConstants = false): string[] {
-  const names: string[] = [];
-  const stack = [scope.childForFieldName('body') ?? scope];
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (!mayDeclareFor(current, reference)) continue;
-    if (current.endIndex <= reference.startIndex) names.push(...declaredNames(current, includeConstants));
-    for (const child of current.namedChildren) if (child) stack.push(child);
+  let scopes = declarations.get(scope.tree);
+  if (!scopes) {
+    scopes = new Map();
+    declarations.set(scope.tree, scopes);
   }
-  return names;
+  let locals = scopes.get(scope.id);
+  if (!locals) {
+    locals = localDeclarations(scope);
+    scopes.set(scope.id, locals);
+  }
+  return locals
+    .filter(
+      ({ start, end, constant }) =>
+        (includeConstants || !constant) && start <= reference.startIndex && reference.endIndex <= end
+    )
+    .flatMap(({ names }) => names);
 }
 
-/** Whether `node` starts before `reference` and, if it opens a scope, the scope contains the reference. */
-function mayDeclareFor(node: Node, reference: Node): boolean {
-  if (node.startIndex >= reference.startIndex) return false;
-  return !ENCLOSING.has(node.type) || encloses(node, reference);
+function localDeclarations(scope: Node): LocalDeclaration[] {
+  const locals: LocalDeclaration[] = [];
+  const stack = [{ node: scope.childForFieldName('body') ?? scope, end: scope.endIndex }];
+  while (stack.length > 0) {
+    const { node, end } = stack.pop()!;
+    if (node.type === 'func_literal') continue;
+    const names = declaredNames(node);
+    if (names.length > 0) locals.push({ start: node.endIndex, end, constant: node.type === 'const_spec', names });
+    const childEnd = ENCLOSING.has(node.type) ? node.endIndex : end;
+    for (const child of node.namedChildren) stack.push({ node: child, end: childEnd });
+  }
+  return locals;
 }
 
-function declaredNames(node: Node, includeConstants: boolean): string[] {
-  if (node.type === 'var_spec' || (includeConstants && node.type === 'const_spec'))
+function declaredNames(node: Node): string[] {
+  if (node.type === 'var_spec' || node.type === 'const_spec')
     return node.childrenForFieldName('name').map((name) => name.text);
   const isShortDeclaration =
     ['short_var_declaration', 'range_clause'].includes(node.type) &&
@@ -194,10 +217,6 @@ function declaredNames(node: Node, includeConstants: boolean): string[] {
   return meaningfulChildren(node.childForFieldName('left') ?? node)
     .filter((name) => name.type === 'identifier')
     .map((name) => name.text);
-}
-
-function encloses(outer: Node, inner: Node): boolean {
-  return outer.startIndex <= inner.startIndex && inner.endIndex <= outer.endIndex;
 }
 
 /** Whether a `break` or `continue` sits in a loop of its own function, where it can be swapped for the other. */
