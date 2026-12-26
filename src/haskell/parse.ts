@@ -87,7 +87,16 @@ function doErrorLocation(error: Node): Node | undefined {
 }
 
 function firstUnexpected(parts: Node[]): Node | undefined {
-  return parts.find((child) => child.hasError || !['let', 'bind', 'exp', 'comment'].includes(child.type));
+  let fault = parts.find(
+    (child) => child.hasError || !['let', 'bind', 'exp', 'rec', 'comment', ';'].includes(child.type)
+  );
+  while (fault?.hasError && !fault.isError && !fault.isMissing) {
+    const inner = fault.children.find((child) => child.hasError || child.isMissing);
+    if (!inner) break;
+    fault = inner;
+  }
+  if (fault && (fault.isMissing || fault.parent?.type === 'operator_chain')) return fault.previousSibling ?? fault;
+  return fault;
 }
 
 /**
