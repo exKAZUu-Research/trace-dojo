@@ -143,6 +143,7 @@
     "repository": "https://github.com/portfoliocourses/c-example-code",
     "commit": "51cfc156d1406a55fa1638569ee6885d9ac5782d",
     "path": "errno.c",
+    "stderr": "Errno after: 2\nError msg: No such file or directory\nError msg: No such file or directory\n",
     "license": "MIT"
   },
   {
