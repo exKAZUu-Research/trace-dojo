@@ -4881,7 +4881,10 @@ test('identifier byte identities survive lookup, tag names, fields, and formatti
 test.each(['0xFE-1', '0xAE+1', '0x1E-2', '0xe-1', '0xBE+0xE'])(
   'hexadecimal e cannot be followed immediately by a sign: %s',
   (value) => {
-    expect(executeProgram('zig', `pub fn main()void{const x=${value};_=x;}`)).toMatchObject({ kind: 'compileError' });
+    expect(executeProgram('zig', `pub fn main()void{const x=${value};_=x;}`)).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 0, message: expect.stringContaining('16進数の e の直後') }],
+    });
   }
 );
 

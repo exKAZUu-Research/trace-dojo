@@ -240,63 +240,51 @@ function checkIntegerMagnitude(text: string): void {
   if (digits >= integerDecimalLimit) throw new ExecutionLimitError('storage');
 }
 
+// code-gauge-allow functionCognitiveComplexity -- Each marker is checked against the preceding token in one left-to-right scan.
 function checkNumber(text: string, node: Node): void {
-  let index = 0;
-  let base = 10;
-  if (text.length >= 2 && text[0] === '0') {
-    const second = text[1];
-    if (second === 'b' || second === 'o' || second === 'x') {
-      base = second === 'b' ? 2 : second === 'o' ? 8 : 16;
-      index = 2;
-    } else if (second === 'B' || second === 'O' || second === 'X') {
-      fail(node, `数 '${text}' の基数の記号は小文字で書いてください。`);
-    } else if (second !== '.' && second !== 'e' && second !== 'E') {
-      fail(node, `数 '${text}' の先頭に 0 があります（8進数は 0o で始めます）。`);
-    }
-  }
-  if (text.length === 2 && base !== 10) fail(node, `数 '${text}' の基数の記号の後に数字がありません。`);
-  let underscore = false;
-  let special = '';
+  const base = numberBase(text, node);
+  const start = base === 10 ? 0 : 2;
+  const marker = base === 16 ? 'p' : 'e';
+  let previous: 'digit' | 'exponent' | 'separator' | 'other' = 'other';
   let exponent = false;
-  for (; index < text.length; index++) {
+  for (let index = start; index < text.length; index++) {
     const char = text[index];
     if (char === '_') {
-      if (special !== '' || underscore || (index === 2 && base !== 10))
-        fail(node, `数 '${text}' の _ の位置が正しくありません。`);
-      underscore = true;
-      continue;
+      if (previous !== 'digit') fail(node, `数 '${text}' の _ の位置が正しくありません。`);
+      previous = 'separator';
+    } else if (char === '.' || (base >= 10 && char.toLowerCase() === marker)) {
+      if (exponent || previous === 'separator') fail(node, `数 '${text}' の書き方が正しくありません。`);
+      if (base < 10) fail(node, `数 '${text}' の基数では小数を書けません。`);
+      exponent = char !== '.';
+      previous = exponent ? 'exponent' : 'other';
+    } else if (char === '+' || char === '-') {
+      if (previous !== 'exponent') invalidSign(node, text, index, base);
+      previous = 'other';
+    } else {
+      checkDigit(node, text, char, base, exponent);
+      previous = 'digit';
     }
-    if ((char === 'e' || char === 'E') && base === 10) {
-      if (exponent || underscore) fail(node, `数 '${text}' の書き方が正しくありません。`);
-      special = char;
-      exponent = true;
-      continue;
-    }
-    if ((char === 'p' || char === 'P') && base === 16) {
-      if (exponent || underscore) fail(node, `数 '${text}' の書き方が正しくありません。`);
-      special = char;
-      exponent = true;
-      continue;
-    }
-    if (char === '.') {
-      if (exponent || underscore) fail(node, `数 '${text}' の書き方が正しくありません。`);
-      if (base !== 10 && base !== 16) fail(node, `数 '${text}' の基数では小数を書けません。`);
-      special = char;
-      continue;
-    }
-    if (char === '+' || char === '-') {
-      if (!(special === 'p' || special === 'P' || ((special === 'e' || special === 'E') && base === 10))) {
-        fail(node, `数 '${text}' の符号の位置が正しくありません。`);
-      }
-      special = char;
-      continue;
-    }
-    const digit = Number.parseInt(char, 36);
-    if (Number.isNaN(digit)) fail(node, `数 '${text}' に使えない文字があります。`);
-    if (digit >= base || (exponent && digit >= 10))
-      fail(node, `数 '${text}' に、基数 ${base} では使えない数字があります。`);
-    underscore = false;
-    special = '';
   }
-  if (underscore || special !== '') fail(node, `数 '${text}' の終わり方が正しくありません。`);
+  if (previous !== 'digit') fail(node, `数 '${text}' の終わり方が正しくありません。`);
+}
+
+function numberBase(text: string, node: Node): number {
+  if (text.length < 2 || text[0] !== '0' || '.eE'.includes(text[1])) return 10;
+  const prefix = text[1];
+  if ('BOX'.includes(prefix)) fail(node, `数 '${text}' の基数の記号は小文字で書いてください。`);
+  if (!'box'.includes(prefix)) fail(node, `数 '${text}' の先頭に 0 があります（8進数は 0o で始めます）。`);
+  if (text.length === 2) fail(node, `数 '${text}' の基数の記号の後に数字がありません。`);
+  return prefix === 'b' ? 2 : prefix === 'o' ? 8 : 16;
+}
+
+function invalidSign(node: Node, text: string, index: number, base: number): never {
+  if (base === 16 && text[index - 1]?.toLowerCase() === 'e')
+    fail(node, `16進数の e の直後には ${text[index]} を書けません。`);
+  return fail(node, `数 '${text}' の符号の位置が正しくありません。`);
+}
+
+function checkDigit(node: Node, text: string, char: string, base: number, exponent: boolean): void {
+  const digit = Number.parseInt(char, 36);
+  if (Number.isNaN(digit)) fail(node, `数 '${text}' に使えない文字があります。`);
+  if (digit >= (exponent ? 10 : base)) fail(node, `数 '${text}' に、基数 ${base} では使えない数字があります。`);
 }
