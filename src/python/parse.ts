@@ -331,6 +331,8 @@ function earlierGrammarError(
 function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
   const parent = error.parent;
   if (!parent) return undefined;
+  if (error.type === 'case' && parent.isError)
+    return sourceDiagnostic(error.startPosition.row, error.startIndex, '書き方に誤りがあります。');
   if (
     error.isMissing &&
     error.type === ',' &&
@@ -487,6 +489,11 @@ function firstVisibleError(root: Node): Node | undefined {
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
     if (!child) return node.isError || node.isMissing ? node : undefined;
+    if (node.type === 'match_statement' && child.isError) {
+      // Recovery can wrap the entire body and parse later clauses as unrelated statements with missing tokens.
+      const malformed = child.children.find((part) => part.type === 'case');
+      if (malformed) return malformed;
+    }
     node = child;
   }
 }

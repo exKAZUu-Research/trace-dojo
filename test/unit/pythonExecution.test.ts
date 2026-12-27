@@ -352,6 +352,11 @@ test.each([
   if (execution.kind === 'compileError') expect(execution.diagnostics[0].row).toBe(row);
 });
 
+test('an invalid case does not produce errors on the next valid case', () => {
+  const source = 'x = 1\nmatch x:\n    case 1 print(2)\n    case 2:\n        pass\n';
+  expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
+});
+
 test.each(['', '        case 1: pass\n', '        case 1 ->\n'])(
   'the first statement of a match must start with case even when followed by %j',
   (later) => {
