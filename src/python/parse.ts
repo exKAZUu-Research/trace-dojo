@@ -317,36 +317,22 @@ function earlierGrammarError(
     if (cause) return cause;
   }
   const specific =
-    (recovery && recoveredSyntaxError(root, recovery, lines)) ?? matchRecoveryError(source, lines, errors[0]);
+    (recovery && recoveredSyntaxError(root, recovery, lines)) ?? firstFailingLine(source, lines, errors[0]);
   return withGrammarError(root, specific ? [specific] : errors);
 }
 
-function matchRecoveryError(
-  source: string,
-  lines: LogicalLine[],
-  first: SourceDiagnostic
-): SourceDiagnostic | undefined {
-  // Recovery can absorb the enclosing function or parse later cases as unrelated statements. Check the completed
-  // prefixes within each match so the diagnostic is independent of how the parser groups those statements.
+function firstFailingLine(source: string, lines: LogicalLine[], first: SourceDiagnostic): SourceDiagnostic | undefined {
+  // Recovery can absorb an enclosing function or turn following lines into unrelated statements. Complete
+  // each prefix to distinguish the first failing line from an unfinished block.
   let budget = REPAIR_BUDGET;
-  for (const { line, header } of matchLines(lines)) {
+  for (const line of lines) {
     if (line.end > budget) return undefined;
     const prefix = codeThrough(source, lines, line, line.end);
     budget -= prefix.length;
     if (budget < 0) return undefined;
     if (!withPythonTree(prefix, (root) => root.hasError)) continue;
-    if (line === header) return undefined;
     if (line.row <= first.row && first.row <= line.endRow) return first;
     return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
-  }
-}
-
-function* matchLines(lines: LogicalLine[]): Generator<{ line: LogicalLine; header: LogicalLine }> {
-  let header: LogicalLine | undefined;
-  for (const line of lines) {
-    if (!header || line.indent.column <= header.indent.column)
-      header = line.firstWord === 'match' && line.opensBlock ? line : undefined;
-    if (header) yield { line, header };
   }
 }
 

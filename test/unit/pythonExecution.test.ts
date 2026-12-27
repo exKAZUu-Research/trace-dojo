@@ -329,6 +329,11 @@ test.each([
   ['two as in one pattern', 'match 1:\n    case 1 as a as b:\n        pass', 1],
   ['an else indented as deep as its if body', 'if True:\n    x = 1\n    else:\n        x = 2', 2],
   ['only the else line indented too far', 'def f(x):\n    if x:\n        return 1\n        else:\n        return 2', 3],
+  [
+    'a malformed nested if header',
+    'def f(x):\n    for i in range(x):\n        if i > 1;\n            print(i)\n        else:\n            pass',
+    2,
+  ],
   ['an except indented as deep as its try body', 'try:\n    x = 1\n    except ValueError:\n        x = 2', 2],
   ['an import of a file', 'import mymodule', 0],
   ['a missing indented block at the end', 'x = 1\nif x:\n', 1],
