@@ -310,22 +310,11 @@ function earlierGrammarError(
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
   const recovery = joined ?? firstVisibleError(root);
-  if (recovery) {
-    const { lines } = logicalLines(source);
-    const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
-    if (cause) return cause;
-    const specific = recoveredSyntaxError(root, recovery, lines);
-    if (specific) errors = [specific];
-  }
-  const grammar = firstGrammarError(root);
-  if (!grammar) return errors;
-  if (errors.length === 0 || indexOf(grammar) < indexOf(errors[0])) return [grammar];
-  if (!recovery) {
-    // A missing hidden indent or dedent can wrap a whole statement in ERROR. Its clause identifies the faulty line.
-    const wrapper = root.descendantsOfType('ERROR')[0];
-    if (wrapper?.startIndex === indexOf(errors[0]) && indexOf(grammar) < wrapper.endIndex) return [grammar];
-  }
-  return errors;
+  if (!recovery) return withGrammarError(root, errors);
+  const { lines } = logicalLines(source);
+  const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
+  const specific = recoveredSyntaxError(root, recovery, lines);
+  return cause ?? withGrammarError(root, specific ? [specific] : errors);
 }
 
 function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
@@ -473,6 +462,11 @@ function python2Error(
     message === INEQUALITY_ERROR &&
     [...futureFeatures, ...leadingFutureFeatures(repairedRoot)].includes('barry_as_FLUFL');
   return [{ row, message: isFlufl ? FLUFL_ERROR : message }];
+}
+
+function withGrammarError(root: Node, errors: SourceDiagnostic[]): SourceDiagnostic[] {
+  const grammar = firstGrammarError(root);
+  return grammar && (errors.length === 0 || indexOf(grammar) < indexOf(errors[0])) ? [grammar] : errors;
 }
 
 function indexOf(diagnostic: SourceDiagnostic): number {

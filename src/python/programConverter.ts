@@ -20,7 +20,7 @@ import type {
   TypeParams,
   WithItem,
 } from './ast';
-import { children, field, hasToken, namedChildren, rowOf, unsupported } from './convertNodes';
+import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsupported } from './convertNodes';
 import { type Context, ExpressionConverter } from './expressionConverter';
 import { GROUPED_PATTERN, innerNode, keywordPattern } from './grammarNodes';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
@@ -112,6 +112,7 @@ export class ProgramConverter extends ExpressionConverter {
   // code-gauge-allow functionNcss -- One case per kind of statement node, each delegating where it grows.
   private statementValue(node: Node): Statement[] {
     const row = rowOf(node);
+    checkClauseLines(node);
     switch (node.type) {
       case 'expression_statement': {
         return [this.expressionStatement(node)];
