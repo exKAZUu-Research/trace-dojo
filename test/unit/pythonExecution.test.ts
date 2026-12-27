@@ -374,12 +374,12 @@ test.each([
   expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
 });
 
-test('a long data preamble keeps the diagnostic on the malformed case', () => {
-  const labels = Array.from({ length: 220 }, (_, i) => `label_${i} = "${'x'.repeat(100)}"`);
-  const source = `${labels.join('\n')}\nmatch x:\n    case 1 print(2)\n    case 2:\n        pass`;
+test('a long data preamble in a function keeps the diagnostic on the malformed case', () => {
+  const labels = Array.from({ length: 220 }, (_, i) => `    label_${i} = "${'x'.repeat(100)}"`);
+  const source = `def f(x):\n${labels.join('\n')}\n    match x:\n        case 1 print(2)\n        case 2:\n            pass`;
   expect(executeProgram('python', source)).toMatchObject({
     kind: 'compileError',
-    diagnostics: [{ row: labels.length + 1 }],
+    diagnostics: [{ row: labels.length + 2 }],
   });
 });
 
