@@ -1490,6 +1490,17 @@ pub fn main() void { std.debug.print("{s}", .{banner}); }`;
   });
 });
 
+test('multiline strings reject bare carriage returns on the offending line and accept CRLF', () => {
+  const source = `pub fn main() void {\nconst msg =\n\\\\ok\n\\\\bad\r\n\\\\next\n;\n_ = msg;\n}`;
+  expect(executeProgram('zig', source).kind).toBe('executed');
+  for (const ending of ['\r  \n', '\r']) {
+    expect(executeProgram('zig', source.replace('\r\n', ending))).toMatchObject({
+      kind: 'compileError',
+      diagnostics: [{ row: 3 }],
+    });
+  }
+});
+
 test('whole aggregate stores snapshot nested overlapping array views', () => {
   const source = `const std = @import("std"); const P = struct { x: u8 };
 pub fn main() void {
