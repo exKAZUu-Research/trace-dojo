@@ -30,12 +30,10 @@ const LANGUAGES: Record<string, ProgrammingLanguage> = {
   '.zig': 'zig',
 };
 
-/** Real-world programs, pinned to a commit and fetched when the test runs instead of being kept in this repository. */
 const ossProgramSchema = z.array(
   z.strictObject({
     name: z.string().regex(/^\w+$/),
     repository: z.string().regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/),
-    // A commit ID, unlike a tag or a branch, always names the same content.
     commit: z.string().regex(/^[\da-f]{40}$/),
     // A `..` segment would let the URL leave the commit.
     path: z.string().refine((value) => value.split('/').every((segment) => !['', '.', '..'].includes(segment))),
@@ -184,10 +182,8 @@ function runGit(cwd: string, args: string[]): string {
 }
 
 async function fetchProgram({ repository, commit, path: filePath }: OssProgram): Promise<string> {
-  const url = `${repository}/raw/${commit}/${filePath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/')}`;
+  const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+  const url = `https://raw.githubusercontent.com${new URL(repository).pathname}/${commit}/${encodedPath}`;
   for (let attempt = 1; ; attempt++) {
     // The deadline covers the body too: a stalled download counts as an unreachable host.
     const outcome = await fetch(url, { signal: AbortSignal.timeout(15_000) })

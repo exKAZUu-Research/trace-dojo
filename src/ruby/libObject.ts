@@ -620,8 +620,19 @@ function collectionConversionError(value: Value, converted: Value, target: strin
   return typeError(`can't convert ${name} to ${target} (${name}#${method} gives ${realClassOf(converted).name})`);
 }
 
+def(
+  'Kernel',
+  'require',
+  1,
+  (_self, [path]) => {
+    // Ruby 4 starts with set.rb in $LOADED_FEATURES.
+    if (path instanceof RString && (path.s === 'set' || path.s === 'set.rb')) return false;
+    throw new UnsupportedFeatureError('require（ライブラリ・別のファイルの読み込み）');
+  },
+  PRIVATE
+);
+
 for (const [name, feature] of [
-  ['require', 'require（ライブラリ・別のファイルの読み込み）'],
   ['require_relative', 'require_relative（別のファイルの読み込み）'],
   ['load', 'load（別のファイルの読み込み）'],
   ['autoload', 'autoload'],

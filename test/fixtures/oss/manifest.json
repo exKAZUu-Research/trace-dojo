@@ -754,5 +754,20 @@
     "path": "HDUOJ/1870.cpp",
     "license": "Apache-2.0",
     "stdin": "((B)())\n(B)\n"
+  },
+  {
+    "name": "ruby_valid_sudoku",
+    "repository": "https://github.com/TheAlgorithms/Ruby",
+    "commit": "bda11bdfd83b7958e1ca98247e5e43100ca88865",
+    "path": "data_structures/arrays/sudoku.rb",
+    "license": "MIT"
+  },
+  {
+    "name": "python_fileinput",
+    "repository": "https://github.com/realpython/materials",
+    "commit": "0dacddf81d8f5ba336b36fc89e03907fcda45975",
+    "path": "working-with-files-in-python/fileinput-example.py",
+    "license": "MIT",
+    "stdin": "one\ntwo\n"
   }
 ]

@@ -96,6 +96,7 @@ export const SUPPORTED_MODULES: ReadonlySet<string> = new Set([
   'encodings',
   'enum',
   'errno',
+  'fileinput',
   'fnmatch',
   'fractions',
   'functools',
