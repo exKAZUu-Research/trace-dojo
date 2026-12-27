@@ -20,8 +20,8 @@ export interface IndentationError {
 }
 
 /**
- * Finds the first indentation error CPython's tokenizer and parser report: an unexpected indent, a missing indented
- * block, a dedent to no enclosing level, or tabs and spaces mixed ambiguously, or a lexical error that stops tokenization.
+ * Checks indentation and tokenization before parsing. On the first logical line of a match body, these errors
+ * take precedence over a missing `case`. Check for `case` here because parser recovery can discard the match node.
  */
 export function findIndentationError(
   source: string,
