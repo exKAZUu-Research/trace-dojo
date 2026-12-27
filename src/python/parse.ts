@@ -317,25 +317,36 @@ function earlierGrammarError(
     if (cause) return cause;
   }
   const specific =
-    (recovery && recoveredSyntaxError(root, recovery, lines)) ?? firstFailingLine(source, lines, errors[0]);
+    (recovery && recoveredSyntaxError(root, recovery, lines)) ??
+    firstFailingLine(source, lines, errors[0], recovery?.startIndex);
   return withGrammarError(root, specific ? [specific] : errors);
 }
 
-function firstFailingLine(source: string, lines: LogicalLine[], first: SourceDiagnostic): SourceDiagnostic | undefined {
+function firstFailingLine(
+  source: string,
+  lines: LogicalLine[],
+  first: SourceDiagnostic,
+  recoveryIndex = indexOf(first)
+): SourceDiagnostic | undefined {
   // Complete open suites before testing a prefix. Otherwise a later body could turn an incomplete header into
   // a valid statement, and a failed probe would not bound the search.
   let budget = REPAIR_BUDGET;
   let low = 0;
   let high = lines.length;
+  // Probe just before recovery to skip a large valid preamble without taking the recovered position on trust.
+  let probe = Math.max(
+    0,
+    lines.findLastIndex((line) => line.end < recoveryIndex)
+  );
   while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    const line = lines[middle];
+    const line = lines[probe];
     if (line.end > budget) return undefined;
     const prefix = codeThrough(source, lines, line, line.end);
     budget -= prefix.length;
     if (budget < 0) return undefined;
-    if (withPythonTree(prefix, (root) => root.hasError)) high = middle;
-    else low = middle + 1;
+    if (withPythonTree(prefix, (root) => root.hasError)) high = probe;
+    else low = probe + 1;
+    probe = Math.floor((low + high) / 2);
   }
   const line = lines[low];
   if (!line) return undefined;
