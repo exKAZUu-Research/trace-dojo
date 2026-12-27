@@ -309,12 +309,53 @@ function earlierGrammarError(
   joined: Node | undefined,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
-  const recovery = joined ?? firstVisibleError(root);
-  if (!recovery) return withGrammarError(root, errors);
+  if (errors.length === 0) return withGrammarError(root, errors);
+  const location = joined ?? firstErrorLocation(root);
+  const recovery = joined ?? visibleError(location);
   const { lines } = logicalLines(source);
-  const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
-  const specific = recoveredSyntaxError(root, recovery, lines);
-  return cause ?? withGrammarError(root, specific ? [specific] : errors);
+  if (recovery) {
+    const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
+    if (cause) return cause;
+  }
+  const specific =
+    (recovery && recoveredSyntaxError(root, recovery, lines)) ??
+    firstFailingLine(source, lines, errors[0], location.startIndex);
+  return withGrammarError(root, specific ? [specific] : errors);
+}
+
+function firstFailingLine(
+  source: string,
+  lines: LogicalLine[],
+  first: SourceDiagnostic,
+  recoveryIndex: number
+): SourceDiagnostic | undefined {
+  // Complete open suites before testing a prefix. Otherwise a later body could turn an incomplete header into
+  // a valid statement, and a failed probe would not bound the search.
+  let budget = REPAIR_BUDGET;
+  let low = 0;
+  let high = lines.length;
+  // Probe just before recovery to skip a large valid preamble without taking the recovered position on trust.
+  let probe = Math.max(
+    0,
+    lines.findLastIndex((line) => line.end < recoveryIndex)
+  );
+  let stride = 1;
+  while (low < high) {
+    const line = lines[probe];
+    if (line.end > budget) return undefined;
+    const prefix = codeThrough(source, lines, line, line.end);
+    budget -= prefix.length;
+    if (budget < 0) return undefined;
+    if (withPythonTree(prefix, (root) => root.hasError)) high = probe;
+    else low = probe + 1;
+    // Grow from the last clean prefix until a failure bounds the search, regardless of the remaining file size.
+    probe = high === lines.length ? Math.min(probe + stride, high - 1) : Math.floor((low + high) / 2);
+    stride *= 2;
+  }
+  const line = lines[low];
+  if (!line) return undefined;
+  if (line.row <= first.row && first.row <= line.endRow) return first;
+  return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
 }
 
 function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
@@ -472,15 +513,19 @@ function indexOf(diagnostic: SourceDiagnostic): number {
 }
 
 function firstErrorIndex(root: Node): number | undefined {
-  return joinedStatement(root)?.startIndex ?? firstVisibleError(root)?.startIndex;
+  return joinedStatement(root)?.startIndex ?? visibleError(firstErrorLocation(root))?.startIndex;
 }
 
-/** Where the first error is, which an error node around a whole statement holds as a nested one. */
-function firstVisibleError(root: Node): Node | undefined {
+function visibleError(node: Node): Node | undefined {
+  return node.isError || node.isMissing ? node : undefined;
+}
+
+/** A hidden missing token leaves only the error flag on its enclosing node. */
+function firstErrorLocation(root: Node): Node {
   let node = root;
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
-    if (!child) return node.isError || node.isMissing ? node : undefined;
+    if (!child) return node;
     node = child;
   }
 }

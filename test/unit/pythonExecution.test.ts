@@ -1,14 +1,10 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 
 import { executeProgram, traceProgram } from '../../src/interpreter/program';
+import { threadCpuMilliseconds } from '../helpers/cpuClock.mts';
+import { useStillExecutionClock } from '../helpers/executionClock';
 
-// The interpreter's clock stands still in these tests, so that the program, not the load of the host, decides each one.
-beforeEach(() => {
-  vi.spyOn(performance, 'now').mockReturnValue(0);
-});
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+useStillExecutionClock();
 
 test('a program that draws reports its final board and the turtles still reachable', () => {
   const execution = executeProgram(
@@ -332,6 +328,12 @@ test.each([
   ['a bare lambda among an f-string tuple', "x = 1\ny = f'{1, lambda: 2}'", 1],
   ['two as in one pattern', 'match 1:\n    case 1 as a as b:\n        pass', 1],
   ['an else indented as deep as its if body', 'if True:\n    x = 1\n    else:\n        x = 2', 2],
+  ['only the else line indented too far', 'def f(x):\n    if x:\n        return 1\n        else:\n        return 2', 3],
+  [
+    'a malformed nested if header',
+    'def f(x):\n    for i in range(x):\n        if i > 1;\n            print(i)\n        else:\n            pass',
+    2,
+  ],
   ['an except indented as deep as its try body', 'try:\n    x = 1\n    except ValueError:\n        x = 2', 2],
   ['an import of a file', 'import mymodule', 0],
   ['a missing indented block at the end', 'x = 1\nif x:\n', 1],
@@ -350,11 +352,48 @@ test.each([
   ['mapping pattern keys 1 and True', 'match {}:\n    case {1: a, True: b}:\n        pass', 1],
   ['mapping pattern keys 0 and -0.0', 'match {}:\n    case {0: a, -0.0: b}:\n        pass', 1],
   ['a match without case clauses in a function', 'def f(x):\n    match x:\n        y = 1\n    return 2', 1],
+  [
+    'default instead of case in a function',
+    'def f(x):\n    match x:\n        case 1:\n            return 1\n        default:\n            return 2',
+    4,
+  ],
 ])('%s is a compile error', (_, source, row) => {
   const execution = executeProgram('python', source);
   expect(execution.kind).toBe('compileError');
   if (execution.kind === 'compileError') expect(execution.diagnostics[0].row).toBe(row);
 });
+
+test.each([
+  ['case 1 print(2)', 2],
+  ['case _ -> print(2)', 2],
+  ['case 1:\n        for i of range(2):\n            print(i)', 3],
+  ['case 1:\n        values = [\n            1,\n            2 3,\n        ]', 5],
+  ['case 1:\n        a = 1\n        if a > 1 print(a)', 4],
+])('an error in %s does not implicate other lines in the match', (clause, row) => {
+  const source = `x = 1\nmatch x:\n    ${clause}\n    case 2:\n        pass\n`;
+  expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
+});
+
+test('a malformed case between large data blocks in a function keeps its own diagnostic', () => {
+  const labels = Array.from({ length: 1800 }, (_, i) => `    label_${i} = "${'x'.repeat(100)}"`);
+  const data = labels.join('\n');
+  const source = `def f(x):\n${data}\n    match x:\n        case 1 print(2)\n        case 2:\n            pass\n${data}`;
+  expect(executeProgram('python', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: labels.length + 2 }],
+  });
+});
+
+test.each(['', '        case 1: pass\n', '        case 1 ->\n'])(
+  'the first statement of a match must start with case even when followed by %j',
+  (later) => {
+    const source = `try:\n    match x:\n        # placeholder\n        pass\n${later}except ValueError:\n    print(4)\n`;
+    expect(executeProgram('python', source)).toEqual({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: 'match 文の本体は case で始めてください（4行目）。' }],
+    });
+  }
+);
 
 test.each([
   ['if before an indented body', 'x = 1\nif x\n    y = 2', 1, 'if'],
@@ -396,9 +435,9 @@ test.each([
     { kind: 'limitExceeded' },
   ],
 ])('%s ends within the limits', (_, source, expected) => {
-  const startedAt = Date.now();
+  const startedAt = threadCpuMilliseconds();
   expect(executeProgram('python', source)).toMatchObject(expected);
-  expect(Date.now() - startedAt).toBeLessThan(5000);
+  expect(threadCpuMilliseconds() - startedAt).toBeLessThan(5000);
 });
 
 // CPython 3.14.10 gives these values; the library code written in Python (dataclasses, functools, collections, json)

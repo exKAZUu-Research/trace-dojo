@@ -8,7 +8,7 @@ import { SAMPLE_PROGRAMS } from '../helpers/browserInterpreterSamples';
 import {
   browserEngines,
   type BrowserInterpreterSession,
-  openBrowserInterpreterPage,
+  openBrowserInterpreterSession,
 } from '../helpers/browserInterpreterSession';
 
 const ENDLESS_RECURSION: Record<BrowserReadyLanguage, { source: string; expected: Record<string, unknown> }> = {
@@ -84,8 +84,8 @@ describe.each(browserEngines)('%s', (engine) => {
   let page: Page;
 
   beforeAll(async () => {
-    session = await openBrowserInterpreterPage('test/helpers/browserInterpreterPage.ts', 'createRunner', engine);
-    ({ page } = session);
+    session = await openBrowserInterpreterSession('test/helpers/browserInterpreterPage.ts', 'createRunner', engine);
+    page = await session.openPage();
   }, 120_000);
 
   afterAll(async () => {

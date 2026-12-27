@@ -750,8 +750,6 @@ export class ProgramConverter extends ExpressionConverter {
         ? this.expression(subjects[0])
         : { kind: 'tuple', elements: subjects.map((child) => this.expression(child)), row };
     const caseNodes = field(node, 'body').childrenForFieldName('alternative');
-    // The parser moves a body without case clauses out of the match, which CPython refuses as invalid syntax.
-    if (caseNodes.length === 0) fail(row, 'match 文の中には、case を1つ以上書いてください。');
     const cases = caseNodes.map((caseNode, index) => this.matchCase(caseNode, index === caseNodes.length - 1));
     return { kind: 'match', subject, cases, row };
   }
