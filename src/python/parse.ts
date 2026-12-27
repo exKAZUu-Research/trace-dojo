@@ -325,7 +325,7 @@ function recoveredSyntaxError(
 ): SourceDiagnostic | undefined {
   const parent = error.parent;
   if (!parent) return undefined;
-  if (error.isError && parent.type === 'match_statement') return matchRecoveryError(source, lines, error);
+  if (isRecoveredCase(error)) return matchRecoveryError(source, lines, error);
   if (
     error.isMissing &&
     error.type === ',' &&
@@ -499,9 +499,14 @@ function firstVisibleError(root: Node): Node | undefined {
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
     if (!child) return node.isError || node.isMissing ? node : undefined;
-    if (node.type === 'match_statement' && child.isError) return child;
+    if (isRecoveredCase(child)) return child;
     node = child;
   }
+}
+
+function isRecoveredCase(node: Node): boolean {
+  // A malformed clause can leave its case keyword in an error node even when the whole match is parsed as an expression.
+  return node.isError && node.children.some((part) => part.type === 'case');
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */
