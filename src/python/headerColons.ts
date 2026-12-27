@@ -119,7 +119,7 @@ function completion(source: string, line: LogicalLine): string {
 function body(source: string, header: LogicalLine): string {
   const indent = indentation(source, header);
   // A match statement's body must consist of case clauses.
-  if (/^\s*match\b/.test(source.slice(header.start))) return `${indent} case _:\n${indent}  pass\n`;
+  if (header.firstWord === 'match') return `${indent} case _:\n${indent}  pass\n`;
   return `${indent} pass\n`;
 }
 

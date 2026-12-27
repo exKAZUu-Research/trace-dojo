@@ -52,7 +52,6 @@ const PARTIAL_TYPES = new Set([
   'dictionary',
   'generator_expression',
   'lambda',
-  'match_statement',
   'named_expression',
   'raise_statement',
   'string',
@@ -92,7 +91,6 @@ const checks = new Map<string, Check>([
   ['else_clause', clauseError],
   ['except_clause', clauseError],
   ['finally_clause', clauseError],
-  ['match_statement', matchError],
   ['import_statement', trailingCommaError],
   ['import_from_statement', (node) => dottedNameError(node) ?? trailingCommaError(node)],
   ['splat_pattern', splatPatternError],
@@ -253,13 +251,6 @@ function clauseError(node: Node): GrammarProblem | undefined {
     return { node, message: `${keyword} は、行の先頭に書いてください。` };
   if (node.startPosition.column !== parent.startPosition.column)
     return { node, message: clauseIndentationMessage(keyword) };
-  return undefined;
-}
-
-function matchError(node: Node): GrammarProblem | undefined {
-  const body = node.childForFieldName('body');
-  if (body && !body.childForFieldName('alternative'))
-    return { node, message: 'match 文の中には、case を1つ以上書いてください。' };
   return undefined;
 }
 

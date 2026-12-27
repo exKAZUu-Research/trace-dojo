@@ -33,6 +33,13 @@ export function findIndentationError(
   for (const [lineIndex, line] of lines.entries()) {
     const diagnostic = indentError(stack, line, previous);
     if (diagnostic) return { kind: 'IndentationError', diagnostic, lineIndex };
+    if (previous?.opensBlock && previous.firstWord === 'match' && line.firstWord !== 'case') {
+      return {
+        kind: 'SyntaxError',
+        diagnostic: { row: previous.row, message: 'match 文の中には、case を1つ以上書いてください。' },
+        lineIndex,
+      };
+    }
     // A clause where none may stand is the parser's error, which comes before the indentation of the lines after it.
     if (line.misplacedClause) return undefined;
     previous = line;
@@ -95,6 +102,7 @@ function expectedBlock(opener: LogicalLine): string {
 }
 
 export interface LogicalLine {
+  firstWord: string;
   row: number;
   /** The row of the line's last token, which differs from `row` for a line continued over several rows. */
   endRow: number;
@@ -132,8 +140,8 @@ export function logicalLines(source: string): { lines: LogicalLine[]; lexicalErr
       scanner.skipLine();
       continue;
     }
+    const keyword = scanner.peekWord();
     try {
-      const keyword = scanner.peekWord();
       const { lastToken, ...tokens } = scanner.readLogicalLine();
       const clauseHeader =
         keyword === 'async' &&
@@ -142,10 +150,21 @@ export function logicalLines(source: string): { lines: LogicalLine[]; lexicalErr
           : keyword;
       const misplacedClause = recordClauseHeader(previous, indent.column, clauseHeader, row);
       const opensBlock = lastToken === ':' && BLOCK_KEYWORDS.has(keyword) && !misplacedClause;
-      lines.push({ row, offset, start, indent, opensBlock, isDecorator: ch === '@', misplacedClause, ...tokens });
+      lines.push({
+        row,
+        offset,
+        start,
+        firstWord: keyword,
+        indent,
+        opensBlock,
+        isDecorator: ch === '@',
+        misplacedClause,
+        ...tokens,
+      });
     } catch (error) {
       if (!(error instanceof TokenizationError)) throw error;
       lines.push({
+        firstWord: keyword,
         row,
         endRow: scanner.row,
         offset,

@@ -352,6 +352,14 @@ test.each([
   if (execution.kind === 'compileError') expect(execution.diagnostics[0].row).toBe(row);
 });
 
+test('a match without cases points to the match line and leaves its enclosing handler alone', () => {
+  const source = 'try:\n    match x:\n        pass\nexcept ValueError:\n    print(4)\n';
+  expect(executeProgram('python', source)).toEqual({
+    kind: 'compileError',
+    diagnostics: [{ row: 1, message: 'match 文の中には、case を1つ以上書いてください。' }],
+  });
+});
+
 test.each([
   ['if before an indented body', 'x = 1\nif x\n    y = 2', 1, 'if'],
   ['if before a body that is not indented', 'x = 5\nif x > 3\nprint(x)', 1, 'if'],
