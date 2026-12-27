@@ -763,11 +763,19 @@
     "license": "MIT"
   },
   {
-    "name": "python_fileinput",
-    "repository": "https://github.com/realpython/materials",
-    "commit": "0dacddf81d8f5ba336b36fc89e03907fcda45975",
-    "path": "working-with-files-in-python/fileinput-example.py",
+    "name": "python_uniq",
+    "repository": "https://github.com/ywangd/stash",
+    "commit": "bafbae0a73a04e4f8c4c6973734b7dd91d02daf4",
+    "path": "bin/uniq.py",
     "license": "MIT",
-    "stdin": "one\ntwo\n"
+    "stdin": "one word\none word\ntwo\n"
+  },
+  {
+    "name": "python_wc",
+    "repository": "https://github.com/ywangd/stash",
+    "commit": "bafbae0a73a04e4f8c4c6973734b7dd91d02daf4",
+    "path": "bin/wc.py",
+    "license": "MIT",
+    "stdin": "one word\none word\ntwo\n"
   }
 ]
