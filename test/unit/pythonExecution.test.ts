@@ -353,9 +353,12 @@ test.each([
   if (execution.kind === 'compileError') expect(execution.diagnostics[0].row).toBe(row);
 });
 
-test('an invalid case does not produce errors on the next valid case', () => {
-  const source = 'x = 1\nmatch x:\n    case 1 print(2)\n    case 2:\n        pass\n';
-  expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
+test.each([
+  ['case 1 print(2)', 2],
+  ['case 1:\n        a = 1\n        if a > 1 print(a)', 4],
+])('an error in %s does not implicate other lines in the match', (clause, row) => {
+  const source = `x = 1\nmatch x:\n    ${clause}\n    case 2:\n        pass\n`;
+  expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
 });
 
 test.each(['', '        case 1: pass\n', '        case 1 ->\n'])(

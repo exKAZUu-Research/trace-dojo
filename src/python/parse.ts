@@ -313,15 +313,19 @@ function earlierGrammarError(
   if (!recovery) return withGrammarError(root, errors);
   const { lines } = logicalLines(source);
   const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
-  const specific = recoveredSyntaxError(root, recovery, lines);
+  const specific = recoveredSyntaxError(root, recovery, source, lines);
   return cause ?? withGrammarError(root, specific ? [specific] : errors);
 }
 
-function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
+function recoveredSyntaxError(
+  root: Node,
+  error: Node,
+  source: string,
+  lines: LogicalLine[]
+): SourceDiagnostic | undefined {
   const parent = error.parent;
   if (!parent) return undefined;
-  if (error.type === 'case' && parent.isError)
-    return sourceDiagnostic(error.startPosition.row, error.startIndex, '書き方に誤りがあります。');
+  if (error.isError && parent.type === 'match_statement') return matchRecoveryError(source, lines, error);
   if (
     error.isMissing &&
     error.type === ',' &&
@@ -336,6 +340,18 @@ function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): So
   const unnamed = line && invalidTypeParameter(root, error, line);
   if (unnamed)
     return sourceDiagnostic(unnamed.startPosition.row, unnamed.startIndex, '型引数には、名前を書いてください。');
+}
+
+function matchRecoveryError(source: string, lines: LogicalLine[], error: Node): SourceDiagnostic | undefined {
+  // Recovery can wrap a whole match body and turn later clauses into unrelated statements. Check where the
+  // prefix first becomes invalid before attributing the error to the last logical line in the wrapper.
+  const index = lines.findLastIndex((line) => line.start < error.endIndex);
+  const line = lines[index];
+  const previous = lines[index - 1];
+  if (!previous || line.end > REPAIR_BUDGET / 2) return undefined;
+  const fails = (last: LogicalLine): boolean =>
+    withPythonTree(codeThrough(source, lines, last, last.end), firstErrorIndex) !== undefined;
+  if (fails(line) && !fails(previous)) return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
 }
 
 function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): Node | undefined {
@@ -483,11 +499,7 @@ function firstVisibleError(root: Node): Node | undefined {
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
     if (!child) return node.isError || node.isMissing ? node : undefined;
-    if (node.type === 'match_statement' && child.isError) {
-      // Recovery can wrap the entire body and parse later clauses as unrelated statements with missing tokens.
-      const malformed = child.children.find((part) => part.type === 'case');
-      if (malformed) return malformed;
-    }
+    if (node.type === 'match_statement' && child.isError) return child;
     node = child;
   }
 }
