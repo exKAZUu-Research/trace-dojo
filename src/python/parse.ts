@@ -309,23 +309,49 @@ function earlierGrammarError(
   joined: Node | undefined,
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
+  if (errors.length === 0) return withGrammarError(root, errors);
   const recovery = joined ?? firstVisibleError(root);
-  if (!recovery) return withGrammarError(root, errors);
   const { lines } = logicalLines(source);
-  const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
-  const specific = recoveredSyntaxError(root, recovery, source, lines);
-  return cause ?? withGrammarError(root, specific ? [specific] : errors);
+  if (recovery) {
+    const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
+    if (cause) return cause;
+  }
+  const specific =
+    (recovery && recoveredSyntaxError(root, recovery, lines)) ?? matchRecoveryError(source, lines, errors[0]);
+  return withGrammarError(root, specific ? [specific] : errors);
 }
 
-function recoveredSyntaxError(
-  root: Node,
-  error: Node,
+function matchRecoveryError(
   source: string,
-  lines: LogicalLine[]
+  lines: LogicalLine[],
+  first: SourceDiagnostic
 ): SourceDiagnostic | undefined {
+  // Recovery can absorb the enclosing function or parse later cases as unrelated statements. Check the completed
+  // prefixes within each match so the diagnostic is independent of how the parser groups those statements.
+  let budget = REPAIR_BUDGET;
+  for (const { line, header } of matchLines(lines)) {
+    if (line.end > budget) return undefined;
+    const prefix = codeThrough(source, lines, line, line.end);
+    budget -= prefix.length;
+    if (budget < 0) return undefined;
+    if (withPythonTree(prefix, firstErrorIndex) === undefined) continue;
+    if (line === header) return undefined;
+    return first.row === line.row ? first : sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
+  }
+}
+
+function* matchLines(lines: LogicalLine[]): Generator<{ line: LogicalLine; header: LogicalLine }> {
+  let header: LogicalLine | undefined;
+  for (const line of lines) {
+    if (!header || line.indent.column <= header.indent.column)
+      header = line.firstWord === 'match' && line.opensBlock ? line : undefined;
+    if (header) yield { line, header };
+  }
+}
+
+function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
   const parent = error.parent;
   if (!parent) return undefined;
-  if (isRecoveredCase(error)) return matchRecoveryError(source, lines, error);
   if (
     error.isMissing &&
     error.type === ',' &&
@@ -340,18 +366,6 @@ function recoveredSyntaxError(
   const unnamed = line && invalidTypeParameter(root, error, line);
   if (unnamed)
     return sourceDiagnostic(unnamed.startPosition.row, unnamed.startIndex, '型引数には、名前を書いてください。');
-}
-
-function matchRecoveryError(source: string, lines: LogicalLine[], error: Node): SourceDiagnostic | undefined {
-  // Recovery can wrap a whole match body and turn later clauses into unrelated statements. Check where the
-  // prefix first becomes invalid before attributing the error to the last logical line in the wrapper.
-  const index = lines.findLastIndex((line) => line.start < error.endIndex);
-  const line = lines[index];
-  const previous = lines[index - 1];
-  if (!previous || line.end > REPAIR_BUDGET / 2) return undefined;
-  const fails = (last: LogicalLine): boolean =>
-    withPythonTree(codeThrough(source, lines, last, last.end), firstErrorIndex) !== undefined;
-  if (fails(line) && !fails(previous)) return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
 }
 
 function invalidTypeParameter(root: Node, error: Node, line: LogicalLine): Node | undefined {
@@ -499,14 +513,8 @@ function firstVisibleError(root: Node): Node | undefined {
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
     if (!child) return node.isError || node.isMissing ? node : undefined;
-    if (isRecoveredCase(child)) return child;
     node = child;
   }
-}
-
-function isRecoveredCase(node: Node): boolean {
-  // A malformed clause can leave its case keyword in an error node even when the whole match is parsed as an expression.
-  return node.isError && node.children.some((part) => part.type === 'case');
 }
 
 /** Matches the annotation a line comment ends with, which may follow an ordinary remark. */
