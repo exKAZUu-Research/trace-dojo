@@ -374,9 +374,10 @@ test.each([
   expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
 });
 
-test('a long data preamble in a function keeps the diagnostic on the malformed case', () => {
+test('a malformed case between large data blocks in a function keeps its own diagnostic', () => {
   const labels = Array.from({ length: 1800 }, (_, i) => `    label_${i} = "${'x'.repeat(100)}"`);
-  const source = `def f(x):\n${labels.join('\n')}\n    match x:\n        case 1 print(2)\n        case 2:\n            pass`;
+  const data = labels.join('\n');
+  const source = `def f(x):\n${data}\n    match x:\n        case 1 print(2)\n        case 2:\n            pass\n${data}`;
   expect(executeProgram('python', source)).toMatchObject({
     kind: 'compileError',
     diagnostics: [{ row: labels.length + 2 }],

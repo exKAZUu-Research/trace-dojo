@@ -339,6 +339,7 @@ function firstFailingLine(
     0,
     lines.findLastIndex((line) => line.end < recoveryIndex)
   );
+  let stride = 1;
   while (low < high) {
     const line = lines[probe];
     if (line.end > budget) return undefined;
@@ -347,7 +348,9 @@ function firstFailingLine(
     if (budget < 0) return undefined;
     if (withPythonTree(prefix, (root) => root.hasError)) high = probe;
     else low = probe + 1;
-    probe = Math.floor((low + high) / 2);
+    // Grow from the last clean prefix until a failure bounds the search, regardless of the remaining file size.
+    probe = high === lines.length ? Math.min(probe + stride, high - 1) : Math.floor((low + high) / 2);
+    stride *= 2;
   }
   const line = lines[low];
   if (!line) return undefined;
