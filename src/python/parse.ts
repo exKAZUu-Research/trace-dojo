@@ -310,7 +310,8 @@ function earlierGrammarError(
   futureFeatures: readonly string[]
 ): SourceDiagnostic[] {
   if (errors.length === 0) return withGrammarError(root, errors);
-  const recovery = joined ?? firstVisibleError(root);
+  const location = joined ?? firstErrorLocation(root);
+  const recovery = joined ?? visibleError(location);
   const { lines } = logicalLines(source);
   if (recovery) {
     const cause = python2Cause(root, source, recovery.startIndex, futureFeatures, lines);
@@ -318,7 +319,7 @@ function earlierGrammarError(
   }
   const specific =
     (recovery && recoveredSyntaxError(root, recovery, lines)) ??
-    firstFailingLine(source, lines, errors[0], recovery?.startIndex);
+    firstFailingLine(source, lines, errors[0], location.startIndex);
   return withGrammarError(root, specific ? [specific] : errors);
 }
 
@@ -326,7 +327,7 @@ function firstFailingLine(
   source: string,
   lines: LogicalLine[],
   first: SourceDiagnostic,
-  recoveryIndex = indexOf(first)
+  recoveryIndex: number
 ): SourceDiagnostic | undefined {
   // Complete open suites before testing a prefix. Otherwise a later body could turn an incomplete header into
   // a valid statement, and a failed probe would not bound the search.
@@ -509,15 +510,19 @@ function indexOf(diagnostic: SourceDiagnostic): number {
 }
 
 function firstErrorIndex(root: Node): number | undefined {
-  return joinedStatement(root)?.startIndex ?? firstVisibleError(root)?.startIndex;
+  return joinedStatement(root)?.startIndex ?? visibleError(firstErrorLocation(root))?.startIndex;
 }
 
-/** Where the first error is, which an error node around a whole statement holds as a nested one. */
-function firstVisibleError(root: Node): Node | undefined {
+function visibleError(node: Node): Node | undefined {
+  return node.isError || node.isMissing ? node : undefined;
+}
+
+/** A hidden missing token leaves only the error flag on its enclosing node. */
+function firstErrorLocation(root: Node): Node {
   let node = root;
   for (;;) {
     const child = node.children.find(({ hasError, isMissing }) => hasError || isMissing);
-    if (!child) return node.isError || node.isMissing ? node : undefined;
+    if (!child) return node;
     node = child;
   }
 }
