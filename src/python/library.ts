@@ -101,6 +101,7 @@ import './modules/reprlib';
 import './modules/copyreg';
 import './modules/email/email';
 import './modules/this';
+import './modules/fileinput';
 import './modules/fnmatch';
 import './modules/shlex';
 import './modules/difflib';

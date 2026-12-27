@@ -754,5 +754,28 @@
     "path": "HDUOJ/1870.cpp",
     "license": "Apache-2.0",
     "stdin": "((B)())\n(B)\n"
+  },
+  {
+    "name": "ruby_valid_sudoku",
+    "repository": "https://github.com/TheAlgorithms/Ruby",
+    "commit": "bda11bdfd83b7958e1ca98247e5e43100ca88865",
+    "path": "data_structures/arrays/sudoku.rb",
+    "license": "MIT"
+  },
+  {
+    "name": "python_uniq",
+    "repository": "https://github.com/ywangd/stash",
+    "commit": "bafbae0a73a04e4f8c4c6973734b7dd91d02daf4",
+    "path": "bin/uniq.py",
+    "license": "MIT",
+    "stdin": "one word\none word\ntwo\n"
+  },
+  {
+    "name": "python_wc",
+    "repository": "https://github.com/ywangd/stash",
+    "commit": "bafbae0a73a04e4f8c4c6973734b7dd91d02daf4",
+    "path": "bin/wc.py",
+    "license": "MIT",
+    "stdin": "one word\none word\ntwo\n"
   }
 ]
