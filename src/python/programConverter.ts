@@ -20,7 +20,7 @@ import type {
   TypeParams,
   WithItem,
 } from './ast';
-import { checkClauseLines, children, field, hasToken, namedChildren, rowOf, unsupported } from './convertNodes';
+import { children, field, hasToken, namedChildren, rowOf, unsupported } from './convertNodes';
 import { type Context, ExpressionConverter } from './expressionConverter';
 import { GROUPED_PATTERN, innerNode, keywordPattern } from './grammarNodes';
 import { isSupportedModule, unsupportedModuleFeature } from './moduleNames';
@@ -112,7 +112,6 @@ export class ProgramConverter extends ExpressionConverter {
   // code-gauge-allow functionNcss -- One case per kind of statement node, each delegating where it grows.
   private statementValue(node: Node): Statement[] {
     const row = rowOf(node);
-    checkClauseLines(node);
     switch (node.type) {
       case 'expression_statement': {
         return [this.expressionStatement(node)];
@@ -750,8 +749,6 @@ export class ProgramConverter extends ExpressionConverter {
         ? this.expression(subjects[0])
         : { kind: 'tuple', elements: subjects.map((child) => this.expression(child)), row };
     const caseNodes = field(node, 'body').childrenForFieldName('alternative');
-    // The parser moves a body without case clauses out of the match, which CPython refuses as invalid syntax.
-    if (caseNodes.length === 0) fail(row, 'match 文の中には、case を1つ以上書いてください。');
     const cases = caseNodes.map((caseNode, index) => this.matchCase(caseNode, index === caseNodes.length - 1));
     return { kind: 'match', subject, cases, row };
   }

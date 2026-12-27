@@ -15,6 +15,7 @@ import {
 } from './convertNodes';
 import { keywordPattern } from './grammarNodes';
 import { MISSING_HANDLER } from './headerColons';
+import { clauseIndentationMessage } from './indentation';
 import { hasUnbracketedLambda, lambdaOperandError } from './lambdaPositions';
 import { dictionarySyntaxError, stringPrefix, stringPrefixError, stringSpans } from './literalSyntax';
 import { numberSyntaxError } from './numberLiterals';
@@ -51,6 +52,7 @@ const PARTIAL_TYPES = new Set([
   'dictionary',
   'generator_expression',
   'lambda',
+  'match_statement',
   'named_expression',
   'raise_statement',
   'string',
@@ -86,6 +88,11 @@ const checks = new Map<string, Check>([
   ['assert_statement', assertionError],
   ['raise_statement', raiseError],
   ['try_statement', handlersError],
+  ['elif_clause', clauseError],
+  ['else_clause', clauseError],
+  ['except_clause', clauseError],
+  ['finally_clause', clauseError],
+  ['match_statement', matchError],
   ['import_statement', trailingCommaError],
   ['import_from_statement', (node) => dottedNameError(node) ?? trailingCommaError(node)],
   ['splat_pattern', splatPatternError],
@@ -234,6 +241,26 @@ function raiseError(node: Node): GrammarProblem | undefined {
   if (!node.namedChildren.some((child) => child.isError && children(child).some((token) => token.type === ',')))
     return undefined;
   return { node, message: 'raise 例外, 値 の書き方は Python 3 では使えません。raise 例外(値) と書いてください。' };
+}
+
+function clauseError(node: Node): GrammarProblem | undefined {
+  const parent = node.parent;
+  if (!parent || parent.isError) return undefined;
+  let previous = node.previousSibling;
+  while (previous?.isExtra) previous = previous.previousSibling;
+  const keyword = node.firstChild!.type;
+  if (previous && previous.endPosition.row === node.startPosition.row && previous.endPosition.column > 0)
+    return { node, message: `${keyword} は、行の先頭に書いてください。` };
+  if (node.startPosition.column !== parent.startPosition.column)
+    return { node, message: clauseIndentationMessage(keyword) };
+  return undefined;
+}
+
+function matchError(node: Node): GrammarProblem | undefined {
+  const body = node.childForFieldName('body');
+  if (body && !body.childForFieldName('alternative'))
+    return { node, message: 'match 文の中には、case を1つ以上書いてください。' };
+  return undefined;
 }
 
 function handlersError(node: Node): GrammarProblem | undefined {

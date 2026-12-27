@@ -80,16 +80,14 @@ export class LiteralDecoder {
   decodeString(node: Node): number[] {
     if (node.type !== 'multiline_string') return this.decodeQuoted(node);
     const bytes: number[] = [];
-    let first = true;
     this.budget.spend(node.endIndex - node.startIndex);
-    for (const line of node.text.split(/\r?\n/)) {
-      this.budget.spend();
-      const prefix = /^[ \t]*\\\\/.exec(line);
-      if (!prefix) continue;
-      this.budget.spend(prefix[0].length);
+    this.budget.spend(node.namedChildCount);
+    let first = true;
+    for (const line of node.namedChildren) {
+      if (line.type !== 'multiline_string_line') continue;
       if (!first) this.appendBytes(bytes, [10]);
       first = false;
-      this.appendText(bytes, line.slice(prefix[0].length), node);
+      this.appendText(bytes, line.text.slice(2), line);
     }
     return bytes;
   }

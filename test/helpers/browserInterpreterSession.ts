@@ -19,16 +19,11 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 
 export interface BrowserInterpreterSession {
-  page: Page;
+  openPage: () => Promise<Page>;
   close: () => Promise<void>;
 }
 
-/**
- * Bundles the interpreter worker with a page script for browsers, serves them, and opens the page in a browser.
- *
- * @param pageScript An entry of `test/helpers/buildBrowserInterpreters.ts`, which sets `readyGlobal` once loaded.
- */
-export async function openBrowserInterpreterPage(
+export async function openBrowserInterpreterSession(
   pageScript: string,
   readyGlobal: string,
   engine: BrowserEngine = 'chromium'
@@ -65,10 +60,19 @@ export async function openBrowserInterpreterPage(
     const browserType = BROWSER_TYPES[engine];
     browserServer = await browserType.launchServer();
     const browser = await browserType.connect(browserServer.wsEndpoint());
-    const page = await browser.newPage();
-    await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
-    await page.waitForFunction((name) => name in globalThis, readyGlobal);
-    return { page, close };
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const openPage = async (): Promise<Page> => {
+      const page = await browser.newPage();
+      try {
+        await page.goto(url);
+        await page.waitForFunction((name) => name in globalThis, readyGlobal);
+        return page;
+      } catch (error) {
+        await page.close();
+        throw error;
+      }
+    };
+    return { openPage, close };
   } catch (error) {
     await close();
     throw error;
