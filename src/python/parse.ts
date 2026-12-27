@@ -336,7 +336,8 @@ function matchRecoveryError(
     if (budget < 0) return undefined;
     if (withPythonTree(prefix, firstErrorIndex) === undefined) continue;
     if (line === header) return undefined;
-    return first.row === line.row ? first : sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
+    if (line.row <= first.row && first.row <= line.endRow) return first;
+    return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
   }
 }
 
