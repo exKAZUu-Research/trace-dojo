@@ -33,14 +33,22 @@ export function findIndentationError(
   for (const [lineIndex, line] of lines.entries()) {
     const diagnostic = indentError(stack, line, previous);
     if (diagnostic) return { kind: 'IndentationError', diagnostic, lineIndex };
+    if (lexicalError && lineIndex === lines.length - 1)
+      return { kind: 'SyntaxError', diagnostic: lexicalError, lineIndex };
     if (previous?.opensBlock && previous.firstWord === 'match' && line.firstWord !== 'case') {
-      return { kind: 'SyntaxError', diagnostic: matchBodyError(previous, lines, lineIndex), lineIndex };
+      return {
+        kind: 'SyntaxError',
+        diagnostic: line.tokenError ?? {
+          row: previous.row,
+          message: `match 文の本体は case で始めてください（${line.row + 1}行目）。`,
+        },
+        lineIndex,
+      };
     }
     // A clause where none may stand is the parser's error, which comes before the indentation of the lines after it.
     if (line.misplacedClause) return undefined;
     previous = line;
   }
-  if (lexicalError) return { kind: 'SyntaxError', diagnostic: lexicalError, lineIndex: Math.max(0, lines.length - 1) };
   // At the end of the input, CPython reports the last line.
   if (previous?.isDecorator)
     return {
@@ -54,17 +62,6 @@ export function findIndentationError(
     diagnostic: { row: lastRow(source), message: expectedBlock(previous) },
     lineIndex: lines.length,
   };
-}
-
-function matchBodyError(header: LogicalLine, lines: LogicalLine[], first: number): SourceDiagnostic {
-  const start = lines[first];
-  for (let index = first + 1; index < lines.length; index++) {
-    const line = lines[index];
-    if (line.indent.column < start.indent.column) break;
-    if (line.indent.column === start.indent.column && line.firstWord === 'case' && line.hasColon)
-      return { row: start.row, message: 'match 文では、最初の case の前に文を書けません。' };
-  }
-  return { row: header.row, message: 'match 文の中には、case を1つ以上書いてください。' };
 }
 
 /** The error a line's indentation makes after `previous`, keeping `stack` the indentation levels open. */
@@ -147,9 +144,9 @@ export function logicalLines(source: string): { lines: LogicalLine[]; lexicalErr
       scanner.skipLine();
       continue;
     }
-    const keyword = scanner.peekWord();
     try {
       const { lastToken, ...tokens } = scanner.readLogicalLine();
+      const keyword = tokens.firstWord;
       const clauseHeader =
         keyword === 'async' &&
         /^async(?:[ \t\f]|\\(?:\r\n|[\r\n]))+for(?![\p{L}\p{N}_])/u.test(source.slice(start, tokens.end))
@@ -161,7 +158,6 @@ export function logicalLines(source: string): { lines: LogicalLine[]; lexicalErr
         row,
         offset,
         start,
-        firstWord: keyword,
         indent,
         opensBlock,
         isDecorator: ch === '@',
@@ -171,7 +167,7 @@ export function logicalLines(source: string): { lines: LogicalLine[]; lexicalErr
     } catch (error) {
       if (!(error instanceof TokenizationError)) throw error;
       lines.push({
-        firstWord: keyword,
+        firstWord: '',
         row,
         endRow: scanner.row,
         offset,
@@ -252,6 +248,7 @@ interface Delimiter {
 }
 
 interface LineTokens {
+  firstWord: string;
   tokenError?: SourceDiagnostic;
   lastToken: string;
   end: number;
@@ -271,11 +268,6 @@ class Scanner {
 
   get offset(): number {
     return this.index;
-  }
-
-  /** The name or keyword at the current position, if any. */
-  peekWord(): string {
-    return /^[\p{L}_][\p{L}\p{N}_]*/u.exec(this.source.slice(this.index, this.index + 20))?.[0] ?? '';
   }
 
   get done(): boolean {
@@ -324,7 +316,7 @@ class Scanner {
   readLogicalLine(): LineTokens {
     this.bracketLevel = 0;
     this.tokenError = undefined;
-    const tokens: LineTokens = { lastToken: '', end: this.index, endRow: this.row, hasColon: false };
+    const tokens: LineTokens = { firstWord: '', lastToken: '', end: this.index, endRow: this.row, hasColon: false };
     const delimiters: Delimiter[] = [];
     while (!this.done) {
       const ch = this.peek() as string;
@@ -334,6 +326,7 @@ class Scanner {
         continue;
       }
       if (this.skipTrivia(ch)) continue;
+      if (!tokens.lastToken) tokens.firstWord = this.peekWord();
       if (this.skipStringLiteral()) {
         tokens.lastToken = 'string';
       } else {
@@ -346,9 +339,13 @@ class Scanner {
       tokens.endRow = this.row;
     }
     const unclosed = delimiters.at(-1);
-    tokens.tokenError = this.tokenError;
-    if (unclosed) tokens.tokenError ??= { row: unclosed.row, message: '括弧が閉じていません。' };
+    tokens.tokenError =
+      this.tokenError ?? (unclosed ? { row: unclosed.row, message: '括弧が閉じていません。' } : undefined);
     return tokens;
+  }
+
+  private peekWord(): string {
+    return /^[\p{L}_][\p{L}\p{N}_]*/u.exec(this.source.slice(this.index, this.index + 20))?.[0] ?? '';
   }
 
   private trackDelimiter(ch: string, delimiters: Delimiter[]): void {

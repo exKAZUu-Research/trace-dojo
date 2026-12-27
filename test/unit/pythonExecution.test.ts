@@ -352,18 +352,16 @@ test.each([
   if (execution.kind === 'compileError') expect(execution.diagnostics[0].row).toBe(row);
 });
 
-test('a statement before the first case is diagnosed on its own line', () => {
-  const source = 'x = 1\nmatch x:\n    print(1)\n    case 1:\n        pass';
-  expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
-});
-
-test('a match without cases points to the match line and leaves its enclosing handler alone', () => {
-  const source = 'try:\n    match x:\n        pass\nexcept ValueError:\n    print(4)\n';
-  expect(executeProgram('python', source)).toEqual({
-    kind: 'compileError',
-    diagnostics: [{ row: 1, message: 'match 文の中には、case を1つ以上書いてください。' }],
-  });
-});
+test.each(['', '        case 1: pass\n', '        case 1 ->\n'])(
+  'the first statement of a match must start with case even when followed by %j',
+  (later) => {
+    const source = `try:\n    match x:\n        # placeholder\n        pass\n${later}except ValueError:\n    print(4)\n`;
+    expect(executeProgram('python', source)).toEqual({
+      kind: 'compileError',
+      diagnostics: [{ row: 1, message: 'match 文の本体は case で始めてください（4行目）。' }],
+    });
+  }
+);
 
 test.each([
   ['if before an indented body', 'x = 1\nif x\n    y = 2', 1, 'if'],
