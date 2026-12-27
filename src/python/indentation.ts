@@ -34,11 +34,7 @@ export function findIndentationError(
     const diagnostic = indentError(stack, line, previous);
     if (diagnostic) return { kind: 'IndentationError', diagnostic, lineIndex };
     if (previous?.opensBlock && previous.firstWord === 'match' && line.firstWord !== 'case') {
-      return {
-        kind: 'SyntaxError',
-        diagnostic: { row: previous.row, message: 'match 文の中には、case を1つ以上書いてください。' },
-        lineIndex,
-      };
+      return { kind: 'SyntaxError', diagnostic: matchBodyError(previous, lines, lineIndex), lineIndex };
     }
     // A clause where none may stand is the parser's error, which comes before the indentation of the lines after it.
     if (line.misplacedClause) return undefined;
@@ -58,6 +54,17 @@ export function findIndentationError(
     diagnostic: { row: lastRow(source), message: expectedBlock(previous) },
     lineIndex: lines.length,
   };
+}
+
+function matchBodyError(header: LogicalLine, lines: LogicalLine[], first: number): SourceDiagnostic {
+  const start = lines[first];
+  for (let index = first + 1; index < lines.length; index++) {
+    const line = lines[index];
+    if (line.indent.column < start.indent.column) break;
+    if (line.indent.column === start.indent.column && line.firstWord === 'case' && line.hasColon)
+      return { row: start.row, message: 'match 文では、最初の case の前に文を書けません。' };
+  }
+  return { row: header.row, message: 'match 文の中には、case を1つ以上書いてください。' };
 }
 
 /** The error a line's indentation makes after `previous`, keeping `stack` the indentation levels open. */

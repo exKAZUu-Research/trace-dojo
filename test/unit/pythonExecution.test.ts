@@ -352,6 +352,11 @@ test.each([
   if (execution.kind === 'compileError') expect(execution.diagnostics[0].row).toBe(row);
 });
 
+test('a statement before the first case is diagnosed on its own line', () => {
+  const source = 'x = 1\nmatch x:\n    print(1)\n    case 1:\n        pass';
+  expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row: 2 }] });
+});
+
 test('a match without cases points to the match line and leaves its enclosing handler alone', () => {
   const source = 'try:\n    match x:\n        pass\nexcept ValueError:\n    print(4)\n';
   expect(executeProgram('python', source)).toEqual({
