@@ -374,6 +374,15 @@ test.each([
   expect(executeProgram('python', source)).toMatchObject({ kind: 'compileError', diagnostics: [{ row }] });
 });
 
+test('a long data preamble keeps the diagnostic on the malformed case', () => {
+  const labels = Array.from({ length: 220 }, (_, i) => `label_${i} = "${'x'.repeat(100)}"`);
+  const source = `${labels.join('\n')}\nmatch x:\n    case 1 print(2)\n    case 2:\n        pass`;
+  expect(executeProgram('python', source)).toMatchObject({
+    kind: 'compileError',
+    diagnostics: [{ row: labels.length + 1 }],
+  });
+});
+
 test.each(['', '        case 1: pass\n', '        case 1 ->\n'])(
   'the first statement of a match must start with case even when followed by %j',
   (later) => {

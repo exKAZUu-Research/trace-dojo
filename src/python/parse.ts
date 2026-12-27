@@ -317,23 +317,38 @@ function earlierGrammarError(
     if (cause) return cause;
   }
   const specific =
-    (recovery && recoveredSyntaxError(root, recovery, lines)) ?? firstFailingLine(source, lines, errors[0]);
+    (recovery && recoveredSyntaxError(root, recovery, lines)) ?? firstFailingLine(root, source, lines, errors[0]);
   return withGrammarError(root, specific ? [specific] : errors);
 }
 
-function firstFailingLine(source: string, lines: LogicalLine[], first: SourceDiagnostic): SourceDiagnostic | undefined {
+function firstFailingLine(
+  root: Node,
+  source: string,
+  lines: LogicalLine[],
+  first: SourceDiagnostic
+): SourceDiagnostic | undefined {
   // Recovery can absorb an enclosing function or turn following lines into unrelated statements. Complete
   // each prefix to distinguish the first failing line from an unfinished block.
-  let budget = REPAIR_BUDGET;
+  let { startRow, budget } = acceptedPrefix(root, source, lines);
   for (const line of lines) {
+    if (line.endRow < startRow) continue;
     if (line.end > budget) return undefined;
     const prefix = codeThrough(source, lines, line, line.end);
     budget -= prefix.length;
     if (budget < 0) return undefined;
-    if (!withPythonTree(prefix, (root) => root.hasError)) continue;
+    if (!withPythonTree(prefix, (tree) => tree.hasError)) continue;
     if (line.row <= first.row && first.row <= line.endRow) return first;
     return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
   }
+}
+
+function acceptedPrefix(root: Node, source: string, lines: LogicalLine[]): { startRow: number; budget: number } {
+  // Even the root can be an ERROR. Skip preceding statements only if they parse independently.
+  const start = root.children.find((child) => child.hasError || child.isMissing)?.startIndex ?? 0;
+  const line = lines.findLast((candidate) => candidate.start <= start && candidate.indent.column === 0);
+  if (!line || line.offset === 0 || line.offset > REPAIR_BUDGET) return { startRow: 0, budget: REPAIR_BUDGET };
+  const invalid = withPythonTree(source.slice(0, line.offset), (prefix) => prefix.hasError);
+  return { startRow: invalid ? 0 : line.row, budget: REPAIR_BUDGET - line.offset };
 }
 
 function recoveredSyntaxError(root: Node, error: Node, lines: LogicalLine[]): SourceDiagnostic | undefined {
