@@ -334,7 +334,7 @@ function matchRecoveryError(
     const prefix = codeThrough(source, lines, line, line.end);
     budget -= prefix.length;
     if (budget < 0) return undefined;
-    if (withPythonTree(prefix, firstErrorIndex) === undefined) continue;
+    if (!withPythonTree(prefix, (root) => root.hasError)) continue;
     if (line === header) return undefined;
     if (line.row <= first.row && first.row <= line.endRow) return first;
     return sourceDiagnostic(line.row, line.start, '書き方に誤りがあります。');
