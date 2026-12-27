@@ -404,6 +404,8 @@ export const CLASS_ORDERS: Readonly<Record<string, string>> = {
     '_generate_next_value_ __module__ __firstlineno__ __doc__ __static_attributes__ _new_member_ _use_args_ _member_names_ _member_map_ _value2member_map_ _hashable_values_ _unhashable_values_ _unhashable_values_map_ _member_type_ _value_repr_ STRICT CONFORM EJECT KEEP __str__ __format__ __new__',
   'enum.IntFlag':
     '_generate_next_value_ __module__ __firstlineno__ __doc__ __static_attributes__ _new_member_ _use_args_ _member_names_ _member_map_ _value2member_map_ _hashable_values_ _unhashable_values_ _unhashable_values_map_ _member_type_ _value_repr_ _boundary_ _flag_mask_ _singles_mask_ _all_bits_ _inverted_ __dict__ __format__ __str__ __repr__ __or__ __and__ __xor__ __ror__ __rand__ __rxor__ __invert__ __new__',
+  'fileinput.FileInput':
+    '__module__ __firstlineno__ __doc__ __init__ __del__ close __enter__ __exit__ __iter__ __next__ nextfile readline _readline filename lineno filelineno fileno isfirstline isstdin __class_getitem__ __static_attributes__ __dict__ __weakref__',
   'fractions.Fraction':
     '__module__ __firstlineno__ __doc__ __slots__ __new__ from_number from_float from_decimal _from_coprime_ints is_integer as_integer_ratio limit_denominator numerator denominator __repr__ __str__ _format_general _format_float_style __format__ _operator_fallbacks _add __add__ __radd__ _sub __sub__ __rsub__ _mul __mul__ __rmul__ _div __truediv__ __rtruediv__ _floordiv __floordiv__ __rfloordiv__ _divmod __divmod__ __rdivmod__ _mod __mod__ __rmod__ __pow__ __rpow__ __pos__ __neg__ __abs__ __int__ __trunc__ __floor__ __ceil__ __round__ __hash__ __eq__ _richcmp __lt__ __gt__ __le__ __ge__ __bool__ __reduce__ __copy__ __deepcopy__ __static_attributes__ _denominator _numerator __abstractmethods__ _abc_impl',
   'functools.partial':
@@ -852,6 +854,10 @@ export const NAMESPACE_DIFFERENCES: NamespaceDifferences = {
       ['_get_annotations', '_set_annotations', '_is_member_descriptor', '_library_globals', '_update_class_cell'],
     ],
     doctest: [[], ['_unsupported', '_ModuleFile']],
+    fileinput: [
+      ['__package__', '__loader__', '__spec__', '__file__', '__cached__', '__builtins__', 'io', '_test'],
+      ['_unsupported', '_active'],
+    ],
     gettext: [[], ['_unsupported']],
     gzip: [[], ['_iobases']],
     hmac: [[], []],
@@ -1658,6 +1664,7 @@ export const NAMESPACE_DIFFERENCES: NamespaceDifferences = {
       ],
       [],
     ],
+    'fileinput.FileInput': [['_readline'], ['_open']],
     'fractions.Fraction': [['__doc__'], []],
     'functools.partial': [['__getattribute__', '__setattr__', '__delattr__'], []],
     'http.HTTPMethod': [
