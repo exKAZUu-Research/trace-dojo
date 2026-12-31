@@ -19,12 +19,12 @@ jobs:
       # WB_ENV selects the fnox profile.
       WB_ENV: test
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Installs the tools pinned in mise.toml, including fnox so the test profile values load.
-      - uses: jdx/mise-action@v5.7.0
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           cache: true
       - run: bun install
       - run: bun run cleanup
       - run: bun run build
-      - uses: autofix-ci/action@v1.3.4
+      - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4
