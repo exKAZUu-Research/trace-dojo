@@ -185,7 +185,7 @@
     "clear-any-console": "1.16.2",
     "glob": "15.0.14",
     "joi": "18.3.2",
-    "minimatch": "11.0.26",
+    "minimatch": "11.0.27",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-is": "19.3.1"
