@@ -49,7 +49,7 @@
         "@willbooster/tree-sitter-sql": "18.0.0",
         "@willbooster/tree-sitter-typescript": "61.0.1",
         "@willbooster/tree-sitter-zig": "29.0.0",
-        "@willbooster/wb": "26.5.0",
+        "@willbooster/wb": "26.5.1",
         "@willbooster/web-tree-sitter": "60.0.4",
         "at-decorators": "7.1.8",
         "bcryptjs": "3.0.3",
@@ -767,7 +767,7 @@
 
     "@willbooster/tree-sitter-zig": ["@willbooster/tree-sitter-zig@29.0.0", "", { "peerDependencies": { "@willbooster/web-tree-sitter": ">=56.0.0" }, "optionalPeers": ["@willbooster/web-tree-sitter"] }, "sha512-DVJtInRxvrCzcgAHIIAoe/K6FN27k0Ybbo13yS63YHClMI12JH7mHhOA47uBxMtgDWXXfoaj/xozyT108obEqw=="],
 
-    "@willbooster/wb": ["@willbooster/wb@26.5.0", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-y94A6HFKYu0AKFP/+Nl6xl355bGfQO+myqh4vtanLwUrMriF98RynUBS7qwDA9k85nnisy106Eb/zStx2eeIEg=="],
+    "@willbooster/wb": ["@willbooster/wb@26.5.1", "", { "dependencies": { "code-gauge": "15.0.2" }, "bin": { "wb": "bin/index.js" } }, "sha512-3SPtUNB7d7rsiRotuelCiUp0tUxScbOl/EYeTXmBfFjxg+jy8NFWzux7z2cnRRdNMq0+TrepgjFpzdQ4M/3ewA=="],
 
     "@willbooster/web-tree-sitter": ["@willbooster/web-tree-sitter@60.0.4", "", { "dependencies": { "@types/emscripten": "^1.41.5" } }, "sha512-Vl3Ah/GU1W/Jy38F5dzaezOm6L79MUtRGgkEzpJxaQxHi5Ma5xPJUuwwxjzKVZH7RUt2j3CaUF8lLxIroxwgxQ=="],
 
