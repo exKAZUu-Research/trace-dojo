@@ -143,7 +143,7 @@
   ],
   "overrides": {
     "clear-any-console": "1.16.2",
-    "glob": "15.0.13",
+    "glob": "15.0.14",
     "joi": "18.3.2",
     "minimatch": "11.0.26",
     "react": "19.3.1",
@@ -2291,7 +2291,7 @@
 
     "npm/fs-minipass": ["fs-minipass@3.0.3", "", { "dependencies": { "minipass": "^7.0.3" }, "bundled": true }, "sha512-XUBA9XClHbnJWSfBzjkm6RvPsyg3sryZt06BEQoXcF7EK/xpGaQYJgQKDJSUH5SGZ76Y7pFx1QBnXz09rU5Fbw=="],
 
-    "npm/glob": ["glob@15.0.13", "", { "dependencies": { "minimatch": "^11.0.24", "path-scurry": "^4.1.5" }, "bundled": true }, "sha512-RlY3JrhnvGl2rcsVvTbJQOtSrXQkxk3eKvntJ/BuziKvF8nksmjHI1iTiNcFFdu+JdI+vRRDAAzmIVnQMAuzIw=="],
+    "npm/glob": ["glob@15.0.14", "", { "dependencies": { "minimatch": "^11.0.26", "path-scurry": "^4.1.5" }, "bundled": true }, "sha512-JkjkvDiWnQ5FkEJrS8ttopgKak3MZMshiBVQBEEiisSdiw1bcE8rGmAz/WkfLXNU9XljJwpWyqvZQIlyg5YTgw=="],
 
     "npm/graceful-fs": ["graceful-fs@4.2.11", "", { "bundled": true }, "sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ=="],
 
