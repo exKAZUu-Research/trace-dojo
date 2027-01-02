@@ -97,7 +97,7 @@
     "@willbooster/tree-sitter-sql": "18.0.0",
     "@willbooster/tree-sitter-typescript": "61.0.1",
     "@willbooster/tree-sitter-zig": "29.0.0",
-    "@willbooster/wb": "26.5.0",
+    "@willbooster/wb": "26.5.1",
     "@willbooster/web-tree-sitter": "60.0.4",
     "at-decorators": "7.1.8",
     "bcryptjs": "3.0.3",
